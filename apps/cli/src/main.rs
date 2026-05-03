@@ -3,6 +3,7 @@ use brainiak_auth::{hash_password, verify_password};
 use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
+use brainiak_mcp::handle_tool;
 use brainiak_storage::Storage;
 use chrono::Utc;
 use clap::{Parser, Subcommand};
@@ -23,6 +24,8 @@ enum Commands {
     Login { #[arg(long)] password: String },
     Workspace { #[command(subcommand)] command: WorkspaceCommands },
     Index { #[command(subcommand)] command: IndexCommands },
+    Mcp { #[command(subcommand)] command: McpCommands },
+    Context { #[command(subcommand)] command: ContextCommands },
 }
 
 #[derive(Subcommand)]
@@ -36,6 +39,19 @@ enum WorkspaceCommands {
 enum IndexCommands {
     Rebuild { #[arg(long)] workspace: String },
     Status { #[arg(long)] workspace: String },
+}
+
+#[derive(Subcommand)]
+enum McpCommands {
+    Start,
+    Status,
+    Clients,
+    RegisterClient { #[arg(long)] client_id: String },
+}
+
+#[derive(Subcommand)]
+enum ContextCommands {
+    Prepare { #[arg(long)] workspace: String, #[arg(long)] task: String },
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -93,6 +109,50 @@ fn main() -> Result<()> {
                 let all = storage.list_workspaces()?;
                 let ws = all.into_iter().find(|w| w.id == id);
                 println!("{}", serde_json::to_string_pretty(&ws)?);
+            }
+        },
+        Commands::Mcp { command } => {
+            let clients_path = base.join("mcp_clients.json");
+            match command {
+                McpCommands::Start => {
+                    storage.put_config("mcp_status", "running")?;
+                    println!("mcp_started");
+                }
+                McpCommands::Status => {
+                    let status = storage.get_config("mcp_status")?.unwrap_or_else(|| "stopped".to_string());
+                    println!("mcp_status:{status}");
+                }
+                McpCommands::Clients => {
+                    let clients = fs::read_to_string(&clients_path).unwrap_or_else(|_| "[]".to_string());
+                    println!("{clients}");
+                }
+                McpCommands::RegisterClient { client_id } => {
+                    let mut clients: Vec<String> = fs::read_to_string(&clients_path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default();
+                    if !clients.iter().any(|c| c == &client_id) {
+                        clients.push(client_id);
+                    }
+                    fs::write(&clients_path, serde_json::to_vec_pretty(&clients)?)?;
+                    println!("client_registered");
+                }
+            }
+        }
+        Commands::Context { command } => match command {
+            ContextCommands::Prepare { workspace, task } => {
+                let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                let raw = fs::read_to_string(idx_path)?;
+                let value: serde_json::Value = serde_json::from_str(&raw)?;
+                let index = serde_json::from_value(value["index"].clone())?;
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: workspace,
+                    tool: "prepare_context_pack".to_string(),
+                    args: serde_json::json!({"task": task}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
         },
         Commands::Index { command } => match command {

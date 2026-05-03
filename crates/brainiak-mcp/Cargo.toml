@@ -1,6 +1,12 @@
 [package]
 name = "brainiak-mcp"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+brainiak-core = { path = "../brainiak-core" }
+brainiak-indexer = { path = "../brainiak-indexer" }
+serde.workspace = true
+serde_json.workspace = true
