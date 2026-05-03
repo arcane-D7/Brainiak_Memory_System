@@ -4,14 +4,27 @@ import { createRoot } from 'react-dom/client'
 const API_BASE = '/api/v1'
 
 // ---------------------------------------------------------------------------
+// API key — persisted to localStorage, injected into every authenticated call
+// ---------------------------------------------------------------------------
+
+let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
+
+export function setApiKey(key: string): void {
+  _apiKey = key
+  localStorage.setItem('brainiak_api_key', key)
+}
+
+// ---------------------------------------------------------------------------
 // API helpers
 // ---------------------------------------------------------------------------
 
 async function apiFetch(path: string, opts?: RequestInit) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...opts?.headers },
-    ...opts,
-  })
+  const headers: HeadersInit = {
+    'Content-Type': 'application/json',
+    ...(_apiKey ? { 'Authorization': `Bearer ${_apiKey}` } : {}),
+    ...opts?.headers,
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...opts, headers })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error((err as { error?: string }).error ?? res.statusText)
@@ -401,15 +414,43 @@ function SecurityPage() {
 }
 
 function SettingsPage() {
+  const [key, setKey] = useState(_apiKey)
+  const [saved, setSaved] = useState(false)
+
+  const save = () => {
+    setApiKey(key.trim())
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2000)
+  }
+
   return (
     <div>
       <h1 style={styles.h1}>Settings</h1>
+      <div style={styles.card}>
+        <strong style={{ color: '#9ca3af' }}>API Key</strong>
+        <p style={{ color: '#6b7280', fontSize: '0.82rem', margin: '0.4rem 0 0.6rem' }}>
+          Paste the key printed by <code>brainiak api</code> on startup, or run{' '}
+          <code>brainiak api-key show</code> to retrieve it.
+        </p>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <input
+            style={{ ...styles.input, marginBottom: 0, flex: 1, fontFamily: 'monospace' }}
+            type="password"
+            placeholder="paste Bearer token here…"
+            value={key}
+            onChange={e => setKey(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && save()}
+          />
+          <button type="button" style={styles.btn} onClick={save}>Save</button>
+        </div>
+        {saved && <div style={{ color: '#34d399', fontSize: '0.82rem', marginTop: '0.4rem' }}>Saved ✓</div>}
+      </div>
       <div style={styles.card}>
         <p style={{ color: '#9ca3af', fontSize: '0.85rem' }}>
           Settings are managed via the CLI: <code>brainiak init</code> / <code>brainiak workspace set-mode</code>
         </p>
         <p style={{ color: '#9ca3af', fontSize: '0.85rem', marginTop: '0.5rem' }}>
-          API server: <code>brainiak api serve --port 7747</code>
+          API server: <code>brainiak api --addr 127.0.0.1:7747</code>
         </p>
       </div>
     </div>
@@ -451,6 +492,11 @@ function PageContent({ page }: { page: string }) {
 
 function App() {
   const [page, setPage] = useState('Overview')
+  // Track whether a key is set so the sidebar badge updates after save
+  const [hasKey, setHasKey] = useState(!!_apiKey)
+
+  // Re-check after navigating to Settings (key may have been saved)
+  useEffect(() => { setHasKey(!!_apiKey) }, [page])
 
   return (
     <div style={styles.root}>
@@ -464,6 +510,16 @@ function App() {
             {icon} {label}
           </button>
         ))}
+        <div style={{ marginTop: 'auto', padding: '0.75rem 1.2rem', borderTop: '1px solid #2d3748' }}>
+          <span style={styles.badge(hasKey ? '#34d399' : '#f87171')}>
+            {hasKey ? '● API key set' : '● No API key'}
+          </span>
+          {!hasKey && (
+            <div style={{ color: '#9ca3af', fontSize: '0.72rem', marginTop: '0.3rem' }}>
+              Configure in Settings ⚙
+            </div>
+          )}
+        </div>
       </nav>
       <main style={styles.main}>
         <PageContent page={page} />

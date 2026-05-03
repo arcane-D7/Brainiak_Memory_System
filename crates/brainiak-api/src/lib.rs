@@ -75,11 +75,17 @@ fn generate_api_key() -> String {
 }
 
 /// Constant-time string comparison to prevent timing attacks.
+/// Does NOT short-circuit on length mismatch to avoid leaking the expected key length.
 fn constant_time_eq(a: &str, b: &str) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let len = a.len().max(b.len());
+    // Accumulate XOR differences across all positions (padding shorter side with 0).
+    let diff = (0..len).fold(0u8, |acc, i| {
+        acc | (a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0))
+    });
+    // Both conditions must hold: no byte differed AND lengths are equal.
+    diff == 0 && a.len() == b.len()
 }
 
 // ---------------------------------------------------------------------------
@@ -379,7 +385,7 @@ async fn run_backup(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let key_path = s.base_dir.join("secrets").join("backup.key");
-    let key = load_or_create_backup_key_api(&key_path)?;
+    let key = brainiak_backup::load_or_create_backup_key(&key_path)?;;
     let nonce = brainiak_backup::generate_nonce();
     let ws_memory = s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json");
     let payload = std::fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
@@ -387,22 +393,12 @@ async fn run_backup(
     let blob = brainiak_backup::export_encrypted_base64(&encrypted);
     let backup_dir = s.base_dir.join("backups");
     std::fs::create_dir_all(&backup_dir)?;
-    let out = backup_dir.join(format!("{}.json", req.workspace_id));
-    std::fs::write(out, serde_json::to_vec_pretty(&json!({ "manifest": manifest, "payload": blob }))?)?;
+    let save = serde_json::to_vec_pretty(&json!({ "manifest": manifest, "payload": blob }))?;
+    // Uniquely-named archive (preserves history).
+    std::fs::write(backup_dir.join(format!("{}.json", manifest.id)), &save)?;
+    // Latest-pointer so CLI restore finds it without specifying a backup ID.
+    std::fs::write(backup_dir.join(format!("{}_latest.json", req.workspace_id)), &save)?;
     Ok(Json(json!({ "backup_id": manifest.id, "workspace": req.workspace_id })))
-}
-
-fn load_or_create_backup_key_api(key_path: &PathBuf) -> Result<[u8; 32]> {
-    if key_path.exists() {
-        let b64 = std::fs::read_to_string(key_path)?.trim().to_string();
-        return brainiak_backup::import_key_b64(&b64);
-    }
-    let key = brainiak_backup::generate_backup_key();
-    if let Some(parent) = key_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(key_path, brainiak_backup::export_key_b64(&key))?;
-    Ok(key)
 }
 
 // ---------------------------------------------------------------------------
@@ -421,13 +417,15 @@ async fn list_audit_events(
     let s = state.lock().await;
     let workspace_id = q.workspace_id.as_deref().unwrap_or("");
     let events = if workspace_id.is_empty() {
-        // Return last 200 events across all workspaces by querying workspaces one by one
+        // Return last 200 events across all workspaces, sorted by time descending.
         let workspaces = s.storage.list_workspaces()?;
         let mut all = Vec::new();
         for ws in &workspaces {
-            let mut evs = s.storage.list_audit_events(&ws.id, 50).unwrap_or_default();
+            let mut evs = s.storage.list_audit_events(&ws.id, 200).unwrap_or_default();
             all.append(&mut evs);
         }
+        all.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        all.truncate(200);
         all
     } else {
         s.storage.list_audit_events(workspace_id, 200)?

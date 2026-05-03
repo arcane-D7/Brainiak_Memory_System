@@ -3,8 +3,8 @@ use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_
 use brainiak_api::{AppState, serve};
 use brainiak_auth::{SessionStore, hash_password, verify_password};
 use brainiak_backup::{
-    create_backup_payload, export_encrypted_base64, export_key_b64,
-    generate_backup_key, generate_nonce, import_encrypted_base64, restore_with_manifest,
+    create_backup_payload, export_encrypted_base64,
+    generate_nonce, import_encrypted_base64, restore_with_manifest,
 };
 use brainiak_core::{AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_git::{changed_files, current_branch};
@@ -45,6 +45,8 @@ enum Commands {
         #[arg(long, default_value = "127.0.0.1:7747")]
         addr: String,
     },
+    /// Print the API Bearer key (same key the server expects)
+    ApiKey,
 }
 
 #[derive(Subcommand)]
@@ -182,16 +184,11 @@ fn parse_runtime(input: &str) -> RuntimeMode {
 /// The key is stored as Base64 in `~/.brainiak/secrets/backup.key`.
 /// It is NOT stored in SQLite.
 fn load_or_create_backup_key(key_path: &std::path::PathBuf) -> Result<[u8; 32]> {
-    if key_path.exists() {
-        let b64 = fs::read_to_string(key_path)?.trim().to_string();
-        return brainiak_backup::import_key_b64(&b64);
+    let created = !key_path.exists();
+    let key = brainiak_backup::load_or_create_backup_key(key_path)?;
+    if created {
+        println!("backup_key_generated:{}", key_path.display());
     }
-    let key = generate_backup_key();
-    if let Some(parent) = key_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(key_path, export_key_b64(&key))?;
-    println!("backup_key_generated:{}", key_path.display());
     Ok(key)
 }
 
@@ -355,14 +352,19 @@ fn main() -> Result<()> {
                     let payload = fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
                     let (manifest, encrypted) = create_backup_payload(&workspace, &payload, &key, &nonce)?;
                     let blob = export_encrypted_base64(&encrypted);
-                    let out = backup_dir.join(format!("{}.json", workspace));
-                    let save = serde_json::json!({"manifest": manifest, "payload": blob});
-                    fs::write(out, serde_json::to_vec_pretty(&save)?)?;
+                    let save = serde_json::to_vec_pretty(&serde_json::json!({"manifest": manifest, "payload": blob}))?;
+                    // Uniquely-named archive preserves backup history.
+                    fs::write(backup_dir.join(format!("{}.json", manifest.id)), &save)?;
+                    // Latest-pointer so restore works without specifying a backup ID.
+                    fs::write(backup_dir.join(format!("{}_latest.json", workspace)), &save)?;
                     println!("backup_created:{}", manifest.id);
                 }
                 BackupCommands::Restore { workspace } => {
                     let key = load_or_create_backup_key(&key_path)?;
-                    let src = backup_dir.join(format!("{}.json", workspace));
+                    // Try the latest-pointer file first; fall back to the legacy name.
+                    let latest = backup_dir.join(format!("{}_latest.json", workspace));
+                    let legacy = backup_dir.join(format!("{}.json", workspace));
+                    let src = if latest.exists() { latest } else { legacy };
                     let value: serde_json::Value = serde_json::from_slice(&fs::read(src)?)?;
                     let manifest: brainiak_backup::BackupManifest = serde_json::from_value(
                         value.get("manifest").cloned().ok_or_else(|| anyhow!("missing manifest"))?,
@@ -656,6 +658,16 @@ fn main() -> Result<()> {
             println!("brainiak_api_listening:{addr}");
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(serve(state, &addr))?;
+        }
+        Commands::ApiKey => {
+            match storage.get_config("api_key")? {
+                Some(key) => println!("{key}"),
+                None => {
+                    // Key not yet created — initialise it (same logic as first API start).
+                    let key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
+                    println!("{key}");
+                }
+            }
         }
         Commands::Index { command } => match command {
             IndexCommands::Rebuild { workspace } => {
