@@ -55,6 +55,7 @@ enum ContextCommands {
     Prepare { #[arg(long)] workspace: String, #[arg(long)] task: String },
     SearchMemory { #[arg(long)] workspace: String, #[arg(long)] query: String },
     SearchGlobal { #[arg(long)] query: String },
+    PreviewPatch { #[arg(long)] workspace: String, #[arg(long)] patch: String },
 }
 
 #[derive(Subcommand)]
@@ -187,6 +188,17 @@ fn main() -> Result<()> {
                     workspace_id: "global".to_string(),
                     tool: "search_global_knowledge".to_string(),
                     args: serde_json::json!({"query": query, "memory_path": "/tmp/brainiak-global-memory.json"}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+            ContextCommands::PreviewPatch { workspace, patch } => {
+                let index = brainiak_indexer::IndexOutput::default();
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: workspace,
+                    tool: "preview_patch".to_string(),
+                    args: serde_json::json!({"patch": patch}),
                     request_id: "cli".to_string(),
                 };
                 let response = handle_tool(&request, &index)?;

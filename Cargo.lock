@@ -215,6 +215,7 @@ dependencies = [
  "brainiak-indexer",
  "brainiak-memory",
  "brainiak-policy",
+ "brainiak-retrieval",
  "brainiak-sandbox",
  "serde",
  "serde_json",
@@ -246,6 +247,10 @@ dependencies = [
 [[package]]
 name = "brainiak-retrieval"
 version = "0.1.0"
+dependencies = [
+ "brainiak-indexer",
+ "serde",
+]
 
 [[package]]
 name = "brainiak-sandbox"
