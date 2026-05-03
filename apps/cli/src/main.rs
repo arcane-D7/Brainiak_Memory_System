@@ -4,10 +4,11 @@ use brainiak_backup::{
     create_backup_payload, export_encrypted_base64, export_key_b64,
     generate_backup_key, generate_nonce, import_encrypted_base64, restore_with_manifest,
 };
-use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
+use brainiak_core::{AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
 use brainiak_mcp::handle_tool;
+use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_storage::Storage;
 use brainiak_subagents::{ModelStrategy, generate_profile, provider_models, save_profile, supported_providers};
 use chrono::Utc;
@@ -34,6 +35,7 @@ enum Commands {
     Security { #[command(subcommand)] command: SecurityCommands },
     Subagent { #[command(subcommand)] command: SubagentCommands },
     Backup { #[command(subcommand)] command: BackupCommands },
+    Model { #[command(subcommand)] command: ModelCommands },
 }
 
 #[derive(Subcommand)]
@@ -96,6 +98,33 @@ enum BackupCommands {
     Run { #[arg(long)] workspace: String },
     Restore { #[arg(long)] workspace: String },
     List,
+}
+
+#[derive(Subcommand)]
+enum ModelCommands {
+    /// Add or update a model provider
+    Add {
+        #[arg(long)] id: String,
+        #[arg(long, default_value = "openai_compatible")] kind: String,
+        #[arg(long)] base_url: String,
+        #[arg(long)] api_key_env: Option<String>,
+        #[arg(long)] default_model: Option<String>,
+    },
+    /// List all registered providers
+    List,
+    /// Test connectivity to a provider
+    Test { #[arg(long)] id: String },
+    /// List models available from a provider
+    Models { #[arg(long)] id: String },
+    /// Remove a provider
+    Remove { #[arg(long)] id: String },
+    /// Chat with a model (single prompt)
+    Chat {
+        #[arg(long)] provider: String,
+        #[arg(long)] model: Option<String>,
+        #[arg(long)] prompt: String,
+        #[arg(long, default_value_t = 2048)] max_tokens: u32,
+    },
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -383,8 +412,116 @@ fn main() -> Result<()> {
                 }
             }
         }
+        Commands::Model { command } => {
+            let providers_path = base.join("providers.json");
+            let rt = tokio::runtime::Runtime::new()?;
+
+            fn parse_kind(s: &str) -> ModelProviderKind {
+                match s {
+                    "nvidia_nim" | "nvidia-nim" => ModelProviderKind::NvidiaNim,
+                    "open_router" | "openrouter" => ModelProviderKind::OpenRouter,
+                    "ollama" | "ollama_http" => ModelProviderKind::OllamaHttp,
+                    "tgi" => ModelProviderKind::Tgi,
+                    "vllm" => ModelProviderKind::Vllm,
+                    _ => ModelProviderKind::OpenAiCompatible,
+                }
+            }
+
+            fn load_providers(path: &PathBuf) -> Vec<RemoteModelProviderConfig> {
+                fs::read_to_string(path)
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_default()
+            }
+
+            fn save_providers(path: &PathBuf, providers: &[RemoteModelProviderConfig]) -> Result<()> {
+                fs::write(path, serde_json::to_vec_pretty(providers)?)?;
+                Ok(())
+            }
+
+            match command {
+                ModelCommands::Add { id, kind, base_url, api_key_env, default_model } => {
+                    let kind = parse_kind(&kind);
+                    let config = RemoteModelProviderConfig {
+                        id: id.clone(),
+                        kind,
+                        base_url: base_url.clone(),
+                        chat_path: String::new(),
+                        models_path: None,
+                        api_key_secret_ref: api_key_env.map(|v| format!("env:{v}")),
+                        default_model,
+                        supports_tool_calls: true,
+                        supports_streaming: false,
+                        supports_json_mode: false,
+                        extra_headers: vec![],
+                        created_at: Utc::now(),
+                    };
+                    validate_provider_config(&config)?;
+                    let mut providers = load_providers(&providers_path);
+                    providers.retain(|p| p.id != id);
+                    providers.push(config);
+                    save_providers(&providers_path, &providers)?;
+                    println!("provider_added:{id}");
+                }
+                ModelCommands::List => {
+                    let providers = load_providers(&providers_path);
+                    for p in &providers {
+                        println!("{} ({:?}) -> {}", p.id, p.kind, p.base_url);
+                    }
+                    if providers.is_empty() { println!("no_providers"); }
+                }
+                ModelCommands::Remove { id } => {
+                    let mut providers = load_providers(&providers_path);
+                    let before = providers.len();
+                    providers.retain(|p| p.id != id);
+                    if providers.len() == before { println!("provider_not_found:{id}"); }
+                    else {
+                        save_providers(&providers_path, &providers)?;
+                        println!("provider_removed:{id}");
+                    }
+                }
+                ModelCommands::Test { id } => {
+                    let providers = load_providers(&providers_path);
+                    let config = providers.into_iter().find(|p| p.id == id)
+                        .ok_or_else(|| anyhow!("provider '{}' not found", id))?;
+                    let client = create_client(config)?;
+                    let health = rt.block_on(client.health_check())?;
+                    println!("health:{} message:{}", health.ok, health.message);
+                }
+                ModelCommands::Models { id } => {
+                    let providers = load_providers(&providers_path);
+                    let config = providers.into_iter().find(|p| p.id == id)
+                        .ok_or_else(|| anyhow!("provider '{}' not found", id))?;
+                    let client = create_client(config)?;
+                    let models = rt.block_on(client.list_models())?;
+                    for m in models {
+                        println!("{} — {}", m.id, m.display_name);
+                    }
+                }
+                ModelCommands::Chat { provider, model, prompt, max_tokens } => {
+                    let providers = load_providers(&providers_path);
+                    let config = providers.into_iter().find(|p| p.id == provider)
+                        .ok_or_else(|| anyhow!("provider '{}' not found", provider))?;
+                    let default_model = config.default_model.clone().unwrap_or_default();
+                    let client = create_client(config)?;
+                    let request = ChatRequest {
+                        model: model.clone().unwrap_or(default_model),
+                        messages: vec![ChatMessage { role: "user".to_string(), content: prompt.clone() }],
+                        max_tokens: Some(max_tokens),
+                        ..Default::default()
+                    };
+                    let response = rt.block_on(client.chat(request))?;
+                    if let Some(content) = response.content {
+                        println!("{content}");
+                    } else if !response.tool_calls.is_empty() {
+                        println!("{}", serde_json::to_string_pretty(&response.tool_calls)?);
+                    } else {
+                        println!("{}", response.raw);
+                    }
+                }
+            }
+        }
         Commands::Index { command } => match command {
-            IndexCommands::Rebuild { workspace } => {
                 let all = storage.list_workspaces()?;
                 let ws = all.into_iter().find(|w| w.id == workspace).ok_or_else(|| anyhow!("workspace not found"))?;
                 let index = build_index(&ws.roots)?;
