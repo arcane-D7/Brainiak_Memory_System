@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_managed_agent};
 use brainiak_auth::{SessionStore, hash_password, verify_password};
 use brainiak_backup::{
     create_backup_payload, export_encrypted_base64, export_key_b64,
@@ -9,6 +10,7 @@ use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
 use brainiak_mcp::handle_tool;
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
+use brainiak_policy::WorkspacePolicy;
 use brainiak_storage::Storage;
 use brainiak_subagents::{ModelStrategy, generate_profile, provider_models, save_profile, supported_providers};
 use chrono::Utc;
@@ -36,6 +38,7 @@ enum Commands {
     Subagent { #[command(subcommand)] command: SubagentCommands },
     Backup { #[command(subcommand)] command: BackupCommands },
     Model { #[command(subcommand)] command: ModelCommands },
+    Agent { #[command(subcommand)] command: AgentCommands },
 }
 
 #[derive(Subcommand)]
@@ -125,6 +128,28 @@ enum ModelCommands {
         #[arg(long)] prompt: String,
         #[arg(long, default_value_t = 2048)] max_tokens: u32,
     },
+}
+
+#[derive(Subcommand)]
+enum AgentCommands {
+    /// Create and save a managed agent profile
+    Create {
+        #[arg(long)] workspace: String,
+        #[arg(long, default_value = "safe_coder")] role: String,
+        #[arg(long)] provider: String,
+        #[arg(long)] model: String,
+        #[arg(long, default_value_t = 10)] max_steps: u32,
+    },
+    /// List saved agent profiles
+    List,
+    /// Run a managed agent on a task
+    Run {
+        #[arg(long)] id: String,
+        #[arg(long)] task: String,
+        #[arg(long)] workspace: Option<String>,
+    },
+    /// Show details of a saved agent profile
+    Show { id: String },
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -521,7 +546,84 @@ fn main() -> Result<()> {
                 }
             }
         }
+        Commands::Agent { command } => {
+            let agents_dir = base.join("agents");
+            fs::create_dir_all(&agents_dir)?;
+            let providers_path = base.join("providers.json");
+
+            fn load_agents(dir: &PathBuf) -> Vec<ManagedAgentProfile> {
+                let Ok(entries) = std::fs::read_dir(dir) else { return vec![]; };
+                entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().extension().map_or(false, |ext| ext == "json"))
+                    .filter_map(|e| {
+                        fs::read_to_string(e.path()).ok().and_then(|s| serde_json::from_str(&s).ok())
+                    })
+                    .collect()
+            }
+
+            fn save_agent(dir: &PathBuf, profile: &ManagedAgentProfile) -> Result<()> {
+                let path = dir.join(format!("{}.json", profile.id));
+                fs::write(path, serde_json::to_vec_pretty(profile)?)?;
+                Ok(())
+            }
+
+            match command {
+                AgentCommands::Create { workspace, role, provider, model, max_steps } => {
+                    let profile = build_agent_profile(&workspace, parse_role(&role), &provider, &model, max_steps);
+                    save_agent(&agents_dir, &profile)?;
+                    println!("agent_created:{}", profile.id);
+                }
+                AgentCommands::List => {
+                    let agents = load_agents(&agents_dir);
+                    for a in &agents {
+                        println!("{} ({}) ws={} provider={} model={}", a.id, a.role, a.workspace_id, a.model_provider_id, a.model_id);
+                    }
+                    if agents.is_empty() { println!("no_agents"); }
+                }
+                AgentCommands::Show { id } => {
+                    let agents = load_agents(&agents_dir);
+                    let agent = agents.into_iter().find(|a| a.id == id || a.id.starts_with(&id));
+                    println!("{}", serde_json::to_string_pretty(&agent)?);
+                }
+                AgentCommands::Run { id, task, workspace } => {
+                    let agents = load_agents(&agents_dir);
+                    let profile = agents.into_iter().find(|a| a.id == id || a.id.starts_with(&id))
+                        .ok_or_else(|| anyhow!("agent '{}' not found", id))?;
+
+                    // Load model provider config
+                    let providers: Vec<brainiak_core::RemoteModelProviderConfig> = fs::read_to_string(&providers_path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default();
+                    let prov_config = providers.into_iter().find(|p| p.id == profile.model_provider_id)
+                        .ok_or_else(|| anyhow!("provider '{}' not registered", profile.model_provider_id))?;
+                    let client = brainiak_models::create_client(prov_config)?;
+
+                    // Load workspace index if available
+                    let ws_id = workspace.as_deref().unwrap_or(&profile.workspace_id);
+                    let index = {
+                        let idx_path = base.join("workspaces").join(ws_id).join("index.json");
+                        if idx_path.exists() {
+                            let raw = fs::read_to_string(idx_path)?;
+                            let value: serde_json::Value = serde_json::from_str(&raw)?;
+                            serde_json::from_value(value["index"].clone()).unwrap_or_default()
+                        } else {
+                            brainiak_indexer::IndexOutput::default()
+                        }
+                    };
+
+                    // Load or default policy
+                    let policy = WorkspacePolicy { workspace_id: ws_id.to_string(), ..Default::default() };
+
+                    let rt = tokio::runtime::Runtime::new()?;
+                    let result = rt.block_on(run_managed_agent(&profile, &task, &index, &policy, client.as_ref()))?;
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                }
+            }
+        }
         Commands::Index { command } => match command {
+            IndexCommands::Rebuild { workspace } => {
                 let all = storage.list_workspaces()?;
                 let ws = all.into_iter().find(|w| w.id == workspace).ok_or_else(|| anyhow!("workspace not found"))?;
                 let index = build_index(&ws.roots)?;
