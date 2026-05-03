@@ -169,6 +169,7 @@ dependencies = [
  "brainiak-indexer",
  "brainiak-mcp",
  "brainiak-storage",
+ "brainiak-subagents",
  "chrono",
  "clap",
  "dirs",
@@ -275,6 +276,11 @@ dependencies = [
 [[package]]
 name = "brainiak-subagents"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "brainiak-telemetry"
