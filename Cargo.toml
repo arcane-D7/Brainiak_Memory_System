@@ -20,7 +20,8 @@ members = [
   "crates/brainiak-git",
   "crates/brainiak-tools",
   "crates/brainiak-telemetry",
-  "crates/brainiak-graph"
+  "crates/brainiak-graph",
+  "crates/brainiak-agents"
 ]
 
 [workspace.package]
@@ -31,6 +32,7 @@ version = "0.1.0"
 [workspace.dependencies]
 anyhow = "1.0"
 argon2 = "0.5"
+async-trait = "0.1"
 axum = { version = "0.8", features = ["macros"] }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"] }
@@ -39,6 +41,7 @@ glob = "0.3"
 ignore = "0.4"
 rand = "0.9"
 regex = "1"
+reqwest = { version = "0.12", features = ["json", "stream"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -57,3 +60,8 @@ base64 = "0.22"
 brainiak-core = { path = "crates/brainiak-core" }
 brainiak-indexer = { path = "crates/brainiak-indexer" }
 brainiak-memory = { path = "crates/brainiak-memory" }
+brainiak-models = { path = "crates/brainiak-models" }
+brainiak-storage = { path = "crates/brainiak-storage" }
+brainiak-policy = { path = "crates/brainiak-policy" }
+brainiak-mcp = { path = "crates/brainiak-mcp" }
+brainiak-audit = { path = "crates/brainiak-audit" }

@@ -1,14 +1,387 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+use anyhow::{Result, anyhow, bail};
+use async_trait::async_trait;
+use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+// ---------------------------------------------------------------------------
+// Chat types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChatRequest {
+    pub model: String,
+    pub messages: Vec<ChatMessage>,
+    pub temperature: Option<f32>,
+    pub max_tokens: Option<u32>,
+    pub tools: Option<Vec<ToolSpec>>,
+    pub tool_choice: Option<String>,
+    pub response_format: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ModelToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TokenUsage {
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub total_tokens: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChatResponse {
+    pub content: Option<String>,
+    pub tool_calls: Vec<ModelToolCall>,
+    pub usage: Option<TokenUsage>,
+    pub raw: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub display_name: String,
+    pub context_window: Option<u32>,
+    pub supports_tool_calls: bool,
+    pub cost_tier: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderHealth {
+    pub ok: bool,
+    pub message: String,
+}
+
+// ---------------------------------------------------------------------------
+// ModelClient trait
+// ---------------------------------------------------------------------------
+
+#[async_trait]
+pub trait ModelClient: Send + Sync {
+    async fn health_check(&self) -> Result<ProviderHealth>;
+    async fn list_models(&self) -> Result<Vec<ModelInfo>>;
+    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse>;
+}
+
+// ---------------------------------------------------------------------------
+// Secret resolution
+// ---------------------------------------------------------------------------
+
+/// Resolves a secret reference to a plain string value.
+/// Supported schemes:
+///   env:VAR_NAME — reads from environment variable
+///   (keychain: is noted as TODO — not yet implemented)
+pub fn resolve_secret(secret_ref: &str) -> Result<String> {
+    if let Some(var) = secret_ref.strip_prefix("env:") {
+        std::env::var(var).map_err(|_| anyhow!("env var '{}' not set (referenced by secret_ref '{}')", var, secret_ref))
+    } else if secret_ref.starts_with("keychain:") {
+        // TODO: implement keychain integration via `keyring` crate
+        bail!("keychain: secret refs are not yet implemented. Use env: refs for now.")
+    } else {
+        bail!("unsupported secret_ref scheme in '{}'. Use 'env:VAR_NAME'.", secret_ref)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI-compatible client
+// ---------------------------------------------------------------------------
+
+pub struct OpenAiCompatibleClient {
+    pub config: RemoteModelProviderConfig,
+    http: reqwest::Client,
+}
+
+impl OpenAiCompatibleClient {
+    pub fn new(config: RemoteModelProviderConfig) -> Result<Self> {
+        Ok(Self {
+            config,
+            http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build()?,
+        })
+    }
+
+    fn api_key(&self) -> Option<String> {
+        self.config
+            .api_key_secret_ref
+            .as_ref()
+            .and_then(|r| resolve_secret(r).ok())
+    }
+
+    fn chat_url(&self) -> String {
+        let path = if self.config.chat_path.is_empty() {
+            "/chat/completions"
+        } else {
+            self.config.chat_path.as_str()
+        };
+        format!("{}{}", self.config.base_url.trim_end_matches('/'), path)
+    }
+
+    fn models_url(&self) -> String {
+        let path = self.config.models_path.as_deref().unwrap_or("/models");
+        format!("{}{}", self.config.base_url.trim_end_matches('/'), path)
+    }
+
+    fn build_request_builder(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut rb = self.http.get(url);
+        if let Some(key) = self.api_key() {
+            rb = rb.bearer_auth(key);
+        }
+        for h in &self.config.extra_headers {
+            rb = rb.header(&h.name, &h.value_template);
+        }
+        rb
+    }
+
+    fn build_post_builder(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut rb = self.http.post(url);
+        if let Some(key) = self.api_key() {
+            rb = rb.bearer_auth(key);
+        }
+        for h in &self.config.extra_headers {
+            rb = rb.header(&h.name, &h.value_template);
+        }
+        rb
+    }
+}
+
+#[async_trait]
+impl ModelClient for OpenAiCompatibleClient {
+    async fn health_check(&self) -> Result<ProviderHealth> {
+        let url = self.models_url();
+        match self.build_request_builder(&url).send().await {
+            Ok(resp) => {
+                if resp.status().is_success() {
+                    Ok(ProviderHealth { ok: true, message: format!("HTTP {}", resp.status()) })
+                } else {
+                    Ok(ProviderHealth { ok: false, message: format!("HTTP {}", resp.status()) })
+                }
+            }
+            Err(e) => Ok(ProviderHealth { ok: false, message: e.to_string() }),
+        }
+    }
+
+    async fn list_models(&self) -> Result<Vec<ModelInfo>> {
+        let url = self.models_url();
+        let resp = self.build_request_builder(&url).send().await?.error_for_status()?;
+        let body: Value = resp.json().await?;
+        let models = body.get("data").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+        let infos = models
+            .iter()
+            .filter_map(|m| {
+                let id = m.get("id")?.as_str()?.to_string();
+                Some(ModelInfo {
+                    display_name: id.clone(),
+                    id,
+                    context_window: m.get("context_window").and_then(|v| v.as_u64()).map(|v| v as u32),
+                    supports_tool_calls: true,
+                    cost_tier: None,
+                })
+            })
+            .collect();
+        Ok(infos)
+    }
+
+    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse> {
+        let url = self.chat_url();
+        let model = if request.model.is_empty() {
+            self.config.default_model.clone().unwrap_or_else(|| "default".to_string())
+        } else {
+            request.model.clone()
+        };
+
+        let mut body = serde_json::json!({
+            "model": model,
+            "messages": request.messages,
+        });
+        if let Some(t) = request.temperature {
+            body["temperature"] = serde_json::json!(t);
+        }
+        if let Some(mt) = request.max_tokens {
+            body["max_tokens"] = serde_json::json!(mt);
+        }
+        if let Some(tools) = &request.tools {
+            // Convert to OpenAI tool format
+            let oai_tools: Vec<Value> = tools
+                .iter()
+                .map(|t| {
+                    serde_json::json!({
+                        "type": "function",
+                        "function": {
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.parameters
+                        }
+                    })
+                })
+                .collect();
+            body["tools"] = serde_json::json!(oai_tools);
+            if let Some(tc) = &request.tool_choice {
+                body["tool_choice"] = serde_json::json!(tc);
+            }
+        }
+        if request.response_format.as_deref() == Some("json") && self.config.supports_json_mode {
+            body["response_format"] = serde_json::json!({"type": "json_object"});
+        }
+
+        let resp = self.build_post_builder(&url).json(&body).send().await?.error_for_status()?;
+        let raw: Value = resp.json().await?;
+
+        let content = raw
+            .get("choices")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_str())
+            .map(str::to_string);
+
+        let tool_calls: Vec<ModelToolCall> = raw
+            .get("choices")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("tool_calls"))
+            .and_then(|tc| tc.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|tc| {
+                        let id = tc.get("id")?.as_str()?.to_string();
+                        let name = tc.get("function")?.get("name")?.as_str()?.to_string();
+                        let args = tc.get("function")?.get("arguments")?.as_str()?.to_string();
+                        Some(ModelToolCall { id, name, arguments: args })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let usage = raw.get("usage").and_then(|u| {
+            Some(TokenUsage {
+                prompt_tokens: u.get("prompt_tokens")?.as_u64()? as u32,
+                completion_tokens: u.get("completion_tokens")?.as_u64()? as u32,
+                total_tokens: u.get("total_tokens")?.as_u64()? as u32,
+            })
+        });
+
+        Ok(ChatResponse { content, tool_calls, usage, raw })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Factory
+// ---------------------------------------------------------------------------
+
+/// Creates a ModelClient from a provider config.
+/// NVIDIA NIM is treated as OpenAI-compatible (same API surface).
+pub fn create_client(config: RemoteModelProviderConfig) -> Result<Box<dyn ModelClient>> {
+    match config.kind {
+        ModelProviderKind::OpenAiCompatible
+        | ModelProviderKind::NvidiaNim
+        | ModelProviderKind::OpenRouter
+        | ModelProviderKind::OllamaHttp
+        | ModelProviderKind::Tgi
+        | ModelProviderKind::Vllm
+        | ModelProviderKind::CustomHttp => {
+            Ok(Box::new(OpenAiCompatibleClient::new(config)?))
+        }
+    }
+}
+
+/// Validates a provider config without making network calls.
+pub fn validate_provider_config(config: &RemoteModelProviderConfig) -> Result<()> {
+    if config.id.is_empty() {
+        bail!("provider id cannot be empty");
+    }
+    // Validate base_url is a reasonable URL
+    if !config.base_url.starts_with("http://") && !config.base_url.starts_with("https://") {
+        bail!("base_url must start with http:// or https://");
+    }
+    // Validate secret ref scheme if present
+    if let Some(ref r) = config.api_key_secret_ref {
+        if !r.starts_with("env:") && !r.starts_with("keychain:") {
+            bail!("api_key_secret_ref must start with 'env:' or 'keychain:'");
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
+    use chrono::Utc;
+
+    fn make_config(kind: ModelProviderKind, base_url: &str) -> RemoteModelProviderConfig {
+        RemoteModelProviderConfig {
+            id: "test".to_string(),
+            kind,
+            base_url: base_url.to_string(),
+            chat_path: String::new(),
+            models_path: None,
+            api_key_secret_ref: None,
+            default_model: Some("test-model".to_string()),
+            supports_tool_calls: true,
+            supports_streaming: false,
+            supports_json_mode: false,
+            extra_headers: vec![],
+            created_at: Utc::now(),
+        }
+    }
 
     #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+    fn validate_rejects_bad_url() {
+        let cfg = make_config(ModelProviderKind::OpenAiCompatible, "not-a-url");
+        assert!(validate_provider_config(&cfg).is_err());
+    }
+
+    #[test]
+    fn validate_accepts_good_config() {
+        let cfg = make_config(ModelProviderKind::OpenAiCompatible, "http://localhost:8000/v1");
+        assert!(validate_provider_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_bad_secret_ref() {
+        let mut cfg = make_config(ModelProviderKind::NvidiaNim, "https://integrate.api.nvidia.com/v1");
+        cfg.api_key_secret_ref = Some("raw-key-value".to_string());
+        assert!(validate_provider_config(&cfg).is_err());
+    }
+
+    #[test]
+    fn validate_accepts_env_secret_ref() {
+        let mut cfg = make_config(ModelProviderKind::NvidiaNim, "https://integrate.api.nvidia.com/v1");
+        cfg.api_key_secret_ref = Some("env:NVIDIA_API_KEY".to_string());
+        assert!(validate_provider_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn resolve_secret_env_works() {
+        std::env::set_var("BRAINIAK_TEST_SECRET", "test-val");
+        let val = resolve_secret("env:BRAINIAK_TEST_SECRET").unwrap();
+        assert_eq!(val, "test-val");
+        std::env::remove_var("BRAINIAK_TEST_SECRET");
+    }
+
+    #[test]
+    fn resolve_secret_missing_env_fails() {
+        std::env::remove_var("BRAINIAK_DEFINITELY_NOT_SET");
+        assert!(resolve_secret("env:BRAINIAK_DEFINITELY_NOT_SET").is_err());
     }
 }
