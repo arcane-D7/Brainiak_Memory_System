@@ -366,7 +366,11 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
         }
 
         let len = match content_length {
-            Some(l) if l > 0 => l,
+            Some(l) if l > 0 && l <= 10 * 1024 * 1024 => l, // 10 MB hard cap — guard against OOM
+            Some(l) if l > 10 * 1024 * 1024 => {
+                eprintln!("brainiak-mcp: oversized message ({l} bytes), skipping");
+                continue;
+            }
             _ => continue, // malformed or zero-length — skip
         };
 
@@ -459,6 +463,7 @@ fn handle_jsonrpc_message(msg: &serde_json::Value, base_dir: &str) -> Result<Opt
                     .join("global").join("memory.json")
                     .to_string_lossy().into_owned();
                 let audit = std::path::Path::new(base_dir)
+                    .join("audit")
                     .join("audit.log")
                     .to_string_lossy().into_owned();
                 obj.entry("memory_path").or_insert_with(|| serde_json::Value::String(mem));

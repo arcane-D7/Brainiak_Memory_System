@@ -413,13 +413,14 @@ function SecurityPage() {
   )
 }
 
-function SettingsPage() {
+function SettingsPage({ onSaved }: { onSaved?: () => void }) {
   const [key, setKey] = useState(_apiKey)
   const [saved, setSaved] = useState(false)
 
   const save = () => {
     setApiKey(key.trim())
     setSaved(true)
+    onSaved?.()
     setTimeout(() => setSaved(false), 2000)
   }
 
@@ -472,7 +473,7 @@ const NAV: { label: string; icon: string }[] = [
   { label: 'Settings', icon: '⚙' },
 ]
 
-function PageContent({ page }: { page: string }) {
+function PageContent({ page, onApiKeySaved }: { page: string; onApiKeySaved: () => void }) {
   switch (page) {
     case 'Overview': return <OverviewPage />
     case 'Workspaces': return <WorkspacesPage />
@@ -481,7 +482,7 @@ function PageContent({ page }: { page: string }) {
     case 'Backup': return <BackupPage />
     case 'Audit': return <AuditPage />
     case 'Security': return <SecurityPage />
-    case 'Settings': return <SettingsPage />
+    case 'Settings': return <SettingsPage onSaved={onApiKeySaved} />
     default: return <div style={{ color: '#9ca3af' }}>Page not found</div>
   }
 }
@@ -494,9 +495,6 @@ function App() {
   const [page, setPage] = useState('Overview')
   // Track whether a key is set so the sidebar badge updates after save
   const [hasKey, setHasKey] = useState(!!_apiKey)
-
-  // Re-check after navigating to Settings (key may have been saved)
-  useEffect(() => { setHasKey(!!_apiKey) }, [page])
 
   return (
     <div style={styles.root}>
@@ -522,7 +520,7 @@ function App() {
         </div>
       </nav>
       <main style={styles.main}>
-        <PageContent page={page} />
+        <PageContent page={page} onApiKeySaved={() => setHasKey(!!_apiKey)} />
       </main>
     </div>
   )
