@@ -3,6 +3,7 @@ use brainiak_audit::append_event;
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
 use brainiak_memory::{record_event, search_global_knowledge, search_workspace_memory};
 use brainiak_policy::{WorkspacePolicy, evaluate_task};
+use brainiak_retrieval::{ContextBudget, enforce_budget, estimate_tokens, hybrid_rank, sensitivity_filter};
 use brainiak_sandbox::run_task as sandbox_run_task;
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,11 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let results = search_global_knowledge(memory_path, query)?;
             Ok(ToolResponse { ok: true, output: serde_json::json!({"results": results}) })
         }
+        "preview_patch" => {
+            let patch = request.args.get("patch").and_then(|v| v.as_str()).unwrap_or("");
+            let lines = patch.lines().count();
+            Ok(ToolResponse { ok: true, output: serde_json::json!({"summary": "Patch preview generated", "files_affected": [], "requires_approval": true, "line_count": lines}) })
+        }
         "run_task" => {
             let task_id = request.args.get("task_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("missing task_id"))?;
             let args = request.args.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
@@ -111,13 +117,29 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
 }
 
 fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+    let memory_path = request.args.get("memory_path").and_then(|v| v.as_str()).unwrap_or("/tmp/brainiak-memory.json");
     let task = request
         .args
         .get("task")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("missing task"))?;
 
-    let files = find_files_by_intent(index, task, 8);
+    let budget = ContextBudget {
+        max_tokens: request.args.get("budget").and_then(|b| b.get("max_tokens")).and_then(|v| v.as_u64()).unwrap_or(12_000) as usize,
+        max_files: request.args.get("budget").and_then(|b| b.get("max_files")).and_then(|v| v.as_u64()).unwrap_or(8) as usize,
+        max_snippet_lines: request.args.get("budget").and_then(|b| b.get("max_snippet_lines")).and_then(|v| v.as_u64()).unwrap_or(240) as usize,
+    };
+
+    let recent_changes: Vec<String> = request
+        .args
+        .get("recent_changes")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+
+    let ranked = enforce_budget(hybrid_rank(index, task, &recent_changes), &budget);
+    let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
+    let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
+
     let tests = files
         .iter()
         .flat_map(|f| related_tests(index, f))
@@ -125,31 +147,41 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
 
     let snippets = files
         .iter()
-        .take(2)
+        .take(3)
         .map(|f| Snippet {
             file: f.clone(),
-            reason: "intent match".to_string(),
-            content: "snippet omitted in v0".to_string(),
+            reason: "hybrid rank candidate".to_string(),
+            content: "snippet omitted in v1 preview".to_string(),
         })
         .collect::<Vec<_>>();
+
+    let estimated_tokens = estimate_tokens(files.len(), snippets.len(), &budget);
+
+    let _ = record_event(memory_path, &request.workspace_id, "context.prepare", serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}));
+
+    let mut excluded = vec![ExcludedItem {
+        path: ".env".to_string(),
+        reason: "protected sensitive file".to_string(),
+    }];
+    excluded.extend(excluded_sensitive.into_iter().map(|path| ExcludedItem {
+        path,
+        reason: "sensitivity filter".to_string(),
+    }));
 
     let pack = ContextPack {
         id: format!("ctx_{}", request.request_id),
         workspace_id: request.workspace_id.clone(),
         task: task.to_string(),
         intent: classify_intent(task),
-        confidence: 0.75,
-        estimated_tokens: (files.len() * 800).max(800),
+        confidence: 0.82,
+        estimated_tokens,
         files,
         symbols: vec![],
         snippets,
         tests_to_run: tests,
         prior_decisions: vec![],
-        risks: vec!["validate policy before command execution".to_string()],
-        excluded: vec![ExcludedItem {
-            path: ".env".to_string(),
-            reason: "protected sensitive file".to_string(),
-        }],
+        risks: vec!["verify policy and related tests before merge".to_string()],
+        excluded,
     };
 
     Ok(ToolResponse {
