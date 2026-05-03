@@ -12,7 +12,7 @@ use brainiak_mcp::handle_tool;
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_policy::WorkspacePolicy;
 use brainiak_storage::Storage;
-use brainiak_subagents::{ModelStrategy, generate_profile, provider_models, save_profile, supported_providers};
+use brainiak_subagents::{ModelStrategy, generate_profile, install_profile, provider_models, save_profile, supported_providers};
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
@@ -392,7 +392,14 @@ fn main() -> Result<()> {
                     let out = dir.join(format!("{}.json", generated.id));
                     save_profile(out.to_str().ok_or_else(|| anyhow!("invalid profile path"))?, &generated)?;
                     if install {
-                        println!("subagent_installed:{}", generated.id);
+                        let ws_roots = storage.list_workspaces()?;
+                        let ws_root = ws_roots
+                            .iter()
+                            .find(|w| w.id == workspace)
+                            .and_then(|w| w.roots.first().cloned())
+                            .unwrap_or_else(|| ".".to_string());
+                        let installed = install_profile(&generated, std::path::Path::new(&ws_root), false)?;
+                        println!("subagent_installed:{} files:{}", generated.id, installed.join(","));
                     } else {
                         println!("subagent_created:{}", generated.id);
                     }
@@ -406,7 +413,21 @@ fn main() -> Result<()> {
                 }
                 SubagentCommands::Install { id } => {
                     let path = dir.join(format!("{}.json", id));
-                    println!("subagent_install:{}", if path.exists() { "ok" } else { "missing" });
+                    if !path.exists() {
+                        println!("subagent_not_found:{id}");
+                    } else {
+                        let profile: brainiak_subagents::SubagentProfile =
+                            serde_json::from_slice(&fs::read(&path)?)?;
+                        // Install into the workspace root
+                        let ws_roots = storage.list_workspaces()?;
+                        let ws_root = ws_roots
+                            .iter()
+                            .find(|w| w.id == profile.workspace)
+                            .and_then(|w| w.roots.first().cloned())
+                            .unwrap_or_else(|| ".".to_string());
+                        let installed = install_profile(&profile, std::path::Path::new(&ws_root), false)?;
+                        println!("subagent_installed:{id} files:{}", installed.join(","));
+                    }
                 }
             }
         }
