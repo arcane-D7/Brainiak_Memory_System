@@ -1,0 +1,12 @@
+[package]
+name = "brainiak-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+brainiak-core = { path = "../brainiak-core" }
+rusqlite.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,3 @@
+# workspace-isolation
+
+Documento inicial.
