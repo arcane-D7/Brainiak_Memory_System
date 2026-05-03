@@ -191,6 +191,10 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
 }
 
 fn classify_intent(task: &str) -> String {
+    if let Some(inf) = brainiak_bitnet::classify_task(task) {
+        return inf.intent;
+    }
+
     let low = task.to_lowercase();
     if low.contains("fix") || low.contains("bug") {
         "bugfix".to_string()
