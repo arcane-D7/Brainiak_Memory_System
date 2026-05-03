@@ -70,6 +70,12 @@ pub fn load_or_create_backup_key(key_path: &std::path::Path) -> Result<[u8; 32]>
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(key_path, export_key_b64(&key))?;
+    // Restrict to owner-only read/write on Unix to prevent key leakage.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(key_path, std::fs::Permissions::from_mode(0o600))?;
+    }
     Ok(key)
 }
 

@@ -37,8 +37,9 @@ fn default_global_memory_path() -> String {
 }
 
 fn default_audit_path() -> String {
-    std::env::temp_dir()
-        .join("brainiak-audit.log")
+    brainiak_home_base()
+        .join("audit")
+        .join("audit.log")
         .to_string_lossy()
         .into_owned()
 }

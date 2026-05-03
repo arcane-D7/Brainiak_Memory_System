@@ -385,7 +385,7 @@ async fn run_backup(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let key_path = s.base_dir.join("secrets").join("backup.key");
-    let key = brainiak_backup::load_or_create_backup_key(&key_path)?;;
+    let key = brainiak_backup::load_or_create_backup_key(&key_path)?;
     let nonce = brainiak_backup::generate_nonce();
     let ws_memory = s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json");
     let payload = std::fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
