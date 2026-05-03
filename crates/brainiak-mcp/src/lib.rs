@@ -1,5 +1,8 @@
 use anyhow::{Result, anyhow};
+use brainiak_audit::append_event;
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
+use brainiak_policy::{WorkspacePolicy, evaluate_task};
+use brainiak_sandbox::run_task as sandbox_run_task;
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +75,20 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 ok: true,
                 output: serde_json::json!({ "tests": tests }),
             })
+        }
+        "run_task" => {
+            let task_id = request.args.get("task_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("missing task_id"))?;
+            let args = request.args.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
+            let cwd = request.args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".");
+            let policy = WorkspacePolicy::default();
+            let decision = evaluate_task(task_id, &args.to_string(), &policy);
+            if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
+                let _ = append_event("/tmp/brainiak-audit.json", "task_denied", &request.workspace_id, &decision.reason);
+                return Ok(ToolResponse { ok: false, output: serde_json::json!({"decision": decision}) });
+            }
+            let result = sandbox_run_task(task_id, &args, cwd)?;
+            let _ = append_event("/tmp/brainiak-audit.json", "task_executed", &request.workspace_id, task_id);
+            Ok(ToolResponse { ok: true, output: serde_json::to_value(result)? })
         }
         _ => Err(anyhow!("unknown tool")),
     }

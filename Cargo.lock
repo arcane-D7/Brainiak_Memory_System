@@ -131,6 +131,12 @@ version = "0.1.0"
 [[package]]
 name = "brainiak-audit"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "brainiak-auth"
@@ -204,8 +210,11 @@ name = "brainiak-mcp"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "brainiak-audit",
  "brainiak-core",
  "brainiak-indexer",
+ "brainiak-policy",
+ "brainiak-sandbox",
  "serde",
  "serde_json",
 ]
@@ -221,6 +230,10 @@ version = "0.1.0"
 [[package]]
 name = "brainiak-policy"
 version = "0.1.0"
+dependencies = [
+ "brainiak-core",
+ "serde",
+]
 
 [[package]]
 name = "brainiak-retrieval"
@@ -229,6 +242,11 @@ version = "0.1.0"
 [[package]]
 name = "brainiak-sandbox"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "brainiak-storage"

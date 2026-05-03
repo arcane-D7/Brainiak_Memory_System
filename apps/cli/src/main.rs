@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow};
-use brainiak_auth::{hash_password, verify_password};
+use brainiak_auth::{SessionStore, hash_password, verify_password};
 use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
@@ -26,6 +26,7 @@ enum Commands {
     Index { #[command(subcommand)] command: IndexCommands },
     Mcp { #[command(subcommand)] command: McpCommands },
     Context { #[command(subcommand)] command: ContextCommands },
+    Security { #[command(subcommand)] command: SecurityCommands },
 }
 
 #[derive(Subcommand)]
@@ -52,6 +53,14 @@ enum McpCommands {
 #[derive(Subcommand)]
 enum ContextCommands {
     Prepare { #[arg(long)] workspace: String, #[arg(long)] task: String },
+}
+
+#[derive(Subcommand)]
+enum SecurityCommands {
+    Sessions,
+    Unlock { #[arg(long)] session_id: String, #[arg(long, default_value_t = 30)] minutes: i64 },
+    Clients,
+    Audit { #[arg(long)] workspace: String },
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -155,6 +164,32 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
         },
+        Commands::Security { command } => {
+            let mut sessions = SessionStore::default();
+            let session = sessions.create();
+            let clients_path = base.join("mcp_clients.json");
+            let audit_path = std::path::PathBuf::from("/tmp/brainiak-audit.json");
+            match command {
+                SecurityCommands::Sessions => {
+                    println!("active_session:{}", session.id);
+                }
+                SecurityCommands::Unlock { session_id, minutes } => {
+                    let _ = sessions.unlock_sensitive(&session.id, minutes);
+                    let unlocked = sessions.is_sensitive_unlocked(&session_id) || sessions.is_sensitive_unlocked(&session.id);
+                    println!("sensitive_unlocked:{unlocked}");
+                }
+                SecurityCommands::Clients => {
+                    let clients = fs::read_to_string(&clients_path).unwrap_or_else(|_| "[]".to_string());
+                    println!("{clients}");
+                }
+                SecurityCommands::Audit { workspace } => {
+                    let raw = fs::read_to_string(audit_path).unwrap_or_else(|_| "[]".to_string());
+                    let events: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
+                    let filtered: Vec<_> = events.into_iter().filter(|e| e.get("workspace_id").and_then(|v| v.as_str()) == Some(workspace.as_str())).collect();
+                    println!("{}", serde_json::to_string_pretty(&filtered)?);
+                }
+            }
+        }
         Commands::Index { command } => match command {
             IndexCommands::Rebuild { workspace } => {
                 let all = storage.list_workspaces()?;

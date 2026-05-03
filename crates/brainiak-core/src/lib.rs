@@ -133,3 +133,17 @@ pub enum BrainiakError {
     #[error("storage error: {0}")]
     Storage(String),
 }
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Provenance {
+    pub client_id: String,
+    pub client_type: String,
+    pub transport: String,
+    pub workspace_id: String,
+    pub repo_id: String,
+    pub process_id: u32,
+    pub executable_path: String,
+    pub session_id: String,
+    pub user_approved: bool,
+}
