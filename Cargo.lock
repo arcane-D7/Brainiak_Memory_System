@@ -213,6 +213,7 @@ dependencies = [
  "brainiak-audit",
  "brainiak-core",
  "brainiak-indexer",
+ "brainiak-memory",
  "brainiak-policy",
  "brainiak-sandbox",
  "serde",
@@ -222,6 +223,13 @@ dependencies = [
 [[package]]
 name = "brainiak-memory"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "uuid",
+]
 
 [[package]]
 name = "brainiak-models"
