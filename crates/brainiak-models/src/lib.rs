@@ -86,16 +86,29 @@ pub trait ModelClient: Send + Sync {
 
 /// Resolves a secret reference to a plain string value.
 /// Supported schemes:
-///   env:VAR_NAME — reads from environment variable
-///   (keychain: is noted as TODO — not yet implemented)
+///   env:VAR_NAME    — reads from environment variable
+///   keychain:NAME   — reads from ~/.brainiak/secrets/NAME file (one secret per file)
 pub fn resolve_secret(secret_ref: &str) -> Result<String> {
     if let Some(var) = secret_ref.strip_prefix("env:") {
         std::env::var(var).map_err(|_| anyhow!("env var '{}' not set (referenced by secret_ref '{}')", var, secret_ref))
-    } else if secret_ref.starts_with("keychain:") {
-        // TODO: implement keychain integration via `keyring` crate
-        bail!("keychain: secret refs are not yet implemented. Use env: refs for now.")
+    } else if let Some(name) = secret_ref.strip_prefix("keychain:") {
+        // File-backed local keychain: ~/.brainiak/secrets/{name}
+        // Each file contains a single secret value (trimmed of whitespace).
+        // For OS-level keychain (macOS Keychain, Windows Credential Manager),
+        // integrate the `keyring` crate and replace this implementation.
+        let secrets_dir = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .map(|home| std::path::PathBuf::from(home).join(".brainiak").join("secrets"))
+            .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak").join("secrets"));
+        let secret_file = secrets_dir.join(name);
+        std::fs::read_to_string(&secret_file)
+            .map(|s| s.trim().to_string())
+            .map_err(|_| anyhow!(
+                "keychain secret '{}' not found at '{}'. Create the file containing only the secret value.",
+                name, secret_file.display()
+            ))
     } else {
-        bail!("unsupported secret_ref scheme in '{}'. Use 'env:VAR_NAME'.", secret_ref)
+        bail!("unsupported secret_ref scheme in '{}'. Use 'env:VAR_NAME' or 'keychain:NAME'.", secret_ref)
     }
 }
 

@@ -67,6 +67,10 @@ impl Default for WorkspacePolicy {
                 "pnpm_typecheck".to_string(),
                 "git_status".to_string(),
                 "git_diff".to_string(),
+                "cargo_check".to_string(),
+                "cargo_build".to_string(),
+                "cargo_test".to_string(),
+                "cargo_clippy".to_string(),
             ],
             protected_path_patterns: vec![
                 ".env".to_string(),

@@ -21,6 +21,7 @@ brainiak-subagents = { path = "../../crates/brainiak-subagents" }
 chrono.workspace = true
 clap.workspace = true
 dirs.workspace = true
+rand.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 tokio.workspace = true

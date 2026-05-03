@@ -91,16 +91,28 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_lowercase();
-            let results: Vec<_> = index
+            // Search file paths
+            let file_matches: Vec<_> = index
                 .files
                 .iter()
                 .filter(|f| f.to_lowercase().contains(&query))
                 .take(10)
-                .cloned()
+                .map(|f| serde_json::json!({ "kind": "file", "path": f }))
                 .collect();
+            // Search symbol names and their defining files
+            let symbol_matches: Vec<_> = index
+                .symbols
+                .iter()
+                .filter(|s| s.name.to_lowercase().contains(&query))
+                .take(10)
+                .map(|s| serde_json::json!({ "kind": "symbol", "name": s.name, "symbol_kind": s.kind, "file": s.file, "line": s.line }))
+                .collect();
+            let mut results = file_matches;
+            results.extend(symbol_matches);
+            let total = results.len();
             Ok(ToolResponse {
                 ok: true,
-                output: serde_json::json!({ "results": results }),
+                output: serde_json::json!({ "results": results, "total": total }),
             })
         }
         "get_related_tests" => {
@@ -136,14 +148,57 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
         }
         "preview_patch" => {
             let patch = request.args.get("patch").and_then(|v| v.as_str()).unwrap_or("");
-            let lines = patch.lines().count();
+            // Parse the unified diff to extract real metadata.
+            let mut files_affected: Vec<serde_json::Value> = Vec::new();
+            let mut current_file: Option<String> = None;
+            let mut additions = 0usize;
+            let mut deletions = 0usize;
+            let mut is_destructive = false;
+
+            for line in patch.lines() {
+                if let Some(rest) = line.strip_prefix("+++ b/") {
+                    // New file path from unified diff header
+                    let fname = rest.to_string();
+                    current_file = Some(fname);
+                } else if line.starts_with("+++ /dev/null") {
+                    // File is being deleted
+                    is_destructive = true;
+                } else if line.starts_with("--- /dev/null") {
+                    // File is being created — not destructive
+                } else if line.starts_with("new file mode") || line.starts_with("deleted file mode") {
+                    is_destructive = line.contains("deleted");
+                } else if line.starts_with('@') {
+                    // @@ hunk header — commit current file tally and reset
+                    if let Some(ref f) = current_file {
+                        // Check if we already have an entry for this file
+                        if !files_affected.iter().any(|e| e["file"].as_str() == Some(f)) {
+                            files_affected.push(serde_json::json!({ "file": f }));
+                        }
+                    }
+                } else if line.starts_with('+') && !line.starts_with("+++") {
+                    additions += 1;
+                } else if line.starts_with('-') && !line.starts_with("---") {
+                    deletions += 1;
+                }
+            }
+
+            // Flag large deletions as requiring extra attention
+            let requires_approval = is_destructive || deletions > 50;
+
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
-                    "summary": "Patch preview generated",
-                    "files_affected": [],
-                    "requires_approval": true,
-                    "line_count": lines
+                    "files_affected": files_affected,
+                    "additions": additions,
+                    "deletions": deletions,
+                    "is_destructive": is_destructive,
+                    "requires_approval": requires_approval,
+                    "line_count": patch.lines().count(),
+                    "summary": format!(
+                        "{} file(s) affected, +{} -{} lines{}",
+                        files_affected.len(), additions, deletions,
+                        if is_destructive { " [DESTRUCTIVE]" } else { "" }
+                    )
                 }),
             })
         }
