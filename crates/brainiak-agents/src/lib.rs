@@ -1,0 +1,461 @@
+use anyhow::{Result, anyhow, bail};
+use async_trait::async_trait;
+use brainiak_core::{PolicyDecision, PolicyDecisionKind};
+use brainiak_models::{ChatMessage, ChatRequest, ChatResponse, ModelClient, ToolSpec, create_client};
+use brainiak_policy::{WorkspacePolicy, evaluate_provider_access};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+// ---------------------------------------------------------------------------
+// Agent role
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ManagedAgentRole {
+    ContextLibrarian,
+    ErrorLogSummarizer,
+    PatchReviewer,
+    SafeCoder,
+    Custom(String),
+}
+
+impl std::fmt::Display for ManagedAgentRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ManagedAgentRole::ContextLibrarian => write!(f, "context_librarian"),
+            ManagedAgentRole::ErrorLogSummarizer => write!(f, "error_log_summarizer"),
+            ManagedAgentRole::PatchReviewer => write!(f, "patch_reviewer"),
+            ManagedAgentRole::SafeCoder => write!(f, "safe_coder"),
+            ManagedAgentRole::Custom(s) => write!(f, "custom:{s}"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Agent profile
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManagedAgentProfile {
+    pub id: String,
+    pub workspace_id: String,
+    pub role: ManagedAgentRole,
+    pub model_provider_id: String,
+    pub model_id: String,
+    pub system_prompt: Option<String>,
+    pub max_steps: u32,
+    pub max_context_tokens: u32,
+    pub tools_allowed: Vec<String>,
+    pub tools_denied: Vec<String>,
+    pub require_policy_approval: bool,
+}
+
+impl Default for ManagedAgentProfile {
+    fn default() -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            workspace_id: String::new(),
+            role: ManagedAgentRole::SafeCoder,
+            model_provider_id: String::new(),
+            model_id: String::new(),
+            system_prompt: None,
+            max_steps: 10,
+            max_context_tokens: 8192,
+            tools_allowed: vec![],
+            tools_denied: vec![],
+            require_policy_approval: true,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Step result
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentStep {
+    pub step: u32,
+    pub tool_called: Option<String>,
+    pub tool_args: Option<Value>,
+    pub tool_result: Option<Value>,
+    pub policy_denied: bool,
+    pub model_response: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentRunResult {
+    pub agent_id: String,
+    pub workspace_id: String,
+    pub task: String,
+    pub steps: Vec<AgentStep>,
+    pub final_response: Option<String>,
+    pub success: bool,
+    pub error: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Built-in tool registry for agents
+// ---------------------------------------------------------------------------
+
+fn built_in_tools() -> Vec<ToolSpec> {
+    vec![
+        ToolSpec {
+            name: "search_workspace".to_string(),
+            description: "Search files and symbols in the workspace by query.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "max_results": {"type": "integer", "description": "Max results to return", "default": 10}
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolSpec {
+            name: "read_file".to_string(),
+            description: "Read the content of a file in the workspace.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Relative file path"},
+                    "start_line": {"type": "integer", "description": "Start line (1-indexed)"},
+                    "end_line": {"type": "integer", "description": "End line (1-indexed)"}
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolSpec {
+            name: "run_task".to_string(),
+            description: "Run a sandboxed task such as a test or lint command.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "Task name, e.g. pnpm_test"},
+                    "args": {"type": "array", "items": {"type": "string"}}
+                },
+                "required": ["task"]
+            }),
+        },
+        ToolSpec {
+            name: "finish".to_string(),
+            description: "Signal that the agent has completed its task. Call with the final answer.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "answer": {"type": "string", "description": "The final answer or result"}
+                },
+                "required": ["answer"]
+            }),
+        },
+    ]
+}
+
+fn default_system_prompt(role: &ManagedAgentRole) -> String {
+    match role {
+        ManagedAgentRole::ContextLibrarian => {
+            "You are a Context Librarian. Your job is to find and summarize relevant code context. \
+             Search the workspace, read files, and return a concise, structured context summary. \
+             Call 'finish' when done.".to_string()
+        }
+        ManagedAgentRole::ErrorLogSummarizer => {
+            "You are an Error Log Summarizer. Analyze the provided logs, group errors by type, \
+             identify root causes, and produce a structured summary with recommended next steps. \
+             Call 'finish' when done.".to_string()
+        }
+        ManagedAgentRole::PatchReviewer => {
+            "You are a Patch Reviewer. Review the provided code patch for correctness, security, \
+             style, and potential bugs. Provide specific, actionable feedback. \
+             Call 'finish' when done.".to_string()
+        }
+        ManagedAgentRole::SafeCoder => {
+            "You are a Safe Coder. You may only write code, run tests, and lint. \
+             Never delete files, push code, or modify infrastructure. \
+             Call 'finish' when your code changes are complete.".to_string()
+        }
+        ManagedAgentRole::Custom(name) => {
+            format!("You are a managed agent with role '{name}'. Complete the assigned task and call 'finish' when done.")
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dispatch a tool call from the agent
+// ---------------------------------------------------------------------------
+
+fn dispatch_tool(
+    tool_name: &str,
+    args: &Value,
+    index: &brainiak_indexer::IndexOutput,
+) -> Value {
+    match tool_name {
+        "search_workspace" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            let max = args.get("max_results").and_then(|v| v.as_u64()).unwrap_or(10) as usize;
+            let results: Vec<Value> = index
+                .files
+                .iter()
+                .filter(|f| f.to_string_lossy().to_lowercase().contains(&query.to_lowercase()))
+                .take(max)
+                .map(|f| json!(f.to_string_lossy()))
+                .collect();
+            json!({ "results": results, "count": results.len() })
+        }
+        "read_file" => {
+            let path_str = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            // Security: only allow relative paths that exist in the index
+            let is_in_index = index.files.iter().any(|f| f.to_string_lossy().ends_with(path_str));
+            if !is_in_index {
+                return json!({ "error": "file not in workspace index" });
+            }
+            match std::fs::read_to_string(path_str) {
+                Ok(content) => json!({ "content": content }),
+                Err(e) => json!({ "error": e.to_string() }),
+            }
+        }
+        "run_task" => {
+            // Sandboxed: only allow known safe tasks
+            let task = args.get("task").and_then(|v| v.as_str()).unwrap_or("");
+            let safe_tasks = ["pnpm_test", "pnpm_lint", "pnpm_typecheck", "cargo_test", "cargo_check"];
+            if !safe_tasks.contains(&task) {
+                return json!({ "error": format!("task '{}' not in allowlist", task) });
+            }
+            json!({ "status": "simulated", "task": task, "note": "run_task is simulated in this environment" })
+        }
+        _ => json!({ "error": format!("unknown tool: {}", tool_name) }),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Core agent loop
+// ---------------------------------------------------------------------------
+
+/// Run a managed agent with a given profile and task.
+/// The agent will use the model to decide which tools to call and loop
+/// up to `profile.max_steps` times, then return the result.
+pub async fn run_managed_agent(
+    profile: &ManagedAgentProfile,
+    task: &str,
+    index: &brainiak_indexer::IndexOutput,
+    policy: &WorkspacePolicy,
+    model_client: &dyn ModelClient,
+) -> Result<AgentRunResult> {
+    let mut result = AgentRunResult {
+        agent_id: profile.id.clone(),
+        workspace_id: profile.workspace_id.clone(),
+        task: task.to_string(),
+        steps: vec![],
+        final_response: None,
+        success: false,
+        error: None,
+    };
+
+    // Policy gate: check provider access
+    let provider_decision = evaluate_provider_access(&profile.model_provider_id, policy);
+    if provider_decision.kind == PolicyDecisionKind::Deny {
+        result.error = Some(format!(
+            "policy denied provider '{}': {}",
+            profile.model_provider_id,
+            provider_decision.reason.unwrap_or_default()
+        ));
+        return Ok(result);
+    }
+
+    let system_prompt = profile
+        .system_prompt
+        .clone()
+        .unwrap_or_else(|| default_system_prompt(&profile.role));
+
+    // Filter tools by allowed/denied lists
+    let available_tools: Vec<ToolSpec> = built_in_tools()
+        .into_iter()
+        .filter(|t| {
+            let allowed = profile.tools_allowed.is_empty() || profile.tools_allowed.contains(&t.name);
+            let denied = profile.tools_denied.contains(&t.name);
+            allowed && !denied
+        })
+        .collect();
+
+    let mut messages: Vec<ChatMessage> = vec![
+        ChatMessage { role: "system".to_string(), content: system_prompt },
+        ChatMessage { role: "user".to_string(), content: task.to_string() },
+    ];
+
+    for step_num in 0..profile.max_steps {
+        let request = ChatRequest {
+            model: profile.model_id.clone(),
+            messages: messages.clone(),
+            max_tokens: Some(profile.max_context_tokens.min(4096)),
+            tools: Some(available_tools.clone()),
+            tool_choice: Some("auto".to_string()),
+            ..Default::default()
+        };
+
+        let response = model_client.chat(request).await.map_err(|e| {
+            anyhow!("model call failed at step {step_num}: {e}")
+        })?;
+
+        // Check for finish or no tool calls
+        if response.tool_calls.is_empty() {
+            let content = response.content.clone().unwrap_or_default();
+            result.steps.push(AgentStep {
+                step: step_num,
+                tool_called: None,
+                tool_args: None,
+                tool_result: None,
+                policy_denied: false,
+                model_response: Some(content.clone()),
+            });
+            result.final_response = Some(content);
+            result.success = true;
+            return Ok(result);
+        }
+
+        // Process the first tool call (most providers return one at a time)
+        let tc = &response.tool_calls[0];
+
+        if tc.name == "finish" {
+            let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
+            let answer = args.get("answer").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            result.steps.push(AgentStep {
+                step: step_num,
+                tool_called: Some("finish".to_string()),
+                tool_args: Some(args),
+                tool_result: None,
+                policy_denied: false,
+                model_response: response.content,
+            });
+            result.final_response = Some(answer);
+            result.success = true;
+            return Ok(result);
+        }
+
+        // Policy check on tool
+        let tool_decision = brainiak_policy::evaluate_tool(&tc.name, &profile.workspace_id, policy);
+        let policy_denied = tool_decision.kind == PolicyDecisionKind::Deny;
+
+        let tool_result = if policy_denied {
+            json!({ "error": format!("policy denied tool '{}'", tc.name) })
+        } else {
+            let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
+            dispatch_tool(&tc.name, &args, index)
+        };
+
+        let step = AgentStep {
+            step: step_num,
+            tool_called: Some(tc.name.clone()),
+            tool_args: serde_json::from_str(&tc.arguments).ok(),
+            tool_result: Some(tool_result.clone()),
+            policy_denied,
+            model_response: response.content.clone(),
+        };
+        result.steps.push(step);
+
+        // Feed tool result back into the conversation
+        // Add assistant message with tool call
+        messages.push(ChatMessage {
+            role: "assistant".to_string(),
+            content: response.content.clone().unwrap_or_default(),
+        });
+        // Add tool result message
+        messages.push(ChatMessage {
+            role: "tool".to_string(),
+            content: serde_json::to_string(&tool_result)?,
+        });
+    }
+
+    result.error = Some(format!("agent exhausted max_steps ({})", profile.max_steps));
+    Ok(result)
+}
+
+// ---------------------------------------------------------------------------
+// Factory helpers
+// ---------------------------------------------------------------------------
+
+/// Build a ManagedAgentProfile from primitive params. Does NOT make network calls.
+pub fn build_agent_profile(
+    workspace_id: &str,
+    role: ManagedAgentRole,
+    model_provider_id: &str,
+    model_id: &str,
+    max_steps: u32,
+) -> ManagedAgentProfile {
+    ManagedAgentProfile {
+        id: Uuid::new_v4().to_string(),
+        workspace_id: workspace_id.to_string(),
+        role,
+        model_provider_id: model_provider_id.to_string(),
+        model_id: model_id.to_string(),
+        max_steps,
+        max_context_tokens: 8192,
+        ..Default::default()
+    }
+}
+
+/// Parse a role string to ManagedAgentRole.
+pub fn parse_role(s: &str) -> ManagedAgentRole {
+    match s {
+        "context_librarian" => ManagedAgentRole::ContextLibrarian,
+        "error_log_summarizer" => ManagedAgentRole::ErrorLogSummarizer,
+        "patch_reviewer" => ManagedAgentRole::PatchReviewer,
+        "safe_coder" => ManagedAgentRole::SafeCoder,
+        other => ManagedAgentRole::Custom(other.to_string()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brainiak_indexer::IndexOutput;
+    use brainiak_policy::WorkspacePolicy;
+
+    #[test]
+    fn parse_role_known() {
+        assert_eq!(parse_role("context_librarian"), ManagedAgentRole::ContextLibrarian);
+        assert_eq!(parse_role("safe_coder"), ManagedAgentRole::SafeCoder);
+    }
+
+    #[test]
+    fn parse_role_custom() {
+        match parse_role("my_custom_agent") {
+            ManagedAgentRole::Custom(s) => assert_eq!(s, "my_custom_agent"),
+            _ => panic!("expected custom"),
+        }
+    }
+
+    #[test]
+    fn build_profile_defaults() {
+        let p = build_agent_profile("ws1", ManagedAgentRole::SafeCoder, "openai", "gpt-4o", 5);
+        assert_eq!(p.workspace_id, "ws1");
+        assert_eq!(p.model_id, "gpt-4o");
+        assert_eq!(p.max_steps, 5);
+        assert!(p.require_policy_approval);
+    }
+
+    #[test]
+    fn dispatch_unknown_tool_returns_error() {
+        let index = IndexOutput::default();
+        let result = dispatch_tool("rm_rf", &json!({}), &index);
+        assert!(result.get("error").is_some());
+    }
+
+    #[test]
+    fn dispatch_run_task_unknown_denied() {
+        let index = IndexOutput::default();
+        let result = dispatch_tool("run_task", &json!({"task": "rm -rf /"}), &index);
+        assert!(result.get("error").is_some());
+    }
+
+    #[test]
+    fn dispatch_run_task_safe_allowed() {
+        let index = IndexOutput::default();
+        let result = dispatch_tool("run_task", &json!({"task": "pnpm_test"}), &index);
+        assert!(result.get("error").is_none());
+        assert_eq!(result["status"], "simulated");
+    }
+}
