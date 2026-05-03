@@ -310,10 +310,11 @@ fn main() -> Result<()> {
             }
             ContextCommands::SearchGlobal { query } => {
                 let index = brainiak_indexer::IndexOutput::default();
+                let global_memory = base.join("global").join("memory.json");
                 let request = brainiak_core::ToolRequest {
                     workspace_id: "global".to_string(),
                     tool: "search_global_knowledge".to_string(),
-                    args: serde_json::json!({"query": query, "memory_path": "/tmp/brainiak-global-memory.json"}),
+                    args: serde_json::json!({"query": query, "global_memory_path": global_memory.to_string_lossy()}),
                     request_id: "cli".to_string(),
                 };
                 let response = handle_tool(&request, &index)?;

@@ -8,6 +8,41 @@ use brainiak_sandbox::run_task as sandbox_run_task;
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use serde::{Deserialize, Serialize};
 
+// ---------------------------------------------------------------------------
+// Cross-platform path helpers — derive default file paths from brainiak home
+// ---------------------------------------------------------------------------
+
+fn brainiak_home_base() -> std::path::PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(|h| std::path::Path::new(&h).join(".brainiak"))
+        .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak"))
+}
+
+fn default_memory_path(workspace_id: &str) -> String {
+    brainiak_home_base()
+        .join("workspaces")
+        .join(workspace_id)
+        .join("memory.json")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn default_global_memory_path() -> String {
+    brainiak_home_base()
+        .join("global")
+        .join("memory.json")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn default_audit_path() -> String {
+    std::env::temp_dir()
+        .join("brainiak-audit.log")
+        .to_string_lossy()
+        .into_owned()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct McpRegistry {
     pub clients: Vec<String>,
@@ -81,14 +116,21 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
         }
         "search_workspace_memory" => {
             let query = request.args.get("query").and_then(|v| v.as_str()).unwrap_or_default();
-            let memory_path = request.args.get("memory_path").and_then(|v| v.as_str()).unwrap_or("/tmp/brainiak-memory.json");
-            let episodes = search_workspace_memory(memory_path, query)?;
+            let memory_path = request.args.get("memory_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+            let episodes = search_workspace_memory(&memory_path, query)?;
             Ok(ToolResponse { ok: true, output: serde_json::json!({"episodes": episodes}) })
         }
         "search_global_knowledge" => {
             let query = request.args.get("query").and_then(|v| v.as_str()).unwrap_or_default();
-            let memory_path = request.args.get("memory_path").and_then(|v| v.as_str()).unwrap_or("/tmp/brainiak-global-memory.json");
-            let results = search_global_knowledge(memory_path, query)?;
+            let memory_path = request.args.get("global_memory_path")
+                .or_else(|| request.args.get("memory_path"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_global_memory_path);
+            let results = search_global_knowledge(&memory_path, query)?;
             Ok(ToolResponse { ok: true, output: serde_json::json!({"results": results}) })
         }
         "preview_patch" => {
@@ -108,17 +150,24 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let task_id = request.args.get("task_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("missing task_id"))?;
             let args = request.args.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
             let cwd = request.args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".");
-            let memory_path = request.args.get("memory_path").and_then(|v| v.as_str()).unwrap_or("/tmp/brainiak-memory.json");
+            let memory_path = request.args.get("memory_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+            let audit_path = request.args.get("audit_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_audit_path);
             let policy = WorkspacePolicy::default();
             let decision = evaluate_task(task_id, &args.to_string(), &policy);
             if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
-                let _ = append_event("/tmp/brainiak-audit.json", "task_denied", &request.workspace_id, &decision.reason);
-                let _ = record_event(memory_path, &request.workspace_id, "security.denied", serde_json::json!({"task": task_id}));
+                let _ = append_event(&audit_path, "task_denied", &request.workspace_id, &decision.reason);
+                let _ = record_event(&memory_path, &request.workspace_id, "security.denied", serde_json::json!({"task": task_id}));
                 return Ok(ToolResponse { ok: false, output: serde_json::json!({"decision": decision}) });
             }
             let result = sandbox_run_task(task_id, &args, cwd)?;
-            let _ = append_event("/tmp/brainiak-audit.json", "task_executed", &request.workspace_id, task_id);
-            let _ = record_event(memory_path, &request.workspace_id, "task.executed", serde_json::json!({"task": task_id, "status": result.status}));
+            let _ = append_event(&audit_path, "task_executed", &request.workspace_id, task_id);
+            let _ = record_event(&memory_path, &request.workspace_id, "task.executed", serde_json::json!({"task": task_id, "status": result.status}));
             Ok(ToolResponse { ok: true, output: serde_json::to_value(result)? })
         }
         _ => Err(anyhow!("unknown tool")),
@@ -126,7 +175,11 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
 }
 
 fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
-    let memory_path = request.args.get("memory_path").and_then(|v| v.as_str()).unwrap_or("/tmp/brainiak-memory.json");
+    let memory_path_owned = request.args.get("memory_path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+    let memory_path = memory_path_owned.as_str();
     let task = request
         .args
         .get("task")
@@ -394,10 +447,28 @@ fn handle_jsonrpc_message(msg: &serde_json::Value, base_dir: &str) -> Result<Opt
 
             let index = load_index_for_workspace(base_dir, workspace_id);
 
+            // Inject default cross-platform file paths so tools work without
+            // the caller having to supply them explicitly.
+            let mut augmented_args = arguments.clone();
+            if let Some(obj) = augmented_args.as_object_mut() {
+                let mem = std::path::Path::new(base_dir)
+                    .join("workspaces").join(workspace_id).join("memory.json")
+                    .to_string_lossy().into_owned();
+                let global_mem = std::path::Path::new(base_dir)
+                    .join("global").join("memory.json")
+                    .to_string_lossy().into_owned();
+                let audit = std::path::Path::new(base_dir)
+                    .join("audit.log")
+                    .to_string_lossy().into_owned();
+                obj.entry("memory_path").or_insert_with(|| serde_json::Value::String(mem));
+                obj.entry("global_memory_path").or_insert_with(|| serde_json::Value::String(global_mem));
+                obj.entry("audit_path").or_insert_with(|| serde_json::Value::String(audit));
+            }
+
             let req = brainiak_core::ToolRequest {
                 workspace_id: workspace_id.to_string(),
                 tool: name.to_string(),
-                args: arguments,
+                args: augmented_args,
                 request_id: id
                     .as_ref()
                     .map(|v| v.to_string())

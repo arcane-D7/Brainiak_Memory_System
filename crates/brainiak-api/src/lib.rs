@@ -354,7 +354,10 @@ async fn prepare_context(
     let tool_req = brainiak_core::ToolRequest {
         workspace_id: req.workspace_id.clone(),
         tool: "prepare_context_pack".to_string(),
-        args: json!({ "task": req.task }),
+        args: json!({
+            "task": req.task,
+            "memory_path": s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy()
+        }),
         request_id: Uuid::new_v4().to_string(),
     };
     let resp = brainiak_mcp::handle_tool(&tool_req, &index)?;
@@ -508,11 +511,13 @@ mod tests {
     use tower::ServiceExt;
 
     /// Creates a shared test state and returns it along with the API key.
-    async fn test_state() -> (SharedState, String) {
+    /// The TempDir must be kept alive (stored in a `_dir` binding) so the
+    /// underlying directory is not deleted before the test finishes.
+    async fn test_state() -> (SharedState, String, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("tempdir");
-        let state = AppState::new(dir.into_path()).expect("AppState");
+        let state = AppState::new(dir.path().to_path_buf()).expect("AppState");
         let key = state.api_key.clone();
-        (Arc::new(Mutex::new(state)), key)
+        (Arc::new(Mutex::new(state)), key, dir)
     }
 
     fn bearer(key: &str) -> String {
@@ -521,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn health_returns_ok_without_auth() {
-        let (state, _key) = test_state().await;
+        let (state, _key, _dir) = test_state().await;
         let app = build_router(state);
         // Health should be public — no Authorization header
         let req = Request::builder()
@@ -534,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn protected_route_requires_auth() {
-        let (state, _key) = test_state().await;
+        let (state, _key, _dir) = test_state().await;
         let app = build_router(state);
         let req = Request::builder()
             .uri("/api/v1/workspaces")
@@ -546,7 +551,7 @@ mod tests {
 
     #[tokio::test]
     async fn wrong_token_returns_unauthorized() {
-        let (state, _key) = test_state().await;
+        let (state, _key, _dir) = test_state().await;
         let app = build_router(state);
         let req = Request::builder()
             .uri("/api/v1/workspaces")
@@ -559,7 +564,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_workspaces_empty() {
-        let (state, key) = test_state().await;
+        let (state, key, _dir) = test_state().await;
         let app = build_router(state);
         let req = Request::builder()
             .uri("/api/v1/workspaces")
@@ -575,7 +580,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_providers_empty() {
-        let (state, key) = test_state().await;
+        let (state, key, _dir) = test_state().await;
         let app = build_router(state);
         let req = Request::builder()
             .uri("/api/v1/providers")
@@ -593,7 +598,7 @@ mod tests {
     async fn add_then_list_provider() {
         use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
         use chrono::Utc;
-        let (state, key) = test_state().await;
+        let (state, key, _dir) = test_state().await;
         let app = build_router(state.clone());
         let config = RemoteModelProviderConfig {
             id: "test-prov".to_string(),
