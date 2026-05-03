@@ -17,6 +17,7 @@ use brainiak_subagents::{ModelStrategy, generate_profile, install_profile, provi
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
+use rand::RngCore;
 use std::fs;
 use std::path::PathBuf;
 
@@ -204,7 +205,13 @@ fn main() -> Result<()> {
             let cfg = AppConfig::default();
             storage.put_config("config", &toml::to_string(&cfg)?)?;
             let hash = hash_password(&password)?;
-            storage.upsert_user(&hash, "recovery-key-placeholder")?;
+            // Generate a cryptographically random 32-byte recovery key (hex-encoded).
+            let mut recovery_bytes = [0u8; 32];
+            rand::rng().fill_bytes(&mut recovery_bytes);
+            let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
+            storage.upsert_user(&hash, &recovery_key)?;
+            println!("recovery_key:{recovery_key}");
+            println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
 
             // Write .vscode/mcp.json in the current working directory so
             // IDEs that support MCP (Copilot, Cursor, etc.) auto-discover

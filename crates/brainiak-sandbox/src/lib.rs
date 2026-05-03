@@ -30,6 +30,49 @@ pub fn run_task(task_id: &str, args: &serde_json::Value, cwd: &str) -> Result<Ta
         "pnpm_typecheck" => ("pnpm", vec!["typecheck".to_string()]),
         "git_status" => ("git", vec!["status".to_string(), "--short".to_string()]),
         "git_diff" => ("git", vec!["diff".to_string()]),
+        "cargo_check" => {
+            let mut v = vec!["check".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            ("cargo", v)
+        }
+        "cargo_build" => {
+            let mut v = vec!["build".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            ("cargo", v)
+        }
+        "cargo_test" => {
+            let mut v = vec!["test".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            ("cargo", v)
+        }
+        "cargo_clippy" => {
+            let mut v = vec!["clippy".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            v.push("--".to_string());
+            v.push("-D".to_string());
+            v.push("warnings".to_string());
+            ("cargo", v)
+        }
         _ => return Err(anyhow!("task_id '{}' not in allowlist", task_id)),
     };
 
