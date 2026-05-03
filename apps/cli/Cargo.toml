@@ -8,6 +8,8 @@ license.workspace = true
 anyhow.workspace = true
 brainiak-auth = { path = "../../crates/brainiak-auth" }
 brainiak-core = { path = "../../crates/brainiak-core" }
+brainiak-git = { path = "../../crates/brainiak-git" }
+brainiak-indexer = { path = "../../crates/brainiak-indexer" }
 brainiak-storage = { path = "../../crates/brainiak-storage" }
 chrono.workspace = true
 clap.workspace = true
