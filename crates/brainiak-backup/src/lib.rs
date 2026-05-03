@@ -1,9 +1,12 @@
 use aes_gcm::{Aes256Gcm, Key, Nonce, aead::{Aead, KeyInit}};
 use anyhow::{Result, anyhow};
+use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use chrono::Utc;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
 // Manifest — now includes id, random nonce, and created_at
@@ -138,29 +141,282 @@ fn hex_hash(input: &[u8]) -> String {
 }
 
 fn uuid_v4() -> String {
-    // Simple UUID v4 using rand — avoids pulling in the full uuid crate.
-    let mut bytes = [0u8; 16];
-    rand::rng().fill_bytes(&mut bytes);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        u32::from_be_bytes(bytes[..4].try_into().unwrap()),
-        u16::from_be_bytes(bytes[4..6].try_into().unwrap()),
-        u16::from_be_bytes(bytes[6..8].try_into().unwrap()),
-        u16::from_be_bytes(bytes[8..10].try_into().unwrap()),
-        {
-            let high = u64::from(u16::from_be_bytes(bytes[10..12].try_into().unwrap()));
-            let low  = u64::from(u32::from_be_bytes(bytes[12..16].try_into().unwrap()));
-            (high << 32) | low
-        },
-    )
+    Uuid::new_v4().to_string()
 }
 
 fn chrono_now() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    format!("{secs}")
+    Utc::now().to_rfc3339()
+}
+
+// ---------------------------------------------------------------------------
+// BackupProvider trait + implementations
+// ---------------------------------------------------------------------------
+
+/// Abstraction over backup storage destinations.
+/// Implementations must be `Send + Sync` for use in async contexts.
+#[async_trait]
+pub trait BackupProvider: Send + Sync {
+    /// Upload an encrypted backup payload. The manifest is stored alongside.
+    async fn upload(
+        &self,
+        workspace_id: &str,
+        manifest: &BackupManifest,
+        encrypted: &[u8],
+    ) -> Result<()>;
+
+    /// Download a backup by `backup_id`. Returns `(manifest, encrypted_bytes)`.
+    async fn download(&self, workspace_id: &str, backup_id: &str) -> Result<(BackupManifest, Vec<u8>)>;
+
+    /// List available backup manifests for a workspace.
+    async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>>;
+
+    /// Delete a backup by id.
+    async fn delete(&self, workspace_id: &str, backup_id: &str) -> Result<()>;
+}
+
+// ---------------------------------------------------------------------------
+// LocalProvider — stores backups on the local filesystem
+// ---------------------------------------------------------------------------
+
+/// Stores backups as `{backup_dir}/{backup_id}.json` with a JSON envelope
+/// containing the manifest and the base64-encoded ciphertext.
+pub struct LocalProvider {
+    pub backup_dir: std::path::PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct LocalBackupFile {
+    manifest: BackupManifest,
+    payload_b64: String,
+}
+
+#[async_trait]
+impl BackupProvider for LocalProvider {
+    async fn upload(&self, _workspace_id: &str, manifest: &BackupManifest, encrypted: &[u8]) -> Result<()> {
+        std::fs::create_dir_all(&self.backup_dir)?;
+        let file = LocalBackupFile {
+            manifest: manifest.clone(),
+            payload_b64: export_encrypted_base64(encrypted),
+        };
+        let path = self.backup_dir.join(format!("{}.json", manifest.id));
+        std::fs::write(path, serde_json::to_vec_pretty(&file)?)?;
+        Ok(())
+    }
+
+    async fn download(&self, _workspace_id: &str, backup_id: &str) -> Result<(BackupManifest, Vec<u8>)> {
+        let path = self.backup_dir.join(format!("{backup_id}.json"));
+        let raw = std::fs::read(path)?;
+        let file: LocalBackupFile = serde_json::from_slice(&raw)?;
+        let encrypted = import_encrypted_base64(&file.payload_b64)?;
+        Ok((file.manifest, encrypted))
+    }
+
+    async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
+        if !self.backup_dir.exists() {
+            return Ok(vec![]);
+        }
+        let mut manifests = Vec::new();
+        for entry in std::fs::read_dir(&self.backup_dir)? {
+            let entry = entry?;
+            if entry.path().extension().map_or(false, |e| e == "json") {
+                if let Ok(raw) = std::fs::read(entry.path()) {
+                    if let Ok(file) = serde_json::from_slice::<LocalBackupFile>(&raw) {
+                        if file.manifest.workspace_id == workspace_id {
+                            manifests.push(file.manifest);
+                        }
+                    }
+                }
+            }
+        }
+        manifests.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        Ok(manifests)
+    }
+
+    async fn delete(&self, _workspace_id: &str, backup_id: &str) -> Result<()> {
+        let path = self.backup_dir.join(format!("{backup_id}.json"));
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SupabaseStorageProvider — uploads via Supabase Storage REST API
+// ---------------------------------------------------------------------------
+
+/// Uploads backups to a Supabase Storage bucket.
+///
+/// Configure via environment variables or pass explicitly:
+/// - `SUPABASE_URL`  → the project URL (e.g. `https://abc.supabase.co`)
+/// - `SUPABASE_ANON_KEY` or `SUPABASE_SERVICE_ROLE_KEY` → the bearer token
+/// - `SUPABASE_BACKUP_BUCKET` → the bucket name (default: `brainiak-backups`)
+pub struct SupabaseStorageProvider {
+    pub url: String,
+    pub bearer_token: String,
+    pub bucket: String,
+    client: reqwest::Client,
+}
+
+impl SupabaseStorageProvider {
+    pub fn new(url: impl Into<String>, bearer_token: impl Into<String>, bucket: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            bearer_token: bearer_token.into(),
+            bucket: bucket.into(),
+            client: reqwest::Client::new(),
+        }
+    }
+
+    /// Create from environment variables. Errors if the required vars are absent.
+    pub fn from_env() -> Result<Self> {
+        let url = std::env::var("SUPABASE_URL")
+            .map_err(|_| anyhow!("SUPABASE_URL not set"))?;
+        let token = std::env::var("SUPABASE_SERVICE_ROLE_KEY")
+            .or_else(|_| std::env::var("SUPABASE_ANON_KEY"))
+            .map_err(|_| anyhow!("SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY not set"))?;
+        let bucket = std::env::var("SUPABASE_BACKUP_BUCKET")
+            .unwrap_or_else(|_| "brainiak-backups".to_string());
+        Ok(Self::new(url, token, bucket))
+    }
+
+    fn object_path(&self, workspace_id: &str, backup_id: &str) -> String {
+        format!("{workspace_id}/{backup_id}.bin")
+    }
+
+    fn manifest_path(&self, workspace_id: &str, backup_id: &str) -> String {
+        format!("{workspace_id}/{backup_id}.manifest.json")
+    }
+
+    fn base_url(&self) -> String {
+        format!("{}/storage/v1/object/{}", self.url, self.bucket)
+    }
+
+    fn auth_header(&self) -> String {
+        format!("Bearer {}", self.bearer_token)
+    }
+}
+
+#[async_trait]
+impl BackupProvider for SupabaseStorageProvider {
+    async fn upload(&self, workspace_id: &str, manifest: &BackupManifest, encrypted: &[u8]) -> Result<()> {
+        let auth = self.auth_header();
+
+        // Upload ciphertext
+        let payload_resp = self.client
+            .post(format!("{}/{}", self.base_url(), self.object_path(workspace_id, &manifest.id)))
+            .header("authorization", &auth)
+            .header("content-type", "application/octet-stream")
+            .header("x-upsert", "true")
+            .body(encrypted.to_vec())
+            .send()
+            .await?;
+
+        if !payload_resp.status().is_success() {
+            let status = payload_resp.status();
+            let body = payload_resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Supabase upload failed ({status}): {body}"));
+        }
+
+        // Upload manifest JSON
+        let manifest_bytes = serde_json::to_vec(manifest)?;
+        let manifest_resp = self.client
+            .post(format!("{}/{}", self.base_url(), self.manifest_path(workspace_id, &manifest.id)))
+            .header("authorization", &auth)
+            .header("content-type", "application/json")
+            .header("x-upsert", "true")
+            .body(manifest_bytes)
+            .send()
+            .await?;
+
+        if !manifest_resp.status().is_success() {
+            let status = manifest_resp.status();
+            let body = manifest_resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Supabase manifest upload failed ({status}): {body}"));
+        }
+
+        Ok(())
+    }
+
+    async fn download(&self, workspace_id: &str, backup_id: &str) -> Result<(BackupManifest, Vec<u8>)> {
+        let auth = self.auth_header();
+
+        // Download manifest
+        let manifest_resp = self.client
+            .get(format!("{}/{}", self.base_url(), self.manifest_path(workspace_id, backup_id)))
+            .header("authorization", &auth)
+            .send()
+            .await?;
+
+        if !manifest_resp.status().is_success() {
+            return Err(anyhow!("backup manifest not found: {backup_id}"));
+        }
+        let manifest: BackupManifest = manifest_resp.json().await?;
+
+        // Download ciphertext
+        let payload_resp = self.client
+            .get(format!("{}/{}", self.base_url(), self.object_path(workspace_id, backup_id)))
+            .header("authorization", &auth)
+            .send()
+            .await?;
+
+        if !payload_resp.status().is_success() {
+            return Err(anyhow!("backup payload not found: {backup_id}"));
+        }
+        let encrypted = payload_resp.bytes().await?.to_vec();
+
+        Ok((manifest, encrypted))
+    }
+
+    async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
+        let auth = self.auth_header();
+        let list_url = format!("{}/storage/v1/object/list/{}/{}", self.url, self.bucket, workspace_id);
+
+        let resp = self.client
+            .post(&list_url)
+            .header("authorization", &auth)
+            .header("content-type", "application/json")
+            .body(r#"{"limit":100,"offset":0,"sortBy":{"column":"created_at","order":"desc"}}"#)
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            return Ok(vec![]);
+        }
+
+        let items: Vec<serde_json::Value> = resp.json().await.unwrap_or_default();
+        let mut manifests = Vec::new();
+
+        for item in &items {
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or_default();
+            // Only process manifest files
+            if !name.ends_with(".manifest.json") {
+                continue;
+            }
+            let backup_id = name.trim_end_matches(".manifest.json");
+            if let Ok((manifest, _)) = self.download(workspace_id, backup_id).await {
+                manifests.push(manifest);
+            }
+        }
+
+        Ok(manifests)
+    }
+
+    async fn delete(&self, workspace_id: &str, backup_id: &str) -> Result<()> {
+        let auth = self.auth_header();
+        let paths = [
+            self.object_path(workspace_id, backup_id),
+            self.manifest_path(workspace_id, backup_id),
+        ];
+        for path in &paths {
+            self.client
+                .delete(format!("{}/{}", self.base_url(), path))
+                .header("authorization", &auth)
+                .send()
+                .await?;
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
