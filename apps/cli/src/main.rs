@@ -1,5 +1,6 @@
 use anyhow::{Result, anyhow};
 use brainiak_auth::{SessionStore, hash_password, verify_password};
+use brainiak_backup::{create_backup_payload, export_encrypted_base64, import_encrypted_base64, restore_backup_payload};
 use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
@@ -29,6 +30,7 @@ enum Commands {
     Context { #[command(subcommand)] command: ContextCommands },
     Security { #[command(subcommand)] command: SecurityCommands },
     Subagent { #[command(subcommand)] command: SubagentCommands },
+    Backup { #[command(subcommand)] command: BackupCommands },
 }
 
 #[derive(Subcommand)]
@@ -81,6 +83,15 @@ enum SubagentCommands {
     Models { #[arg(long)] provider: String },
     Test { #[arg(long)] id: String },
     Install { #[arg(long)] id: String },
+}
+
+#[derive(Subcommand)]
+enum BackupCommands {
+    Setup { #[arg(long)] provider: String },
+    Test,
+    Run { #[arg(long)] workspace: String },
+    Restore { #[arg(long)] workspace: String },
+    List,
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -222,6 +233,49 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
         },
+        Commands::Backup { command } => {
+            let backup_dir = base.join("backups");
+            fs::create_dir_all(&backup_dir)?;
+            let key = [7u8; 32];
+            let nonce = [1u8; 12];
+            match command {
+                BackupCommands::Setup { provider } => {
+                    storage.put_config("backup_provider", &provider)?;
+                    println!("backup_provider_set:{}", provider);
+                }
+                BackupCommands::Test => {
+                    let provider = storage.get_config("backup_provider")?.unwrap_or_else(|| "none".to_string());
+                    println!("backup_test:{}", if provider == "none" { "not_configured" } else { "ok" });
+                }
+                BackupCommands::Run { workspace } => {
+                    let ws_memory = base.join("workspaces").join(&workspace).join("memory.json");
+                    let payload = fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
+                    let (manifest, encrypted) = create_backup_payload(&payload, &key, &nonce)?;
+                    let blob = export_encrypted_base64(&encrypted);
+                    let out = backup_dir.join(format!("{}.json", workspace));
+                    let save = serde_json::json!({"manifest": manifest, "payload": blob});
+                    fs::write(out, serde_json::to_vec_pretty(&save)?)?;
+                    println!("backup_created");
+                }
+                BackupCommands::Restore { workspace } => {
+                    let src = backup_dir.join(format!("{}.json", workspace));
+                    let value: serde_json::Value = serde_json::from_slice(&fs::read(src)?)?;
+                    let payload = value.get("payload").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("invalid backup"))?;
+                    let encrypted = import_encrypted_base64(payload)?;
+                    let restored = restore_backup_payload(&encrypted, &key, &nonce)?;
+                    let target = base.join("workspaces").join(&workspace).join("memory.json");
+                    if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
+                    fs::write(target, restored)?;
+                    println!("backup_restored");
+                }
+                BackupCommands::List => {
+                    for entry in fs::read_dir(backup_dir)? {
+                        let entry = entry?;
+                        println!("{}", entry.path().display());
+                    }
+                }
+            }
+        }
         Commands::Subagent { command } => {
             let dir = base.join("subagents");
             fs::create_dir_all(&dir)?;
