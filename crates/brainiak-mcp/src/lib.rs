@@ -182,6 +182,11 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         prior_decisions: vec![],
         risks: vec!["verify policy and related tests before merge".to_string()],
         excluded,
+        themes: vec![],
+        related_graph_nodes: vec![],
+        policy_notes: vec![],
+        provider_constraints: vec![],
+        redacted: false,
     };
 
     Ok(ToolResponse {
