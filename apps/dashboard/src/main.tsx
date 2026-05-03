@@ -38,7 +38,7 @@ async function apiFetch(path: string, opts?: RequestInit) {
 interface Workspace { id: string; name: string; roots: string[]; storage_mode: string; runtime_mode: string }
 interface Provider { id: string; kind: string; base_url: string; default_model?: string }
 interface SubagentProfile { id: string; profile: string; provider: string; workspace: string; provider_kind: string }
-interface AuditEvent { id?: string; workspace_id: string; event_type: string; description: string; timestamp?: string }
+interface AuditEvent { id?: string; workspace_id: string; event_type: string; detail: string; created_at?: string }
 
 // ---------------------------------------------------------------------------
 // Styles (inline for zero-dep)
@@ -331,8 +331,8 @@ function AuditPage() {
               <tr key={e.id ?? i}>
                 <td style={styles.td}><code>{e.workspace_id}</code></td>
                 <td style={styles.td}><span style={styles.badge('#fbbf24')}>{e.event_type}</span></td>
-                <td style={styles.td}>{e.description}</td>
-                <td style={{ ...styles.td, color: '#6b7280', fontSize: '0.8rem' }}>{e.timestamp ?? '—'}</td>
+                <td style={styles.td}>{e.detail}</td>
+                <td style={{ ...styles.td, color: '#6b7280', fontSize: '0.8rem' }}>{e.created_at ?? '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -430,7 +430,7 @@ function SettingsPage() {
         <strong style={{ color: '#9ca3af' }}>API Key</strong>
         <p style={{ color: '#6b7280', fontSize: '0.82rem', margin: '0.4rem 0 0.6rem' }}>
           Paste the key printed by <code>brainiak api</code> on startup, or run{' '}
-          <code>brainiak api-key show</code> to retrieve it.
+          <code>brainiak api-key</code> to retrieve it.
         </p>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <input
