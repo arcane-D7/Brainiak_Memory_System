@@ -1,5 +1,6 @@
 use anyhow::{Result, anyhow};
 use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_managed_agent};
+use brainiak_api::{AppState, serve};
 use brainiak_auth::{SessionStore, hash_password, verify_password};
 use brainiak_backup::{
     create_backup_payload, export_encrypted_base64, export_key_b64,
@@ -39,6 +40,11 @@ enum Commands {
     Backup { #[command(subcommand)] command: BackupCommands },
     Model { #[command(subcommand)] command: ModelCommands },
     Agent { #[command(subcommand)] command: AgentCommands },
+    /// Start the REST API server
+    Api {
+        #[arg(long, default_value = "127.0.0.1:7747")]
+        addr: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -642,6 +648,12 @@ fn main() -> Result<()> {
                     println!("{}", serde_json::to_string_pretty(&result)?);
                 }
             }
+        }
+        Commands::Api { addr } => {
+            let state = std::sync::Arc::new(tokio::sync::Mutex::new(AppState::new(base)?));
+            println!("brainiak_api_listening:{addr}");
+            let rt = tokio::runtime::Runtime::new()?;
+            rt.block_on(serve(state, &addr))?;
         }
         Commands::Index { command } => match command {
             IndexCommands::Rebuild { workspace } => {
