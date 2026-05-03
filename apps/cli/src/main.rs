@@ -38,6 +38,7 @@ enum WorkspaceCommands {
     Create { id: String, #[arg(long)] path: String, #[arg(long, default_value = "local_only")] storage: String, #[arg(long, default_value = "external_ide_subagent")] runtime: String },
     List,
     Status { id: String },
+    SetMode { id: String, #[arg(long)] storage: String },
 }
 
 #[derive(Subcommand)]
@@ -149,6 +150,20 @@ fn main() -> Result<()> {
                 let all = storage.list_workspaces()?;
                 let ws = all.into_iter().find(|w| w.id == id);
                 println!("{}", serde_json::to_string_pretty(&ws)?);
+            }
+            WorkspaceCommands::SetMode { id, storage: storage_mode } => {
+                let mode = parse_storage(&storage_mode);
+                if matches!(mode, StorageMode::OnlineOnly) {
+                    println!("WARNING: online-only mode may leak sensitive metadata. Use only with explicit risk acceptance.");
+                    storage.put_config("online_only_warning_ack", "true")?;
+                    storage.save_online_storage_config(&brainiak_storage::OnlineStorageConfig {
+                        provider: storage.get_config("backup_provider")?.unwrap_or_else(|| "unknown".to_string()),
+                        accepted_risks: true,
+                        conflict_strategy: "last_write_wins_v0".to_string(),
+                    })?;
+                }
+                storage.set_workspace_mode(&id, mode)?;
+                println!("workspace_mode_updated:{id}");
             }
         },
         Commands::Mcp { command } => {
@@ -321,6 +336,7 @@ fn main() -> Result<()> {
             match command {
                 SecurityCommands::Sessions => {
                     println!("active_session:{}", session.id);
+                    println!("security_defaults: level0-1 allow, level2 ask, level3 allowlist, level4 ask/deny, level5 deny");
                 }
                 SecurityCommands::Unlock { session_id, minutes } => {
                     let _ = sessions.unlock_sensitive(&session.id, minutes);

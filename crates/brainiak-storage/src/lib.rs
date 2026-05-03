@@ -7,6 +7,13 @@ pub struct Storage {
     conn: Connection,
 }
 
+#[derive(Debug, Clone)]
+pub struct OnlineStorageConfig {
+    pub provider: String,
+    pub accepted_risks: bool,
+    pub conflict_strategy: String,
+}
+
 impl Storage {
     pub fn open(path: &str) -> Result<Self> {
         let conn = Connection::open(path)?;
@@ -118,5 +125,20 @@ impl Storage {
             out.push(row?);
         }
         Ok(out)
+    }
+
+    pub fn set_workspace_mode(&self, workspace_id: &str, storage_mode: StorageMode) -> Result<()> {
+        self.conn.execute(
+            "UPDATE workspaces SET storage_mode=?1 WHERE id=?2",
+            params![serde_json::to_string(&storage_mode)?, workspace_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_online_storage_config(&self, cfg: &OnlineStorageConfig) -> Result<()> {
+        self.put_config("online_storage_provider", &cfg.provider)?;
+        self.put_config("online_storage_accepted_risks", if cfg.accepted_risks { "true" } else { "false" })?;
+        self.put_config("online_storage_conflict_strategy", &cfg.conflict_strategy)?;
+        Ok(())
     }
 }
