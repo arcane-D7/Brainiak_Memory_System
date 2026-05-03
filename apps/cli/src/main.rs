@@ -53,6 +53,8 @@ enum McpCommands {
 #[derive(Subcommand)]
 enum ContextCommands {
     Prepare { #[arg(long)] workspace: String, #[arg(long)] task: String },
+    SearchMemory { #[arg(long)] workspace: String, #[arg(long)] query: String },
+    SearchGlobal { #[arg(long)] query: String },
 }
 
 #[derive(Subcommand)]
@@ -154,10 +156,37 @@ fn main() -> Result<()> {
                 let raw = fs::read_to_string(idx_path)?;
                 let value: serde_json::Value = serde_json::from_str(&raw)?;
                 let index = serde_json::from_value(value["index"].clone())?;
+                let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
                 let request = brainiak_core::ToolRequest {
                     workspace_id: workspace,
                     tool: "prepare_context_pack".to_string(),
-                    args: serde_json::json!({"task": task}),
+                    args: serde_json::json!({"task": task, "memory_path": memory_path}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+            ContextCommands::SearchMemory { workspace, query } => {
+                let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                let raw = fs::read_to_string(idx_path)?;
+                let value: serde_json::Value = serde_json::from_str(&raw)?;
+                let index = serde_json::from_value(value["index"].clone())?;
+                let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: workspace,
+                    tool: "search_workspace_memory".to_string(),
+                    args: serde_json::json!({"query": query, "memory_path": memory_path}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+            ContextCommands::SearchGlobal { query } => {
+                let index = brainiak_indexer::IndexOutput::default();
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: "global".to_string(),
+                    tool: "search_global_knowledge".to_string(),
+                    args: serde_json::json!({"query": query, "memory_path": "/tmp/brainiak-global-memory.json"}),
                     request_id: "cli".to_string(),
                 };
                 let response = handle_tool(&request, &index)?;

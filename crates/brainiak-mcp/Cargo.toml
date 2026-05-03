@@ -9,6 +9,7 @@ anyhow.workspace = true
 brainiak-audit = { path = "../brainiak-audit" }
 brainiak-core = { path = "../brainiak-core" }
 brainiak-indexer = { path = "../brainiak-indexer" }
+brainiak-memory = { path = "../brainiak-memory" }
 brainiak-policy = { path = "../brainiak-policy" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
 serde.workspace = true
