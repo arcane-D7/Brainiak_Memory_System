@@ -1,32 +1,474 @@
-import { StrictMode } from 'react'
+import { StrictMode, useState, useEffect, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 
-const pages = [
-  'Overview',
-  'Workspaces',
-  'Project Map',
-  'Memory Graph',
-  'Context Packs',
-  'MCP Clients',
-  'Subagents',
-  'Tools',
-  'Security',
-  'Backup',
-  'Audit Logs',
-  'Settings'
+const API_BASE = '/api/v1'
+
+// ---------------------------------------------------------------------------
+// API helpers
+// ---------------------------------------------------------------------------
+
+async function apiFetch(path: string, opts?: RequestInit) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...opts?.headers },
+    ...opts,
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error((err as { error?: string }).error ?? res.statusText)
+  }
+  return res.json()
+}
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+interface Workspace { id: string; name: string; roots: string[]; storage_mode: string; runtime_mode: string }
+interface Provider { id: string; kind: string; base_url: string; default_model?: string }
+interface SubagentProfile { id: string; profile: string; provider: string; workspace: string; provider_kind: string }
+interface AuditEvent { id?: string; workspace_id: string; event_type: string; description: string; timestamp?: string }
+
+// ---------------------------------------------------------------------------
+// Styles (inline for zero-dep)
+// ---------------------------------------------------------------------------
+const styles = {
+  root: { display: 'flex', height: '100vh', fontFamily: 'system-ui, sans-serif', background: '#0f1117', color: '#e5e7eb' },
+  sidebar: { width: '220px', background: '#1a1d27', padding: '1rem 0', flexShrink: 0, display: 'flex', flexDirection: 'column' as const },
+  brand: { padding: '0 1.2rem 1rem', borderBottom: '1px solid #2d3748', marginBottom: '0.5rem' },
+  brandName: { fontSize: '1.1rem', fontWeight: 700, color: '#60a5fa' },
+  brandSub: { fontSize: '0.7rem', color: '#6b7280', marginTop: '2px' },
+  navBtn: (active: boolean) => ({
+    display: 'block', width: '100%', padding: '0.55rem 1.2rem', textAlign: 'left' as const,
+    background: active ? '#2563eb22' : 'transparent', border: 'none', color: active ? '#60a5fa' : '#d1d5db',
+    cursor: 'pointer', fontSize: '0.85rem', borderLeft: `3px solid ${active ? '#60a5fa' : 'transparent'}`,
+  }),
+  main: { flex: 1, padding: '1.5rem 2rem', overflow: 'auto' },
+  h1: { fontSize: '1.5rem', fontWeight: 700, marginBottom: '1rem', color: '#f9fafb' },
+  card: { background: '#1a1d27', borderRadius: '8px', padding: '1.2rem', marginBottom: '1rem', border: '1px solid #2d3748' },
+  badge: (color: string) => ({ background: color + '22', color, borderRadius: '4px', padding: '2px 7px', fontSize: '0.75rem', fontWeight: 600 }),
+  btn: { padding: '0.4rem 1rem', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' },
+  btnDanger: { padding: '0.4rem 1rem', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' },
+  input: { background: '#0f1117', border: '1px solid #374151', color: '#e5e7eb', borderRadius: '6px', padding: '0.4rem 0.7rem', fontSize: '0.85rem', width: '100%', marginBottom: '0.5rem' },
+  table: { width: '100%', borderCollapse: 'collapse' as const, fontSize: '0.85rem' },
+  th: { textAlign: 'left' as const, padding: '0.5rem 0.75rem', background: '#111827', color: '#9ca3af', fontWeight: 600, borderBottom: '1px solid #2d3748' },
+  td: { padding: '0.5rem 0.75rem', borderBottom: '1px solid #1f2937' },
+  error: { color: '#f87171', fontSize: '0.85rem', marginTop: '0.5rem' },
+  status: (ok: boolean) => ({ ...styles.badge(ok ? '#34d399' : '#f87171') }),
+}
+
+// ---------------------------------------------------------------------------
+// Page components
+// ---------------------------------------------------------------------------
+
+function OverviewPage() {
+  const [health, setHealth] = useState<{ status: string } | null>(null)
+  const [wsCount, setWsCount] = useState<number | null>(null)
+  useEffect(() => {
+    apiFetch('/health').then(setHealth).catch(() => setHealth({ status: 'unreachable' }))
+    apiFetch('/workspaces').then((data: unknown) => setWsCount((data as Workspace[]).length)).catch(() => setWsCount(0))
+  }, [])
+  return (
+    <div>
+      <h1 style={styles.h1}>Overview</h1>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: '1rem' }}>
+        <div style={styles.card}>
+          <div style={{ color: '#9ca3af', fontSize: '0.8rem' }}>API Status</div>
+          <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '0.3rem', color: health?.status === 'ok' ? '#34d399' : '#f87171' }}>
+            {health?.status ?? '…'}
+          </div>
+        </div>
+        <div style={styles.card}>
+          <div style={{ color: '#9ca3af', fontSize: '0.8rem' }}>Workspaces</div>
+          <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '0.3rem' }}>{wsCount ?? '…'}</div>
+        </div>
+      </div>
+      <div style={styles.card}>
+        <strong>Quick Start</strong>
+        <ol style={{ marginTop: '0.5rem', paddingLeft: '1.2rem', lineHeight: 2, color: '#9ca3af', fontSize: '0.85rem' }}>
+          <li>Create a workspace in the <em>Workspaces</em> tab</li>
+          <li>Register a model provider in <em>Model Providers</em></li>
+          <li>Generate a subagent config in <em>Subagents</em></li>
+          <li>Rebuild the workspace index via CLI: <code>brainiak index rebuild --workspace &lt;id&gt;</code></li>
+          <li>Let your IDE agent use <code>prepare_context_pack</code> via the Brainiak MCP server</li>
+        </ol>
+      </div>
+    </div>
+  )
+}
+
+function WorkspacesPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
+
+  const load = useCallback(() => {
+    apiFetch('/workspaces').then((data: unknown) => setWorkspaces(data as Workspace[])).catch(e => setError(String(e)))
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const create = async () => {
+    try {
+      await apiFetch('/workspaces', {
+        method: 'POST',
+        body: JSON.stringify({ id: form.id, name: form.name, roots: [form.root], storage_mode: form.storage_mode, runtime_mode: form.runtime_mode, created_at: new Date().toISOString() }),
+      })
+      setForm({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
+      load()
+    } catch (e) { setError(String(e)) }
+  }
+
+  const remove = async (id: string) => {
+    try { await apiFetch(`/workspaces/${id}`, { method: 'DELETE' }); load() }
+    catch (e) { setError(String(e)) }
+  }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Workspaces</h1>
+      {error && <div style={styles.error}>{error}</div>}
+      <div style={styles.card}>
+        <strong style={{ color: '#9ca3af' }}>Create Workspace</strong>
+        <div style={{ marginTop: '0.75rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <input style={styles.input} placeholder="ID (slug)" value={form.id} onChange={e => setForm({ ...form, id: e.target.value })} />
+          <input style={styles.input} placeholder="Name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          <input style={styles.input} placeholder="Root path" value={form.root} onChange={e => setForm({ ...form, root: e.target.value })} />
+          <select style={styles.input} value={form.storage_mode} onChange={e => setForm({ ...form, storage_mode: e.target.value })}>
+            <option value="local_only">Local Only</option>
+            <option value="local_plus_backup">Local + Backup</option>
+            <option value="online_only">Online Only (⚠)</option>
+          </select>
+        </div>
+        <button style={styles.btn} onClick={create}>Create</button>
+      </div>
+      <table style={styles.table}>
+        <thead><tr><th style={styles.th}>ID</th><th style={styles.th}>Name</th><th style={styles.th}>Storage</th><th style={styles.th}>Runtime</th><th style={styles.th}>Actions</th></tr></thead>
+        <tbody>
+          {workspaces.map(ws => (
+            <tr key={ws.id}>
+              <td style={styles.td}><code>{ws.id}</code></td>
+              <td style={styles.td}>{ws.name}</td>
+              <td style={styles.td}><span style={styles.badge('#60a5fa')}>{String(ws.storage_mode ?? '')}</span></td>
+              <td style={styles.td}><span style={styles.badge('#a78bfa')}>{String(ws.runtime_mode ?? '')}</span></td>
+              <td style={styles.td}><button style={styles.btnDanger} onClick={() => remove(ws.id)}>Delete</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ProvidersPage() {
+  const [providers, setProviders] = useState<Provider[]>([])
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({ id: '', kind: 'OpenAiCompatible', base_url: '', api_key_env: '', default_model: '' })
+  const [testing, setTesting] = useState<Record<string, string>>({})
+
+  const load = useCallback(() => {
+    apiFetch('/providers').then((data: unknown) => setProviders(data as Provider[])).catch(e => setError(String(e)))
+  }, [])
+  useEffect(() => { load() }, [load])
+
+  const add = async () => {
+    try {
+      const body: Record<string, unknown> = {
+        id: form.id, kind: form.kind as 'OpenAiCompatible', base_url: form.base_url,
+        chat_path: '', models_path: null, supports_tool_calls: true, supports_streaming: false, supports_json_mode: false,
+        extra_headers: [], created_at: new Date().toISOString(),
+      }
+      if (form.api_key_env) body.api_key_secret_ref = `env:${form.api_key_env}`
+      if (form.default_model) body.default_model = form.default_model
+      await apiFetch('/providers', { method: 'POST', body: JSON.stringify(body) })
+      setForm({ id: '', kind: 'OpenAiCompatible', base_url: '', api_key_env: '', default_model: '' })
+      load()
+    } catch (e) { setError(String(e)) }
+  }
+
+  const test = async (id: string) => {
+    setTesting(t => ({ ...t, [id]: 'testing…' }))
+    try {
+      const result = await apiFetch(`/providers/${id}/test`, { method: 'POST' })
+      setTesting(t => ({ ...t, [id]: result.ok ? '✓ ok' : `✗ ${result.message}` }))
+    } catch (e) { setTesting(t => ({ ...t, [id]: `✗ ${e}` })) }
+  }
+
+  const remove = async (id: string) => {
+    try { await apiFetch(`/providers/${id}`, { method: 'DELETE' }); load() }
+    catch (e) { setError(String(e)) }
+  }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Model Providers</h1>
+      {error && <div style={styles.error}>{error}</div>}
+      <div style={styles.card}>
+        <strong style={{ color: '#9ca3af' }}>Add Provider</strong>
+        <div style={{ marginTop: '0.75rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <input style={styles.input} placeholder="ID" value={form.id} onChange={e => setForm({ ...form, id: e.target.value })} />
+          <select style={styles.input} value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}>
+            <option value="OpenAiCompatible">OpenAI Compatible</option>
+            <option value="NvidiaNim">NVIDIA NIM</option>
+            <option value="OpenRouter">OpenRouter</option>
+            <option value="OllamaHttp">Ollama HTTP</option>
+            <option value="Vllm">vLLM</option>
+            <option value="Tgi">TGI</option>
+            <option value="CustomHttp">Custom HTTP</option>
+          </select>
+          <input style={styles.input} placeholder="Base URL" value={form.base_url} onChange={e => setForm({ ...form, base_url: e.target.value })} />
+          <input style={styles.input} placeholder="API key env var (e.g. OPENAI_API_KEY)" value={form.api_key_env} onChange={e => setForm({ ...form, api_key_env: e.target.value })} />
+          <input style={styles.input} placeholder="Default model" value={form.default_model} onChange={e => setForm({ ...form, default_model: e.target.value })} />
+        </div>
+        <button style={styles.btn} onClick={add}>Add</button>
+      </div>
+      <table style={styles.table}>
+        <thead><tr><th style={styles.th}>ID</th><th style={styles.th}>Kind</th><th style={styles.th}>Base URL</th><th style={styles.th}>Default Model</th><th style={styles.th}>Actions</th></tr></thead>
+        <tbody>
+          {providers.map(p => (
+            <tr key={p.id}>
+              <td style={styles.td}><code>{p.id}</code></td>
+              <td style={styles.td}><span style={styles.badge('#fbbf24')}>{String(p.kind ?? '')}</span></td>
+              <td style={styles.td}><span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>{p.base_url}</span></td>
+              <td style={styles.td}>{p.default_model ?? '—'}</td>
+              <td style={styles.td}>
+                <button style={{ ...styles.btn, marginRight: '0.5rem' }} onClick={() => test(p.id)}>Test</button>
+                {testing[p.id] && <span style={{ fontSize: '0.8rem', color: testing[p.id].startsWith('✓') ? '#34d399' : '#f87171', marginRight: '0.5rem' }}>{testing[p.id]}</span>}
+                <button style={styles.btnDanger} onClick={() => remove(p.id)}>Delete</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function SubagentsPage() {
+  const [agents, setAgents] = useState<SubagentProfile[]>([])
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({ profile: 'context-librarian', provider: 'copilot', workspace: '', install: false })
+
+  const load = useCallback(() => {
+    apiFetch('/subagents').then((data: unknown) => setAgents(data as SubagentProfile[])).catch(e => setError(String(e)))
+  }, [])
+  useEffect(() => { load() }, [load])
+
+  const create = async () => {
+    try {
+      await apiFetch('/subagents', { method: 'POST', body: JSON.stringify(form) })
+      setForm({ profile: 'context-librarian', provider: 'copilot', workspace: '', install: false })
+      load()
+    } catch (e) { setError(String(e)) }
+  }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Subagents</h1>
+      {error && <div style={styles.error}>{error}</div>}
+      <div style={styles.card}>
+        <strong style={{ color: '#9ca3af' }}>Create Subagent Profile</strong>
+        <div style={{ marginTop: '0.75rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <select style={styles.input} value={form.profile} onChange={e => setForm({ ...form, profile: e.target.value })}>
+            <option value="context-librarian">Context Librarian</option>
+            <option value="safe-coder">Safe Coder</option>
+          </select>
+          <select style={styles.input} value={form.provider} onChange={e => setForm({ ...form, provider: e.target.value })}>
+            {['copilot', 'claude-code', 'cursor', 'cline', 'opencode', 'codex-cli'].map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <input style={styles.input} placeholder="Workspace ID" value={form.workspace} onChange={e => setForm({ ...form, workspace: e.target.value })} />
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
+            <input type="checkbox" checked={form.install} onChange={e => setForm({ ...form, install: e.target.checked })} />
+            Install config files now
+          </label>
+        </div>
+        <button style={styles.btn} onClick={create}>Create</button>
+      </div>
+      <table style={styles.table}>
+        <thead><tr><th style={styles.th}>ID</th><th style={styles.th}>Profile</th><th style={styles.th}>Provider</th><th style={styles.th}>Workspace</th><th style={styles.th}>Kind</th></tr></thead>
+        <tbody>
+          {agents.map(a => (
+            <tr key={a.id}>
+              <td style={styles.td}><code style={{ fontSize: '0.75rem' }}>{a.id.slice(0, 8)}…</code></td>
+              <td style={styles.td}>{a.profile}</td>
+              <td style={styles.td}><span style={styles.badge('#60a5fa')}>{a.provider}</span></td>
+              <td style={styles.td}>{a.workspace}</td>
+              <td style={styles.td}><span style={styles.badge('#a78bfa')}>{String(a.provider_kind ?? '')}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function AuditPage() {
+  const [events, setEvents] = useState<AuditEvent[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    apiFetch('/audit').then((data: { events: AuditEvent[] }) => setEvents(data.events ?? [])).catch(e => setError(String(e)))
+  }, [])
+  return (
+    <div>
+      <h1 style={styles.h1}>Audit Logs</h1>
+      {error && <div style={styles.error}>{error}</div>}
+      {events.length === 0 ? <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>No audit events found.</div> :
+        <table style={styles.table}>
+          <thead><tr><th style={styles.th}>Workspace</th><th style={styles.th}>Event</th><th style={styles.th}>Description</th><th style={styles.th}>Time</th></tr></thead>
+          <tbody>
+            {events.map((e, i) => (
+              <tr key={i}>
+                <td style={styles.td}><code>{e.workspace_id}</code></td>
+                <td style={styles.td}><span style={styles.badge('#fbbf24')}>{e.event_type}</span></td>
+                <td style={styles.td}>{e.description}</td>
+                <td style={{ ...styles.td, color: '#6b7280', fontSize: '0.8rem' }}>{e.timestamp ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      }
+    </div>
+  )
+}
+
+function BackupPage() {
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [result, setResult] = useState('')
+  const [error, setError] = useState('')
+
+  const runBackup = async () => {
+    setError(''); setResult('')
+    try {
+      const res = await apiFetch('/backup/run', { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) })
+      setResult(`Backup created: ${res.backup_id}`)
+    } catch (e) { setError(String(e)) }
+  }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Backup</h1>
+      {error && <div style={styles.error}>{error}</div>}
+      {result && <div style={{ color: '#34d399', fontSize: '0.85rem', marginBottom: '1rem' }}>{result}</div>}
+      <div style={styles.card}>
+        <strong style={{ color: '#9ca3af' }}>Run Backup</strong>
+        <div style={{ marginTop: '0.75rem' }}>
+          <input style={styles.input} placeholder="Workspace ID" value={workspaceId} onChange={e => setWorkspaceId(e.target.value)} />
+          <button style={styles.btn} onClick={runBackup}>Run Backup</button>
+        </div>
+      </div>
+      <div style={styles.card}>
+        <strong style={{ color: '#9ca3af' }}>Restore</strong>
+        <p style={{ color: '#6b7280', fontSize: '0.85rem', marginTop: '0.5rem' }}>
+          Use the CLI to restore: <code>brainiak backup restore --workspace &lt;id&gt;</code>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function SecurityPage() {
+  return (
+    <div>
+      <h1 style={styles.h1}>Security</h1>
+      <div style={styles.card}>
+        <strong>Policy Levels</strong>
+        <table style={{ ...styles.table, marginTop: '0.75rem' }}>
+          <thead><tr><th style={styles.th}>Level</th><th style={styles.th}>Default Action</th><th style={styles.th}>Description</th></tr></thead>
+          <tbody>
+            {[
+              ['0', 'Allow', 'Public read-only operations'],
+              ['1', 'Allow', 'Workspace read operations'],
+              ['2', 'Ask', 'File writes with preview'],
+              ['3', 'Allowlist', 'Tool calls require allowlist'],
+              ['4', 'Ask / Deny', 'Sensitive data access'],
+              ['5', 'Deny', 'Credential / secret file access'],
+            ].map(([lvl, action, desc]) => (
+              <tr key={lvl}>
+                <td style={styles.td}><span style={styles.badge('#a78bfa')}>{lvl}</span></td>
+                <td style={styles.td}>{action}</td>
+                <td style={{ ...styles.td, color: '#9ca3af' }}>{desc}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div style={styles.card}>
+        <strong>Always Protected Paths</strong>
+        <ul style={{ marginTop: '0.5rem', paddingLeft: '1.2rem', lineHeight: 1.8, color: '#9ca3af', fontSize: '0.85rem' }}>
+          {['.env', '.ssh', '.aws/credentials', 'id_rsa', 'id_ed25519', 'secrets/', '*.pem', '*.key'].map(p => <li key={p}><code>{p}</code></li>)}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+function SettingsPage() {
+  return (
+    <div>
+      <h1 style={styles.h1}>Settings</h1>
+      <div style={styles.card}>
+        <p style={{ color: '#9ca3af', fontSize: '0.85rem' }}>
+          Settings are managed via the CLI: <code>brainiak init</code> / <code>brainiak workspace set-mode</code>
+        </p>
+        <p style={{ color: '#9ca3af', fontSize: '0.85rem', marginTop: '0.5rem' }}>
+          API server: <code>brainiak api serve --port 7747</code>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
+const NAV: { label: string; icon: string }[] = [
+  { label: 'Overview', icon: '⬡' },
+  { label: 'Workspaces', icon: '📁' },
+  { label: 'Model Providers', icon: '🔌' },
+  { label: 'Subagents', icon: '🤖' },
+  { label: 'Backup', icon: '💾' },
+  { label: 'Audit', icon: '📋' },
+  { label: 'Security', icon: '🔒' },
+  { label: 'Settings', icon: '⚙' },
 ]
 
+function PageContent({ page }: { page: string }) {
+  switch (page) {
+    case 'Overview': return <OverviewPage />
+    case 'Workspaces': return <WorkspacesPage />
+    case 'Model Providers': return <ProvidersPage />
+    case 'Subagents': return <SubagentsPage />
+    case 'Backup': return <BackupPage />
+    case 'Audit': return <AuditPage />
+    case 'Security': return <SecurityPage />
+    case 'Settings': return <SettingsPage />
+    default: return <div style={{ color: '#9ca3af' }}>Page not found</div>
+  }
+}
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
+
 function App() {
+  const [page, setPage] = useState('Overview')
+
   return (
-    <main style={{ fontFamily: 'system-ui', margin: '2rem' }}>
-      <h1>Brainiak Dashboard</h1>
-      <p>Runtime: external_ide_subagent | Storage: local_only</p>
-      <ul>
-        {pages.map((page) => (
-          <li key={page}>{page}</li>
+    <div style={styles.root}>
+      <nav style={styles.sidebar}>
+        <div style={styles.brand}>
+          <div style={styles.brandName}>Brainiak</div>
+          <div style={styles.brandSub}>Memory System</div>
+        </div>
+        {NAV.map(({ label, icon }) => (
+          <button key={label} style={styles.navBtn(page === label)} onClick={() => setPage(label)}>
+            {icon} {label}
+          </button>
         ))}
-      </ul>
-    </main>
+      </nav>
+      <main style={styles.main}>
+        <PageContent page={page} />
+      </main>
+    </div>
   )
 }
 
@@ -35,3 +477,4 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 )
+

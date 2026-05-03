@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 brainiak-agents = { path = "../../crates/brainiak-agents" }
+brainiak-api = { path = "../../crates/brainiak-api" }
 brainiak-auth = { path = "../../crates/brainiak-auth" }
 brainiak-backup = { path = "../../crates/brainiak-backup" }
 brainiak-core = { path = "../../crates/brainiak-core" }
@@ -14,6 +15,7 @@ brainiak-git = { path = "../../crates/brainiak-git" }
 brainiak-indexer = { path = "../../crates/brainiak-indexer" }
 brainiak-mcp = { path = "../../crates/brainiak-mcp" }
 brainiak-models = { path = "../../crates/brainiak-models" }
+brainiak-policy = { path = "../../crates/brainiak-policy" }
 brainiak-storage = { path = "../../crates/brainiak-storage" }
 brainiak-subagents = { path = "../../crates/brainiak-subagents" }
 chrono.workspace = true
