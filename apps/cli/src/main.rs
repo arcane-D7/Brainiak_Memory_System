@@ -1,6 +1,9 @@
 use anyhow::{Result, anyhow};
 use brainiak_auth::{SessionStore, hash_password, verify_password};
-use brainiak_backup::{create_backup_payload, export_encrypted_base64, import_encrypted_base64, restore_backup_payload};
+use brainiak_backup::{
+    create_backup_payload, export_encrypted_base64, export_key_b64,
+    generate_backup_key, generate_nonce, import_encrypted_base64, restore_with_manifest,
+};
 use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
@@ -113,6 +116,23 @@ fn parse_storage(input: &str) -> StorageMode {
 
 fn parse_runtime(input: &str) -> RuntimeMode {
     match input { "deterministic_only" | "deterministic-only" => RuntimeMode::DeterministicOnly, "local_micro_agent" | "local-micro-agent" => RuntimeMode::LocalMicroAgent, "hybrid" => RuntimeMode::Hybrid, _ => RuntimeMode::ExternalIdeSubagent }
+}
+
+/// Loads the device backup key from a file, or generates and saves one on first use.
+/// The key is stored as Base64 in `~/.brainiak/secrets/backup.key`.
+/// It is NOT stored in SQLite.
+fn load_or_create_backup_key(key_path: &std::path::PathBuf) -> Result<[u8; 32]> {
+    if key_path.exists() {
+        let b64 = fs::read_to_string(key_path)?.trim().to_string();
+        return brainiak_backup::import_key_b64(&b64);
+    }
+    let key = generate_backup_key();
+    if let Some(parent) = key_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(key_path, export_key_b64(&key))?;
+    println!("backup_key_generated:{}", key_path.display());
+    Ok(key)
 }
 
 fn main() -> Result<()> {
@@ -251,8 +271,8 @@ fn main() -> Result<()> {
         Commands::Backup { command } => {
             let backup_dir = base.join("backups");
             fs::create_dir_all(&backup_dir)?;
-            let key = [7u8; 32];
-            let nonce = [1u8; 12];
+            // Key file lives outside SQLite — one 32-byte random key per device.
+            let key_path = base.join("secrets").join("backup.key");
             match command {
                 BackupCommands::Setup { provider } => {
                     storage.put_config("backup_provider", &provider)?;
@@ -263,21 +283,29 @@ fn main() -> Result<()> {
                     println!("backup_test:{}", if provider == "none" { "not_configured" } else { "ok" });
                 }
                 BackupCommands::Run { workspace } => {
+                    // Load or create the device backup key.
+                    let key = load_or_create_backup_key(&key_path)?;
+                    // Generate a fresh random nonce for every backup.
+                    let nonce = generate_nonce();
                     let ws_memory = base.join("workspaces").join(&workspace).join("memory.json");
                     let payload = fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
-                    let (manifest, encrypted) = create_backup_payload(&payload, &key, &nonce)?;
+                    let (manifest, encrypted) = create_backup_payload(&workspace, &payload, &key, &nonce)?;
                     let blob = export_encrypted_base64(&encrypted);
                     let out = backup_dir.join(format!("{}.json", workspace));
                     let save = serde_json::json!({"manifest": manifest, "payload": blob});
                     fs::write(out, serde_json::to_vec_pretty(&save)?)?;
-                    println!("backup_created");
+                    println!("backup_created:{}", manifest.id);
                 }
                 BackupCommands::Restore { workspace } => {
+                    let key = load_or_create_backup_key(&key_path)?;
                     let src = backup_dir.join(format!("{}.json", workspace));
                     let value: serde_json::Value = serde_json::from_slice(&fs::read(src)?)?;
-                    let payload = value.get("payload").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("invalid backup"))?;
-                    let encrypted = import_encrypted_base64(payload)?;
-                    let restored = restore_backup_payload(&encrypted, &key, &nonce)?;
+                    let manifest: brainiak_backup::BackupManifest = serde_json::from_value(
+                        value.get("manifest").cloned().ok_or_else(|| anyhow!("missing manifest"))?,
+                    )?;
+                    let payload_b64 = value.get("payload").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("missing payload"))?;
+                    let encrypted = import_encrypted_base64(payload_b64)?;
+                    let restored = restore_with_manifest(&manifest, &encrypted, &key)?;
                     let target = base.join("workspaces").join(&workspace).join("memory.json");
                     if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
                     fs::write(target, restored)?;

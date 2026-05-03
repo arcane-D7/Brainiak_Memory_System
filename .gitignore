@@ -5,6 +5,7 @@ coverage/
 *.db
 *.sqlite
 *.log
+*.tsbuildinfo
 .pnpm-store/
 apps/dashboard/node_modules/
 apps/dashboard/dist/

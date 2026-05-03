@@ -8,6 +8,15 @@ pub type RepoId = String;
 pub type ClientId = String;
 pub type SessionId = String;
 
+// --- Model provider type aliases ---
+pub type ModelProviderId = String;
+pub type ModelId = String;
+pub type SecretRef = String;
+
+// --- Graph type aliases ---
+pub type GraphNodeId = String;
+pub type GraphEdgeId = String;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum StorageMode {
@@ -23,6 +32,105 @@ pub enum RuntimeMode {
     ExternalIdeSubagent,
     LocalMicroAgent,
     Hybrid,
+}
+
+/// Richer runtime source — use in new configs; keep `RuntimeMode` for backward compat.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRuntimeSource {
+    DeterministicOnly,
+    ExternalIdeSubagent,
+    LocalMicroAgent,
+    ManagedRemoteApi,
+    Hybrid,
+}
+
+// ---------------------------------------------------------------------------
+// Model / API provider types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelProviderKind {
+    OpenAiCompatible,
+    NvidiaNim,
+    OpenRouter,
+    OllamaHttp,
+    Tgi,
+    Vllm,
+    CustomHttp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HeaderTemplate {
+    pub name: String,
+    /// Template string, e.g. `"Bearer {secret}"`. Resolved at request time.
+    pub value_template: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteModelProviderConfig {
+    pub id: ModelProviderId,
+    pub kind: ModelProviderKind,
+    pub base_url: String,
+    pub chat_path: String,
+    pub models_path: Option<String>,
+    /// A secret reference like `env:API_KEY` or `keychain:brainiak/providers/my-provider`.
+    /// Never store the raw secret here.
+    pub api_key_secret_ref: Option<SecretRef>,
+    pub default_model: Option<ModelId>,
+    pub supports_tool_calls: bool,
+    pub supports_streaming: bool,
+    pub supports_json_mode: bool,
+    pub extra_headers: Vec<HeaderTemplate>,
+    pub created_at: DateTime<Utc>,
+}
+
+// ---------------------------------------------------------------------------
+// Graph / Knowledge graph types (Graphify-inspired)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceLevel {
+    /// Extracted from AST / imports / symbols — concrete evidence.
+    Extracted,
+    /// Derived by heuristic or regex — lower confidence.
+    Inferred,
+    /// Confirmed explicitly by user.
+    UserConfirmed,
+    /// Excluded by policy decision.
+    PolicyDerived,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphNodeKind {
+    File,
+    Symbol,
+    Import,
+    Test,
+    Theme,
+    Episode,
+    Fact,
+    Decision,
+    Workspace,
+    ExternalDoc,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphEdgeKind {
+    Contains,
+    Exports,
+    Imports,
+    Tests,
+    MentionsTheme,
+    BelongsToTheme,
+    EvidenceFrom,
+    RelatesTo,
+    DependsOn,
+    SemanticallySimilarTo,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -83,6 +191,12 @@ pub struct ContextPack {
     pub prior_decisions: Vec<String>,
     pub risks: Vec<String>,
     pub excluded: Vec<ExcludedItem>,
+    // Phase 1 additions
+    pub themes: Vec<String>,
+    pub related_graph_nodes: Vec<GraphNodeId>,
+    pub policy_notes: Vec<String>,
+    pub provider_constraints: Vec<String>,
+    pub redacted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
