@@ -138,7 +138,7 @@ function WorkspacesPage() {
             <option value="online_only">Online Only (⚠)</option>
           </select>
         </div>
-        <button style={styles.btn} onClick={create}>Create</button>
+        <button type="button" style={styles.btn} onClick={create}>Create</button>
       </div>
       <table style={styles.table}>
         <thead><tr><th style={styles.th}>ID</th><th style={styles.th}>Name</th><th style={styles.th}>Storage</th><th style={styles.th}>Runtime</th><th style={styles.th}>Actions</th></tr></thead>
@@ -149,7 +149,7 @@ function WorkspacesPage() {
               <td style={styles.td}>{ws.name}</td>
               <td style={styles.td}><span style={styles.badge('#60a5fa')}>{String(ws.storage_mode ?? '')}</span></td>
               <td style={styles.td}><span style={styles.badge('#a78bfa')}>{String(ws.runtime_mode ?? '')}</span></td>
-              <td style={styles.td}><button style={styles.btnDanger} onClick={() => remove(ws.id)}>Delete</button></td>
+              <td style={styles.td}><button type="button" style={styles.btnDanger} onClick={() => remove(ws.id)}>Delete</button></td>
             </tr>
           ))}
         </tbody>
@@ -218,7 +218,7 @@ function ProvidersPage() {
           <input style={styles.input} placeholder="API key env var (e.g. OPENAI_API_KEY)" value={form.api_key_env} onChange={e => setForm({ ...form, api_key_env: e.target.value })} />
           <input style={styles.input} placeholder="Default model" value={form.default_model} onChange={e => setForm({ ...form, default_model: e.target.value })} />
         </div>
-        <button style={styles.btn} onClick={add}>Add</button>
+        <button type="button" style={styles.btn} onClick={add}>Add</button>
       </div>
       <table style={styles.table}>
         <thead><tr><th style={styles.th}>ID</th><th style={styles.th}>Kind</th><th style={styles.th}>Base URL</th><th style={styles.th}>Default Model</th><th style={styles.th}>Actions</th></tr></thead>
@@ -230,9 +230,9 @@ function ProvidersPage() {
               <td style={styles.td}><span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>{p.base_url}</span></td>
               <td style={styles.td}>{p.default_model ?? '—'}</td>
               <td style={styles.td}>
-                <button style={{ ...styles.btn, marginRight: '0.5rem' }} onClick={() => test(p.id)}>Test</button>
+                <button type="button" style={{ ...styles.btn, marginRight: '0.5rem' }} onClick={() => test(p.id)}>Test</button>
                 {testing[p.id] && <span style={{ fontSize: '0.8rem', color: testing[p.id].startsWith('✓') ? '#34d399' : '#f87171', marginRight: '0.5rem' }}>{testing[p.id]}</span>}
-                <button style={styles.btnDanger} onClick={() => remove(p.id)}>Delete</button>
+                <button type="button" style={styles.btnDanger} onClick={() => remove(p.id)}>Delete</button>
               </td>
             </tr>
           ))}
@@ -280,7 +280,7 @@ function SubagentsPage() {
             Install config files now
           </label>
         </div>
-        <button style={styles.btn} onClick={create}>Create</button>
+        <button type="button" style={styles.btn} onClick={create}>Create</button>
       </div>
       <table style={styles.table}>
         <thead><tr><th style={styles.th}>ID</th><th style={styles.th}>Profile</th><th style={styles.th}>Provider</th><th style={styles.th}>Workspace</th><th style={styles.th}>Kind</th></tr></thead>
@@ -315,7 +315,7 @@ function AuditPage() {
           <thead><tr><th style={styles.th}>Workspace</th><th style={styles.th}>Event</th><th style={styles.th}>Description</th><th style={styles.th}>Time</th></tr></thead>
           <tbody>
             {events.map((e, i) => (
-              <tr key={i}>
+              <tr key={e.id ?? i}>
                 <td style={styles.td}><code>{e.workspace_id}</code></td>
                 <td style={styles.td}><span style={styles.badge('#fbbf24')}>{e.event_type}</span></td>
                 <td style={styles.td}>{e.description}</td>
@@ -351,7 +351,7 @@ function BackupPage() {
         <strong style={{ color: '#9ca3af' }}>Run Backup</strong>
         <div style={{ marginTop: '0.75rem' }}>
           <input style={styles.input} placeholder="Workspace ID" value={workspaceId} onChange={e => setWorkspaceId(e.target.value)} />
-          <button style={styles.btn} onClick={runBackup}>Run Backup</button>
+          <button type="button" style={styles.btn} onClick={runBackup}>Run Backup</button>
         </div>
       </div>
       <div style={styles.card}>
@@ -460,7 +460,7 @@ function App() {
           <div style={styles.brandSub}>Memory System</div>
         </div>
         {NAV.map(({ label, icon }) => (
-          <button key={label} style={styles.navBtn(page === label)} onClick={() => setPage(label)}>
+          <button type="button" key={label} style={styles.navBtn(page === label)} onClick={() => setPage(label)}>
             {icon} {label}
           </button>
         ))}
@@ -472,7 +472,9 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(
+const rootEl = document.getElementById('root')
+if (!rootEl) throw new Error('Root element #root not found')
+createRoot(rootEl).render(
   <StrictMode>
     <App />
   </StrictMode>
