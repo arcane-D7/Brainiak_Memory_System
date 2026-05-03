@@ -161,6 +161,7 @@ dependencies = [
  "brainiak-core",
  "brainiak-git",
  "brainiak-indexer",
+ "brainiak-mcp",
  "brainiak-storage",
  "chrono",
  "clap",
@@ -201,6 +202,13 @@ dependencies = [
 [[package]]
 name = "brainiak-mcp"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "brainiak-core",
+ "brainiak-indexer",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "brainiak-memory"
