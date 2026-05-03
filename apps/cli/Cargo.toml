@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 brainiak-auth = { path = "../../crates/brainiak-auth" }
+brainiak-backup = { path = "../../crates/brainiak-backup" }
 brainiak-core = { path = "../../crates/brainiak-core" }
 brainiak-git = { path = "../../crates/brainiak-git" }
 brainiak-indexer = { path = "../../crates/brainiak-indexer" }
