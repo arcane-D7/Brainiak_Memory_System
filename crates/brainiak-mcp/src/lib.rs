@@ -262,6 +262,265 @@ fn classify_intent(task: &str) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// MCP stdio transport (JSON-RPC 2.0 over stdin/stdout, LSP-style framing)
+// ---------------------------------------------------------------------------
+
+/// Runs the MCP stdio server. Reads JSON-RPC 2.0 messages from stdin,
+/// processes them using `handle_tool`, and writes responses to stdout.
+///
+/// Messages are framed using LSP-style `Content-Length` headers:
+/// ```text
+/// Content-Length: <n>\r\n
+/// \r\n
+/// <json-body>
+/// ```
+///
+/// `base_dir` should be the Brainiak home directory (e.g. `~/.brainiak`).
+/// The server runs until stdin is closed (EOF).
+pub fn serve_stdio(base_dir: &str) -> Result<()> {
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut out = stdout.lock();
+
+    eprintln!("brainiak-mcp: stdio server ready (base_dir={base_dir})");
+    eprintln!("brainiak-mcp: send JSON-RPC 2.0 messages framed with Content-Length headers");
+
+    loop {
+        // --- Read headers ---
+        let mut content_length: Option<usize> = None;
+        loop {
+            let mut line = String::new();
+            let n = reader.read_line(&mut line)?;
+            if n == 0 {
+                // EOF — clean shutdown
+                eprintln!("brainiak-mcp: stdin closed, shutting down");
+                return Ok(());
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                // Blank line = end of headers
+                break;
+            }
+            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
+                content_length = rest.trim().parse().ok();
+            }
+            // Other headers (Content-Type etc.) are silently ignored.
+        }
+
+        let len = match content_length {
+            Some(l) if l > 0 => l,
+            _ => continue, // malformed or zero-length — skip
+        };
+
+        let mut buf = vec![0u8; len];
+        if let Err(e) = reader.read_exact(&mut buf) {
+            eprintln!("brainiak-mcp: read error: {e}");
+            break;
+        }
+
+        let msg: serde_json::Value = match serde_json::from_slice(&buf) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("brainiak-mcp: JSON parse error: {e}");
+                continue;
+            }
+        };
+
+        match handle_jsonrpc_message(&msg, base_dir) {
+            Ok(Some(resp)) => write_jsonrpc_message(&mut out, &resp)?,
+            Ok(None) => {} // notification — no reply
+            Err(e) => {
+                let id = msg.get("id").cloned();
+                let err_resp = jsonrpc_error(id, -32603, &e.to_string());
+                write_jsonrpc_message(&mut out, &err_resp)?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn write_jsonrpc_message(out: &mut impl std::io::Write, msg: &serde_json::Value) -> Result<()> {
+    let bytes = serde_json::to_vec(msg)?;
+    write!(out, "Content-Length: {}\r\n\r\n", bytes.len())?;
+    out.write_all(&bytes)?;
+    out.flush()?;
+    Ok(())
+}
+
+fn handle_jsonrpc_message(msg: &serde_json::Value, base_dir: &str) -> Result<Option<serde_json::Value>> {
+    let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or_default();
+    let id = msg.get("id").cloned();
+    let params = msg.get("params");
+
+    // Notifications (no "id") — process but do NOT reply.
+    if id.is_none() {
+        // notifications/initialized is the only one we care about; rest are no-ops.
+        return Ok(None);
+    }
+
+    let result: serde_json::Value = match method {
+        "initialize" => {
+            serde_json::json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": {
+                    "name": "brainiak-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            })
+        }
+        "ping" => serde_json::json!({}),
+        "tools/list" => serde_json::json!({ "tools": mcp_tools_manifest() }),
+        "tools/call" => {
+            let name = params
+                .and_then(|p| p.get("name"))
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing tool name in tools/call"))?;
+
+            let arguments = params
+                .and_then(|p| p.get("arguments"))
+                .cloned()
+                .unwrap_or(serde_json::json!({}));
+
+            let workspace_id = arguments
+                .get("workspace_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("default");
+
+            let index = load_index_for_workspace(base_dir, workspace_id);
+
+            let req = brainiak_core::ToolRequest {
+                workspace_id: workspace_id.to_string(),
+                tool: name.to_string(),
+                args: arguments,
+                request_id: id
+                    .as_ref()
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "stdio".to_string()),
+            };
+
+            let resp = handle_tool(&req, &index)?;
+            let text = serde_json::to_string_pretty(&resp.output)
+                .unwrap_or_else(|_| resp.output.to_string());
+
+            serde_json::json!({
+                "content": [{ "type": "text", "text": text }],
+                "isError": !resp.ok
+            })
+        }
+        _ => return Ok(Some(jsonrpc_error(id, -32601, "Method not found"))),
+    };
+
+    Ok(Some(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result
+    })))
+}
+
+fn jsonrpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> serde_json::Value {
+    serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message }
+    })
+}
+
+fn load_index_for_workspace(base_dir: &str, workspace_id: &str) -> brainiak_indexer::IndexOutput {
+    let path = std::path::Path::new(base_dir)
+        .join("workspaces")
+        .join(workspace_id)
+        .join("index.json");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| {
+            let v: serde_json::Value = serde_json::from_str(&s).ok()?;
+            serde_json::from_value(v["index"].clone()).ok()
+        })
+        .unwrap_or_default()
+}
+
+fn mcp_tools_manifest() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "name": "prepare_context_pack",
+            "description": "Prepares a ranked context pack for a coding task by extracting the most relevant snippets from the workspace index.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "task": { "type": "string" }
+                },
+                "required": ["workspace_id", "task"]
+            }
+        },
+        {
+            "name": "get_workspace_orientation",
+            "description": "Returns a high-level summary of the workspace: top files, entry points, exported symbols, and import hubs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" }
+                },
+                "required": ["workspace_id"]
+            }
+        },
+        {
+            "name": "find_symbol",
+            "description": "Finds where a symbol (function, class, type) is defined in the workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "symbol": { "type": "string" }
+                },
+                "required": ["workspace_id", "symbol"]
+            }
+        },
+        {
+            "name": "find_file_by_intent",
+            "description": "Finds workspace files matching a natural-language description of the file's purpose.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "intent": { "type": "string" }
+                },
+                "required": ["workspace_id", "intent"]
+            }
+        },
+        {
+            "name": "search_workspace",
+            "description": "Searches for a text pattern across all indexed workspace files.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "query": { "type": "string" }
+                },
+                "required": ["workspace_id", "query"]
+            }
+        },
+        {
+            "name": "get_related_tests",
+            "description": "Returns test files related to a given source file or module name.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "target": { "type": "string" }
+                },
+                "required": ["workspace_id", "target"]
+            }
+        }
+    ])
+}
+
 }
 
 // ---------------------------------------------------------------------------
@@ -351,5 +610,104 @@ mod tests {
         reg.register_client("client-a");
         reg.register_client("client-b");
         assert_eq!(reg.clients.len(), 2);
+    }
+
+    // --- JSON-RPC 2.0 transport integration tests ---
+
+    #[test]
+    fn jsonrpc_initialize_returns_server_info() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2024-11-05", "clientInfo": { "name": "test" } }
+        });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        assert_eq!(resp["jsonrpc"].as_str().unwrap(), "2.0");
+        assert_eq!(resp["id"].as_i64().unwrap(), 1);
+        let result = &resp["result"];
+        assert!(result.get("serverInfo").is_some());
+        assert_eq!(result["serverInfo"]["name"].as_str().unwrap(), "brainiak-mcp");
+        assert!(result.get("capabilities").is_some());
+    }
+
+    #[test]
+    fn jsonrpc_ping_returns_empty_result() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        assert_eq!(resp["id"].as_i64().unwrap(), 2);
+        assert!(resp.get("result").is_some());
+        assert!(resp.get("error").is_none());
+    }
+
+    #[test]
+    fn jsonrpc_tools_list_returns_6_tools() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let tools = &resp["result"]["tools"];
+        assert!(tools.is_array());
+        let tools_arr = tools.as_array().unwrap();
+        assert_eq!(tools_arr.len(), 6, "Expected 6 tools in manifest");
+        let names: Vec<&str> = tools_arr.iter()
+            .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
+            .collect();
+        assert!(names.contains(&"prepare_context_pack"));
+        assert!(names.contains(&"get_workspace_orientation"));
+        assert!(names.contains(&"find_symbol"));
+        assert!(names.contains(&"get_related_tests"));
+    }
+
+    #[test]
+    fn jsonrpc_notification_returns_none() {
+        // Notifications have no "id" → server should NOT respond
+        let notification = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        });
+        let resp = handle_jsonrpc_message(&notification, ".").unwrap();
+        assert!(resp.is_none(), "notifications must not produce a response");
+    }
+
+    #[test]
+    fn jsonrpc_unknown_method_returns_error_code_32601() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "no_such_method" });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let error = &resp["error"];
+        assert!(resp.get("result").is_none());
+        assert_eq!(error["code"].as_i64().unwrap(), -32601);
+    }
+
+    #[test]
+    fn jsonrpc_tools_call_get_orientation_works() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "get_workspace_orientation",
+                "arguments": { "workspace_id": "test-ws" }
+            }
+        });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        assert!(resp.get("error").is_none(), "should not have an error: {resp:?}");
+        let result = &resp["result"];
+        let content = result["content"].as_array().unwrap();
+        assert!(!content.is_empty());
+        assert_eq!(content[0]["type"].as_str().unwrap(), "text");
+    }
+
+    #[test]
+    fn write_jsonrpc_message_produces_correct_framing() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": {} });
+        let mut buf: Vec<u8> = Vec::new();
+        write_jsonrpc_message(&mut buf, &msg).unwrap();
+        let text = String::from_utf8(buf).unwrap();
+        assert!(text.starts_with("Content-Length: "), "must start with Content-Length header");
+        assert!(text.contains("\r\n\r\n"), "must have CRLF blank line separator");
+        // Parse the body after the blank line
+        let parts: Vec<&str> = text.splitn(2, "\r\n\r\n").collect();
+        assert_eq!(parts.len(), 2);
+        let body: serde_json::Value = serde_json::from_str(parts[1]).unwrap();
+        assert_eq!(body["id"].as_i64().unwrap(), 1);
     }
 }

@@ -251,7 +251,10 @@ fn main() -> Result<()> {
             match command {
                 McpCommands::Start => {
                     storage.put_config("mcp_status", "running")?;
-                    println!("mcp_started");
+                    let base_str = base.to_str().ok_or_else(|| anyhow!("invalid base dir"))?;
+                    // Blocks until stdin is closed (i.e. the IDE disconnects).
+                    brainiak_mcp::serve_stdio(base_str)?;
+                    storage.put_config("mcp_status", "stopped")?;
                 }
                 McpCommands::Status => {
                     let status = storage.get_config("mcp_status")?.unwrap_or_else(|| "stopped".to_string());
@@ -441,7 +444,6 @@ fn main() -> Result<()> {
             let mut sessions = SessionStore::default();
             let session = sessions.create();
             let clients_path = base.join("mcp_clients.json");
-            let audit_path = std::path::PathBuf::from("/tmp/brainiak-audit.json");
             match command {
                 SecurityCommands::Sessions => {
                     println!("active_session:{}", session.id);
@@ -457,10 +459,9 @@ fn main() -> Result<()> {
                     println!("{clients}");
                 }
                 SecurityCommands::Audit { workspace } => {
-                    let raw = fs::read_to_string(audit_path).unwrap_or_else(|_| "[]".to_string());
-                    let events: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
-                    let filtered: Vec<_> = events.into_iter().filter(|e| e.get("workspace_id").and_then(|v| v.as_str()) == Some(workspace.as_str())).collect();
-                    println!("{}", serde_json::to_string_pretty(&filtered)?);
+                    let events = storage.list_audit_events(&workspace, 200)
+                        .unwrap_or_default();
+                    println!("{}", serde_json::to_string_pretty(&events)?);
                 }
             }
         }

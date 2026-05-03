@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+base64.workspace = true
 brainiak-agents.workspace = true
 brainiak-audit.workspace = true
 brainiak-backup.workspace = true
@@ -18,9 +19,11 @@ brainiak-policy.workspace = true
 brainiak-storage.workspace = true
 brainiak-subagents.workspace = true
 chrono.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tower-http.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

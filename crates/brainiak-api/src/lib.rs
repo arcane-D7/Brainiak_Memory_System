@@ -1,18 +1,23 @@
 use anyhow::Result;
 use axum::{
     Router,
+    body::Body,
     extract::{Path, Query, State},
-    http::StatusCode,
-    response::{IntoResponse, Json},
+    http::{HeaderValue, Method, Request, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response, Json},
     routing::{delete, get, post},
 };
+use base64::Engine as _;
 use brainiak_core::{Workspace, RemoteModelProviderConfig};
 use brainiak_models::{validate_provider_config, create_client};
 use brainiak_storage::Storage;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
+use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -23,6 +28,9 @@ pub struct AppState {
     pub storage: Storage,
     pub base_dir: PathBuf,
     pub providers_path: PathBuf,
+    /// Auto-generated API key stored in SQLite config.
+    /// Required in `Authorization: Bearer <key>` for all routes except /health.
+    pub api_key: String,
 }
 
 pub type SharedState = Arc<Mutex<AppState>>;
@@ -32,7 +40,18 @@ impl AppState {
         let db_path = base_dir.join("auth.db");
         let storage = Storage::open(db_path.to_str().ok_or_else(|| anyhow::anyhow!("invalid db path"))?)?;
         let providers_path = base_dir.join("providers.json");
-        Ok(Self { storage, base_dir, providers_path })
+        let api_key = Self::load_or_create_api_key(&storage)?;
+        Ok(Self { storage, base_dir, providers_path, api_key })
+    }
+
+    /// Returns the API key. On first call, generates and persists a new key.
+    pub fn load_or_create_api_key(storage: &Storage) -> Result<String> {
+        if let Some(key) = storage.get_config("api_key")? {
+            return Ok(key);
+        }
+        let key = generate_api_key();
+        storage.put_config("api_key", &key)?;
+        Ok(key)
     }
 
     fn load_providers(&self) -> Vec<RemoteModelProviderConfig> {
@@ -47,6 +66,53 @@ impl AppState {
         Ok(())
     }
 }
+
+/// Generates a cryptographically random URL-safe base64 API key (256 bits).
+fn generate_api_key() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Constant-time string comparison to prevent timing attacks.
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+// ---------------------------------------------------------------------------
+// Auth middleware
+// ---------------------------------------------------------------------------
+
+async fn auth_middleware(
+    State(state): State<SharedState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    // Health check is always public.
+    if req.uri().path() == "/api/v1/health" {
+        return next.run(req).await;
+    }
+
+    let expected = state.lock().await.api_key.clone();
+
+    let provided = req
+        .headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .unwrap_or_default();
+
+    if !constant_time_eq(provided, &expected) {
+        let body = json!({ "error": "unauthorized" });
+        return (StatusCode::UNAUTHORIZED, Json(body)).into_response();
+    }
+
+    next.run(req).await
+}
+
 
 // ---------------------------------------------------------------------------
 // Error handling
@@ -371,10 +437,23 @@ async fn list_audit_events(
 // App router
 // ---------------------------------------------------------------------------
 
-/// Build the Axum router. Call this from main() or tests.
+/// Build the Axum router with CORS and Bearer-token auth middleware.
 pub fn build_router(state: SharedState) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin([
+            "http://localhost:5173".parse::<HeaderValue>().unwrap(),
+            "http://localhost:3000".parse::<HeaderValue>().unwrap(),
+            "http://127.0.0.1:5173".parse::<HeaderValue>().unwrap(),
+            "http://127.0.0.1:3000".parse::<HeaderValue>().unwrap(),
+        ])
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::PUT, Method::OPTIONS])
+        .allow_headers([
+            axum::http::header::AUTHORIZATION,
+            axum::http::header::CONTENT_TYPE,
+        ]);
+
     Router::new()
-        // Health
+        // Health (public — not behind auth)
         .route("/api/v1/health", get(health))
         // Workspaces
         .route("/api/v1/workspaces", get(list_workspaces))
@@ -397,11 +476,18 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/backup/run", post(run_backup))
         // Audit
         .route("/api/v1/audit", get(list_audit_events))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .layer(cors)
         .with_state(state)
 }
 
 /// Start the API server on the given address.
+/// Prints the API key to stderr so the CLI operator can configure clients.
 pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
+    let key = state.lock().await.api_key.clone();
+    eprintln!("brainiak-api: listening on http://{addr}");
+    eprintln!("brainiak-api: API key = {key}");
+    eprintln!("brainiak-api: pass 'Authorization: Bearer <key>' on every request except /health");
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -421,16 +507,23 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    async fn test_state() -> SharedState {
+    /// Creates a shared test state and returns it along with the API key.
+    async fn test_state() -> (SharedState, String) {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = AppState::new(dir.into_path()).expect("AppState");
-        Arc::new(Mutex::new(state))
+        let key = state.api_key.clone();
+        (Arc::new(Mutex::new(state)), key)
+    }
+
+    fn bearer(key: &str) -> String {
+        format!("Bearer {key}")
     }
 
     #[tokio::test]
-    async fn health_returns_ok() {
-        let state = test_state().await;
+    async fn health_returns_ok_without_auth() {
+        let (state, _key) = test_state().await;
         let app = build_router(state);
+        // Health should be public — no Authorization header
         let req = Request::builder()
             .uri("/api/v1/health")
             .body(Body::empty())
@@ -440,11 +533,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_workspaces_empty() {
-        let state = test_state().await;
+    async fn protected_route_requires_auth() {
+        let (state, _key) = test_state().await;
         let app = build_router(state);
         let req = Request::builder()
             .uri("/api/v1/workspaces")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn wrong_token_returns_unauthorized() {
+        let (state, _key) = test_state().await;
+        let app = build_router(state);
+        let req = Request::builder()
+            .uri("/api/v1/workspaces")
+            .header("authorization", "Bearer wrong-token")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn list_workspaces_empty() {
+        let (state, key) = test_state().await;
+        let app = build_router(state);
+        let req = Request::builder()
+            .uri("/api/v1/workspaces")
+            .header("authorization", bearer(&key))
             .body(Body::empty())
             .unwrap();
         let resp = app.oneshot(req).await.unwrap();
@@ -456,10 +575,11 @@ mod tests {
 
     #[tokio::test]
     async fn list_providers_empty() {
-        let state = test_state().await;
+        let (state, key) = test_state().await;
         let app = build_router(state);
         let req = Request::builder()
             .uri("/api/v1/providers")
+            .header("authorization", bearer(&key))
             .body(Body::empty())
             .unwrap();
         let resp = app.oneshot(req).await.unwrap();
@@ -473,7 +593,7 @@ mod tests {
     async fn add_then_list_provider() {
         use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
         use chrono::Utc;
-        let state = test_state().await;
+        let (state, key) = test_state().await;
         let app = build_router(state.clone());
         let config = RemoteModelProviderConfig {
             id: "test-prov".to_string(),
@@ -489,20 +609,21 @@ mod tests {
             extra_headers: vec![],
             created_at: Utc::now(),
         };
-        let body = serde_json::to_vec(&config).unwrap();
+        let body_bytes = serde_json::to_vec(&config).unwrap();
         let add_req = Request::builder()
             .method("POST")
             .uri("/api/v1/providers")
             .header("content-type", "application/json")
-            .body(Body::from(body))
+            .header("authorization", bearer(&key))
+            .body(Body::from(body_bytes))
             .unwrap();
         let add_resp = app.oneshot(add_req).await.unwrap();
         assert_eq!(add_resp.status(), StatusCode::OK);
 
-        // Now list
         let app2 = build_router(state);
         let list_req = Request::builder()
             .uri("/api/v1/providers")
+            .header("authorization", bearer(&key))
             .body(Body::empty())
             .unwrap();
         let list_resp = app2.oneshot(list_req).await.unwrap();
