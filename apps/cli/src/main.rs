@@ -205,6 +205,27 @@ fn main() -> Result<()> {
             storage.put_config("config", &toml::to_string(&cfg)?)?;
             let hash = hash_password(&password)?;
             storage.upsert_user(&hash, "recovery-key-placeholder")?;
+
+            // Write .vscode/mcp.json in the current working directory so
+            // IDEs that support MCP (Copilot, Cursor, etc.) auto-discover
+            // the brainiak stdio server without manual configuration.
+            let vscode_dir = std::env::current_dir()?.join(".vscode");
+            fs::create_dir_all(&vscode_dir)?;
+            let mcp_cfg_path = vscode_dir.join("mcp.json");
+            if !mcp_cfg_path.exists() {
+                let mcp_json = serde_json::json!({
+                    "servers": {
+                        "brainiak": {
+                            "type": "stdio",
+                            "command": "brainiak",
+                            "args": ["mcp", "start"]
+                        }
+                    }
+                });
+                fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&mcp_json)?)?;
+                println!("mcp_config_written:{}", mcp_cfg_path.display());
+            }
+
             println!("Brainiak initialized at {}", base.display());
         }
         Commands::Login { password } => {

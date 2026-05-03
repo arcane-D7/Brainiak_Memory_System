@@ -594,6 +594,55 @@ fn mcp_tools_manifest() -> serde_json::Value {
                 },
                 "required": ["workspace_id", "target"]
             }
+        },
+        {
+            "name": "search_workspace_memory",
+            "description": "Searches past decisions, summaries, and context episodes stored in workspace memory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "query": { "type": "string" }
+                },
+                "required": ["workspace_id", "query"]
+            }
+        },
+        {
+            "name": "search_global_knowledge",
+            "description": "Searches the global cross-workspace knowledge base for patterns, conventions, and prior decisions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "preview_patch",
+            "description": "Previews a diff/patch showing lines affected before applying it to the workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "patch": { "type": "string", "description": "Unified diff string to preview" }
+                },
+                "required": ["workspace_id", "patch"]
+            }
+        },
+        {
+            "name": "run_task",
+            "description": "Runs a sandboxed task in the workspace after policy evaluation. Denied tasks are audit-logged.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "task_id": { "type": "string", "description": "Task identifier (e.g. 'lint', 'test', 'build')" },
+                    "args": { "type": "object" },
+                    "cwd": { "type": "string" }
+                },
+                "required": ["workspace_id", "task_id"]
+            }
         }
     ])
 }
