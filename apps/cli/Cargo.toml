@@ -1,0 +1,16 @@
+[package]
+name = "brainiak-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+brainiak-auth = { path = "../../crates/brainiak-auth" }
+brainiak-core = { path = "../../crates/brainiak-core" }
+brainiak-storage = { path = "../../crates/brainiak-storage" }
+chrono.workspace = true
+clap.workspace = true
+dirs.workspace = true
+serde_json.workspace = true
+toml.workspace = true
