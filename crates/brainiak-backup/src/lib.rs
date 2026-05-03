@@ -57,6 +57,22 @@ pub fn import_key_b64(b64: &str) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| anyhow!("key must be exactly 32 bytes"))
 }
 
+/// Load the device backup key from `key_path`, or create and persist a new one.
+/// The key file holds a Base64-encoded 32-byte random key.
+/// Pass `~/.brainiak/secrets/backup.key` (never store inside SQLite).
+pub fn load_or_create_backup_key(key_path: &std::path::Path) -> Result<[u8; 32]> {
+    if key_path.exists() {
+        let b64 = std::fs::read_to_string(key_path)?.trim().to_string();
+        return import_key_b64(&b64);
+    }
+    let key = generate_backup_key();
+    if let Some(parent) = key_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(key_path, export_key_b64(&key))?;
+    Ok(key)
+}
+
 // ---------------------------------------------------------------------------
 // Backup / restore
 // ---------------------------------------------------------------------------
