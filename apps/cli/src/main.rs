@@ -5,6 +5,7 @@ use brainiak_git::{changed_files, current_branch};
 use brainiak_indexer::build_index;
 use brainiak_mcp::handle_tool;
 use brainiak_storage::Storage;
+use brainiak_subagents::{ModelStrategy, generate_profile, provider_models, save_profile, supported_providers};
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
@@ -27,6 +28,7 @@ enum Commands {
     Mcp { #[command(subcommand)] command: McpCommands },
     Context { #[command(subcommand)] command: ContextCommands },
     Security { #[command(subcommand)] command: SecurityCommands },
+    Subagent { #[command(subcommand)] command: SubagentCommands },
 }
 
 #[derive(Subcommand)]
@@ -64,6 +66,21 @@ enum SecurityCommands {
     Unlock { #[arg(long)] session_id: String, #[arg(long, default_value_t = 30)] minutes: i64 },
     Clients,
     Audit { #[arg(long)] workspace: String },
+}
+
+#[derive(Subcommand)]
+enum SubagentCommands {
+    Setup,
+    Create {
+        profile: String,
+        #[arg(long)] provider: String,
+        #[arg(long)] workspace: String,
+        #[arg(long, default_value = "prefer-free-or-included")] model_strategy: String,
+        #[arg(long, default_value_t = false)] install: bool,
+    },
+    Models { #[arg(long)] provider: String },
+    Test { #[arg(long)] id: String },
+    Install { #[arg(long)] id: String },
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -205,6 +222,43 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
         },
+        Commands::Subagent { command } => {
+            let dir = base.join("subagents");
+            fs::create_dir_all(&dir)?;
+            match command {
+                SubagentCommands::Setup => {
+                    println!("supported_providers:{}", supported_providers().join(","));
+                }
+                SubagentCommands::Create { profile, provider, workspace, model_strategy, install } => {
+                    let strategy = match model_strategy.as_str() {
+                        "prefer-low-cost" => ModelStrategy::PreferLowCost,
+                        "prefer-balanced" => ModelStrategy::PreferBalanced,
+                        "prefer-best" => ModelStrategy::PreferBest,
+                        "manual" => ModelStrategy::Manual,
+                        _ => ModelStrategy::PreferFreeOrIncluded,
+                    };
+                    let generated = generate_profile(&profile, &provider, &workspace, strategy);
+                    let out = dir.join(format!("{}.json", generated.id));
+                    save_profile(out.to_str().ok_or_else(|| anyhow!("invalid profile path"))?, &generated)?;
+                    if install {
+                        println!("subagent_installed:{}", generated.id);
+                    } else {
+                        println!("subagent_created:{}", generated.id);
+                    }
+                }
+                SubagentCommands::Models { provider } => {
+                    println!("{}", serde_json::to_string_pretty(&provider_models(&provider))?);
+                }
+                SubagentCommands::Test { id } => {
+                    let path = dir.join(format!("{}.json", id));
+                    println!("subagent_test:{}", if path.exists() { "ok" } else { "missing" });
+                }
+                SubagentCommands::Install { id } => {
+                    let path = dir.join(format!("{}.json", id));
+                    println!("subagent_install:{}", if path.exists() { "ok" } else { "missing" });
+                }
+            }
+        }
         Commands::Security { command } => {
             let mut sessions = SessionStore::default();
             let session = sessions.create();

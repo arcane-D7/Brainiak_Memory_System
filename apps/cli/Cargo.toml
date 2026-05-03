@@ -12,6 +12,7 @@ brainiak-git = { path = "../../crates/brainiak-git" }
 brainiak-indexer = { path = "../../crates/brainiak-indexer" }
 brainiak-mcp = { path = "../../crates/brainiak-mcp" }
 brainiak-storage = { path = "../../crates/brainiak-storage" }
+brainiak-subagents = { path = "../../crates/brainiak-subagents" }
 chrono.workspace = true
 clap.workspace = true
 dirs.workspace = true
