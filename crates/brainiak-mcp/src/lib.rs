@@ -1,11 +1,17 @@
-use anyhow::{Result, anyhow};
-use brainiak_audit::append_event;
+use anyhow::{anyhow, Result};
+use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
-use brainiak_memory::{record_event, search_global_knowledge, search_workspace_memory};
-use brainiak_policy::{WorkspacePolicy, evaluate_task};
-use brainiak_retrieval::{ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank, sensitivity_filter};
+use brainiak_indexer::{find_files_by_intent, find_symbol, related_tests, IndexOutput};
+use brainiak_memory::{
+    hybrid_search_episodes, record_event, record_event_db, search_global_knowledge,
+    search_global_knowledge_db, search_workspace_memory,
+};
+use brainiak_policy::{evaluate_task, WorkspacePolicy};
+use brainiak_retrieval::{
+    enforce_budget, estimate_tokens, extract_snippets, hybrid_rank, sensitivity_filter,
+    ContextBudget,
+};
 use brainiak_sandbox::run_task as sandbox_run_task;
-use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -42,6 +48,27 @@ fn default_audit_path() -> String {
         .join("audit.log")
         .to_string_lossy()
         .into_owned()
+}
+
+fn default_db_path() -> String {
+    brainiak_home_base()
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Load the per-workspace policy from SQLite, falling back to the default policy
+/// if none has been saved or the database cannot be opened.
+fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> WorkspacePolicy {
+    (|| -> Result<WorkspacePolicy> {
+        let storage = brainiak_storage::Storage::open(db_path)?;
+        if let Some(json) = storage.load_workspace_policy(workspace_id)? {
+            Ok(serde_json::from_str(&json)?)
+        } else {
+            Ok(WorkspacePolicy::default())
+        }
+    })()
+    .unwrap_or_else(|_| WorkspacePolicy::default())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -128,26 +155,90 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "search_workspace_memory" => {
-            let query = request.args.get("query").and_then(|v| v.as_str()).unwrap_or_default();
-            let memory_path = request.args.get("memory_path")
+            let query = request
+                .args
+                .get("query")
                 .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| default_memory_path(&request.workspace_id));
-            let episodes = search_workspace_memory(&memory_path, query)?;
-            Ok(ToolResponse { ok: true, output: serde_json::json!({"episodes": episodes}) })
+                .unwrap_or_default();
+            // Prefer SQLite hybrid-search when db_path is available.
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if let Some(ref dp) = db_path {
+                // Use hybrid BM25 + cosine search. No embedding at query time —
+                // we rely on pre-computed embeddings (via REST API embed endpoint).
+                let scored = hybrid_search_episodes(dp, &request.workspace_id, query, None, 20)?;
+                let episodes: Vec<_> = scored.iter().map(|se| {
+                    serde_json::json!({
+                        "id": se.episode.id,
+                        "title": se.episode.title,
+                        "summary": se.episode.summary,
+                        "themes": se.episode.themes,
+                        "score": se.score,
+                        "match_kind": se.match_kind,
+                        "created_at": se.episode.created_at,
+                    })
+                }).collect();
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"episodes": episodes, "count": episodes.len()}),
+                })
+            } else {
+                let memory_path = request
+                    .args
+                    .get("memory_path")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+                let episodes = search_workspace_memory(&memory_path, query)?;
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"episodes": episodes}),
+                })
+            }
         }
         "search_global_knowledge" => {
-            let query = request.args.get("query").and_then(|v| v.as_str()).unwrap_or_default();
-            let memory_path = request.args.get("global_memory_path")
-                .or_else(|| request.args.get("memory_path"))
+            let query = request
+                .args
+                .get("query")
                 .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_global_memory_path);
-            let results = search_global_knowledge(&memory_path, query)?;
-            Ok(ToolResponse { ok: true, output: serde_json::json!({"results": results}) })
+                .unwrap_or_default();
+            // Prefer SQLite backend when db_path is available.
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if let Some(ref dp) = db_path {
+                // Global knowledge is stored under the reserved workspace_id "global".
+                let results = search_global_knowledge_db(dp, "global", query, 20)?;
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"results": results}),
+                })
+            } else {
+                let memory_path = request
+                    .args
+                    .get("global_memory_path")
+                    .or_else(|| request.args.get("memory_path"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(default_global_memory_path);
+                let results = search_global_knowledge(&memory_path, query)?;
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"results": results}),
+                })
+            }
         }
         "preview_patch" => {
-            let patch = request.args.get("patch").and_then(|v| v.as_str()).unwrap_or("");
+            let patch = request
+                .args
+                .get("patch")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             // Parse the unified diff to extract real metadata.
             let mut files_affected: Vec<serde_json::Value> = Vec::new();
             let mut current_file: Option<String> = None;
@@ -165,7 +256,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     is_destructive = true;
                 } else if line.starts_with("--- /dev/null") {
                     // File is being created — not destructive
-                } else if line.starts_with("new file mode") || line.starts_with("deleted file mode") {
+                } else if line.starts_with("new file mode") || line.starts_with("deleted file mode")
+                {
                     is_destructive = line.contains("deleted");
                 } else if line.starts_with('@') {
                     // @@ hunk header — commit current file tally and reset
@@ -203,35 +295,135 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "run_task" => {
-            let task_id = request.args.get("task_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("missing task_id"))?;
-            let args = request.args.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
-            let cwd = request.args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".");
-            let memory_path = request.args.get("memory_path")
+            let task_id = request
+                .args
+                .get("task_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing task_id"))?;
+            let args = request
+                .args
+                .get("args")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            let cwd = request
+                .args
+                .get("cwd")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let memory_path = request
+                .args
+                .get("memory_path")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| default_memory_path(&request.workspace_id));
-            let audit_path = request.args.get("audit_path")
+            let audit_path = request
+                .args
+                .get("audit_path")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(default_audit_path);
-            let policy = WorkspacePolicy::default();
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_db_path);
+            // Load actual per-workspace policy from SQLite, fall back to default.
+            let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
             let decision = evaluate_task(task_id, &args.to_string(), &policy);
             if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
-                let _ = append_event(&audit_path, "task_denied", &request.workspace_id, &decision.reason);
-                let _ = record_event(&memory_path, &request.workspace_id, "security.denied", serde_json::json!({"task": task_id}));
-                return Ok(ToolResponse { ok: false, output: serde_json::json!({"decision": decision}) });
+                let _ = append_event_db(
+                    &db_path,
+                    "task_denied",
+                    &request.workspace_id,
+                    &decision.reason,
+                    "mcp",
+                    "deny",
+                );
+                // Also try flat-file audit as a backup.
+                let _ = append_event(
+                    &audit_path,
+                    "task_denied",
+                    &request.workspace_id,
+                    &decision.reason,
+                );
+                let _ = record_event(
+                    &memory_path,
+                    &request.workspace_id,
+                    "security.denied",
+                    serde_json::json!({"task": task_id}),
+                );
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({"decision": decision}),
+                });
             }
             let result = sandbox_run_task(task_id, &args, cwd)?;
+            let _ = append_event_db(
+                &db_path,
+                "task_executed",
+                &request.workspace_id,
+                task_id,
+                "mcp",
+                "allow",
+            );
             let _ = append_event(&audit_path, "task_executed", &request.workspace_id, task_id);
-            let _ = record_event(&memory_path, &request.workspace_id, "task.executed", serde_json::json!({"task": task_id, "status": result.status}));
-            Ok(ToolResponse { ok: true, output: serde_json::to_value(result)? })
+            let _ = record_event_db(
+                &db_path,
+                &request.workspace_id,
+                "task.executed",
+                "mcp",
+                serde_json::json!({"task": task_id, "status": result.status}),
+                "internal",
+            );
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::to_value(result)?,
+            })
+        }
+        "record_memory_event" => {
+            let event_type = request
+                .args
+                .get("event_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("agent.event");
+            let content = request
+                .args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing content"))?;
+            let sensitivity = request
+                .args
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("internal");
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_db_path);
+            let id = record_event_db(
+                &db_path,
+                &request.workspace_id,
+                event_type,
+                "mcp",
+                serde_json::json!({"content": content}),
+                sensitivity,
+            )?;
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({"event_id": id, "workspace_id": request.workspace_id}),
+            })
         }
         _ => Err(anyhow!("unknown tool")),
     }
 }
 
 fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
-    let memory_path_owned = request.args.get("memory_path")
+    let memory_path_owned = request
+        .args
+        .get("memory_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(|| default_memory_path(&request.workspace_id));
@@ -243,9 +435,24 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         .ok_or_else(|| anyhow!("missing task"))?;
 
     let budget = ContextBudget {
-        max_tokens: request.args.get("budget").and_then(|b| b.get("max_tokens")).and_then(|v| v.as_u64()).unwrap_or(12_000) as usize,
-        max_files: request.args.get("budget").and_then(|b| b.get("max_files")).and_then(|v| v.as_u64()).unwrap_or(8) as usize,
-        max_snippet_lines: request.args.get("budget").and_then(|b| b.get("max_snippet_lines")).and_then(|v| v.as_u64()).unwrap_or(80) as usize,
+        max_tokens: request
+            .args
+            .get("budget")
+            .and_then(|b| b.get("max_tokens"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(12_000) as usize,
+        max_files: request
+            .args
+            .get("budget")
+            .and_then(|b| b.get("max_files"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(8) as usize,
+        max_snippet_lines: request
+            .args
+            .get("budget")
+            .and_then(|b| b.get("max_snippet_lines"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(80) as usize,
     };
 
     let recent_changes: Vec<String> = request
@@ -259,7 +466,11 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
     let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
 
     // --- Filter ranked to only kept files ---
-    let ranked_kept: Vec<_> = ranked.iter().filter(|r| files.contains(&r.path)).cloned().collect();
+    let ranked_kept: Vec<_> = ranked
+        .iter()
+        .filter(|r| files.contains(&r.path))
+        .cloned()
+        .collect();
 
     // --- Real snippet extraction ---
     let retrieved_snippets = extract_snippets(&ranked_kept, &budget);
@@ -272,7 +483,10 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         })
         .collect();
 
-    let tests = files.iter().flat_map(|f| related_tests(index, f)).collect::<Vec<_>>();
+    let tests = files
+        .iter()
+        .flat_map(|f| related_tests(index, f))
+        .collect::<Vec<_>>();
     let estimated_tokens = estimate_tokens(&ranked_kept, &retrieved_snippets, &budget);
 
     let _ = record_event(
@@ -312,7 +526,10 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         redacted: false,
     };
 
-    Ok(ToolResponse { ok: true, output: serde_json::to_value(pack)? })
+    Ok(ToolResponse {
+        ok: true,
+        output: serde_json::to_value(pack)?,
+    })
 }
 
 /// Returns a high-level workspace orientation: top files, test entrypoints,
@@ -331,7 +548,7 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
         .iter()
         .map(|(k, v)| (v.len(), k))
         .collect();
-    import_counts.sort_by(|a, b| b.0.cmp(&a.0));
+    import_counts.sort_by_key(|k| std::cmp::Reverse(k.0));
     let hub_files: Vec<&String> = import_counts.iter().take(5).map(|(_, f)| *f).collect();
 
     let orientation = serde_json::json!({
@@ -352,7 +569,10 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
         ]
     });
 
-    Ok(ToolResponse { ok: true, output: orientation })
+    Ok(ToolResponse {
+        ok: true,
+        output: orientation,
+    })
 }
 
 fn classify_intent(task: &str) -> String {
@@ -388,7 +608,7 @@ fn classify_intent(task: &str) -> String {
 /// `base_dir` should be the Brainiak home directory (e.g. `~/.brainiak`).
 /// The server runs until stdin is closed (EOF).
 pub fn serve_stdio(base_dir: &str) -> Result<()> {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufRead, BufReader, Read};
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -465,8 +685,14 @@ fn write_jsonrpc_message(out: &mut impl std::io::Write, msg: &serde_json::Value)
     Ok(())
 }
 
-fn handle_jsonrpc_message(msg: &serde_json::Value, base_dir: &str) -> Result<Option<serde_json::Value>> {
-    let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or_default();
+fn handle_jsonrpc_message(
+    msg: &serde_json::Value,
+    base_dir: &str,
+) -> Result<Option<serde_json::Value>> {
+    let method = msg
+        .get("method")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
     let id = msg.get("id").cloned();
     let params = msg.get("params");
 
@@ -512,18 +738,33 @@ fn handle_jsonrpc_message(msg: &serde_json::Value, base_dir: &str) -> Result<Opt
             let mut augmented_args = arguments.clone();
             if let Some(obj) = augmented_args.as_object_mut() {
                 let mem = std::path::Path::new(base_dir)
-                    .join("workspaces").join(workspace_id).join("memory.json")
-                    .to_string_lossy().into_owned();
+                    .join("workspaces")
+                    .join(workspace_id)
+                    .join("memory.json")
+                    .to_string_lossy()
+                    .into_owned();
                 let global_mem = std::path::Path::new(base_dir)
-                    .join("global").join("memory.json")
-                    .to_string_lossy().into_owned();
+                    .join("global")
+                    .join("memory.json")
+                    .to_string_lossy()
+                    .into_owned();
                 let audit = std::path::Path::new(base_dir)
                     .join("audit")
                     .join("audit.log")
-                    .to_string_lossy().into_owned();
-                obj.entry("memory_path").or_insert_with(|| serde_json::Value::String(mem));
-                obj.entry("global_memory_path").or_insert_with(|| serde_json::Value::String(global_mem));
-                obj.entry("audit_path").or_insert_with(|| serde_json::Value::String(audit));
+                    .to_string_lossy()
+                    .into_owned();
+                obj.entry("memory_path")
+                    .or_insert_with(|| serde_json::Value::String(mem));
+                obj.entry("global_memory_path")
+                    .or_insert_with(|| serde_json::Value::String(global_mem));
+                obj.entry("audit_path")
+                    .or_insert_with(|| serde_json::Value::String(audit));
+                let db = std::path::Path::new(base_dir)
+                    .join("auth.db")
+                    .to_string_lossy()
+                    .into_owned();
+                obj.entry("db_path")
+                    .or_insert_with(|| serde_json::Value::String(db));
             }
 
             let req = brainiak_core::ToolRequest {
@@ -698,10 +939,22 @@ fn mcp_tools_manifest() -> serde_json::Value {
                 },
                 "required": ["workspace_id", "task_id"]
             }
+        },
+        {
+            "name": "record_memory_event",
+            "description": "Records an observation, decision, or event to workspace memory so future agents can retrieve it via search_workspace_memory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "content": { "type": "string", "description": "The content of the memory event to record" },
+                    "event_type": { "type": "string", "description": "Tag for the event type, e.g. 'decision', 'observation', 'error', 'fix'" },
+                    "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] }
+                },
+                "required": ["workspace_id", "content"]
+            }
         }
     ])
-}
-
 }
 
 // ---------------------------------------------------------------------------
@@ -711,7 +964,7 @@ fn mcp_tools_manifest() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use brainiak_core::{ToolRequest};
+    use brainiak_core::ToolRequest;
     use brainiak_indexer::IndexOutput;
 
     fn req(tool: &str, args: serde_json::Value) -> ToolRequest {
@@ -736,10 +989,13 @@ mod tests {
 
     #[test]
     fn prepare_context_returns_ok() {
-        let r = req("prepare_context_pack", serde_json::json!({ "task": "fix login bug" }));
+        let r = req(
+            "prepare_context_pack",
+            serde_json::json!({ "task": "fix login bug" }),
+        );
         let resp = handle_tool(&r, &empty_index()).unwrap();
         assert!(resp.ok);
-        assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some() || true);
+        assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some());
     }
 
     #[test]
@@ -750,7 +1006,10 @@ mod tests {
 
     #[test]
     fn find_symbol_returns_empty_matches() {
-        let r = req("find_symbol", serde_json::json!({ "symbol": "nonexistent_fn_xyz" }));
+        let r = req(
+            "find_symbol",
+            serde_json::json!({ "symbol": "nonexistent_fn_xyz" }),
+        );
         let resp = handle_tool(&r, &empty_index()).unwrap();
         assert!(resp.ok);
         let matches = resp.output["matches"].as_array().unwrap();
@@ -766,13 +1025,16 @@ mod tests {
         assert!(resp.ok);
         let results = resp.output["results"].as_array().unwrap();
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].as_str().unwrap(), "src/auth.rs");
+        assert_eq!(results[0]["path"].as_str().unwrap(), "src/auth.rs");
     }
 
     #[test]
     fn run_task_denied_returns_not_ok() {
         // "rm_everything" is not in the allowlist → should be denied
-        let r = req("run_task", serde_json::json!({ "task_id": "rm_everything", "args": {} }));
+        let r = req(
+            "run_task",
+            serde_json::json!({ "task_id": "rm_everything", "args": {} }),
+        );
         let resp = handle_tool(&r, &empty_index()).unwrap();
         assert!(!resp.ok, "denied task must return ok:false");
     }
@@ -808,7 +1070,10 @@ mod tests {
         assert_eq!(resp["id"].as_i64().unwrap(), 1);
         let result = &resp["result"];
         assert!(result.get("serverInfo").is_some());
-        assert_eq!(result["serverInfo"]["name"].as_str().unwrap(), "brainiak-mcp");
+        assert_eq!(
+            result["serverInfo"]["name"].as_str().unwrap(),
+            "brainiak-mcp"
+        );
         assert!(result.get("capabilities").is_some());
     }
 
@@ -822,20 +1087,22 @@ mod tests {
     }
 
     #[test]
-    fn jsonrpc_tools_list_returns_6_tools() {
+    fn jsonrpc_tools_list_returns_11_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
         let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
-        assert_eq!(tools_arr.len(), 6, "Expected 6 tools in manifest");
-        let names: Vec<&str> = tools_arr.iter()
+        assert_eq!(tools_arr.len(), 11, "Expected 11 tools in manifest");
+        let names: Vec<&str> = tools_arr
+            .iter()
             .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
             .collect();
         assert!(names.contains(&"prepare_context_pack"));
         assert!(names.contains(&"get_workspace_orientation"));
         assert!(names.contains(&"find_symbol"));
         assert!(names.contains(&"get_related_tests"));
+        assert!(names.contains(&"record_memory_event"));
     }
 
     #[test]
@@ -870,7 +1137,10 @@ mod tests {
             }
         });
         let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
-        assert!(resp.get("error").is_none(), "should not have an error: {resp:?}");
+        assert!(
+            resp.get("error").is_none(),
+            "should not have an error: {resp:?}"
+        );
         let result = &resp["result"];
         let content = result["content"].as_array().unwrap();
         assert!(!content.is_empty());
@@ -883,8 +1153,14 @@ mod tests {
         let mut buf: Vec<u8> = Vec::new();
         write_jsonrpc_message(&mut buf, &msg).unwrap();
         let text = String::from_utf8(buf).unwrap();
-        assert!(text.starts_with("Content-Length: "), "must start with Content-Length header");
-        assert!(text.contains("\r\n\r\n"), "must have CRLF blank line separator");
+        assert!(
+            text.starts_with("Content-Length: "),
+            "must start with Content-Length header"
+        );
+        assert!(
+            text.contains("\r\n\r\n"),
+            "must have CRLF blank line separator"
+        );
         // Parse the body after the blank line
         let parts: Vec<&str> = text.splitn(2, "\r\n\r\n").collect();
         assert_eq!(parts.len(), 2);

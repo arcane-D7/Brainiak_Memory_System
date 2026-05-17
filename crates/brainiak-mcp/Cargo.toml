@@ -14,5 +14,6 @@ brainiak-memory = { path = "../brainiak-memory" }
 brainiak-policy = { path = "../brainiak-policy" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
+brainiak-storage = { path = "../brainiak-storage" }
 serde.workspace = true
 serde_json.workspace = true

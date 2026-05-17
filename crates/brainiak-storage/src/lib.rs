@@ -223,6 +223,42 @@ impl Storage {
             );
             ",
         )?;
+
+        // Additive migrations: add new columns to existing tables if they
+        // don't yet exist (safe to run every startup — idempotent).
+        self.add_column_if_not_exists("memory_episodes", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("memory_episodes", "embedding_model", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("memory_facts", "embedding_model", "TEXT")?;
+        self.add_column_if_not_exists("memory_raw_events", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("memory_raw_events", "embedding_model", "TEXT")?;
+
+        Ok(())
+    }
+
+    /// Add a column to a table if it does not already exist.
+    /// Safe to call on every startup — idempotent.
+    fn add_column_if_not_exists(
+        &self,
+        table: &str,
+        column: &str,
+        col_type: &str,
+    ) -> Result<()> {
+        let exists: bool = {
+            let mut stmt = self
+                .conn
+                .prepare(&format!("PRAGMA table_info({table})"))?;
+            let names: Vec<String> = stmt
+                .query_map([], |row| row.get::<_, String>(1))?
+                .filter_map(|r| r.ok())
+                .collect();
+            names.iter().any(|n| n == column)
+        };
+        if !exists {
+            self.conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {col_type}"
+            ))?;
+        }
         Ok(())
     }
 
@@ -237,13 +273,37 @@ impl Storage {
     }
 
     pub fn get_config(&self, key: &str) -> Result<Option<String>> {
-        let mut stmt = self.conn.prepare("SELECT value FROM app_config WHERE key=?1")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT value FROM app_config WHERE key=?1")?;
         let mut rows = stmt.query(params![key])?;
         if let Some(row) = rows.next()? {
             Ok(Some(row.get(0)?))
         } else {
             Ok(None)
         }
+    }
+
+    // --- Embedding provider configuration ---
+
+    /// Get the provider ID configured for computing embeddings.
+    pub fn get_embedding_provider_id(&self) -> Result<Option<String>> {
+        self.get_config("embedding_provider_id")
+    }
+
+    /// Set the provider ID to use for computing embeddings.
+    pub fn set_embedding_provider_id(&self, provider_id: &str) -> Result<()> {
+        self.put_config("embedding_provider_id", provider_id)
+    }
+
+    /// Get the embedding model name (e.g. "nomic-embed-text").
+    pub fn get_embedding_model(&self) -> Result<Option<String>> {
+        self.get_config("embedding_model")
+    }
+
+    /// Set the embedding model name.
+    pub fn set_embedding_model(&self, model: &str) -> Result<()> {
+        self.put_config("embedding_model", model)
     }
 
     // --- users ---
@@ -258,7 +318,9 @@ impl Storage {
     }
 
     pub fn get_user_hash(&self) -> Result<Option<String>> {
-        let mut stmt = self.conn.prepare("SELECT password_hash FROM users LIMIT 1")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT password_hash FROM users LIMIT 1")?;
         let mut rows = stmt.query([])?;
         if let Some(row) = rows.next()? {
             Ok(Some(row.get(0)?))
@@ -285,7 +347,8 @@ impl Storage {
     }
 
     pub fn delete_workspace(&self, workspace_id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM workspaces WHERE id=?1", params![workspace_id])?;
+        self.conn
+            .execute("DELETE FROM workspaces WHERE id=?1", params![workspace_id])?;
         Ok(())
     }
 
@@ -301,7 +364,8 @@ impl Storage {
             Ok(Workspace {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                roots: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(2)?).unwrap_or_default(),
+                roots: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(2)?)
+                    .unwrap_or_default(),
                 storage_mode: serde_json::from_str::<StorageMode>(&row.get::<_, String>(3)?)
                     .unwrap_or(StorageMode::LocalOnly),
                 runtime_mode: serde_json::from_str::<RuntimeMode>(&row.get::<_, String>(4)?)
@@ -327,7 +391,10 @@ impl Storage {
 
     pub fn save_online_storage_config(&self, cfg: &OnlineStorageConfig) -> Result<()> {
         self.put_config("online_storage_provider", &cfg.provider)?;
-        self.put_config("online_storage_accepted_risks", if cfg.accepted_risks { "true" } else { "false" })?;
+        self.put_config(
+            "online_storage_accepted_risks",
+            if cfg.accepted_risks { "true" } else { "false" },
+        )?;
         self.put_config("online_storage_conflict_strategy", &cfg.conflict_strategy)?;
         Ok(())
     }
@@ -345,7 +412,9 @@ impl Storage {
     }
 
     pub fn load_workspace_policy(&self, workspace_id: &str) -> Result<Option<String>> {
-        let mut stmt = self.conn.prepare("SELECT policy_json FROM workspace_policies WHERE workspace_id=?1")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT policy_json FROM workspace_policies WHERE workspace_id=?1")?;
         let mut rows = stmt.query(params![workspace_id])?;
         if let Some(row) = rows.next()? {
             Ok(Some(row.get(0)?))
@@ -452,7 +521,8 @@ impl Storage {
     }
 
     pub fn delete_model_provider(&self, id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM model_providers WHERE id=?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM model_providers WHERE id=?1", params![id])?;
         Ok(())
     }
 
@@ -513,14 +583,23 @@ impl Storage {
             "INSERT INTO audit_events(id,event_type,workspace_id,detail,actor,decision,created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![
-                event.id, event.event_type, event.workspace_id,
-                event.detail, event.actor, event.decision, event.created_at,
+                event.id,
+                event.event_type,
+                event.workspace_id,
+                event.detail,
+                event.actor,
+                event.decision,
+                event.created_at,
             ],
         )?;
         Ok(())
     }
 
-    pub fn list_audit_events(&self, workspace_id: &str, limit: usize) -> Result<Vec<StoredAuditEvent>> {
+    pub fn list_audit_events(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> Result<Vec<StoredAuditEvent>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,event_type,workspace_id,detail,actor,decision,created_at
              FROM audit_events WHERE workspace_id=?1 ORDER BY created_at DESC LIMIT ?2",
@@ -556,13 +635,23 @@ impl Storage {
         Ok(())
     }
 
-    pub fn query_graph_nodes(&self, workspace_id: &str, kind: Option<&str>) -> Result<Vec<StoredGraphNode>> {
+    pub fn query_graph_nodes(
+        &self,
+        workspace_id: &str,
+        kind: Option<&str>,
+    ) -> Result<Vec<StoredGraphNode>> {
         let (sql, param_kind): (&str, Option<&str>) = if kind.is_some() {
-            ("SELECT id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at
-              FROM graph_nodes WHERE workspace_id=?1 AND kind=?2 ORDER BY updated_at DESC", kind)
+            (
+                "SELECT id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at
+              FROM graph_nodes WHERE workspace_id=?1 AND kind=?2 ORDER BY updated_at DESC",
+                kind,
+            )
         } else {
-            ("SELECT id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at
-              FROM graph_nodes WHERE workspace_id=?1 ORDER BY updated_at DESC", None)
+            (
+                "SELECT id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at
+              FROM graph_nodes WHERE workspace_id=?1 ORDER BY updated_at DESC",
+                None,
+            )
         };
 
         let mut stmt = self.conn.prepare(sql)?;
@@ -589,14 +678,19 @@ impl Storage {
         Ok(())
     }
 
-    pub fn query_graph_edges(&self, workspace_id: &str, source_id: Option<&str>) -> Result<Vec<StoredGraphEdge>> {
-        let (sql, param_src): (&str, Option<&str>) = if source_id.is_some() {
-            ("SELECT id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at
+    pub fn query_graph_edges(
+        &self,
+        workspace_id: &str,
+        source_id: Option<&str>,
+    ) -> Result<Vec<StoredGraphEdge>> {
+        let (sql, param_src): (&str, Option<&str>) =
+            if source_id.is_some() {
+                ("SELECT id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at
               FROM graph_edges WHERE workspace_id=?1 AND source_id=?2", source_id)
-        } else {
-            ("SELECT id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at
+            } else {
+                ("SELECT id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at
               FROM graph_edges WHERE workspace_id=?1", None)
-        };
+            };
 
         let mut stmt = self.conn.prepare(sql)?;
         let rows = if let Some(s) = param_src {
@@ -609,7 +703,15 @@ impl Storage {
 
     // --- memory (raw events / episodes / facts) ---
 
-    pub fn save_memory_event(&self, id: &str, workspace_id: &str, event_type: &str, source: &str, payload_json: &str, sensitivity: &str) -> Result<()> {
+    pub fn save_memory_event(
+        &self,
+        id: &str,
+        workspace_id: &str,
+        event_type: &str,
+        source: &str,
+        payload_json: &str,
+        sensitivity: &str,
+    ) -> Result<()> {
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
             "INSERT INTO memory_raw_events(id,workspace_id,event_type,source,payload,sensitivity,created_at)
@@ -619,7 +721,15 @@ impl Storage {
         Ok(())
     }
 
-    pub fn save_episode(&self, id: &str, workspace_id: &str, title: &str, summary: &str, themes_json: &str, sensitivity: &str) -> Result<()> {
+    pub fn save_episode(
+        &self,
+        id: &str,
+        workspace_id: &str,
+        title: &str,
+        summary: &str,
+        themes_json: &str,
+        sensitivity: &str,
+    ) -> Result<()> {
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
             "INSERT INTO memory_episodes(id,workspace_id,title,summary,themes,sensitivity,created_at)
@@ -629,7 +739,15 @@ impl Storage {
         Ok(())
     }
 
-    pub fn save_fact(&self, id: &str, workspace_id: &str, fact: &str, themes_json: &str, confidence: f64, sensitivity: &str) -> Result<()> {
+    pub fn save_fact(
+        &self,
+        id: &str,
+        workspace_id: &str,
+        fact: &str,
+        themes_json: &str,
+        confidence: f64,
+        sensitivity: &str,
+    ) -> Result<()> {
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
             "INSERT INTO memory_facts(id,workspace_id,fact,themes,confidence,sensitivity,created_at)
@@ -697,7 +815,8 @@ mod tests {
     #[test]
     fn test_workspace_policy_roundtrip() {
         let s = in_memory();
-        s.save_workspace_policy("ws1", r#"{"allowed":true}"#).unwrap();
+        s.save_workspace_policy("ws1", r#"{"allowed":true}"#)
+            .unwrap();
         let loaded = s.load_workspace_policy("ws1").unwrap();
         assert_eq!(loaded, Some(r#"{"allowed":true}"#.to_string()));
     }

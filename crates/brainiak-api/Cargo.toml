@@ -14,6 +14,7 @@ brainiak-backup.workspace = true
 brainiak-core.workspace = true
 brainiak-indexer.workspace = true
 brainiak-mcp.workspace = true
+brainiak-memory.workspace = true
 brainiak-models.workspace = true
 brainiak-policy.workspace = true
 brainiak-storage.workspace = true
@@ -25,6 +26,7 @@ serde_json.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 uuid.workspace = true
+governor = "0.6"
 
 [dev-dependencies]
 axum = { workspace = true, features = ["macros"] }

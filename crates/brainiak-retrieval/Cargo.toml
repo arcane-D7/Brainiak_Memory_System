@@ -6,4 +6,6 @@ license.workspace = true
 
 [dependencies]
 brainiak-indexer = { path = "../brainiak-indexer" }
+brainiak-search.workspace = true
+brainiak-git.workspace = true
 serde.workspace = true

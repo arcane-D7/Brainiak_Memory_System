@@ -1,4 +1,7 @@
-use aes_gcm::{Aes256Gcm, Key, Nonce, aead::{Aead, KeyInit}};
+use aes_gcm::{
+    Aes256Gcm, Key, Nonce,
+    aead::{Aead, KeyInit},
+};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -54,7 +57,9 @@ pub fn export_key_b64(key: &[u8; 32]) -> String {
 /// Deserialise a Base64 key back into bytes.
 pub fn import_key_b64(b64: &str) -> Result<[u8; 32]> {
     let bytes = STANDARD.decode(b64.as_bytes())?;
-    bytes.try_into().map_err(|_| anyhow!("key must be exactly 32 bytes"))
+    bytes
+        .try_into()
+        .map_err(|_| anyhow!("key must be exactly 32 bytes"))
 }
 
 /// Load the device backup key from `key_path`, or create and persist a new one.
@@ -116,7 +121,11 @@ pub fn create_backup_payload(
 
 /// Decrypt and decompress a backup payload.
 /// The `nonce_bytes` must match the nonce stored in the manifest.
-pub fn restore_backup_payload(encrypted: &[u8], key_bytes: &[u8; 32], nonce_bytes: &[u8; 12]) -> Result<Vec<u8>> {
+pub fn restore_backup_payload(
+    encrypted: &[u8],
+    key_bytes: &[u8; 32],
+    nonce_bytes: &[u8; 12],
+) -> Result<Vec<u8>> {
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key_bytes));
     let nonce = Nonce::from_slice(nonce_bytes);
     let compressed = cipher
@@ -127,7 +136,11 @@ pub fn restore_backup_payload(encrypted: &[u8], key_bytes: &[u8; 32], nonce_byte
 }
 
 /// Restore using the nonce stored inside the manifest (convenience wrapper).
-pub fn restore_with_manifest(manifest: &BackupManifest, encrypted: &[u8], key_bytes: &[u8; 32]) -> Result<Vec<u8>> {
+pub fn restore_with_manifest(
+    manifest: &BackupManifest,
+    encrypted: &[u8],
+    key_bytes: &[u8; 32],
+) -> Result<Vec<u8>> {
     let nonce_bytes = STANDARD.decode(manifest.nonce_b64.as_bytes())?;
     let nonce_arr: [u8; 12] = nonce_bytes
         .try_into()
@@ -187,7 +200,11 @@ pub trait BackupProvider: Send + Sync {
     ) -> Result<()>;
 
     /// Download a backup by `backup_id`. Returns `(manifest, encrypted_bytes)`.
-    async fn download(&self, workspace_id: &str, backup_id: &str) -> Result<(BackupManifest, Vec<u8>)>;
+    async fn download(
+        &self,
+        workspace_id: &str,
+        backup_id: &str,
+    ) -> Result<(BackupManifest, Vec<u8>)>;
 
     /// List available backup manifests for a workspace.
     async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>>;
@@ -214,7 +231,12 @@ struct LocalBackupFile {
 
 #[async_trait]
 impl BackupProvider for LocalProvider {
-    async fn upload(&self, _workspace_id: &str, manifest: &BackupManifest, encrypted: &[u8]) -> Result<()> {
+    async fn upload(
+        &self,
+        _workspace_id: &str,
+        manifest: &BackupManifest,
+        encrypted: &[u8],
+    ) -> Result<()> {
         std::fs::create_dir_all(&self.backup_dir)?;
         let file = LocalBackupFile {
             manifest: manifest.clone(),
@@ -225,7 +247,11 @@ impl BackupProvider for LocalProvider {
         Ok(())
     }
 
-    async fn download(&self, _workspace_id: &str, backup_id: &str) -> Result<(BackupManifest, Vec<u8>)> {
+    async fn download(
+        &self,
+        _workspace_id: &str,
+        backup_id: &str,
+    ) -> Result<(BackupManifest, Vec<u8>)> {
         let path = self.backup_dir.join(format!("{backup_id}.json"));
         let raw = std::fs::read(path)?;
         let file: LocalBackupFile = serde_json::from_slice(&raw)?;
@@ -240,14 +266,12 @@ impl BackupProvider for LocalProvider {
         let mut manifests = Vec::new();
         for entry in std::fs::read_dir(&self.backup_dir)? {
             let entry = entry?;
-            if entry.path().extension().map_or(false, |e| e == "json") {
-                if let Ok(raw) = std::fs::read(entry.path()) {
-                    if let Ok(file) = serde_json::from_slice::<LocalBackupFile>(&raw) {
-                        if file.manifest.workspace_id == workspace_id {
-                            manifests.push(file.manifest);
-                        }
-                    }
-                }
+            if entry.path().extension().is_some_and(|e| e == "json")
+                && let Ok(raw) = std::fs::read(entry.path())
+                && let Ok(file) = serde_json::from_slice::<LocalBackupFile>(&raw)
+                && file.manifest.workspace_id == workspace_id
+            {
+                manifests.push(file.manifest);
             }
         }
         manifests.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -281,7 +305,11 @@ pub struct SupabaseStorageProvider {
 }
 
 impl SupabaseStorageProvider {
-    pub fn new(url: impl Into<String>, bearer_token: impl Into<String>, bucket: impl Into<String>) -> Self {
+    pub fn new(
+        url: impl Into<String>,
+        bearer_token: impl Into<String>,
+        bucket: impl Into<String>,
+    ) -> Self {
         Self {
             url: url.into(),
             bearer_token: bearer_token.into(),
@@ -292,8 +320,7 @@ impl SupabaseStorageProvider {
 
     /// Create from environment variables. Errors if the required vars are absent.
     pub fn from_env() -> Result<Self> {
-        let url = std::env::var("SUPABASE_URL")
-            .map_err(|_| anyhow!("SUPABASE_URL not set"))?;
+        let url = std::env::var("SUPABASE_URL").map_err(|_| anyhow!("SUPABASE_URL not set"))?;
         let token = std::env::var("SUPABASE_SERVICE_ROLE_KEY")
             .or_else(|_| std::env::var("SUPABASE_ANON_KEY"))
             .map_err(|_| anyhow!("SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY not set"))?;
@@ -321,12 +348,22 @@ impl SupabaseStorageProvider {
 
 #[async_trait]
 impl BackupProvider for SupabaseStorageProvider {
-    async fn upload(&self, workspace_id: &str, manifest: &BackupManifest, encrypted: &[u8]) -> Result<()> {
+    async fn upload(
+        &self,
+        workspace_id: &str,
+        manifest: &BackupManifest,
+        encrypted: &[u8],
+    ) -> Result<()> {
         let auth = self.auth_header();
 
         // Upload ciphertext
-        let payload_resp = self.client
-            .post(format!("{}/{}", self.base_url(), self.object_path(workspace_id, &manifest.id)))
+        let payload_resp = self
+            .client
+            .post(format!(
+                "{}/{}",
+                self.base_url(),
+                self.object_path(workspace_id, &manifest.id)
+            ))
             .header("authorization", &auth)
             .header("content-type", "application/octet-stream")
             .header("x-upsert", "true")
@@ -342,8 +379,13 @@ impl BackupProvider for SupabaseStorageProvider {
 
         // Upload manifest JSON
         let manifest_bytes = serde_json::to_vec(manifest)?;
-        let manifest_resp = self.client
-            .post(format!("{}/{}", self.base_url(), self.manifest_path(workspace_id, &manifest.id)))
+        let manifest_resp = self
+            .client
+            .post(format!(
+                "{}/{}",
+                self.base_url(),
+                self.manifest_path(workspace_id, &manifest.id)
+            ))
             .header("authorization", &auth)
             .header("content-type", "application/json")
             .header("x-upsert", "true")
@@ -354,18 +396,29 @@ impl BackupProvider for SupabaseStorageProvider {
         if !manifest_resp.status().is_success() {
             let status = manifest_resp.status();
             let body = manifest_resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Supabase manifest upload failed ({status}): {body}"));
+            return Err(anyhow!(
+                "Supabase manifest upload failed ({status}): {body}"
+            ));
         }
 
         Ok(())
     }
 
-    async fn download(&self, workspace_id: &str, backup_id: &str) -> Result<(BackupManifest, Vec<u8>)> {
+    async fn download(
+        &self,
+        workspace_id: &str,
+        backup_id: &str,
+    ) -> Result<(BackupManifest, Vec<u8>)> {
         let auth = self.auth_header();
 
         // Download manifest
-        let manifest_resp = self.client
-            .get(format!("{}/{}", self.base_url(), self.manifest_path(workspace_id, backup_id)))
+        let manifest_resp = self
+            .client
+            .get(format!(
+                "{}/{}",
+                self.base_url(),
+                self.manifest_path(workspace_id, backup_id)
+            ))
             .header("authorization", &auth)
             .send()
             .await?;
@@ -376,8 +429,13 @@ impl BackupProvider for SupabaseStorageProvider {
         let manifest: BackupManifest = manifest_resp.json().await?;
 
         // Download ciphertext
-        let payload_resp = self.client
-            .get(format!("{}/{}", self.base_url(), self.object_path(workspace_id, backup_id)))
+        let payload_resp = self
+            .client
+            .get(format!(
+                "{}/{}",
+                self.base_url(),
+                self.object_path(workspace_id, backup_id)
+            ))
             .header("authorization", &auth)
             .send()
             .await?;
@@ -392,9 +450,13 @@ impl BackupProvider for SupabaseStorageProvider {
 
     async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
         let auth = self.auth_header();
-        let list_url = format!("{}/storage/v1/object/list/{}/{}", self.url, self.bucket, workspace_id);
+        let list_url = format!(
+            "{}/storage/v1/object/list/{}/{}",
+            self.url, self.bucket, workspace_id
+        );
 
-        let resp = self.client
+        let resp = self
+            .client
             .post(&list_url)
             .header("authorization", &auth)
             .header("content-type", "application/json")
@@ -410,7 +472,10 @@ impl BackupProvider for SupabaseStorageProvider {
         let mut manifests = Vec::new();
 
         for item in &items {
-            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or_default();
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
             // Only process manifest files
             if !name.ends_with(".manifest.json") {
                 continue;
@@ -466,7 +531,10 @@ mod tests {
         let data = b"same payload every time";
         let (_, enc1) = create_backup_payload("ws1", data, &key, &generate_nonce()).unwrap();
         let (_, enc2) = create_backup_payload("ws1", data, &key, &generate_nonce()).unwrap();
-        assert_ne!(enc1, enc2, "different nonces must produce different ciphertext");
+        assert_ne!(
+            enc1, enc2,
+            "different nonces must produce different ciphertext"
+        );
     }
 
     #[test]
@@ -497,7 +565,8 @@ mod tests {
     fn test_restore_with_manifest() {
         let key = generate_backup_key();
         let nonce = generate_nonce();
-        let (manifest, encrypted) = create_backup_payload("ws1", b"manifest test", &key, &nonce).unwrap();
+        let (manifest, encrypted) =
+            create_backup_payload("ws1", b"manifest test", &key, &nonce).unwrap();
         let restored = restore_with_manifest(&manifest, &encrypted, &key).unwrap();
         assert_eq!(restored, b"manifest test");
     }

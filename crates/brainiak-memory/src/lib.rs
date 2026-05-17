@@ -1,4 +1,7 @@
 use anyhow::Result;
+use brainiak_search::{
+    bm25_rank, bytes_to_embedding, cosine_rank, embedding_to_bytes, rrf_fuse_default, Doc,
+};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -67,7 +70,12 @@ pub fn save_graph(path: &str, graph: &MemoryGraph) -> Result<()> {
     Ok(())
 }
 
-pub fn record_event(path: &str, workspace_id: &str, event_type: &str, payload: serde_json::Value) -> Result<String> {
+pub fn record_event(
+    path: &str,
+    workspace_id: &str,
+    event_type: &str,
+    payload: serde_json::Value,
+) -> Result<String> {
     let mut graph = load_graph(path)?;
     let id = format!("evt_{}", Uuid::new_v4());
     graph.raw_events.push(RawEvent {
@@ -83,7 +91,13 @@ pub fn record_event(path: &str, workspace_id: &str, event_type: &str, payload: s
     Ok(id)
 }
 
-pub fn create_episode(path: &str, workspace_id: &str, title: &str, summary: &str, themes: Vec<String>) -> Result<String> {
+pub fn create_episode(
+    path: &str,
+    workspace_id: &str,
+    title: &str,
+    summary: &str,
+    themes: Vec<String>,
+) -> Result<String> {
     let mut graph = load_graph(path)?;
     let id = format!("ep_{}", Uuid::new_v4());
     graph.episodes.push(Episode {
@@ -213,7 +227,12 @@ pub fn add_fact_db(
 }
 
 /// Search episodes in SQLite by keyword. Returns up to `limit` matches.
-pub fn search_workspace_memory_db(db_path: &str, workspace_id: &str, query: &str, limit: usize) -> Result<Vec<Episode>> {
+pub fn search_workspace_memory_db(
+    db_path: &str,
+    workspace_id: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Episode>> {
     let conn = open_db(db_path)?;
     let q = format!("%{}%", query.to_lowercase());
     let mut stmt = conn.prepare(
@@ -240,7 +259,12 @@ pub fn search_workspace_memory_db(db_path: &str, workspace_id: &str, query: &str
 }
 
 /// Search semantic facts in SQLite by keyword. Returns up to `limit` matches.
-pub fn search_global_knowledge_db(db_path: &str, workspace_id: &str, query: &str, limit: usize) -> Result<Vec<SemanticFact>> {
+pub fn search_global_knowledge_db(
+    db_path: &str,
+    workspace_id: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SemanticFact>> {
     let conn = open_db(db_path)?;
     let q = format!("%{}%", query.to_lowercase());
     let mut stmt = conn.prepare(
@@ -335,7 +359,286 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
         .filter_map(|r| r.ok())
         .collect();
 
-    Ok(MemoryGraph { raw_events, episodes, facts, themes: vec![] })
+    Ok(MemoryGraph {
+        raw_events,
+        episodes,
+        facts,
+        themes: vec![],
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Hybrid search — BM25 + semantic (cosine) via Reciprocal Rank Fusion
+// ---------------------------------------------------------------------------
+
+/// An episode with its retrieval score and match kind.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScoredEpisode {
+    pub episode: Episode,
+    /// Final retrieval score (RRF-fused, or BM25 if no embeddings present).
+    pub score: f32,
+    /// "bm25" | "semantic" | "hybrid"
+    pub match_kind: String,
+}
+
+/// An episode with its retrieval score and match kind.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScoredFact {
+    pub fact: SemanticFact,
+    pub score: f32,
+    pub match_kind: String,
+}
+
+/// Store a pre-computed embedding for an episode in SQLite.
+/// Call this from the REST API after `create_episode_db`.
+pub fn store_episode_embedding(
+    db_path: &str,
+    episode_id: &str,
+    embedding: &[f32],
+    model: &str,
+) -> Result<()> {
+    let conn = open_db(db_path)?;
+    let bytes = embedding_to_bytes(embedding);
+    conn.execute(
+        "UPDATE memory_episodes SET embedding=?1, embedding_model=?2 WHERE id=?3",
+        rusqlite::params![bytes, model, episode_id],
+    )?;
+    Ok(())
+}
+
+/// Store a pre-computed embedding for a semantic fact in SQLite.
+pub fn store_fact_embedding(
+    db_path: &str,
+    fact_id: &str,
+    embedding: &[f32],
+    model: &str,
+) -> Result<()> {
+    let conn = open_db(db_path)?;
+    let bytes = embedding_to_bytes(embedding);
+    conn.execute(
+        "UPDATE memory_facts SET embedding=?1, embedding_model=?2 WHERE id=?3",
+        rusqlite::params![bytes, model, fact_id],
+    )?;
+    Ok(())
+}
+
+/// Hybrid search over episodes for a workspace.
+///
+/// - Always runs **BM25** (fast, in-memory, no external calls).
+/// - If `query_embedding` is provided **and** episodes have stored embeddings,
+///   also runs **cosine similarity** and merges with **RRF** (c=60).
+/// - Falls back to BM25-only when no embeddings are present.
+///
+/// Returns up to `limit` episodes sorted by descending relevance.
+pub fn hybrid_search_episodes(
+    db_path: &str,
+    workspace_id: &str,
+    query: &str,
+    query_embedding: Option<&[f32]>,
+    limit: usize,
+) -> Result<Vec<ScoredEpisode>> {
+    let conn = open_db(db_path)?;
+
+    // Load up to 500 recent episodes (BM25 is O(N), fine for N<10000).
+    struct EpisodeRow {
+        episode: Episode,
+        embedding: Option<Vec<f32>>,
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT id, workspace_id, title, summary, themes, related_events, \
+                sensitivity, created_at, embedding \
+         FROM memory_episodes \
+         WHERE workspace_id=?1 \
+         ORDER BY created_at DESC LIMIT 500",
+    )?;
+
+    let rows: Vec<EpisodeRow> = stmt
+        .query_map(rusqlite::params![workspace_id], |row| {
+            let themes_raw: String = row.get(4)?;
+            let related_raw: String = row.get(5)?;
+            let blob: Option<Vec<u8>> = row.get(8)?;
+            Ok(EpisodeRow {
+                episode: Episode {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    title: row.get(2)?,
+                    summary: row.get(3)?,
+                    themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                    related_events: serde_json::from_str(&related_raw).unwrap_or_default(),
+                    sensitivity: row.get(6)?,
+                    created_at: row.get(7)?,
+                },
+                embedding: blob.map(|b| bytes_to_embedding(&b)),
+            })
+        })?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+
+    // BM25 — always available.
+    let docs: Vec<Doc> = rows
+        .iter()
+        .map(|r| {
+            Doc::new(
+                r.episode.id.as_str(),
+                format!(
+                    "{} {} {}",
+                    r.episode.title,
+                    r.episode.summary,
+                    r.episode.themes.join(" ")
+                ),
+            )
+        })
+        .collect();
+    let bm25_scores: Vec<(String, f32)> = bm25_rank(query, &docs);
+
+    // Cosine similarity — only when both a query embedding and stored
+    // embeddings are available.
+    let embed_docs: Vec<(String, Vec<f32>)> = rows
+        .iter()
+        .filter_map(|r| r.embedding.as_ref().map(|e| (r.episode.id.clone(), e.clone())))
+        .collect();
+
+    let cosine_scores: Vec<(String, f32)> = if let Some(qe) = query_embedding {
+        if !embed_docs.is_empty() {
+            cosine_rank(qe, &embed_docs)
+        } else {
+            vec![]
+        }
+    } else {
+        vec![]
+    };
+
+    // Determine match kind and fuse.
+    let (fused, match_kind) = if cosine_scores.is_empty() {
+        (bm25_scores.clone(), "bm25")
+    } else {
+        (
+            rrf_fuse_default(&[&bm25_scores, &cosine_scores]),
+            "hybrid",
+        )
+    };
+
+    // Map IDs back to episodes.
+    let episode_map: std::collections::HashMap<&str, &Episode> =
+        rows.iter().map(|r| (r.episode.id.as_str(), &r.episode)).collect();
+
+    let results: Vec<ScoredEpisode> = fused
+        .iter()
+        .take(limit)
+        .filter_map(|(id, score)| {
+            episode_map.get(id.as_str()).map(|ep| ScoredEpisode {
+                episode: (*ep).clone(),
+                score: *score,
+                match_kind: match_kind.to_string(),
+            })
+        })
+        .collect();
+
+    Ok(results)
+}
+
+/// Hybrid search over semantic facts for a workspace.
+/// Same BM25 + cosine + RRF strategy as `hybrid_search_episodes`.
+pub fn hybrid_search_facts(
+    db_path: &str,
+    workspace_id: &str,
+    query: &str,
+    query_embedding: Option<&[f32]>,
+    limit: usize,
+) -> Result<Vec<ScoredFact>> {
+    let conn = open_db(db_path)?;
+
+    struct FactRow {
+        fact: SemanticFact,
+        embedding: Option<Vec<f32>>,
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT id, workspace_id, fact, evidence, themes, confidence, sensitivity, embedding \
+         FROM memory_facts \
+         WHERE workspace_id=?1 \
+         ORDER BY confidence DESC LIMIT 500",
+    )?;
+
+    let rows: Vec<FactRow> = stmt
+        .query_map(rusqlite::params![workspace_id], |row| {
+            let evidence_raw: String = row.get(3)?;
+            let themes_raw: String = row.get(4)?;
+            let blob: Option<Vec<u8>> = row.get(7)?;
+            Ok(FactRow {
+                fact: SemanticFact {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    fact: row.get(2)?,
+                    evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
+                    themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                    confidence: row.get(5)?,
+                    sensitivity: row.get(6)?,
+                },
+                embedding: blob.map(|b| bytes_to_embedding(&b)),
+            })
+        })?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let docs: Vec<Doc> = rows
+        .iter()
+        .map(|r| {
+            Doc::new(
+                r.fact.id.as_str(),
+                format!("{} {}", r.fact.fact, r.fact.themes.join(" ")),
+            )
+        })
+        .collect();
+    let bm25_scores = bm25_rank(query, &docs);
+
+    let embed_docs: Vec<(String, Vec<f32>)> = rows
+        .iter()
+        .filter_map(|r| r.embedding.as_ref().map(|e| (r.fact.id.clone(), e.clone())))
+        .collect();
+
+    let cosine_scores: Vec<(String, f32)> = if let Some(qe) = query_embedding {
+        if !embed_docs.is_empty() {
+            cosine_rank(qe, &embed_docs)
+        } else {
+            vec![]
+        }
+    } else {
+        vec![]
+    };
+
+    let (fused, match_kind) = if cosine_scores.is_empty() {
+        (bm25_scores.clone(), "bm25")
+    } else {
+        (
+            rrf_fuse_default(&[&bm25_scores, &cosine_scores]),
+            "hybrid",
+        )
+    };
+
+    let fact_map: std::collections::HashMap<&str, &SemanticFact> =
+        rows.iter().map(|r| (r.fact.id.as_str(), &r.fact)).collect();
+
+    Ok(fused
+        .iter()
+        .take(limit)
+        .filter_map(|(id, score)| {
+            fact_map.get(id.as_str()).map(|f| ScoredFact {
+                fact: (*f).clone(),
+                score: *score,
+                match_kind: match_kind.to_string(),
+            })
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -361,14 +664,30 @@ mod tests {
     fn sqlite_record_and_search() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         setup_test_db(&conn);
-        let db_path = ":memory:"; // won't work through open_in_memory path — use temp file
+        let _db_path = ":memory:"; // won't work through open_in_memory path — use temp file
         let tmp_db = tempfile_db_path();
         // Pre-seed tables via the connection used for setup
         let conn2 = rusqlite::Connection::open(&tmp_db).unwrap();
         conn2.execute_batch(TEST_SCHEMA).unwrap();
 
-        record_event_db(&tmp_db, "ws1", "test.event", "cli", json!({"x": 1}), "normal").unwrap();
-        create_episode_db(&tmp_db, "ws1", "fixed auth bug", "resolved login issue", vec!["auth".into()], "normal").unwrap();
+        record_event_db(
+            &tmp_db,
+            "ws1",
+            "test.event",
+            "cli",
+            json!({"x": 1}),
+            "normal",
+        )
+        .unwrap();
+        create_episode_db(
+            &tmp_db,
+            "ws1",
+            "fixed auth bug",
+            "resolved login issue",
+            vec!["auth".into()],
+            "normal",
+        )
+        .unwrap();
 
         let episodes = search_workspace_memory_db(&tmp_db, "ws1", "auth", 10).unwrap();
         assert_eq!(episodes.len(), 1);
@@ -382,11 +701,17 @@ mod tests {
     }
 
     fn tempfile_path() -> String {
-        std::env::temp_dir().join(format!("brainiak-test-{}.json", uuid::Uuid::new_v4())).to_string_lossy().into_owned()
+        std::env::temp_dir()
+            .join(format!("brainiak-test-{}.json", uuid::Uuid::new_v4()))
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn tempfile_db_path() -> String {
-        std::env::temp_dir().join(format!("brainiak-test-{}.db", uuid::Uuid::new_v4())).to_string_lossy().into_owned()
+        std::env::temp_dir()
+            .join(format!("brainiak-test-{}.db", uuid::Uuid::new_v4()))
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn setup_test_db(_conn: &rusqlite::Connection) {}
@@ -395,19 +720,22 @@ mod tests {
         CREATE TABLE IF NOT EXISTS memory_raw_events (
           id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, event_type TEXT NOT NULL,
           source TEXT NOT NULL, payload TEXT NOT NULL,
-          sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL
+          sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
+          embedding BLOB, embedding_model TEXT
         );
         CREATE TABLE IF NOT EXISTS memory_episodes (
           id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL,
           summary TEXT NOT NULL, themes TEXT NOT NULL DEFAULT '[]',
           related_events TEXT NOT NULL DEFAULT '[]',
-          sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL
+          sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
+          embedding BLOB, embedding_model TEXT
         );
         CREATE TABLE IF NOT EXISTS memory_facts (
           id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, fact TEXT NOT NULL,
           evidence TEXT NOT NULL DEFAULT '[]', themes TEXT NOT NULL DEFAULT '[]',
           confidence REAL NOT NULL DEFAULT 0.5,
-          sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL
+          sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
+          embedding BLOB, embedding_model TEXT
         );
     ";
 }

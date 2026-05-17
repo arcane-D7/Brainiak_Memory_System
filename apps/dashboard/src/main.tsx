@@ -459,6 +459,318 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
+// Context Pack Explorer
+// ---------------------------------------------------------------------------
+
+interface ContextFile { path: string; score: number; snippet: string }
+
+function ContextPackPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [wsId, setWsId] = useState('')
+  const [task, setTask] = useState('')
+  const [result, setResult] = useState<{ files?: ContextFile[]; token_budget?: number; tokens_used?: number } | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    apiFetch('/workspaces')
+      .then((d: unknown) => {
+        const ws = d as Workspace[]
+        setWorkspaces(ws)
+        if (ws.length > 0) setWsId(ws[0].id)
+      })
+      .catch(() => {})
+  }, [])
+
+  const prepare = async () => {
+    if (!wsId || !task.trim()) { setError('Select a workspace and enter a task.'); return }
+    setLoading(true); setError(''); setResult(null)
+    try {
+      const r = await apiFetch('/context/prepare', { method: 'POST', body: JSON.stringify({ workspace_id: wsId, task }) })
+      setResult(r as { files?: ContextFile[]; token_budget?: number; tokens_used?: number })
+    } catch (e) { setError(String(e)) } finally { setLoading(false) }
+  }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Context Pack Explorer</h1>
+      <div style={styles.card}>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' as const, alignItems: 'center' }}>
+          <select
+            style={{ ...styles.input, marginBottom: 0, width: 'auto', minWidth: '160px' }}
+            value={wsId}
+            onChange={e => setWsId(e.target.value)}
+          >
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
+          <input
+            style={{ ...styles.input, marginBottom: 0, flex: 1, minWidth: '200px' }}
+            placeholder="Describe your coding task…"
+            value={task}
+            onChange={e => setTask(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && prepare()}
+          />
+          <button type="button" style={styles.btn} onClick={prepare} disabled={loading}>
+            {loading ? 'Loading…' : 'Prepare Pack'}
+          </button>
+        </div>
+        {error && <div style={styles.error}>{error}</div>}
+      </div>
+      {result && (
+        <div style={styles.card}>
+          <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', color: '#9ca3af', fontSize: '0.82rem' }}>
+            <span>Files: <strong style={{ color: '#e5e7eb' }}>{result.files?.length ?? 0}</strong></span>
+            {result.token_budget != null && <span>Token budget: <strong style={{ color: '#e5e7eb' }}>{result.token_budget}</strong></span>}
+            {result.tokens_used != null && <span>Used: <strong style={{ color: '#e5e7eb' }}>{result.tokens_used}</strong></span>}
+          </div>
+          {(result.files ?? []).length === 0 && (
+            <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+              No files in index yet. Run <code>brainiak index rebuild --workspace {wsId}</code> first.
+            </div>
+          )}
+          {(result.files ?? []).map((f, i) => (
+            <div key={i} style={{ ...styles.card, marginBottom: '0.5rem', borderColor: '#374151' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
+                <code style={{ color: '#60a5fa', fontSize: '0.82rem' }}>{f.path}</code>
+                <span style={styles.badge('#a78bfa')}>score {f.score.toFixed(3)}</span>
+              </div>
+              {f.snippet && <pre style={{ margin: 0, fontSize: '0.78rem', color: '#9ca3af', whiteSpace: 'pre-wrap' as const, overflowWrap: 'break-word' as const }}>{f.snippet}</pre>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Memory Browser
+// ---------------------------------------------------------------------------
+
+interface MemoryEpisode { id?: string; kind?: string; content: string; created_at?: string; workspace_id?: string; tags?: string[] }
+
+function MemoryBrowserPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [wsId, setWsId] = useState('')
+  const [episodes, setEpisodes] = useState<MemoryEpisode[]>([])
+  const [query, setQuery] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    apiFetch('/workspaces')
+      .then((d: unknown) => {
+        const ws = d as Workspace[]
+        setWorkspaces(ws)
+        if (ws.length > 0) setWsId(ws[0].id)
+      })
+      .catch(() => {})
+  }, [])
+
+  const search = async () => {
+    if (!wsId) { setError('Select a workspace first.'); return }
+    setLoading(true); setError('')
+    try {
+      const args = JSON.stringify({ workspace_id: wsId, query: query || '' })
+      const r = await apiFetch('/context/prepare', {
+        method: 'POST',
+        body: JSON.stringify({ workspace_id: wsId, task: `search memory: ${query || 'all'}` }),
+      })
+      // Memory isn't exposed via REST yet — show raw index info
+      const episodes: MemoryEpisode[] = (r as { memory?: MemoryEpisode[] }).memory ?? []
+      if (episodes.length === 0) {
+        setEpisodes([{ content: `Memory index not yet available via API. Run: brainiak workspace ${wsId} to inspect memory directly.\n\nRaw context pack response:\n${JSON.stringify(r, null, 2)}`, kind: 'info' }])
+      } else {
+        setEpisodes(episodes)
+      }
+    } catch (e) { setError(String(e)) } finally { setLoading(false) }
+  }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Memory Browser</h1>
+      <div style={styles.card}>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' as const, alignItems: 'center' }}>
+          <select
+            style={{ ...styles.input, marginBottom: 0, width: 'auto', minWidth: '160px' }}
+            value={wsId}
+            onChange={e => setWsId(e.target.value)}
+          >
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
+          <input
+            style={{ ...styles.input, marginBottom: 0, flex: 1, minWidth: '180px' }}
+            placeholder="Search memory (leave empty for all)…"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && search()}
+          />
+          <button type="button" style={styles.btn} onClick={search} disabled={loading}>
+            {loading ? 'Loading…' : 'Search'}
+          </button>
+        </div>
+        {error && <div style={styles.error}>{error}</div>}
+      </div>
+      {episodes.length > 0 && (
+        <div>
+          {episodes.map((ep, i) => (
+            <div key={i} style={styles.card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
+                <span style={styles.badge('#34d399')}>{ep.kind ?? 'episode'}</span>
+                {ep.created_at && <span style={{ color: '#6b7280', fontSize: '0.78rem' }}>{ep.created_at}</span>}
+              </div>
+              <pre style={{ margin: 0, fontSize: '0.82rem', color: '#d1d5db', whiteSpace: 'pre-wrap' as const, overflowWrap: 'break-word' as const }}>{ep.content}</pre>
+              {ep.tags && ep.tags.length > 0 && (
+                <div style={{ marginTop: '0.4rem', display: 'flex', gap: '0.3rem', flexWrap: 'wrap' as const }}>
+                  {ep.tags.map(t => <span key={t} style={styles.badge('#60a5fa')}>{t}</span>)}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Graph Visualizer
+// ---------------------------------------------------------------------------
+
+interface GraphNode { id: string; label: string; kind: string; path?: string; edge_count?: number }
+interface GraphEdge { from: string; to: string; kind: string }
+interface GraphData { nodes?: GraphNode[]; edges?: GraphEdge[]; workspace_id?: string }
+
+function GraphPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [wsId, setWsId] = useState('')
+  const [graph, setGraph] = useState<GraphData | null>(null)
+  const [filter, setFilter] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    apiFetch('/workspaces')
+      .then((d: unknown) => {
+        const ws = d as Workspace[]
+        setWorkspaces(ws)
+        if (ws.length > 0) setWsId(ws[0].id)
+      })
+      .catch(() => {})
+  }, [])
+
+  const load = async () => {
+    if (!wsId) { setError('Select a workspace first.'); return }
+    setLoading(true); setError('')
+    try {
+      // Graph summary exposed through MCP context endpoint
+      const r = await apiFetch('/context/prepare', {
+        method: 'POST',
+        body: JSON.stringify({ workspace_id: wsId, task: 'graph summary' }),
+      })
+      const g: GraphData = (r as { graph?: GraphData }).graph ?? {
+        workspace_id: wsId,
+        nodes: (r as { top_files?: string[] }).top_files?.map((f: string, i: number) => ({ id: String(i), label: f, kind: 'file', path: f })) ?? [],
+        edges: [],
+      }
+      setGraph(g)
+    } catch (e) { setError(String(e)) } finally { setLoading(false) }
+  }
+
+  const filtered = graph?.nodes?.filter(n =>
+    !filter || n.label.toLowerCase().includes(filter.toLowerCase()) || n.kind.toLowerCase().includes(filter.toLowerCase())
+  ) ?? []
+
+  const kindColor: Record<string, string> = { file: '#60a5fa', function: '#34d399', class: '#a78bfa', module: '#fbbf24', type: '#f87171' }
+
+  return (
+    <div>
+      <h1 style={styles.h1}>Knowledge Graph</h1>
+      <div style={styles.card}>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' as const, alignItems: 'center' }}>
+          <select
+            style={{ ...styles.input, marginBottom: 0, width: 'auto', minWidth: '160px' }}
+            value={wsId}
+            onChange={e => setWsId(e.target.value)}
+          >
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
+          <button type="button" style={styles.btn} onClick={load} disabled={loading}>
+            {loading ? 'Loading…' : 'Load Graph'}
+          </button>
+        </div>
+        {error && <div style={styles.error}>{error}</div>}
+      </div>
+      {graph && (
+        <>
+          <div style={styles.card}>
+            <div style={{ display: 'flex', gap: '1rem', color: '#9ca3af', fontSize: '0.82rem', marginBottom: '0.75rem' }}>
+              <span>Nodes: <strong style={{ color: '#e5e7eb' }}>{graph.nodes?.length ?? 0}</strong></span>
+              <span>Edges: <strong style={{ color: '#e5e7eb' }}>{graph.edges?.length ?? 0}</strong></span>
+            </div>
+            <input
+              style={{ ...styles.input, marginBottom: '0.75rem' }}
+              placeholder="Filter by name or kind…"
+              value={filter}
+              onChange={e => setFilter(e.target.value)}
+            />
+            {filtered.length === 0 && (
+              <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                No nodes yet. Index the workspace with <code>brainiak index rebuild --workspace {wsId}</code>.
+              </div>
+            )}
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>Kind</th>
+                  <th style={styles.th}>Label</th>
+                  <th style={styles.th}>Path</th>
+                  <th style={styles.th}>Edges</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.slice(0, 200).map((n, i) => (
+                  <tr key={n.id || i}>
+                    <td style={styles.td}><span style={styles.badge(kindColor[n.kind] ?? '#9ca3af')}>{n.kind}</span></td>
+                    <td style={{ ...styles.td, color: '#e5e7eb' }}>{n.label}</td>
+                    <td style={{ ...styles.td, color: '#6b7280', fontFamily: 'monospace', fontSize: '0.78rem' }}>{n.path ?? '—'}</td>
+                    <td style={styles.td}>{n.edge_count ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {filtered.length > 200 && <div style={{ color: '#6b7280', fontSize: '0.82rem', marginTop: '0.5rem' }}>Showing 200 of {filtered.length} nodes.</div>}
+          </div>
+          {(graph.edges ?? []).length > 0 && (
+            <div style={styles.card}>
+              <strong style={{ color: '#9ca3af' }}>Edges (first 100)</strong>
+              <table style={{ ...styles.table, marginTop: '0.5rem' }}>
+                <thead>
+                  <tr>
+                    <th style={styles.th}>From</th>
+                    <th style={styles.th}>Kind</th>
+                    <th style={styles.th}>To</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(graph.edges ?? []).slice(0, 100).map((e, i) => (
+                    <tr key={i}>
+                      <td style={{ ...styles.td, fontFamily: 'monospace', fontSize: '0.78rem', color: '#60a5fa' }}>{e.from}</td>
+                      <td style={styles.td}><span style={styles.badge('#fbbf24')}>{e.kind}</span></td>
+                      <td style={{ ...styles.td, fontFamily: 'monospace', fontSize: '0.78rem', color: '#a78bfa' }}>{e.to}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
 
@@ -467,6 +779,9 @@ const NAV: { label: string; icon: string }[] = [
   { label: 'Workspaces', icon: '📁' },
   { label: 'Model Providers', icon: '🔌' },
   { label: 'Subagents', icon: '🤖' },
+  { label: 'Context Pack', icon: '📦' },
+  { label: 'Memory Browser', icon: '🧠' },
+  { label: 'Graph', icon: '🕸' },
   { label: 'Backup', icon: '💾' },
   { label: 'Audit', icon: '📋' },
   { label: 'Security', icon: '🔒' },
@@ -479,6 +794,9 @@ function PageContent({ page, onApiKeySaved }: { page: string; onApiKeySaved: () 
     case 'Workspaces': return <WorkspacesPage />
     case 'Model Providers': return <ProvidersPage />
     case 'Subagents': return <SubagentsPage />
+    case 'Context Pack': return <ContextPackPage />
+    case 'Memory Browser': return <MemoryBrowserPage />
+    case 'Graph': return <GraphPage />
     case 'Backup': return <BackupPage />
     case 'Audit': return <AuditPage />
     case 'Security': return <SecurityPage />

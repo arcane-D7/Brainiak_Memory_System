@@ -2,7 +2,6 @@
 ///
 /// Builds a structured graph from indexer output + memory graph so agents
 /// can orient themselves in a workspace without exhaustive file scanning.
-use anyhow::Result;
 use brainiak_core::{EvidenceLevel, GraphEdgeKind, GraphNodeKind};
 use brainiak_indexer::IndexOutput;
 use brainiak_memory::MemoryGraph;
@@ -27,7 +26,13 @@ pub struct GraphNode {
 }
 
 impl GraphNode {
-    fn new(workspace_id: &str, kind: GraphNodeKind, label: &str, path: Option<String>, evidence: EvidenceLevel) -> Self {
+    fn new(
+        workspace_id: &str,
+        kind: GraphNodeKind,
+        label: &str,
+        path: Option<String>,
+        evidence: EvidenceLevel,
+    ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             workspace_id: workspace_id.to_string(),
@@ -52,7 +57,13 @@ pub struct GraphEdge {
 }
 
 impl GraphEdge {
-    fn new(workspace_id: &str, source_id: &str, target_id: &str, kind: GraphEdgeKind, weight: f64) -> Self {
+    fn new(
+        workspace_id: &str,
+        source_id: &str,
+        target_id: &str,
+        kind: GraphEdgeKind,
+        weight: f64,
+    ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             workspace_id: workspace_id.to_string(),
@@ -100,7 +111,10 @@ impl WorkspaceGraph {
 // ---------------------------------------------------------------------------
 
 pub fn graph_from_index(workspace_id: &str, index: &IndexOutput) -> WorkspaceGraph {
-    let mut graph = WorkspaceGraph { workspace_id: workspace_id.to_string(), ..Default::default() };
+    let mut graph = WorkspaceGraph {
+        workspace_id: workspace_id.to_string(),
+        ..Default::default()
+    };
 
     // Workspace root node
     let ws_node_id = graph.add_node(GraphNode::new(
@@ -120,7 +134,13 @@ pub fn graph_from_index(workspace_id: &str, index: &IndexOutput) -> WorkspaceGra
             Some(file.clone()),
             EvidenceLevel::Extracted,
         ));
-        graph.add_edge(GraphEdge::new(workspace_id, &ws_node_id, &file_node_id, GraphEdgeKind::Contains, 1.0));
+        graph.add_edge(GraphEdge::new(
+            workspace_id,
+            &ws_node_id,
+            &file_node_id,
+            GraphEdgeKind::Contains,
+            1.0,
+        ));
     }
 
     // Symbol nodes + File→Symbol edges
@@ -135,7 +155,13 @@ pub fn graph_from_index(workspace_id: &str, index: &IndexOutput) -> WorkspaceGra
         ));
 
         if let Some(file_node_id) = graph.node_id_for_label(&sym.file).map(|s| s.to_string()) {
-            graph.add_edge(GraphEdge::new(workspace_id, &file_node_id, &sym_node_id, GraphEdgeKind::Exports, 1.0));
+            graph.add_edge(GraphEdge::new(
+                workspace_id,
+                &file_node_id,
+                &sym_node_id,
+                GraphEdgeKind::Exports,
+                1.0,
+            ));
         }
     }
 
@@ -145,7 +171,13 @@ pub fn graph_from_index(workspace_id: &str, index: &IndexOutput) -> WorkspaceGra
         for dep in deps {
             let target_id = graph.node_id_for_label(dep).map(|s| s.to_string());
             if let (Some(src), Some(tgt)) = (source_id.clone(), target_id) {
-                graph.add_edge(GraphEdge::new(workspace_id, &src, &tgt, GraphEdgeKind::Imports, 0.8));
+                graph.add_edge(GraphEdge::new(
+                    workspace_id,
+                    &src,
+                    &tgt,
+                    GraphEdgeKind::Imports,
+                    0.8,
+                ));
             }
         }
     }
@@ -162,9 +194,17 @@ pub fn graph_from_index(workspace_id: &str, index: &IndexOutput) -> WorkspaceGra
             .replace(".spec.ts", ".ts")
             .replace(".test.tsx", ".tsx")
             .replace(".spec.tsx", ".tsx");
-        let target_id = graph.node_id_for_label(&target_guess).map(|s| s.to_string());
+        let target_id = graph
+            .node_id_for_label(&target_guess)
+            .map(|s| s.to_string());
         if let (Some(t), Some(tgt)) = (test_id, target_id) {
-            graph.add_edge(GraphEdge::new(workspace_id, &t, &tgt, GraphEdgeKind::Tests, 1.0));
+            graph.add_edge(GraphEdge::new(
+                workspace_id,
+                &t,
+                &tgt,
+                GraphEdgeKind::Tests,
+                1.0,
+            ));
         }
     }
 
@@ -176,7 +216,10 @@ pub fn graph_from_index(workspace_id: &str, index: &IndexOutput) -> WorkspaceGra
 // ---------------------------------------------------------------------------
 
 pub fn graph_from_memory(workspace_id: &str, memory: &MemoryGraph) -> WorkspaceGraph {
-    let mut graph = WorkspaceGraph { workspace_id: workspace_id.to_string(), ..Default::default() };
+    let mut graph = WorkspaceGraph {
+        workspace_id: workspace_id.to_string(),
+        ..Default::default()
+    };
 
     // Theme nodes
     for theme in &memory.themes {
@@ -218,7 +261,13 @@ pub fn graph_from_memory(workspace_id: &str, memory: &MemoryGraph) -> WorkspaceG
 
         for theme_name in &ep.themes {
             if let Some(theme_id) = graph.node_id_for_label(theme_name).map(|s| s.to_string()) {
-                graph.add_edge(GraphEdge::new(workspace_id, &ep_node_id, &theme_id, GraphEdgeKind::MentionsTheme, 1.0));
+                graph.add_edge(GraphEdge::new(
+                    workspace_id,
+                    &ep_node_id,
+                    &theme_id,
+                    GraphEdgeKind::MentionsTheme,
+                    1.0,
+                ));
             }
         }
     }
@@ -237,7 +286,13 @@ pub fn graph_from_memory(workspace_id: &str, memory: &MemoryGraph) -> WorkspaceG
 
         for theme_name in &fact.themes {
             if let Some(theme_id) = graph.node_id_for_label(theme_name).map(|s| s.to_string()) {
-                graph.add_edge(GraphEdge::new(workspace_id, &fact_node_id, &theme_id, GraphEdgeKind::BelongsToTheme, 1.0));
+                graph.add_edge(GraphEdge::new(
+                    workspace_id,
+                    &fact_node_id,
+                    &theme_id,
+                    GraphEdgeKind::BelongsToTheme,
+                    1.0,
+                ));
             }
         }
     }
@@ -249,7 +304,11 @@ pub fn graph_from_memory(workspace_id: &str, memory: &MemoryGraph) -> WorkspaceG
 // Build full graph = index + memory
 // ---------------------------------------------------------------------------
 
-pub fn build_workspace_graph(workspace_id: &str, index: &IndexOutput, memory: &MemoryGraph) -> WorkspaceGraph {
+pub fn build_workspace_graph(
+    workspace_id: &str,
+    index: &IndexOutput,
+    memory: &MemoryGraph,
+) -> WorkspaceGraph {
     let mut graph = graph_from_index(workspace_id, index);
     let mem_graph = graph_from_memory(workspace_id, memory);
 
@@ -276,12 +335,20 @@ pub fn find_god_nodes(graph: &WorkspaceGraph, limit: usize) -> Vec<&GraphNode> {
         .map(|n| (*counts.get(n.id.as_str()).unwrap_or(&0), n))
         .collect();
 
-    nodes_with_counts.sort_by(|a, b| b.0.cmp(&a.0));
-    nodes_with_counts.into_iter().take(limit).map(|(_, n)| n).collect()
+    nodes_with_counts.sort_by_key(|k| std::cmp::Reverse(k.0));
+    nodes_with_counts
+        .into_iter()
+        .take(limit)
+        .map(|(_, n)| n)
+        .collect()
 }
 
 /// Finds nodes whose label or path contains any token from `query`.
-pub fn find_related_nodes<'a>(graph: &'a WorkspaceGraph, query: &str, limit: usize) -> Vec<&'a GraphNode> {
+pub fn find_related_nodes<'a>(
+    graph: &'a WorkspaceGraph,
+    query: &str,
+    limit: usize,
+) -> Vec<&'a GraphNode> {
     let tokens: Vec<String> = query.split_whitespace().map(|t| t.to_lowercase()).collect();
     graph
         .nodes
@@ -289,7 +356,9 @@ pub fn find_related_nodes<'a>(graph: &'a WorkspaceGraph, query: &str, limit: usi
         .filter(|n| {
             let label_lower = n.label.to_lowercase();
             let path_lower = n.path.as_deref().unwrap_or("").to_lowercase();
-            tokens.iter().any(|t| label_lower.contains(t.as_str()) || path_lower.contains(t.as_str()))
+            tokens
+                .iter()
+                .any(|t| label_lower.contains(t.as_str()) || path_lower.contains(t.as_str()))
         })
         .take(limit)
         .collect()
@@ -301,14 +370,33 @@ pub fn find_related_nodes<'a>(graph: &'a WorkspaceGraph, query: &str, limit: usi
 
 pub fn generate_agent_report(graph: &WorkspaceGraph) -> String {
     let god_nodes = find_god_nodes(graph, 10);
-    let files: Vec<_> = graph.nodes.iter().filter(|n| n.kind == GraphNodeKind::File).collect();
-    let themes: Vec<_> = graph.nodes.iter().filter(|n| n.kind == GraphNodeKind::Theme).collect();
-    let tests: Vec<_> = graph.nodes.iter().filter(|n| {
-        n.path.as_deref().map(|p| p.contains(".test.") || p.contains(".spec.")).unwrap_or(false)
-    }).collect();
+    let files: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.kind == GraphNodeKind::File)
+        .collect();
+    let themes: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.kind == GraphNodeKind::Theme)
+        .collect();
+    let tests: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.path
+                .as_deref()
+                .map(|p| p.contains(".test.") || p.contains(".spec."))
+                .unwrap_or(false)
+        })
+        .collect();
 
     let mut lines = Vec::new();
-    lines.push(format!("# Brainiak Agent Report\n\nWorkspace: `{}`\n\nGenerated: {}\n", graph.workspace_id, Utc::now().to_rfc3339()));
+    lines.push(format!(
+        "# Brainiak Agent Report\n\nWorkspace: `{}`\n\nGenerated: {}\n",
+        graph.workspace_id,
+        Utc::now().to_rfc3339()
+    ));
     lines.push(format!("## Summary\n\n- **Nodes:** {}\n- **Edges:** {}\n- **Files:** {}\n- **Themes:** {}\n- **Test files:** {}\n",
         graph.nodes.len(), graph.edges.len(), files.len(), themes.len(), tests.len()));
 
@@ -365,16 +453,19 @@ mod tests {
     use brainiak_indexer::{IndexOutput, SymbolInfo};
 
     fn sample_index() -> IndexOutput {
-        let mut idx = IndexOutput::default();
-        idx.files = vec!["src/main.rs".to_string(), "src/lib.rs".to_string()];
-        idx.symbols = vec![SymbolInfo {
-            name: "main".to_string(),
-            kind: "function".to_string(),
-            file: "src/main.rs".to_string(),
-            line: 1,
-            exported: true,
-        }];
-        idx.import_graph.insert("src/main.rs".to_string(), vec!["src/lib.rs".to_string()]);
+        let mut idx = IndexOutput {
+            files: vec!["src/main.rs".to_string(), "src/lib.rs".to_string()],
+            symbols: vec![SymbolInfo {
+                name: "main".to_string(),
+                kind: "function".to_string(),
+                file: "src/main.rs".to_string(),
+                line: 1,
+                exported: true,
+            }],
+            ..Default::default()
+        };
+        idx.import_graph
+            .insert("src/main.rs".to_string(), vec!["src/lib.rs".to_string()]);
         idx
     }
 
@@ -382,7 +473,11 @@ mod tests {
     fn test_graph_from_index_nodes() {
         let idx = sample_index();
         let graph = graph_from_index("ws1", &idx);
-        let file_nodes: Vec<_> = graph.nodes.iter().filter(|n| n.kind == GraphNodeKind::File).collect();
+        let file_nodes: Vec<_> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == GraphNodeKind::File)
+            .collect();
         assert_eq!(file_nodes.len(), 2);
     }
 

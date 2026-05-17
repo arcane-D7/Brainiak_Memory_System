@@ -83,14 +83,21 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
     let import_re_js = Regex::new(r#"^\s*import .* from ['\"]([^'\"]+)['\"]"#)?;
     let use_re_rs = Regex::new(r"^\s*use\s+([a-zA-Z_][a-zA-Z0-9_:]*)")?;
 
-    let mut cached = opts.cache_path.as_ref().map(load_hash_cache).unwrap_or_default();
+    let mut cached = opts
+        .cache_path
+        .as_ref()
+        .map(load_hash_cache)
+        .unwrap_or_default();
 
     for root in roots {
         let root_path = Path::new(root);
         let ignore_path = root_path.join(".brainiakignore");
 
         let mut wb = WalkBuilder::new(root);
-        wb.hidden(false).git_ignore(true).git_global(true).git_exclude(true);
+        wb.hidden(false)
+            .git_ignore(true)
+            .git_global(true)
+            .git_exclude(true);
         if opts.brainiak_ignore && ignore_path.exists() {
             wb.add_custom_ignore_filename(".brainiakignore");
         }
@@ -104,12 +111,18 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
                 continue;
             }
 
-            let size_bytes = std::fs::metadata(entry.path()).map(|m| m.len()).unwrap_or(0);
+            let size_bytes = std::fs::metadata(entry.path())
+                .map(|m| m.len())
+                .unwrap_or(0);
             let hash = hash_file(entry.path()).unwrap_or_else(|_| "error".to_string());
             let language = detect_language(&path);
             let is_test = is_test_path(&path);
 
-            let changed = cached.entries.get(&path).map(|h| h != &hash).unwrap_or(true);
+            let changed = cached
+                .entries
+                .get(&path)
+                .map(|h| h != &hash)
+                .unwrap_or(true);
             cached.entries.insert(path.clone(), hash.clone());
 
             output.files.push(path.clone());
@@ -125,30 +138,29 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
                 ignored: false,
             });
 
-            if changed {
-                if let Ok(content) = std::fs::read_to_string(entry.path()) {
-                    let mut imports = vec![];
-                    for (idx, line) in content.lines().enumerate() {
-                        let trimmed = line.trim();
-                        if let Some(caps) = symbol_re.captures(trimmed) {
-                            let exported = trimmed.starts_with("export ") || trimmed.starts_with("pub ");
-                            output.symbols.push(SymbolInfo {
-                                kind: caps[1].to_string(),
-                                name: caps[2].to_string(),
-                                file: path.clone(),
-                                line: idx + 1,
-                                exported,
-                            });
-                        }
-                        if let Some(caps) = import_re_js.captures(line) {
-                            imports.push(caps[1].to_string());
-                        } else if let Some(caps) = use_re_rs.captures(line) {
-                            imports.push(caps[1].to_string());
-                        }
+            if changed && let Ok(content) = std::fs::read_to_string(entry.path()) {
+                let mut imports = vec![];
+                for (idx, line) in content.lines().enumerate() {
+                    let trimmed = line.trim();
+                    if let Some(caps) = symbol_re.captures(trimmed) {
+                        let exported =
+                            trimmed.starts_with("export ") || trimmed.starts_with("pub ");
+                        output.symbols.push(SymbolInfo {
+                            kind: caps[1].to_string(),
+                            name: caps[2].to_string(),
+                            file: path.clone(),
+                            line: idx + 1,
+                            exported,
+                        });
                     }
-                    if !imports.is_empty() {
-                        output.import_graph.insert(path, imports);
+                    if let Some(caps) = import_re_js.captures(line) {
+                        imports.push(caps[1].to_string());
+                    } else if let Some(caps) = use_re_rs.captures(line) {
+                        imports.push(caps[1].to_string());
                     }
+                }
+                if !imports.is_empty() {
+                    output.import_graph.insert(path, imports);
                 }
             }
         }
@@ -187,13 +199,20 @@ pub fn find_symbol(index: &IndexOutput, query: &str) -> Vec<SymbolInfo> {
     index
         .symbols
         .iter()
-        .filter(|s| s.name.eq_ignore_ascii_case(query) || s.name.to_lowercase().contains(&query.to_lowercase()))
+        .filter(|s| {
+            s.name.eq_ignore_ascii_case(query)
+                || s.name.to_lowercase().contains(&query.to_lowercase())
+        })
         .cloned()
         .collect()
 }
 
 pub fn find_files_by_intent(index: &IndexOutput, intent: &str, limit: usize) -> Vec<String> {
-    let terms: Vec<String> = intent.to_lowercase().split_whitespace().map(str::to_string).collect();
+    let terms: Vec<String> = intent
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
     let mut scored: Vec<(i32, String)> = index
         .files
         .iter()
@@ -204,7 +223,7 @@ pub fn find_files_by_intent(index: &IndexOutput, intent: &str, limit: usize) -> 
         })
         .filter(|(s, _)| *s > 0)
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|k| std::cmp::Reverse(k.0));
     scored.into_iter().take(limit).map(|(_, f)| f).collect()
 }
 
@@ -217,7 +236,12 @@ pub fn related_tests(index: &IndexOutput, target: &str) -> Vec<String> {
         .next()
         .unwrap_or(target)
         .to_lowercase();
-    index.tests.iter().filter(|t| t.to_lowercase().contains(&stem)).cloned().collect()
+    index
+        .tests
+        .iter()
+        .filter(|t| t.to_lowercase().contains(&stem))
+        .cloned()
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +367,11 @@ mod tests {
         let root = dir.path().to_string_lossy().to_string();
         let output = build_index(&[root]).unwrap();
         assert!(!output.file_infos.is_empty());
-        let info = output.file_infos.iter().find(|f| f.path.ends_with("hello.ts")).unwrap();
+        let info = output
+            .file_infos
+            .iter()
+            .find(|f| f.path.ends_with("hello.ts"))
+            .unwrap();
         assert_eq!(info.language, "typescript");
         assert!(!info.hash_sha256.is_empty());
     }

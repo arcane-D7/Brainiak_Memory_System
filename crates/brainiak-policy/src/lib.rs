@@ -132,7 +132,10 @@ pub fn evaluate_tool(tool: &str, workspace_id: &str, policy: &WorkspacePolicy) -
 
     // If an explicit allowlist is set, only listed tools are allowed.
     if !policy.tool_allowlist.is_empty() && !policy.tool_allowlist.iter().any(|t| t == tool) {
-        return deny(&format!("Tool '{}' is not in the workspace allowlist.", tool));
+        return deny(&format!(
+            "Tool '{}' is not in the workspace allowlist.",
+            tool
+        ));
     }
 
     // Cross-workspace memory access is denied if workspace IDs differ.
@@ -165,9 +168,18 @@ pub fn evaluate_file_access(path: &str, policy: &WorkspacePolicy) -> PolicyDecis
 
     // Deny common secrets / credentials even without explicit pattern.
     let absolute_denies = [
-        "/.ssh/", "/.aws/", "/secrets/", "/.env", ".pem",
-        "id_rsa", "id_ed25519", "*.key", ".config/gcloud",
-        "private_key", "secret_key", "access_token",
+        "/.ssh/",
+        "/.aws/",
+        "/secrets/",
+        "/.env",
+        ".pem",
+        "id_rsa",
+        "id_ed25519",
+        "*.key",
+        ".config/gcloud",
+        "private_key",
+        "secret_key",
+        "access_token",
     ];
     if absolute_denies.iter().any(|p| low.contains(p)) {
         return deny("Path matches built-in credential/secret deny list.");
@@ -231,10 +243,17 @@ pub fn evaluate_provider_access(provider_id: &str, policy: &WorkspacePolicy) -> 
         return allow("No provider allowlist configured — provider access allowed by default.");
     }
 
-    if policy.approved_model_providers.iter().any(|p| p == provider_id) {
+    if policy
+        .approved_model_providers
+        .iter()
+        .any(|p| p == provider_id)
+    {
         allow("Provider is in the workspace approved list.")
     } else {
-        deny(&format!("Provider '{}' is not in the workspace approved list.", provider_id))
+        deny(&format!(
+            "Provider '{}' is not in the workspace approved list.",
+            provider_id
+        ))
     }
 }
 
@@ -271,10 +290,11 @@ mod tests {
     use super::*;
 
     fn policy_with_root(root: &str) -> WorkspacePolicy {
-        let mut p = WorkspacePolicy::default();
-        p.workspace_id = "ws-test".to_string();
-        p.allowed_roots = vec![root.to_string()];
-        p
+        WorkspacePolicy {
+            workspace_id: "ws-test".to_string(),
+            allowed_roots: vec![root.to_string()],
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -350,32 +370,40 @@ mod tests {
 
     #[test]
     fn deny_cross_workspace_memory() {
-        let mut p = WorkspacePolicy::default();
-        p.workspace_id = "ws-a".to_string();
+        let p = WorkspacePolicy {
+            workspace_id: "ws-a".to_string(),
+            ..Default::default()
+        };
         let d = evaluate_tool("search_workspace_memory", "ws-b", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Deny);
     }
 
     #[test]
     fn deny_unapproved_provider() {
-        let mut p = WorkspacePolicy::default();
-        p.approved_model_providers = vec!["allowed-prov".to_string()];
+        let p = WorkspacePolicy {
+            approved_model_providers: vec!["allowed-prov".to_string()],
+            ..Default::default()
+        };
         let d = evaluate_provider_access("evil-prov", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Deny);
     }
 
     #[test]
     fn allow_approved_provider() {
-        let mut p = WorkspacePolicy::default();
-        p.approved_model_providers = vec!["my-nvidia".to_string()];
+        let p = WorkspacePolicy {
+            approved_model_providers: vec!["my-nvidia".to_string()],
+            ..Default::default()
+        };
         let d = evaluate_provider_access("my-nvidia", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Allow);
     }
 
     #[test]
     fn deny_all_remote_providers_flag() {
-        let mut p = WorkspacePolicy::default();
-        p.deny_all_remote_providers = true;
+        let p = WorkspacePolicy {
+            deny_all_remote_providers: true,
+            ..Default::default()
+        };
         let d = evaluate_provider_access("any-prov", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Deny);
     }

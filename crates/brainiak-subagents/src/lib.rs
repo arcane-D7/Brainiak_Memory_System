@@ -1,7 +1,7 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -93,9 +93,21 @@ pub fn provider_kind(provider: &str) -> SubagentProviderKind {
 
 pub fn provider_models(provider: &str) -> Vec<String> {
     match provider {
-        "copilot" => vec!["copilot-included".to_string(), "gpt-4.1".to_string(), "claude-sonnet-4.5".to_string()],
-        "claude-code" => vec!["claude-haiku-4-5".to_string(), "claude-sonnet-4-5".to_string(), "claude-opus-4".to_string()],
-        "cursor" => vec!["cursor-small".to_string(), "cursor-fast".to_string(), "gpt-4o".to_string()],
+        "copilot" => vec![
+            "copilot-included".to_string(),
+            "gpt-4.1".to_string(),
+            "claude-sonnet-4.5".to_string(),
+        ],
+        "claude-code" => vec![
+            "claude-haiku-4-5".to_string(),
+            "claude-sonnet-4-5".to_string(),
+            "claude-opus-4".to_string(),
+        ],
+        "cursor" => vec![
+            "cursor-small".to_string(),
+            "cursor-fast".to_string(),
+            "gpt-4o".to_string(),
+        ],
         "cline" => vec!["claude-sonnet-4-5".to_string(), "gpt-4o".to_string()],
         "opencode" => vec!["claude-sonnet-4-5".to_string()],
         "codex-cli" => vec!["codex-mini-latest".to_string(), "o4-mini".to_string()],
@@ -171,7 +183,11 @@ fn codex_instructions_content(profile_name: &str, workspace: &str) -> String {
     generator_instructions(profile_name, workspace, "codex-cli")
 }
 
-fn generate_config_files(profile_name: &str, workspace: &str, provider: &str) -> Vec<GeneratedConfigFile> {
+fn generate_config_files(
+    profile_name: &str,
+    workspace: &str,
+    provider: &str,
+) -> Vec<GeneratedConfigFile> {
     let instructions = copilot_instructions_content(profile_name, workspace);
     let agents_md = agents_md_content(profile_name, workspace);
 
@@ -265,21 +281,41 @@ pub fn install_profile(
 // generate_profile
 // ---------------------------------------------------------------------------
 
-pub fn generate_profile(profile: &str, provider: &str, workspace: &str, strategy: ModelStrategy) -> SubagentProfile {
+pub fn generate_profile(
+    profile: &str,
+    provider: &str,
+    workspace: &str,
+    strategy: ModelStrategy,
+) -> SubagentProfile {
     let (permissions, tools_allowed, tools_denied) = match profile {
         "context-librarian" => (
             vec!["read-only".to_string()],
-            vec!["prepare_context_pack".to_string(), "find_symbol".to_string(), "get_workspace_orientation".to_string()],
+            vec![
+                "prepare_context_pack".to_string(),
+                "find_symbol".to_string(),
+                "get_workspace_orientation".to_string(),
+            ],
             vec!["run_task".to_string(), "write_file".to_string()],
         ),
         "safe-coder" => (
-            vec!["project-read".to_string(), "safe-write-with-approval".to_string()],
-            vec!["prepare_context_pack".to_string(), "validate_patch".to_string(), "run_task".to_string(), "get_workspace_orientation".to_string()],
+            vec![
+                "project-read".to_string(),
+                "safe-write-with-approval".to_string(),
+            ],
+            vec![
+                "prepare_context_pack".to_string(),
+                "validate_patch".to_string(),
+                "run_task".to_string(),
+                "get_workspace_orientation".to_string(),
+            ],
             vec!["raw_shell".to_string()],
         ),
         _ => (
             vec!["read-only".to_string()],
-            vec!["prepare_context_pack".to_string(), "get_workspace_orientation".to_string()],
+            vec![
+                "prepare_context_pack".to_string(),
+                "get_workspace_orientation".to_string(),
+            ],
             vec!["run_task".to_string()],
         ),
     };
@@ -300,7 +336,8 @@ pub fn generate_profile(profile: &str, provider: &str, workspace: &str, strategy
         permissions,
         tools_allowed,
         tools_denied,
-        instructions: "Always request minimal context via Brainiak MCP and never bypass policy.".to_string(),
+        instructions: "Always request minimal context via Brainiak MCP and never bypass policy."
+            .to_string(),
         install_target_paths,
         generated_files,
         created_at: Utc::now(),
@@ -322,9 +359,17 @@ mod tests {
 
     #[test]
     fn generate_profile_has_config_files() {
-        let p = generate_profile("context-librarian", "copilot", "my-workspace", ModelStrategy::PreferFreeOrIncluded);
+        let p = generate_profile(
+            "context-librarian",
+            "copilot",
+            "my-workspace",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
         assert!(!p.generated_files.is_empty());
-        let has_copilot_instructions = p.generated_files.iter().any(|f| f.path.contains("copilot-instructions"));
+        let has_copilot_instructions = p
+            .generated_files
+            .iter()
+            .any(|f| f.path.contains("copilot-instructions"));
         assert!(has_copilot_instructions);
     }
 
@@ -338,7 +383,10 @@ mod tests {
     #[test]
     fn generate_profile_cursor_has_rules() {
         let p = generate_profile("safe-coder", "cursor", "ws", ModelStrategy::PreferBalanced);
-        let has_cursor_rules = p.generated_files.iter().any(|f| f.path.contains(".cursor/rules"));
+        let has_cursor_rules = p
+            .generated_files
+            .iter()
+            .any(|f| f.path.contains(".cursor/rules"));
         assert!(has_cursor_rules);
     }
 
@@ -349,12 +397,20 @@ mod tests {
 
     #[test]
     fn provider_kind_managed_remote_for_unknown() {
-        assert_eq!(provider_kind("openai-api"), SubagentProviderKind::ManagedRemoteApi);
+        assert_eq!(
+            provider_kind("openai-api"),
+            SubagentProviderKind::ManagedRemoteApi
+        );
     }
 
     #[test]
     fn install_profile_dry_run() {
-        let p = generate_profile("context-librarian", "copilot", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let p = generate_profile(
+            "context-librarian",
+            "copilot",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
         let tmp = std::env::temp_dir().join("brainiak_test_install");
         let result = install_profile(&p, &tmp, true).unwrap();
         assert!(!result.is_empty());
@@ -365,7 +421,12 @@ mod tests {
 
     #[test]
     fn install_profile_writes_files() {
-        let p = generate_profile("context-librarian", "copilot", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let p = generate_profile(
+            "context-librarian",
+            "copilot",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
         let tmp = tempfile::tempdir().unwrap();
         let result = install_profile(&p, tmp.path(), false).unwrap();
         assert!(!result.is_empty());
@@ -374,4 +435,3 @@ mod tests {
         assert!(copilot_path.exists());
     }
 }
-

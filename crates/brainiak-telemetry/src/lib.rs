@@ -9,7 +9,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tracing_subscriber::{fmt, EnvFilter};
+use tracing_subscriber::{EnvFilter, fmt};
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -191,7 +191,10 @@ pub struct Span {
 
 impl Span {
     pub fn start(label: impl Into<String>) -> Self {
-        Span { label: label.into(), start: Instant::now() }
+        Span {
+            label: label.into(),
+            start: Instant::now(),
+        }
     }
 
     pub fn elapsed_ms(&self) -> u64 {
@@ -207,8 +210,7 @@ impl Span {
 /// Reads `RUST_LOG`; defaults to `info` if unset.
 /// Safe to call multiple times — ignores the error when already initialised.
 pub fn init_tracing() {
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = fmt()
         .with_env_filter(filter)
         .with_target(false)

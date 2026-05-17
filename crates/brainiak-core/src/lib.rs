@@ -74,6 +74,8 @@ pub struct RemoteModelProviderConfig {
     pub kind: ModelProviderKind,
     pub base_url: String,
     pub chat_path: String,
+    #[serde(default)]
+    pub embed_path: String,
     pub models_path: Option<String>,
     /// A secret reference like `env:API_KEY` or `keychain:brainiak/providers/my-provider`.
     /// Never store the raw secret here.
@@ -247,7 +249,6 @@ pub enum BrainiakError {
     #[error("storage error: {0}")]
     Storage(String),
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provenance {
