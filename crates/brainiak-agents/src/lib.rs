@@ -1,7 +1,6 @@
-use anyhow::{Result, anyhow, bail};
-use async_trait::async_trait;
-use brainiak_core::{PolicyDecision, PolicyDecisionKind};
-use brainiak_models::{ChatMessage, ChatRequest, ChatResponse, ModelClient, ToolSpec, create_client};
+use anyhow::{Result, anyhow};
+use brainiak_core::PolicyDecisionKind;
+use brainiak_models::{ChatMessage, ChatRequest, ModelClient, ToolSpec};
 use brainiak_policy::{WorkspacePolicy, evaluate_provider_access};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -140,7 +139,9 @@ fn built_in_tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "finish".to_string(),
-            description: "Signal that the agent has completed its task. Call with the final answer.".to_string(),
+            description:
+                "Signal that the agent has completed its task. Call with the final answer."
+                    .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -157,25 +158,31 @@ fn default_system_prompt(role: &ManagedAgentRole) -> String {
         ManagedAgentRole::ContextLibrarian => {
             "You are a Context Librarian. Your job is to find and summarize relevant code context. \
              Search the workspace, read files, and return a concise, structured context summary. \
-             Call 'finish' when done.".to_string()
+             Call 'finish' when done."
+                .to_string()
         }
         ManagedAgentRole::ErrorLogSummarizer => {
             "You are an Error Log Summarizer. Analyze the provided logs, group errors by type, \
              identify root causes, and produce a structured summary with recommended next steps. \
-             Call 'finish' when done.".to_string()
+             Call 'finish' when done."
+                .to_string()
         }
         ManagedAgentRole::PatchReviewer => {
             "You are a Patch Reviewer. Review the provided code patch for correctness, security, \
              style, and potential bugs. Provide specific, actionable feedback. \
-             Call 'finish' when done.".to_string()
+             Call 'finish' when done."
+                .to_string()
         }
         ManagedAgentRole::SafeCoder => {
             "You are a Safe Coder. You may only write code, run tests, and lint. \
              Never delete files, push code, or modify infrastructure. \
-             Call 'finish' when your code changes are complete.".to_string()
+             Call 'finish' when your code changes are complete."
+                .to_string()
         }
         ManagedAgentRole::Custom(name) => {
-            format!("You are a managed agent with role '{name}'. Complete the assigned task and call 'finish' when done.")
+            format!(
+                "You are a managed agent with role '{name}'. Complete the assigned task and call 'finish' when done."
+            )
         }
     }
 }
@@ -184,28 +191,27 @@ fn default_system_prompt(role: &ManagedAgentRole) -> String {
 // Dispatch a tool call from the agent
 // ---------------------------------------------------------------------------
 
-fn dispatch_tool(
-    tool_name: &str,
-    args: &Value,
-    index: &brainiak_indexer::IndexOutput,
-) -> Value {
+fn dispatch_tool(tool_name: &str, args: &Value, index: &brainiak_indexer::IndexOutput) -> Value {
     match tool_name {
         "search_workspace" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            let max = args.get("max_results").and_then(|v| v.as_u64()).unwrap_or(10) as usize;
+            let max = args
+                .get("max_results")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(10) as usize;
             let results: Vec<Value> = index
                 .files
                 .iter()
-                .filter(|f| f.to_string_lossy().to_lowercase().contains(&query.to_lowercase()))
+                .filter(|f| f.to_lowercase().contains(&query.to_lowercase()))
                 .take(max)
-                .map(|f| json!(f.to_string_lossy()))
+                .map(|f| json!(f))
                 .collect();
             json!({ "results": results, "count": results.len() })
         }
         "read_file" => {
             let path_str = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             // Security: only allow relative paths that exist in the index
-            let is_in_index = index.files.iter().any(|f| f.to_string_lossy().ends_with(path_str));
+            let is_in_index = index.files.iter().any(|f| f.ends_with(path_str));
             if !is_in_index {
                 return json!({ "error": "file not in workspace index" });
             }
@@ -217,7 +223,13 @@ fn dispatch_tool(
         "run_task" => {
             // Sandboxed: only allow known safe tasks
             let task = args.get("task").and_then(|v| v.as_str()).unwrap_or("");
-            let safe_tasks = ["pnpm_test", "pnpm_lint", "pnpm_typecheck", "cargo_test", "cargo_check"];
+            let safe_tasks = [
+                "pnpm_test",
+                "pnpm_lint",
+                "pnpm_typecheck",
+                "cargo_test",
+                "cargo_check",
+            ];
             if !safe_tasks.contains(&task) {
                 return json!({ "error": format!("task '{}' not in allowlist", task) });
             }
@@ -253,11 +265,10 @@ pub async fn run_managed_agent(
 
     // Policy gate: check provider access
     let provider_decision = evaluate_provider_access(&profile.model_provider_id, policy);
-    if provider_decision.kind == PolicyDecisionKind::Deny {
+    if provider_decision.decision == PolicyDecisionKind::Deny {
         result.error = Some(format!(
             "policy denied provider '{}': {}",
-            profile.model_provider_id,
-            provider_decision.reason.unwrap_or_default()
+            profile.model_provider_id, provider_decision.reason
         ));
         return Ok(result);
     }
@@ -271,15 +282,22 @@ pub async fn run_managed_agent(
     let available_tools: Vec<ToolSpec> = built_in_tools()
         .into_iter()
         .filter(|t| {
-            let allowed = profile.tools_allowed.is_empty() || profile.tools_allowed.contains(&t.name);
+            let allowed =
+                profile.tools_allowed.is_empty() || profile.tools_allowed.contains(&t.name);
             let denied = profile.tools_denied.contains(&t.name);
             allowed && !denied
         })
         .collect();
 
     let mut messages: Vec<ChatMessage> = vec![
-        ChatMessage { role: "system".to_string(), content: system_prompt },
-        ChatMessage { role: "user".to_string(), content: task.to_string() },
+        ChatMessage {
+            role: "system".to_string(),
+            content: system_prompt,
+        },
+        ChatMessage {
+            role: "user".to_string(),
+            content: task.to_string(),
+        },
     ];
 
     for step_num in 0..profile.max_steps {
@@ -292,9 +310,10 @@ pub async fn run_managed_agent(
             ..Default::default()
         };
 
-        let response = model_client.chat(request).await.map_err(|e| {
-            anyhow!("model call failed at step {step_num}: {e}")
-        })?;
+        let response = model_client
+            .chat(request)
+            .await
+            .map_err(|e| anyhow!("model call failed at step {step_num}: {e}"))?;
 
         // Check for finish or no tool calls
         if response.tool_calls.is_empty() {
@@ -317,7 +336,11 @@ pub async fn run_managed_agent(
 
         if tc.name == "finish" {
             let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
-            let answer = args.get("answer").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let answer = args
+                .get("answer")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             result.steps.push(AgentStep {
                 step: step_num,
                 tool_called: Some("finish".to_string()),
@@ -333,7 +356,7 @@ pub async fn run_managed_agent(
 
         // Policy check on tool
         let tool_decision = brainiak_policy::evaluate_tool(&tc.name, &profile.workspace_id, policy);
-        let policy_denied = tool_decision.kind == PolicyDecisionKind::Deny;
+        let policy_denied = tool_decision.decision == PolicyDecisionKind::Deny;
 
         let tool_result = if policy_denied {
             json!({ "error": format!("policy denied tool '{}'", tc.name) })
@@ -412,11 +435,13 @@ pub fn parse_role(s: &str) -> ManagedAgentRole {
 mod tests {
     use super::*;
     use brainiak_indexer::IndexOutput;
-    use brainiak_policy::WorkspacePolicy;
 
     #[test]
     fn parse_role_known() {
-        assert_eq!(parse_role("context_librarian"), ManagedAgentRole::ContextLibrarian);
+        assert_eq!(
+            parse_role("context_librarian"),
+            ManagedAgentRole::ContextLibrarian
+        );
         assert_eq!(parse_role("safe_coder"), ManagedAgentRole::SafeCoder);
     }
 

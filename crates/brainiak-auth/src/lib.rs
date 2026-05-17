@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow};
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use brainiak_core::Session;
 use chrono::{Duration, Utc};
 use rand::RngCore;

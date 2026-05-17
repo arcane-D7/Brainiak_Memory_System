@@ -46,7 +46,12 @@ pub struct ToolOutput {
 
 impl ToolOutput {
     fn success(tool: &str, data: serde_json::Value) -> Self {
-        ToolOutput { tool: tool.to_string(), ok: true, data, error: None }
+        ToolOutput {
+            tool: tool.to_string(),
+            ok: true,
+            data,
+            error: None,
+        }
     }
     fn failure(tool: &str, e: anyhow::Error) -> Self {
         ToolOutput {
@@ -61,15 +66,15 @@ impl ToolOutput {
 /// Dispatch a tool call by name.
 pub fn dispatch(input: &ToolInput) -> ToolOutput {
     let result = match input.tool.as_str() {
-        "find_symbol"         => find_symbol(input),
+        "find_symbol" => find_symbol(input),
         "find_file_by_intent" => find_file_by_intent(input),
-        "search_workspace"    => search_workspace(input),
-        "get_related_tests"   => get_related_tests(input),
+        "search_workspace" => search_workspace(input),
+        "get_related_tests" => get_related_tests(input),
         other => Err(anyhow!("Unknown tool: {other}")),
     };
     match result {
         Ok(data) => ToolOutput::success(&input.tool, data),
-        Err(e)   => ToolOutput::failure(&input.tool, e),
+        Err(e) => ToolOutput::failure(&input.tool, e),
     }
 }
 
@@ -79,22 +84,35 @@ pub fn dispatch(input: &ToolInput) -> ToolOutput {
 // Params: { "symbol": "MyStruct", "kind": "fn|struct|class|any" (optional) }
 
 fn find_symbol(input: &ToolInput) -> Result<serde_json::Value> {
-    let symbol = input.params.get("symbol")
+    let symbol = input
+        .params
+        .get("symbol")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("Missing param: symbol"))?;
 
-    let kind_filter = input.params.get("kind")
+    let kind_filter = input
+        .params
+        .get("kind")
         .and_then(|v| v.as_str())
         .unwrap_or("any");
 
     // Language-agnostic declaration prefixes
     let prefixes: Vec<&str> = match kind_filter {
-        "fn"     => vec!["fn ", "def ", "function ", "func "],
+        "fn" => vec!["fn ", "def ", "function ", "func "],
         "struct" => vec!["struct ", "interface ", "type "],
-        "class"  => vec!["class ", "struct "],
-        _        => vec![
-            "fn ", "def ", "function ", "func ", "struct ",
-            "class ", "interface ", "type ", "const ", "let ", "var ",
+        "class" => vec!["class ", "struct "],
+        _ => vec![
+            "fn ",
+            "def ",
+            "function ",
+            "func ",
+            "struct ",
+            "class ",
+            "interface ",
+            "type ",
+            "const ",
+            "let ",
+            "var ",
         ],
     };
 
@@ -103,7 +121,9 @@ fn find_symbol(input: &ToolInput) -> Result<serde_json::Value> {
     'outer: for root in &input.workspace_roots {
         for entry in walkdir_files(root) {
             let path = entry.path().to_owned();
-            let Ok(content) = std::fs::read_to_string(&path) else { continue };
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
 
             for (line_no, line) in content.lines().enumerate() {
                 let trimmed = line.trim();
@@ -117,7 +137,9 @@ fn find_symbol(input: &ToolInput) -> Result<serde_json::Value> {
                         "line": line_no + 1,
                         "text": trimmed,
                     }));
-                    if hits.len() >= 50 { break 'outer; }
+                    if hits.len() >= 50 {
+                        break 'outer;
+                    }
                 }
             }
         }
@@ -132,7 +154,9 @@ fn find_symbol(input: &ToolInput) -> Result<serde_json::Value> {
 // Params: { "intent": "checkout validation logic" }
 
 fn find_file_by_intent(input: &ToolInput) -> Result<serde_json::Value> {
-    let intent = input.params.get("intent")
+    let intent = input
+        .params
+        .get("intent")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("Missing param: intent"))?;
 
@@ -154,7 +178,9 @@ fn find_file_by_intent(input: &ToolInput) -> Result<serde_json::Value> {
 
             // Path-level scoring (double weight)
             for kw in &keywords {
-                if path_str.contains(kw.as_str()) { score += 2.0; }
+                if path_str.contains(kw.as_str()) {
+                    score += 2.0;
+                }
             }
 
             // Content-level scoring (first 4 KB only, for speed)
@@ -176,9 +202,10 @@ fn find_file_by_intent(input: &ToolInput) -> Result<serde_json::Value> {
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     scored.truncate(20);
 
-    let results: Vec<serde_json::Value> = scored.iter().map(|(score, file)| {
-        serde_json::json!({ "file": file, "score": score })
-    }).collect();
+    let results: Vec<serde_json::Value> = scored
+        .iter()
+        .map(|(score, file)| serde_json::json!({ "file": file, "score": score }))
+        .collect();
 
     Ok(serde_json::json!({ "intent": intent, "results": results }))
 }
@@ -189,11 +216,21 @@ fn find_file_by_intent(input: &ToolInput) -> Result<serde_json::Value> {
 // Params: { "query": "pattern", "regex": false, "max_results": 50 }
 
 fn search_workspace(input: &ToolInput) -> Result<serde_json::Value> {
-    let query = input.params.get("query")
+    let query = input
+        .params
+        .get("query")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("Missing param: query"))?;
-    let is_regex = input.params.get("regex").and_then(|v| v.as_bool()).unwrap_or(false);
-    let max = input.params.get("max_results").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
+    let is_regex = input
+        .params
+        .get("regex")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let max = input
+        .params
+        .get("max_results")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(50) as usize;
 
     let re = if is_regex {
         Some(regex::Regex::new(query).map_err(|e| anyhow!("Bad regex: {e}"))?)
@@ -207,7 +244,9 @@ fn search_workspace(input: &ToolInput) -> Result<serde_json::Value> {
     'outer: for root in &input.workspace_roots {
         for entry in walkdir_files(root) {
             let path = entry.path().to_owned();
-            let Ok(content) = std::fs::read_to_string(&path) else { continue };
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
 
             for (line_no, line) in content.lines().enumerate() {
                 let matched = if let Some(re) = &re {
@@ -222,7 +261,9 @@ fn search_workspace(input: &ToolInput) -> Result<serde_json::Value> {
                         "line": line_no + 1,
                         "text": line.trim(),
                     }));
-                    if results.len() >= max { break 'outer; }
+                    if results.len() >= max {
+                        break 'outer;
+                    }
                 }
             }
         }
@@ -237,7 +278,9 @@ fn search_workspace(input: &ToolInput) -> Result<serde_json::Value> {
 // Params: { "file": "src/checkout.ts" }
 
 fn get_related_tests(input: &ToolInput) -> Result<serde_json::Value> {
-    let target = input.params.get("file")
+    let target = input
+        .params
+        .get("file")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("Missing param: file"))?;
 
@@ -256,7 +299,9 @@ fn get_related_tests(input: &ToolInput) -> Result<serde_json::Value> {
             let path_str = path.display().to_string().to_lowercase();
 
             let is_test_location = test_markers.iter().any(|m| path_str.contains(m));
-            if !is_test_location { continue; }
+            if !is_test_location {
+                continue;
+            }
 
             let file_name = path
                 .file_name()
@@ -290,28 +335,35 @@ fn walkdir_files(root: &str) -> impl Iterator<Item = walkdir::DirEntry> {
 
 fn is_ignored(path: &Path) -> bool {
     const IGNORED_DIRS: &[&str] = &[
-        "node_modules", ".git", "target", "dist", "build",
-        ".next", ".nuxt", "__pycache__", ".cache", ".venv",
-        ".mypy_cache", "coverage",
+        "node_modules",
+        ".git",
+        "target",
+        "dist",
+        "build",
+        ".next",
+        ".nuxt",
+        "__pycache__",
+        ".cache",
+        ".venv",
+        ".mypy_cache",
+        "coverage",
     ];
     const IGNORED_EXTS: &[&str] = &[
-        "png", "jpg", "jpeg", "gif", "webp", "ico",
-        "woff", "woff2", "ttf", "otf", "eot",
-        "pdf", "exe", "dll", "so", "dylib",
-        "lock", "bin", "zip", "tar", "gz",
+        "png", "jpg", "jpeg", "gif", "webp", "ico", "woff", "woff2", "ttf", "otf", "eot", "pdf",
+        "exe", "dll", "so", "dylib", "lock", "bin", "zip", "tar", "gz",
     ];
 
     let s = path.display().to_string();
     let sep = std::path::MAIN_SEPARATOR;
-    if IGNORED_DIRS.iter().any(|d| {
-        s.contains(&format!("{sep}{d}{sep}"))
-            || s.contains(&format!("/{d}/"))
-    }) {
+    if IGNORED_DIRS
+        .iter()
+        .any(|d| s.contains(&format!("{sep}{d}{sep}")) || s.contains(&format!("/{d}/")))
+    {
         return true;
     }
     path.extension()
         .and_then(|e| e.to_str())
-        .map_or(false, |ext| IGNORED_EXTS.contains(&ext))
+        .is_some_and(|ext| IGNORED_EXTS.contains(&ext))
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +375,11 @@ mod tests {
     use super::*;
 
     fn input(tool: &str, params: serde_json::Value) -> ToolInput {
-        ToolInput { tool: tool.to_string(), workspace_roots: vec![], params }
+        ToolInput {
+            tool: tool.to_string(),
+            workspace_roots: vec![],
+            params,
+        }
     }
 
     #[test]
@@ -342,7 +398,10 @@ mod tests {
 
     #[test]
     fn search_workspace_empty_roots_returns_empty() {
-        let out = dispatch(&input("search_workspace", serde_json::json!({ "query": "hello" })));
+        let out = dispatch(&input(
+            "search_workspace",
+            serde_json::json!({ "query": "hello" }),
+        ));
         assert!(out.ok);
         assert_eq!(out.data["results"].as_array().unwrap().len(), 0);
     }

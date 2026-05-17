@@ -5,20 +5,40 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
-    response::{IntoResponse, Response, Json},
-    routing::{delete, get, post},
+    response::{IntoResponse, Json, Response},
+    routing::{get, post},
 };
 use base64::Engine as _;
-use brainiak_core::{Workspace, RemoteModelProviderConfig};
-use brainiak_models::{validate_provider_config, create_client};
+use brainiak_core::{RemoteModelProviderConfig, Workspace};
+use brainiak_memory::{
+    hybrid_search_episodes, record_event_db, search_workspace_memory_db,
+    store_episode_embedding,
+};
+use brainiak_models::{create_client, validate_provider_config, EmbeddingRequest};
 use brainiak_storage::Storage;
+use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use rand::RngCore;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    num::NonZeroU32,
+    path::PathBuf,
+    sync::Arc,
+};
 use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
+
+// ---------------------------------------------------------------------------
+// Rate limiter type alias
+// ---------------------------------------------------------------------------
+
+/// Per-IP token-bucket rate limiter (governor crate).
+/// Key is the client IP string extracted from request headers.
+type IpRateLimiter = DefaultKeyedRateLimiter<String>;
+
+/// Default: 100 requests per minute per IP.
+const RATE_LIMIT_PER_MINUTE: u32 = 100;
 
 // ---------------------------------------------------------------------------
 // Shared application state
@@ -31,6 +51,8 @@ pub struct AppState {
     /// Auto-generated API key stored in SQLite config.
     /// Required in `Authorization: Bearer <key>` for all routes except /health.
     pub api_key: String,
+    /// Per-IP token-bucket rate limiter.
+    pub rate_limiter: Arc<IpRateLimiter>,
 }
 
 pub type SharedState = Arc<Mutex<AppState>>;
@@ -38,10 +60,23 @@ pub type SharedState = Arc<Mutex<AppState>>;
 impl AppState {
     pub fn new(base_dir: PathBuf) -> Result<Self> {
         let db_path = base_dir.join("auth.db");
-        let storage = Storage::open(db_path.to_str().ok_or_else(|| anyhow::anyhow!("invalid db path"))?)?;
+        let storage = Storage::open(
+            db_path
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("invalid db path"))?,
+        )?;
         let providers_path = base_dir.join("providers.json");
         let api_key = Self::load_or_create_api_key(&storage)?;
-        Ok(Self { storage, base_dir, providers_path, api_key })
+        let rate_limiter = Arc::new(RateLimiter::keyed(
+            Quota::per_minute(NonZeroU32::new(RATE_LIMIT_PER_MINUTE).unwrap()),
+        ));
+        Ok(Self {
+            storage,
+            base_dir,
+            providers_path,
+            api_key,
+            rate_limiter,
+        })
     }
 
     /// Returns the API key. On first call, generates and persists a new key.
@@ -119,10 +154,53 @@ async fn auth_middleware(
     next.run(req).await
 }
 
+// ---------------------------------------------------------------------------
+// Rate-limit middleware
+// ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// Error handling
-// ---------------------------------------------------------------------------
+/// Per-IP token-bucket rate limiting (100 req/min by default).
+/// The `/api/v1/health` endpoint is exempt so load balancers can probe freely.
+async fn rate_limit_middleware(
+    State(state): State<SharedState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    // Health is always exempt.
+    if req.uri().path() == "/api/v1/health" {
+        return next.run(req).await;
+    }
+
+    // Extract client IP from standard proxy headers, or fall back to "unknown".
+    let ip = req
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(str::trim)
+        .or_else(|| {
+            req.headers()
+                .get("x-real-ip")
+                .and_then(|v| v.to_str().ok())
+        })
+        .unwrap_or("unknown")
+        .to_string();
+
+    // Clone the Arc so we release the Mutex before calling next.
+    let limiter = {
+        let s = state.lock().await;
+        s.rate_limiter.clone()
+    };
+
+    if limiter.check_key(&ip).is_err() {
+        let body = json!({
+            "error": "rate limit exceeded",
+            "retry_after_seconds": 60
+        });
+        return (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    }
+
+    next.run(req).await
+}
 
 struct ApiError(anyhow::Error);
 
@@ -134,15 +212,21 @@ impl IntoResponse for ApiError {
 }
 
 impl From<anyhow::Error> for ApiError {
-    fn from(err: anyhow::Error) -> Self { ApiError(err) }
+    fn from(err: anyhow::Error) -> Self {
+        ApiError(err)
+    }
 }
 
 impl From<std::io::Error> for ApiError {
-    fn from(err: std::io::Error) -> Self { ApiError(anyhow::anyhow!("{err}")) }
+    fn from(err: std::io::Error) -> Self {
+        ApiError(anyhow::anyhow!("{err}"))
+    }
 }
 
 impl From<serde_json::Error> for ApiError {
-    fn from(err: serde_json::Error) -> Self { ApiError(anyhow::anyhow!("{err}")) }
+    fn from(err: serde_json::Error) -> Self {
+        ApiError(anyhow::anyhow!("{err}"))
+    }
 }
 
 type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
@@ -200,7 +284,9 @@ async fn delete_workspace(
 // Model providers
 // ---------------------------------------------------------------------------
 
-async fn list_providers(State(state): State<SharedState>) -> ApiResult<Vec<RemoteModelProviderConfig>> {
+async fn list_providers(
+    State(state): State<SharedState>,
+) -> ApiResult<Vec<RemoteModelProviderConfig>> {
     let s = state.lock().await;
     Ok(Json(s.load_providers()))
 }
@@ -252,7 +338,9 @@ async fn test_provider(
 ) -> ApiResult<Value> {
     let config = {
         let s = state.lock().await;
-        s.load_providers().into_iter().find(|p| p.id == id)
+        s.load_providers()
+            .into_iter()
+            .find(|p| p.id == id)
             .ok_or_else(|| ApiError(anyhow::anyhow!("provider not found: {id}")))?
     };
     let client = create_client(config)?;
@@ -266,7 +354,9 @@ async fn list_provider_models(
 ) -> ApiResult<Value> {
     let config = {
         let s = state.lock().await;
-        s.load_providers().into_iter().find(|p| p.id == id)
+        s.load_providers()
+            .into_iter()
+            .find(|p| p.id == id)
             .ok_or_else(|| ApiError(anyhow::anyhow!("provider not found: {id}")))?
     };
     let client = create_client(config)?;
@@ -278,21 +368,29 @@ async fn list_provider_models(
 // Subagents
 // ---------------------------------------------------------------------------
 
-fn agents_dir(base_dir: &PathBuf) -> PathBuf {
+fn agents_dir(base_dir: &std::path::Path) -> PathBuf {
     base_dir.join("subagents")
 }
 
-fn load_subagent_profiles(base_dir: &PathBuf) -> Vec<brainiak_subagents::SubagentProfile> {
+fn load_subagent_profiles(base_dir: &std::path::Path) -> Vec<brainiak_subagents::SubagentProfile> {
     let dir = agents_dir(base_dir);
-    let Ok(entries) = std::fs::read_dir(dir) else { return vec![]; };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
     entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().map_or(false, |ext| ext == "json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok().and_then(|s| serde_json::from_str(&s).ok()))
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|e| {
+            std::fs::read_to_string(e.path())
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+        })
         .collect()
 }
 
-async fn list_subagents(State(state): State<SharedState>) -> ApiResult<Vec<brainiak_subagents::SubagentProfile>> {
+async fn list_subagents(
+    State(state): State<SharedState>,
+) -> ApiResult<Vec<brainiak_subagents::SubagentProfile>> {
     let s = state.lock().await;
     Ok(Json(load_subagent_profiles(&s.base_dir)))
 }
@@ -324,10 +422,10 @@ async fn create_subagent(
 
     if req.install {
         let ws_roots = s.storage.list_workspaces()?;
-        if let Some(ws) = ws_roots.iter().find(|w| w.id == req.workspace) {
-            if let Some(root) = ws.roots.first() {
-                brainiak_subagents::install_profile(&profile, std::path::Path::new(root), false)?;
-            }
+        if let Some(ws) = ws_roots.iter().find(|w| w.id == req.workspace)
+            && let Some(root) = ws.roots.first()
+        {
+            brainiak_subagents::install_profile(&profile, std::path::Path::new(root), false)?;
         }
     }
 
@@ -349,7 +447,11 @@ async fn prepare_context(
     Json(req): Json<PrepareContextRequest>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let idx_path = s.base_dir.join("workspaces").join(&req.workspace_id).join("index.json");
+    let idx_path = s
+        .base_dir
+        .join("workspaces")
+        .join(&req.workspace_id)
+        .join("index.json");
     let index = if idx_path.exists() {
         let raw = std::fs::read_to_string(idx_path)?;
         let val: Value = serde_json::from_str(&raw)?;
@@ -387,9 +489,14 @@ async fn run_backup(
     let key_path = s.base_dir.join("secrets").join("backup.key");
     let key = brainiak_backup::load_or_create_backup_key(&key_path)?;
     let nonce = brainiak_backup::generate_nonce();
-    let ws_memory = s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json");
+    let ws_memory = s
+        .base_dir
+        .join("workspaces")
+        .join(&req.workspace_id)
+        .join("memory.json");
     let payload = std::fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
-    let (manifest, encrypted) = brainiak_backup::create_backup_payload(&req.workspace_id, &payload, &key, &nonce)?;
+    let (manifest, encrypted) =
+        brainiak_backup::create_backup_payload(&req.workspace_id, &payload, &key, &nonce)?;
     let blob = brainiak_backup::export_encrypted_base64(&encrypted);
     let backup_dir = s.base_dir.join("backups");
     std::fs::create_dir_all(&backup_dir)?;
@@ -397,8 +504,13 @@ async fn run_backup(
     // Uniquely-named archive (preserves history).
     std::fs::write(backup_dir.join(format!("{}.json", manifest.id)), &save)?;
     // Latest-pointer so CLI restore finds it without specifying a backup ID.
-    std::fs::write(backup_dir.join(format!("{}_latest.json", req.workspace_id)), &save)?;
-    Ok(Json(json!({ "backup_id": manifest.id, "workspace": req.workspace_id })))
+    std::fs::write(
+        backup_dir.join(format!("{}_latest.json", req.workspace_id)),
+        &save,
+    )?;
+    Ok(Json(
+        json!({ "backup_id": manifest.id, "workspace": req.workspace_id }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -435,6 +547,172 @@ async fn list_audit_events(
 }
 
 // ---------------------------------------------------------------------------
+// Memory
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct MemoryWorkspaceId {
+    workspace_id: String,
+}
+
+#[derive(Deserialize)]
+struct MemorySearchQuery {
+    q: Option<String>,
+    #[serde(default = "default_memory_limit")]
+    limit: usize,
+}
+
+fn default_memory_limit() -> usize {
+    50
+}
+
+async fn list_memory_episodes(
+    State(state): State<SharedState>,
+    Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
+    Query(q): Query<MemorySearchQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let db_path = s
+        .base_dir
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned();
+    let query = q.q.as_deref().unwrap_or("");
+    let episodes = search_workspace_memory_db(&db_path, &workspace_id, query, q.limit)?;
+    Ok(Json(json!({ "episodes": episodes, "count": episodes.len() })))
+}
+
+#[derive(Deserialize)]
+struct RecordMemoryRequest {
+    content: String,
+    #[serde(default = "default_event_type")]
+    event_type: String,
+    #[serde(default = "default_sensitivity")]
+    sensitivity: String,
+}
+
+fn default_event_type() -> String {
+    "agent.event".to_string()
+}
+
+fn default_sensitivity() -> String {
+    "internal".to_string()
+}
+
+async fn record_memory(
+    State(state): State<SharedState>,
+    Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
+    Json(req): Json<RecordMemoryRequest>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let db_path = s
+        .base_dir
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned();
+    let id = record_event_db(
+        &db_path,
+        &workspace_id,
+        &req.event_type,
+        "api",
+        json!({"content": req.content}),
+        &req.sensitivity,
+    )?;
+    Ok(Json(json!({ "event_id": id, "workspace_id": workspace_id })))
+}
+
+// ---------------------------------------------------------------------------
+// Embedding configuration
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct EmbeddingConfigRequest {
+    provider_id: String,
+    model: String,
+}
+
+async fn configure_embedding(
+    State(state): State<SharedState>,
+    Json(req): Json<EmbeddingConfigRequest>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.set_embedding_provider_id(&req.provider_id)?;
+    s.storage.set_embedding_model(&req.model)?;
+    Ok(Json(json!({
+        "ok": true,
+        "provider_id": req.provider_id,
+        "model": req.model
+    })))
+}
+
+/// Compute and store embeddings for all episodes in a workspace that don't yet
+/// have one. Uses the configured embedding provider from `app_config`.
+async fn embed_workspace_memory(
+    State(state): State<SharedState>,
+    Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
+) -> ApiResult<Value> {
+    // Resolve the configured embedding provider.
+    let (db_path, provider_config, embedding_model) = {
+        let s = state.lock().await;
+        let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+        let provider_id = s.storage.get_embedding_provider_id()?.ok_or_else(|| {
+            ApiError(anyhow::anyhow!(
+                "no embedding provider configured — POST /api/v1/embedding/configure first"
+            ))
+        })?;
+        let embedding_model = s
+            .storage
+            .get_embedding_model()?
+            .unwrap_or_else(|| "nomic-embed-text".to_string());
+        let providers = s.load_providers();
+        let config = providers
+            .into_iter()
+            .find(|p| p.id == provider_id)
+            .ok_or_else(|| {
+                ApiError(anyhow::anyhow!(
+                    "embedding provider '{provider_id}' not found in providers.json"
+                ))
+            })?;
+        (db_path, config, embedding_model)
+    };
+
+    let client = create_client(provider_config)?;
+
+    // Load episodes that have no embedding yet.
+    let all_episodes = hybrid_search_episodes(&db_path, &workspace_id, "", None, 1000)?;
+    let unembedded: Vec<_> = all_episodes
+        .into_iter()
+        .map(|se| se.episode)
+        .collect();
+
+    if unembedded.is_empty() {
+        return Ok(Json(json!({ "embedded": 0, "workspace_id": workspace_id })));
+    }
+
+    // Embed in batches of 32 to stay within provider limits.
+    let batch_size = 32usize;
+    let mut embedded = 0usize;
+
+    for batch in unembedded.chunks(batch_size) {
+        let texts: Vec<String> = batch
+            .iter()
+            .map(|ep| format!("{} {}", ep.title, ep.summary))
+            .collect();
+        let req = EmbeddingRequest {
+            model: embedding_model.clone(),
+            input: texts,
+        };
+        let resp = client.embed(req).await?;
+        for (ep, emb) in batch.iter().zip(resp.embeddings.iter()) {
+            store_episode_embedding(&db_path, &ep.id, emb, &embedding_model)?;
+            embedded += 1;
+        }
+    }
+
+    Ok(Json(json!({ "embedded": embedded, "workspace_id": workspace_id })))
+}
+
+// ---------------------------------------------------------------------------
 // App router
 // ---------------------------------------------------------------------------
 
@@ -449,7 +727,13 @@ pub fn build_router(state: SharedState) -> Router {
             "http://127.0.0.1:4173".parse::<HeaderValue>().unwrap(),
             "http://127.0.0.1:3000".parse::<HeaderValue>().unwrap(),
         ])
-        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::PUT, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::DELETE,
+            Method::PUT,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             axum::http::header::AUTHORIZATION,
             axum::http::header::CONTENT_TYPE,
@@ -459,27 +743,56 @@ pub fn build_router(state: SharedState) -> Router {
         // Health (public — not behind auth)
         .route("/api/v1/health", get(health))
         // Workspaces
-        .route("/api/v1/workspaces", get(list_workspaces))
-        .route("/api/v1/workspaces", post(create_workspace))
-        .route("/api/v1/workspaces/:id", get(get_workspace))
-        .route("/api/v1/workspaces/:id", delete(delete_workspace))
+        .route(
+            "/api/v1/workspaces",
+            get(list_workspaces).post(create_workspace),
+        )
+        .route(
+            "/api/v1/workspaces/{id}",
+            get(get_workspace).delete(delete_workspace),
+        )
         // Model providers
-        .route("/api/v1/providers", get(list_providers))
-        .route("/api/v1/providers", post(add_provider))
-        .route("/api/v1/providers/:id", get(get_provider))
-        .route("/api/v1/providers/:id", delete(delete_provider))
-        .route("/api/v1/providers/:id/test", post(test_provider))
-        .route("/api/v1/providers/:id/models", get(list_provider_models))
+        .route("/api/v1/providers", get(list_providers).post(add_provider))
+        .route(
+            "/api/v1/providers/{id}",
+            get(get_provider).delete(delete_provider),
+        )
+        .route("/api/v1/providers/{id}/test", post(test_provider))
+        .route("/api/v1/providers/{id}/models", get(list_provider_models))
         // Subagents
-        .route("/api/v1/subagents", get(list_subagents))
-        .route("/api/v1/subagents", post(create_subagent))
+        .route(
+            "/api/v1/subagents",
+            get(list_subagents).post(create_subagent),
+        )
         // Context
         .route("/api/v1/context/prepare", post(prepare_context))
         // Backup
         .route("/api/v1/backup/run", post(run_backup))
         // Audit
         .route("/api/v1/audit", get(list_audit_events))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        // Memory
+        .route(
+            "/api/v1/memory/{workspace_id}/episodes",
+            get(list_memory_episodes),
+        )
+        .route(
+            "/api/v1/memory/{workspace_id}/record",
+            post(record_memory),
+        )
+        .route(
+            "/api/v1/memory/{workspace_id}/embed",
+            post(embed_workspace_memory),
+        )
+        // Embedding configuration
+        .route("/api/v1/embedding/configure", post(configure_embedding))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         .layer(cors)
         .with_state(state)
 }
@@ -605,6 +918,7 @@ mod tests {
             kind: ModelProviderKind::OpenAiCompatible,
             base_url: "http://localhost:8000/v1".to_string(),
             chat_path: String::new(),
+            embed_path: String::new(),
             models_path: None,
             api_key_secret_ref: None,
             default_model: None,
@@ -632,7 +946,9 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let list_resp = app2.oneshot(list_req).await.unwrap();
-        let list_body = axum::body::to_bytes(list_resp.into_body(), 65536).await.unwrap();
+        let list_body = axum::body::to_bytes(list_resp.into_body(), 65536)
+            .await
+            .unwrap();
         let providers: Vec<serde_json::Value> = serde_json::from_slice(&list_body).unwrap();
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0]["id"].as_str().unwrap(), "test-prov");

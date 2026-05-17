@@ -72,7 +72,10 @@ mod tests {
 
     #[test]
     fn flat_file_roundtrip() {
-        let path = std::env::temp_dir().join(format!("brainiak-audit-test-{}.json", Uuid::new_v4())).to_string_lossy().into_owned();
+        let path = std::env::temp_dir()
+            .join(format!("brainiak-audit-test-{}.json", Uuid::new_v4()))
+            .to_string_lossy()
+            .into_owned();
         append_event(&path, "test.event", "ws1", "detail text").unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();
         let events: Vec<AuditEvent> = serde_json::from_str(&raw).unwrap();
@@ -83,7 +86,10 @@ mod tests {
 
     #[test]
     fn sqlite_append() {
-        let db_path = std::env::temp_dir().join(format!("brainiak-audit-test-{}.db", Uuid::new_v4())).to_string_lossy().into_owned();
+        let db_path = std::env::temp_dir()
+            .join(format!("brainiak-audit-test-{}.db", Uuid::new_v4()))
+            .to_string_lossy()
+            .into_owned();
         // Create the table manually for the test (normally done by brainiak-storage)
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         conn.execute_batch(
@@ -94,13 +100,16 @@ mod tests {
                decision TEXT NOT NULL DEFAULT 'allow',
                created_at TEXT NOT NULL
              );",
-        ).unwrap();
+        )
+        .unwrap();
         drop(conn);
 
         append_event_db(&db_path, "test.db.event", "ws1", "detail", "cli", "allow").unwrap();
 
         let conn2 = rusqlite::Connection::open(&db_path).unwrap();
-        let count: i64 = conn2.query_row("SELECT COUNT(*) FROM audit_events", [], |r| r.get(0)).unwrap();
+        let count: i64 = conn2
+            .query_row("SELECT COUNT(*) FROM audit_events", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 1);
         let _ = std::fs::remove_file(db_path);
     }

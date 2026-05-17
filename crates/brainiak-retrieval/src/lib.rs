@@ -1,4 +1,5 @@
-use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
+use brainiak_indexer::{extract_snippet, find_symbol, IndexOutput};
+use brainiak_search::{bm25_rank, estimate_tokens as search_estimate_tokens, Doc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,25 +38,73 @@ pub struct RetrievedSnippet {
 // Ranking
 // ---------------------------------------------------------------------------
 
+/// Rank workspace files against a task description using:
+/// 1. **BM25** over (path tokens + symbol names) — principal signal.
+/// 2. **Symbol proximity** — files containing symbols matching the task.
+/// 3. **Git recency** — files changed in recent commits get a recency bonus.
+///
+/// Pass `recent_changes` as the output of `brainiak_git::recently_changed_files`,
+/// or an empty slice when git is not available.
 pub fn hybrid_rank(index: &IndexOutput, task: &str, recent_changes: &[String]) -> Vec<RankedFile> {
-    let terms: Vec<String> = task.to_lowercase().split_whitespace().map(str::to_string).collect();
     let symbols = find_symbol(index, task);
+
+    // Build BM25 document corpus: each file's "text" is its path components
+    // plus any symbol names defined in it.
+    let docs: Vec<Doc> = index
+        .files
+        .iter()
+        .map(|path| {
+            let path_text = path.replace(['/', '\\', '.', '-', '_'], " ");
+            let sym_text: String = symbols
+                .iter()
+                .filter(|s| &s.file == path)
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            Doc::new(path.as_str(), format!("{path_text} {sym_text}"))
+        })
+        .collect();
+
+    // BM25 scores — empty when there are no query terms.
+    let bm25: Vec<(String, f32)> = bm25_rank(task, &docs);
+    let bm25_map: std::collections::HashMap<&str, f32> =
+        bm25.iter().map(|(id, s)| (id.as_str(), *s)).collect();
 
     let mut ranked: Vec<RankedFile> = index
         .files
         .iter()
-        .map(|path| {
-            let lower = path.to_lowercase();
-            let lexical = terms.iter().filter(|t| lower.contains(t.as_str())).count() as f32;
-            let symbol = symbols.iter().filter(|s| s.file == *path).count() as f32 * 1.5;
-            let git = if recent_changes.iter().any(|f| f == path) { 2.0 } else { 0.0 };
-            let mut reasons = vec![];
-            if lexical > 0.0 { reasons.push("lexical match".to_string()); }
-            if symbol > 0.0 { reasons.push("symbol proximity".to_string()); }
-            if git > 0.0 { reasons.push("recent git change".to_string()); }
-            RankedFile { path: path.clone(), score: lexical + symbol + git, reasons }
+        .filter_map(|path| {
+            let bm25_score = *bm25_map.get(path.as_str()).unwrap_or(&0.0);
+            let symbol_score =
+                symbols.iter().filter(|s| &s.file == path).count() as f32 * 1.5;
+            let git_score = if recent_changes.iter().any(|f| f == path) {
+                2.0
+            } else {
+                0.0
+            };
+
+            let total = bm25_score + symbol_score + git_score;
+            if total == 0.0 {
+                return None;
+            }
+
+            let mut reasons = Vec::new();
+            if bm25_score > 0.0 {
+                reasons.push(format!("bm25({bm25_score:.2})"));
+            }
+            if symbol_score > 0.0 {
+                reasons.push("symbol match".to_string());
+            }
+            if git_score > 0.0 {
+                reasons.push("recent git change".to_string());
+            }
+
+            Some(RankedFile {
+                path: path.clone(),
+                score: total,
+                reasons,
+            })
         })
-        .filter(|r| r.score > 0.0)
         .collect();
 
     ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -116,10 +165,22 @@ pub fn sensitivity_filter(paths: Vec<String>) -> (Vec<String>, Vec<String>) {
 // Token estimation
 // ---------------------------------------------------------------------------
 
-/// Rough estimate: ~3.5 chars/token avg; file path ~50 tokens; snippet ~chars/3.5
-pub fn estimate_tokens(ranked: &[RankedFile], snippets: &[RetrievedSnippet], budget: &ContextBudget) -> usize {
-    let path_tokens: usize = ranked.len() * 50;
-    let snippet_tokens: usize = snippets.iter().map(|s| s.content.len() / 4 + 10).sum();
+/// Estimate total tokens for a context pack.
+///
+/// Uses a calibrated word-count + punctuation + camelCase formula from
+/// `brainiak_search::estimate_tokens` which is more accurate than `chars/4`
+/// for mixed code and natural language.
+pub fn estimate_tokens(
+    ranked: &[RankedFile],
+    snippets: &[RetrievedSnippet],
+    budget: &ContextBudget,
+) -> usize {
+    // ~15 tokens per path (brackets + separators + path tokens).
+    let path_tokens: usize = ranked.len() * 15;
+    let snippet_tokens: usize = snippets
+        .iter()
+        .map(|s| search_estimate_tokens(&s.content))
+        .sum();
     (path_tokens + snippet_tokens).min(budget.max_tokens)
 }
 
@@ -145,8 +206,13 @@ mod tests {
 
     #[test]
     fn hybrid_rank_scores_by_task() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/checkout/payment.ts".to_string(), "src/auth/login.ts".to_string()];
+        let index = IndexOutput {
+            files: vec![
+                "src/checkout/payment.ts".to_string(),
+                "src/auth/login.ts".to_string(),
+            ],
+            ..Default::default()
+        };
         let ranked = hybrid_rank(&index, "fix checkout payment", &[]);
         assert_eq!(ranked[0].path, "src/checkout/payment.ts");
     }

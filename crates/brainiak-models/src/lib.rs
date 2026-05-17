@@ -70,6 +70,26 @@ pub struct ProviderHealth {
 }
 
 // ---------------------------------------------------------------------------
+// Embedding types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmbeddingRequest {
+    /// Model to use (e.g. "nomic-embed-text", "text-embedding-3-small").
+    pub model: String,
+    /// Texts to embed. Batching is handled server-side.
+    pub input: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EmbeddingResponse {
+    /// One embedding vector per input text, in the same order.
+    pub embeddings: Vec<Vec<f32>>,
+    pub model: String,
+    pub usage: Option<TokenUsage>,
+}
+
+// ---------------------------------------------------------------------------
 // ModelClient trait
 // ---------------------------------------------------------------------------
 
@@ -78,6 +98,14 @@ pub trait ModelClient: Send + Sync {
     async fn health_check(&self) -> Result<ProviderHealth>;
     async fn list_models(&self) -> Result<Vec<ModelInfo>>;
     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse>;
+    /// Compute embeddings for a batch of texts.
+    /// Uses the `/v1/embeddings` endpoint (OpenAI-compatible, Ollama, etc.).
+    /// Override to customise; default returns an error for providers that
+    /// don't support embeddings.
+    async fn embed(&self, request: EmbeddingRequest) -> Result<EmbeddingResponse> {
+        let _ = request;
+        Err(anyhow!("embeddings not supported by this provider"))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -90,7 +118,13 @@ pub trait ModelClient: Send + Sync {
 ///   keychain:NAME   — reads from ~/.brainiak/secrets/NAME file (one secret per file)
 pub fn resolve_secret(secret_ref: &str) -> Result<String> {
     if let Some(var) = secret_ref.strip_prefix("env:") {
-        std::env::var(var).map_err(|_| anyhow!("env var '{}' not set (referenced by secret_ref '{}')", var, secret_ref))
+        std::env::var(var).map_err(|_| {
+            anyhow!(
+                "env var '{}' not set (referenced by secret_ref '{}')",
+                var,
+                secret_ref
+            )
+        })
     } else if let Some(name) = secret_ref.strip_prefix("keychain:") {
         // File-backed local keychain: ~/.brainiak/secrets/{name}
         // Each file contains a single secret value (trimmed of whitespace).
@@ -98,7 +132,11 @@ pub fn resolve_secret(secret_ref: &str) -> Result<String> {
         // integrate the `keyring` crate and replace this implementation.
         let secrets_dir = std::env::var("HOME")
             .or_else(|_| std::env::var("USERPROFILE"))
-            .map(|home| std::path::PathBuf::from(home).join(".brainiak").join("secrets"))
+            .map(|home| {
+                std::path::PathBuf::from(home)
+                    .join(".brainiak")
+                    .join("secrets")
+            })
             .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak").join("secrets"));
         let secret_file = secrets_dir.join(name);
         std::fs::read_to_string(&secret_file)
@@ -108,7 +146,10 @@ pub fn resolve_secret(secret_ref: &str) -> Result<String> {
                 name, secret_file.display()
             ))
     } else {
-        bail!("unsupported secret_ref scheme in '{}'. Use 'env:VAR_NAME' or 'keychain:NAME'.", secret_ref)
+        bail!(
+            "unsupported secret_ref scheme in '{}'. Use 'env:VAR_NAME' or 'keychain:NAME'.",
+            secret_ref
+        )
     }
 }
 
@@ -125,7 +166,9 @@ impl OpenAiCompatibleClient {
     pub fn new(config: RemoteModelProviderConfig) -> Result<Self> {
         Ok(Self {
             config,
-            http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build()?,
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(60))
+                .build()?,
         })
     }
 
@@ -180,20 +223,37 @@ impl ModelClient for OpenAiCompatibleClient {
         match self.build_request_builder(&url).send().await {
             Ok(resp) => {
                 if resp.status().is_success() {
-                    Ok(ProviderHealth { ok: true, message: format!("HTTP {}", resp.status()) })
+                    Ok(ProviderHealth {
+                        ok: true,
+                        message: format!("HTTP {}", resp.status()),
+                    })
                 } else {
-                    Ok(ProviderHealth { ok: false, message: format!("HTTP {}", resp.status()) })
+                    Ok(ProviderHealth {
+                        ok: false,
+                        message: format!("HTTP {}", resp.status()),
+                    })
                 }
             }
-            Err(e) => Ok(ProviderHealth { ok: false, message: e.to_string() }),
+            Err(e) => Ok(ProviderHealth {
+                ok: false,
+                message: e.to_string(),
+            }),
         }
     }
 
     async fn list_models(&self) -> Result<Vec<ModelInfo>> {
         let url = self.models_url();
-        let resp = self.build_request_builder(&url).send().await?.error_for_status()?;
+        let resp = self
+            .build_request_builder(&url)
+            .send()
+            .await?
+            .error_for_status()?;
         let body: Value = resp.json().await?;
-        let models = body.get("data").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+        let models = body
+            .get("data")
+            .and_then(|d| d.as_array())
+            .cloned()
+            .unwrap_or_default();
         let infos = models
             .iter()
             .filter_map(|m| {
@@ -201,7 +261,10 @@ impl ModelClient for OpenAiCompatibleClient {
                 Some(ModelInfo {
                     display_name: id.clone(),
                     id,
-                    context_window: m.get("context_window").and_then(|v| v.as_u64()).map(|v| v as u32),
+                    context_window: m
+                        .get("context_window")
+                        .and_then(|v| v.as_u64())
+                        .map(|v| v as u32),
                     supports_tool_calls: true,
                     cost_tier: None,
                 })
@@ -213,7 +276,10 @@ impl ModelClient for OpenAiCompatibleClient {
     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse> {
         let url = self.chat_url();
         let model = if request.model.is_empty() {
-            self.config.default_model.clone().unwrap_or_else(|| "default".to_string())
+            self.config
+                .default_model
+                .clone()
+                .unwrap_or_else(|| "default".to_string())
         } else {
             request.model.clone()
         };
@@ -252,7 +318,12 @@ impl ModelClient for OpenAiCompatibleClient {
             body["response_format"] = serde_json::json!({"type": "json_object"});
         }
 
-        let resp = self.build_post_builder(&url).json(&body).send().await?.error_for_status()?;
+        let resp = self
+            .build_post_builder(&url)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
         let raw: Value = resp.json().await?;
 
         let content = raw
@@ -275,7 +346,11 @@ impl ModelClient for OpenAiCompatibleClient {
                         let id = tc.get("id")?.as_str()?.to_string();
                         let name = tc.get("function")?.get("name")?.as_str()?.to_string();
                         let args = tc.get("function")?.get("arguments")?.as_str()?.to_string();
-                        Some(ModelToolCall { id, name, arguments: args })
+                        Some(ModelToolCall {
+                            id,
+                            name,
+                            arguments: args,
+                        })
                     })
                     .collect()
             })
@@ -289,7 +364,68 @@ impl ModelClient for OpenAiCompatibleClient {
             })
         });
 
-        Ok(ChatResponse { content, tool_calls, usage, raw })
+        Ok(ChatResponse {
+            content,
+            tool_calls,
+            usage,
+            raw,
+        })
+    }
+
+    async fn embed(&self, request: EmbeddingRequest) -> Result<EmbeddingResponse> {
+        // OpenAI-compatible embeddings endpoint: /v1/embeddings or configurable.
+        let embed_path = if self.config.embed_path.is_empty() {
+            "/embeddings"
+        } else {
+            self.config.embed_path.as_str()
+        };
+        let url = format!(
+            "{}{}",
+            self.config.base_url.trim_end_matches('/'),
+            embed_path
+        );
+
+        let body = serde_json::json!({
+            "model": request.model,
+            "input": request.input,
+        });
+
+        let resp = self
+            .build_post_builder(&url)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
+        let raw: Value = resp.json().await?;
+
+        let embeddings: Vec<Vec<f32>> = raw
+            .get("data")
+            .and_then(|d| d.as_array())
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|item| {
+                item.get("embedding")?.as_array()?.iter()
+                    .map(|v| v.as_f64().map(|f| f as f32))
+                    .collect::<Option<Vec<f32>>>()
+            })
+            .collect();
+
+        let usage = raw.get("usage").and_then(|u| {
+            Some(TokenUsage {
+                prompt_tokens: u.get("prompt_tokens")?.as_u64()? as u32,
+                completion_tokens: 0,
+                total_tokens: u.get("total_tokens")?.as_u64()? as u32,
+            })
+        });
+
+        let model = raw
+            .get("model")
+            .and_then(|m| m.as_str())
+            .unwrap_or(&request.model)
+            .to_string();
+
+        Ok(EmbeddingResponse { embeddings, model, usage })
     }
 }
 
@@ -307,9 +443,7 @@ pub fn create_client(config: RemoteModelProviderConfig) -> Result<Box<dyn ModelC
         | ModelProviderKind::OllamaHttp
         | ModelProviderKind::Tgi
         | ModelProviderKind::Vllm
-        | ModelProviderKind::CustomHttp => {
-            Ok(Box::new(OpenAiCompatibleClient::new(config)?))
-        }
+        | ModelProviderKind::CustomHttp => Ok(Box::new(OpenAiCompatibleClient::new(config)?)),
     }
 }
 
@@ -323,10 +457,11 @@ pub fn validate_provider_config(config: &RemoteModelProviderConfig) -> Result<()
         bail!("base_url must start with http:// or https://");
     }
     // Validate secret ref scheme if present
-    if let Some(ref r) = config.api_key_secret_ref {
-        if !r.starts_with("env:") && !r.starts_with("keychain:") {
-            bail!("api_key_secret_ref must start with 'env:' or 'keychain:'");
-        }
+    if let Some(ref r) = config.api_key_secret_ref
+        && !r.starts_with("env:")
+        && !r.starts_with("keychain:")
+    {
+        bail!("api_key_secret_ref must start with 'env:' or 'keychain:'");
     }
     Ok(())
 }
@@ -347,6 +482,7 @@ mod tests {
             kind,
             base_url: base_url.to_string(),
             chat_path: String::new(),
+            embed_path: String::new(),
             models_path: None,
             api_key_secret_ref: None,
             default_model: Some("test-model".to_string()),
@@ -366,35 +502,44 @@ mod tests {
 
     #[test]
     fn validate_accepts_good_config() {
-        let cfg = make_config(ModelProviderKind::OpenAiCompatible, "http://localhost:8000/v1");
+        let cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "http://localhost:8000/v1",
+        );
         assert!(validate_provider_config(&cfg).is_ok());
     }
 
     #[test]
     fn validate_rejects_bad_secret_ref() {
-        let mut cfg = make_config(ModelProviderKind::NvidiaNim, "https://integrate.api.nvidia.com/v1");
+        let mut cfg = make_config(
+            ModelProviderKind::NvidiaNim,
+            "https://integrate.api.nvidia.com/v1",
+        );
         cfg.api_key_secret_ref = Some("raw-key-value".to_string());
         assert!(validate_provider_config(&cfg).is_err());
     }
 
     #[test]
     fn validate_accepts_env_secret_ref() {
-        let mut cfg = make_config(ModelProviderKind::NvidiaNim, "https://integrate.api.nvidia.com/v1");
+        let mut cfg = make_config(
+            ModelProviderKind::NvidiaNim,
+            "https://integrate.api.nvidia.com/v1",
+        );
         cfg.api_key_secret_ref = Some("env:NVIDIA_API_KEY".to_string());
         assert!(validate_provider_config(&cfg).is_ok());
     }
 
     #[test]
     fn resolve_secret_env_works() {
-        std::env::set_var("BRAINIAK_TEST_SECRET", "test-val");
+        unsafe { std::env::set_var("BRAINIAK_TEST_SECRET", "test-val") };
         let val = resolve_secret("env:BRAINIAK_TEST_SECRET").unwrap();
         assert_eq!(val, "test-val");
-        std::env::remove_var("BRAINIAK_TEST_SECRET");
+        unsafe { std::env::remove_var("BRAINIAK_TEST_SECRET") };
     }
 
     #[test]
     fn resolve_secret_missing_env_fails() {
-        std::env::remove_var("BRAINIAK_DEFINITELY_NOT_SET");
+        unsafe { std::env::remove_var("BRAINIAK_DEFINITELY_NOT_SET") };
         assert!(resolve_secret("env:BRAINIAK_DEFINITELY_NOT_SET").is_err());
     }
 }
