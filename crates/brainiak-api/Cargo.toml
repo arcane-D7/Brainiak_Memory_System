@@ -1,0 +1,34 @@
+[package]
+name = "brainiak-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+brainiak-agents.workspace = true
+brainiak-audit.workspace = true
+brainiak-backup.workspace = true
+brainiak-core.workspace = true
+brainiak-indexer.workspace = true
+brainiak-mcp.workspace = true
+brainiak-memory.workspace = true
+brainiak-models.workspace = true
+brainiak-policy.workspace = true
+brainiak-storage.workspace = true
+brainiak-subagents.workspace = true
+chrono.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+uuid.workspace = true
+governor = "0.6"
+
+[dev-dependencies]
+axum = { workspace = true, features = ["macros"] }
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

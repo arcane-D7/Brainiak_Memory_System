@@ -1,0 +1,3 @@
+# getting-started
+
+Documento inicial.

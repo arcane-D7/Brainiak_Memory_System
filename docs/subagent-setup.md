@@ -1,0 +1,3 @@
+# subagent-setup
+
+Documento inicial.

@@ -1,0 +1,82 @@
+[workspace]
+resolver = "2"
+members = [
+  "apps/cli",
+  "crates/brainiak-core",
+  "crates/brainiak-api",
+  "crates/brainiak-auth",
+  "crates/brainiak-mcp",
+  "crates/brainiak-policy",
+  "crates/brainiak-sandbox",
+  "crates/brainiak-indexer",
+  "crates/brainiak-memory",
+  "crates/brainiak-retrieval",
+  "crates/brainiak-bitnet",
+  "crates/brainiak-models",
+  "crates/brainiak-backup",
+  "crates/brainiak-storage",
+  "crates/brainiak-audit",
+  "crates/brainiak-subagents",
+  "crates/brainiak-git",
+  "crates/brainiak-tools",
+  "crates/brainiak-telemetry",
+  "crates/brainiak-graph",
+  "crates/brainiak-agents",
+  "crates/brainiak-search"
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+version = "0.1.0"
+
+[workspace.dependencies]
+anyhow = "1.0"
+argon2 = "0.5"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6.0"
+glob = "0.3"
+ignore = "0.4"
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1", features = ["full"] }
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+walkdir = "2"
+zstd = "0.13"
+aes-gcm = "0.10"
+base64 = "0.22"
+tower-http = { version = "0.6", features = ["cors"] }
+brainiak-agents = { path = "crates/brainiak-agents" }
+brainiak-api = { path = "crates/brainiak-api" }
+brainiak-audit = { path = "crates/brainiak-audit" }
+brainiak-auth = { path = "crates/brainiak-auth" }
+brainiak-backup = { path = "crates/brainiak-backup" }
+brainiak-bitnet = { path = "crates/brainiak-bitnet" }
+brainiak-core = { path = "crates/brainiak-core" }
+brainiak-git = { path = "crates/brainiak-git" }
+brainiak-graph = { path = "crates/brainiak-graph" }
+brainiak-indexer = { path = "crates/brainiak-indexer" }
+brainiak-mcp = { path = "crates/brainiak-mcp" }
+brainiak-memory = { path = "crates/brainiak-memory" }
+brainiak-models = { path = "crates/brainiak-models" }
+brainiak-policy = { path = "crates/brainiak-policy" }
+brainiak-retrieval = { path = "crates/brainiak-retrieval" }
+brainiak-sandbox = { path = "crates/brainiak-sandbox" }
+brainiak-storage = { path = "crates/brainiak-storage" }
+brainiak-subagents = { path = "crates/brainiak-subagents" }
+brainiak-telemetry = { path = "crates/brainiak-telemetry" }
+brainiak-tools = { path = "crates/brainiak-tools" }
+brainiak-search = { path = "crates/brainiak-search" }

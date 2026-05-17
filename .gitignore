@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.db
+*.sqlite
+*.log
+*.tsbuildinfo
+.pnpm-store/
+apps/dashboard/node_modules/
+apps/dashboard/dist/
+target/

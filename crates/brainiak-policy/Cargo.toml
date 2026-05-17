@@ -1,0 +1,9 @@
+[package]
+name = "brainiak-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+brainiak-core = { path = "../brainiak-core" }
+serde.workspace = true

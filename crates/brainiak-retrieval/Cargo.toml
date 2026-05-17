@@ -1,0 +1,11 @@
+[package]
+name = "brainiak-retrieval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+brainiak-indexer = { path = "../brainiak-indexer" }
+brainiak-search.workspace = true
+brainiak-git.workspace = true
+serde.workspace = true
