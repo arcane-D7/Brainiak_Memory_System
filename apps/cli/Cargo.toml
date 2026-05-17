@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "brainiak"
+path = "src/main.rs"
+
 [dependencies]
 anyhow.workspace = true
 brainiak-agents = { path = "../../crates/brainiak-agents" }
