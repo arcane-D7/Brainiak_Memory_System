@@ -1,0 +1,13 @@
+[package]
+name = "brainiak-auth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+argon2.workspace = true
+brainiak-core = { path = "../brainiak-core" }
+chrono.workspace = true
+rand.workspace = true
+uuid.workspace = true

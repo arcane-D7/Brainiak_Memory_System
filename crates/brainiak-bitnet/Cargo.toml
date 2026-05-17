@@ -1,0 +1,12 @@
+[package]
+name = "brainiak-bitnet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+enabled = []
+
+[dependencies]
+serde.workspace = true

@@ -1,0 +1,1033 @@
+use anyhow::{Result, anyhow};
+use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_managed_agent};
+use brainiak_api::{AppState, serve};
+use brainiak_auth::{SessionStore, hash_password, verify_password};
+use brainiak_backup::{
+    create_backup_payload, export_encrypted_base64, generate_nonce, import_encrypted_base64,
+    restore_with_manifest,
+};
+use brainiak_core::{
+    AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
+};
+use brainiak_git::{changed_files, current_branch};
+use brainiak_indexer::build_index;
+use brainiak_mcp::handle_tool;
+use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
+use brainiak_policy::WorkspacePolicy;
+use brainiak_storage::Storage;
+use brainiak_subagents::{
+    ModelStrategy, generate_profile, install_profile, provider_models, save_profile,
+    supported_providers,
+};
+use chrono::Utc;
+use clap::{Parser, Subcommand};
+use dirs::home_dir;
+use rand::RngCore;
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "brainiak")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    Init {
+        #[arg(long)]
+        password: String,
+    },
+    Login {
+        #[arg(long)]
+        password: String,
+    },
+    Workspace {
+        #[command(subcommand)]
+        command: WorkspaceCommands,
+    },
+    Index {
+        #[command(subcommand)]
+        command: IndexCommands,
+    },
+    Mcp {
+        #[command(subcommand)]
+        command: McpCommands,
+    },
+    Context {
+        #[command(subcommand)]
+        command: ContextCommands,
+    },
+    Security {
+        #[command(subcommand)]
+        command: SecurityCommands,
+    },
+    Subagent {
+        #[command(subcommand)]
+        command: SubagentCommands,
+    },
+    Backup {
+        #[command(subcommand)]
+        command: BackupCommands,
+    },
+    Model {
+        #[command(subcommand)]
+        command: ModelCommands,
+    },
+    Agent {
+        #[command(subcommand)]
+        command: AgentCommands,
+    },
+    /// Start the REST API server
+    Api {
+        #[arg(long, default_value = "127.0.0.1:7747")]
+        addr: String,
+    },
+    /// Print the API Bearer key (same key the server expects)
+    ApiKey,
+}
+
+#[derive(Subcommand)]
+enum WorkspaceCommands {
+    Create {
+        id: String,
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value = "local_only")]
+        storage: String,
+        #[arg(long, default_value = "external_ide_subagent")]
+        runtime: String,
+    },
+    List,
+    Status {
+        id: String,
+    },
+    SetMode {
+        id: String,
+        #[arg(long)]
+        storage: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum IndexCommands {
+    Rebuild {
+        #[arg(long)]
+        workspace: String,
+    },
+    Status {
+        #[arg(long)]
+        workspace: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum McpCommands {
+    Start,
+    Status,
+    Clients,
+    RegisterClient {
+        #[arg(long)]
+        client_id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ContextCommands {
+    Prepare {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        task: String,
+    },
+    SearchMemory {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        query: String,
+    },
+    SearchGlobal {
+        #[arg(long)]
+        query: String,
+    },
+    PreviewPatch {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        patch: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecurityCommands {
+    Sessions,
+    Unlock {
+        #[arg(long)]
+        session_id: String,
+        #[arg(long, default_value_t = 30)]
+        minutes: i64,
+    },
+    Clients,
+    Audit {
+        #[arg(long)]
+        workspace: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SubagentCommands {
+    Setup,
+    Create {
+        profile: String,
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value = "prefer-free-or-included")]
+        model_strategy: String,
+        #[arg(long, default_value_t = false)]
+        install: bool,
+    },
+    Models {
+        #[arg(long)]
+        provider: String,
+    },
+    Test {
+        #[arg(long)]
+        id: String,
+    },
+    Install {
+        #[arg(long)]
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum BackupCommands {
+    Setup {
+        #[arg(long)]
+        provider: String,
+    },
+    Test,
+    Run {
+        #[arg(long)]
+        workspace: String,
+    },
+    Restore {
+        #[arg(long)]
+        workspace: String,
+    },
+    List,
+}
+
+#[derive(Subcommand)]
+enum ModelCommands {
+    /// Add or update a model provider
+    Add {
+        #[arg(long)]
+        id: String,
+        #[arg(long, default_value = "openai_compatible")]
+        kind: String,
+        #[arg(long)]
+        base_url: String,
+        #[arg(long)]
+        api_key_env: Option<String>,
+        #[arg(long)]
+        default_model: Option<String>,
+    },
+    /// List all registered providers
+    List,
+    /// Test connectivity to a provider
+    Test {
+        #[arg(long)]
+        id: String,
+    },
+    /// List models available from a provider
+    Models {
+        #[arg(long)]
+        id: String,
+    },
+    /// Remove a provider
+    Remove {
+        #[arg(long)]
+        id: String,
+    },
+    /// Chat with a model (single prompt)
+    Chat {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        prompt: String,
+        #[arg(long, default_value_t = 2048)]
+        max_tokens: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum AgentCommands {
+    /// Create and save a managed agent profile
+    Create {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value = "safe_coder")]
+        role: String,
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        model: String,
+        #[arg(long, default_value_t = 10)]
+        max_steps: u32,
+    },
+    /// List saved agent profiles
+    List,
+    /// Run a managed agent on a task
+    Run {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        task: String,
+        #[arg(long)]
+        workspace: Option<String>,
+    },
+    /// Show details of a saved agent profile
+    Show { id: String },
+}
+
+fn brainiak_home() -> Result<PathBuf> {
+    let Some(home) = home_dir() else {
+        return Err(anyhow!("could not resolve home"));
+    };
+    Ok(home.join(".brainiak"))
+}
+
+fn ensure_layout(base: &std::path::Path) -> Result<()> {
+    for path in [
+        base.to_path_buf(),
+        base.join("global"),
+        base.join("workspaces"),
+        base.join("logs"),
+        base.join("secrets"),
+    ] {
+        fs::create_dir_all(path)?;
+    }
+    Ok(())
+}
+
+fn parse_storage(input: &str) -> StorageMode {
+    match input {
+        "local_plus_backup" | "local-plus-backup" => StorageMode::LocalPlusBackup,
+        "online_only" | "online-only" => StorageMode::OnlineOnly,
+        _ => StorageMode::LocalOnly,
+    }
+}
+
+fn parse_runtime(input: &str) -> RuntimeMode {
+    match input {
+        "deterministic_only" | "deterministic-only" => RuntimeMode::DeterministicOnly,
+        "local_micro_agent" | "local-micro-agent" => RuntimeMode::LocalMicroAgent,
+        "hybrid" => RuntimeMode::Hybrid,
+        _ => RuntimeMode::ExternalIdeSubagent,
+    }
+}
+
+/// Loads the device backup key from a file, or generates and saves one on first use.
+/// The key is stored as Base64 in `~/.brainiak/secrets/backup.key`.
+/// It is NOT stored in SQLite.
+fn load_or_create_backup_key(key_path: &std::path::Path) -> Result<[u8; 32]> {
+    let created = !key_path.exists();
+    let key = brainiak_backup::load_or_create_backup_key(key_path)?;
+    if created {
+        println!("backup_key_generated:{}", key_path.display());
+    }
+    Ok(key)
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let base = brainiak_home()?;
+    ensure_layout(&base)?;
+    let db_path = base.join("auth.db");
+    let storage = Storage::open(db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?)?;
+
+    match cli.command {
+        Commands::Init { password } => {
+            let cfg = AppConfig::default();
+            storage.put_config("config", &toml::to_string(&cfg)?)?;
+            let hash = hash_password(&password)?;
+            // Generate a cryptographically random 32-byte recovery key (hex-encoded).
+            let mut recovery_bytes = [0u8; 32];
+            rand::rng().fill_bytes(&mut recovery_bytes);
+            let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
+            storage.upsert_user(&hash, &recovery_key)?;
+            println!("recovery_key:{recovery_key}");
+            println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
+
+            // Write .vscode/mcp.json in the current working directory so
+            // IDEs that support MCP (Copilot, Cursor, etc.) auto-discover
+            // the brainiak stdio server without manual configuration.
+            let vscode_dir = std::env::current_dir()?.join(".vscode");
+            fs::create_dir_all(&vscode_dir)?;
+            let mcp_cfg_path = vscode_dir.join("mcp.json");
+            if !mcp_cfg_path.exists() {
+                let mcp_json = serde_json::json!({
+                    "servers": {
+                        "brainiak": {
+                            "type": "stdio",
+                            "command": "brainiak",
+                            "args": ["mcp", "start"]
+                        }
+                    }
+                });
+                fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&mcp_json)?)?;
+                println!("mcp_config_written:{}", mcp_cfg_path.display());
+            }
+
+            println!("Brainiak initialized at {}", base.display());
+        }
+        Commands::Login { password } => {
+            let Some(hash) = storage.get_user_hash()? else {
+                return Err(anyhow!("run `brainiak init --password <pwd>` first"));
+            };
+            let ok = verify_password(&password, &hash)?;
+            println!("{}", if ok { "login_ok" } else { "login_failed" });
+        }
+        Commands::Workspace { command } => match command {
+            WorkspaceCommands::Create {
+                id,
+                path,
+                storage: storage_mode,
+                runtime,
+            } => {
+                let workspace = Workspace {
+                    id: id.clone(),
+                    name: id.clone(),
+                    roots: vec![path],
+                    storage_mode: parse_storage(&storage_mode),
+                    runtime_mode: parse_runtime(&runtime),
+                    created_at: Utc::now(),
+                };
+                storage.create_workspace(&workspace)?;
+                let ws_dir = base.join("workspaces").join(&id);
+                fs::create_dir_all(ws_dir)?;
+                println!("workspace_created:{id}");
+            }
+            WorkspaceCommands::List => {
+                for ws in storage.list_workspaces()? {
+                    println!("{} -> {:?} / {:?}", ws.id, ws.storage_mode, ws.runtime_mode);
+                }
+            }
+            WorkspaceCommands::Status { id } => {
+                let all = storage.list_workspaces()?;
+                let ws = all.into_iter().find(|w| w.id == id);
+                println!("{}", serde_json::to_string_pretty(&ws)?);
+            }
+            WorkspaceCommands::SetMode {
+                id,
+                storage: storage_mode,
+            } => {
+                let mode = parse_storage(&storage_mode);
+                if matches!(mode, StorageMode::OnlineOnly) {
+                    println!(
+                        "WARNING: online-only mode may leak sensitive metadata. Use only with explicit risk acceptance."
+                    );
+                    storage.put_config("online_only_warning_ack", "true")?;
+                    storage.save_online_storage_config(&brainiak_storage::OnlineStorageConfig {
+                        provider: storage
+                            .get_config("backup_provider")?
+                            .unwrap_or_else(|| "unknown".to_string()),
+                        accepted_risks: true,
+                        conflict_strategy: "last_write_wins_v0".to_string(),
+                    })?;
+                }
+                storage.set_workspace_mode(&id, mode)?;
+                println!("workspace_mode_updated:{id}");
+            }
+        },
+        Commands::Mcp { command } => {
+            let clients_path = base.join("mcp_clients.json");
+            match command {
+                McpCommands::Start => {
+                    storage.put_config("mcp_status", "running")?;
+                    let base_str = base.to_str().ok_or_else(|| anyhow!("invalid base dir"))?;
+                    // Blocks until stdin is closed (i.e. the IDE disconnects).
+                    brainiak_mcp::serve_stdio(base_str)?;
+                    storage.put_config("mcp_status", "stopped")?;
+                }
+                McpCommands::Status => {
+                    let status = storage
+                        .get_config("mcp_status")?
+                        .unwrap_or_else(|| "stopped".to_string());
+                    println!("mcp_status:{status}");
+                }
+                McpCommands::Clients => {
+                    let clients =
+                        fs::read_to_string(&clients_path).unwrap_or_else(|_| "[]".to_string());
+                    println!("{clients}");
+                }
+                McpCommands::RegisterClient { client_id } => {
+                    let mut clients: Vec<String> = fs::read_to_string(&clients_path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default();
+                    if !clients.iter().any(|c| c == &client_id) {
+                        clients.push(client_id);
+                    }
+                    fs::write(&clients_path, serde_json::to_vec_pretty(&clients)?)?;
+                    println!("client_registered");
+                }
+            }
+        }
+        Commands::Context { command } => match command {
+            ContextCommands::Prepare { workspace, task } => {
+                let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                let raw = fs::read_to_string(idx_path)?;
+                let value: serde_json::Value = serde_json::from_str(&raw)?;
+                let index = serde_json::from_value(value["index"].clone())?;
+                let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: workspace,
+                    tool: "prepare_context_pack".to_string(),
+                    args: serde_json::json!({"task": task, "memory_path": memory_path}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+            ContextCommands::SearchMemory { workspace, query } => {
+                let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                let raw = fs::read_to_string(idx_path)?;
+                let value: serde_json::Value = serde_json::from_str(&raw)?;
+                let index = serde_json::from_value(value["index"].clone())?;
+                let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: workspace,
+                    tool: "search_workspace_memory".to_string(),
+                    args: serde_json::json!({"query": query, "memory_path": memory_path}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+            ContextCommands::SearchGlobal { query } => {
+                let index = brainiak_indexer::IndexOutput::default();
+                let global_memory = base.join("global").join("memory.json");
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: "global".to_string(),
+                    tool: "search_global_knowledge".to_string(),
+                    args: serde_json::json!({"query": query, "global_memory_path": global_memory.to_string_lossy()}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+            ContextCommands::PreviewPatch { workspace, patch } => {
+                let index = brainiak_indexer::IndexOutput::default();
+                let request = brainiak_core::ToolRequest {
+                    workspace_id: workspace,
+                    tool: "preview_patch".to_string(),
+                    args: serde_json::json!({"patch": patch}),
+                    request_id: "cli".to_string(),
+                };
+                let response = handle_tool(&request, &index)?;
+                println!("{}", serde_json::to_string_pretty(&response.output)?);
+            }
+        },
+        Commands::Backup { command } => {
+            let backup_dir = base.join("backups");
+            fs::create_dir_all(&backup_dir)?;
+            // Key file lives outside SQLite — one 32-byte random key per device.
+            let key_path = base.join("secrets").join("backup.key");
+            match command {
+                BackupCommands::Setup { provider } => {
+                    storage.put_config("backup_provider", &provider)?;
+                    println!("backup_provider_set:{}", provider);
+                }
+                BackupCommands::Test => {
+                    let provider = storage
+                        .get_config("backup_provider")?
+                        .unwrap_or_else(|| "none".to_string());
+                    println!(
+                        "backup_test:{}",
+                        if provider == "none" {
+                            "not_configured"
+                        } else {
+                            "ok"
+                        }
+                    );
+                }
+                BackupCommands::Run { workspace } => {
+                    // Load or create the device backup key.
+                    let key = load_or_create_backup_key(&key_path)?;
+                    // Generate a fresh random nonce for every backup.
+                    let nonce = generate_nonce();
+                    let ws_memory = base.join("workspaces").join(&workspace).join("memory.json");
+                    let payload = fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
+                    let (manifest, encrypted) =
+                        create_backup_payload(&workspace, &payload, &key, &nonce)?;
+                    let blob = export_encrypted_base64(&encrypted);
+                    let save = serde_json::to_vec_pretty(
+                        &serde_json::json!({"manifest": manifest, "payload": blob}),
+                    )?;
+                    // Uniquely-named archive preserves backup history.
+                    fs::write(backup_dir.join(format!("{}.json", manifest.id)), &save)?;
+                    // Latest-pointer so restore works without specifying a backup ID.
+                    fs::write(backup_dir.join(format!("{}_latest.json", workspace)), &save)?;
+                    println!("backup_created:{}", manifest.id);
+                }
+                BackupCommands::Restore { workspace } => {
+                    let key = load_or_create_backup_key(&key_path)?;
+                    // Try the latest-pointer file first; fall back to the legacy name.
+                    let latest = backup_dir.join(format!("{}_latest.json", workspace));
+                    let legacy = backup_dir.join(format!("{}.json", workspace));
+                    let src = if latest.exists() { latest } else { legacy };
+                    let value: serde_json::Value = serde_json::from_slice(&fs::read(src)?)?;
+                    let manifest: brainiak_backup::BackupManifest = serde_json::from_value(
+                        value
+                            .get("manifest")
+                            .cloned()
+                            .ok_or_else(|| anyhow!("missing manifest"))?,
+                    )?;
+                    let payload_b64 = value
+                        .get("payload")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| anyhow!("missing payload"))?;
+                    let encrypted = import_encrypted_base64(payload_b64)?;
+                    let restored = restore_with_manifest(&manifest, &encrypted, &key)?;
+                    let target = base.join("workspaces").join(&workspace).join("memory.json");
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(target, restored)?;
+                    println!("backup_restored");
+                }
+                BackupCommands::List => {
+                    for entry in fs::read_dir(backup_dir)? {
+                        let entry = entry?;
+                        println!("{}", entry.path().display());
+                    }
+                }
+            }
+        }
+        Commands::Subagent { command } => {
+            let dir = base.join("subagents");
+            fs::create_dir_all(&dir)?;
+            match command {
+                SubagentCommands::Setup => {
+                    println!("supported_providers:{}", supported_providers().join(","));
+                }
+                SubagentCommands::Create {
+                    profile,
+                    provider,
+                    workspace,
+                    model_strategy,
+                    install,
+                } => {
+                    let strategy = match model_strategy.as_str() {
+                        "prefer-low-cost" => ModelStrategy::PreferLowCost,
+                        "prefer-balanced" => ModelStrategy::PreferBalanced,
+                        "prefer-best" => ModelStrategy::PreferBest,
+                        "manual" => ModelStrategy::Manual,
+                        _ => ModelStrategy::PreferFreeOrIncluded,
+                    };
+                    let generated = generate_profile(&profile, &provider, &workspace, strategy);
+                    let out = dir.join(format!("{}.json", generated.id));
+                    save_profile(
+                        out.to_str()
+                            .ok_or_else(|| anyhow!("invalid profile path"))?,
+                        &generated,
+                    )?;
+                    if install {
+                        let ws_roots = storage.list_workspaces()?;
+                        let ws_root = ws_roots
+                            .iter()
+                            .find(|w| w.id == workspace)
+                            .and_then(|w| w.roots.first().cloned())
+                            .unwrap_or_else(|| ".".to_string());
+                        let installed =
+                            install_profile(&generated, std::path::Path::new(&ws_root), false)?;
+                        println!(
+                            "subagent_installed:{} files:{}",
+                            generated.id,
+                            installed.join(",")
+                        );
+                    } else {
+                        println!("subagent_created:{}", generated.id);
+                    }
+                }
+                SubagentCommands::Models { provider } => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&provider_models(&provider))?
+                    );
+                }
+                SubagentCommands::Test { id } => {
+                    let path = dir.join(format!("{}.json", id));
+                    println!(
+                        "subagent_test:{}",
+                        if path.exists() { "ok" } else { "missing" }
+                    );
+                }
+                SubagentCommands::Install { id } => {
+                    let path = dir.join(format!("{}.json", id));
+                    if !path.exists() {
+                        println!("subagent_not_found:{id}");
+                    } else {
+                        let profile: brainiak_subagents::SubagentProfile =
+                            serde_json::from_slice(&fs::read(&path)?)?;
+                        // Install into the workspace root
+                        let ws_roots = storage.list_workspaces()?;
+                        let ws_root = ws_roots
+                            .iter()
+                            .find(|w| w.id == profile.workspace)
+                            .and_then(|w| w.roots.first().cloned())
+                            .unwrap_or_else(|| ".".to_string());
+                        let installed =
+                            install_profile(&profile, std::path::Path::new(&ws_root), false)?;
+                        println!("subagent_installed:{id} files:{}", installed.join(","));
+                    }
+                }
+            }
+        }
+        Commands::Security { command } => {
+            let mut sessions = SessionStore::default();
+            let session = sessions.create();
+            let clients_path = base.join("mcp_clients.json");
+            match command {
+                SecurityCommands::Sessions => {
+                    println!("active_session:{}", session.id);
+                    println!(
+                        "security_defaults: level0-1 allow, level2 ask, level3 allowlist, level4 ask/deny, level5 deny"
+                    );
+                }
+                SecurityCommands::Unlock {
+                    session_id,
+                    minutes,
+                } => {
+                    let _ = sessions.unlock_sensitive(&session.id, minutes);
+                    let unlocked = sessions.is_sensitive_unlocked(&session_id)
+                        || sessions.is_sensitive_unlocked(&session.id);
+                    println!("sensitive_unlocked:{unlocked}");
+                }
+                SecurityCommands::Clients => {
+                    let clients =
+                        fs::read_to_string(&clients_path).unwrap_or_else(|_| "[]".to_string());
+                    println!("{clients}");
+                }
+                SecurityCommands::Audit { workspace } => {
+                    let events = storage
+                        .list_audit_events(&workspace, 200)
+                        .unwrap_or_default();
+                    println!("{}", serde_json::to_string_pretty(&events)?);
+                }
+            }
+        }
+        Commands::Model { command } => {
+            let providers_path = base.join("providers.json");
+            let rt = tokio::runtime::Runtime::new()?;
+
+            fn parse_kind(s: &str) -> ModelProviderKind {
+                match s {
+                    "nvidia_nim" | "nvidia-nim" => ModelProviderKind::NvidiaNim,
+                    "open_router" | "openrouter" => ModelProviderKind::OpenRouter,
+                    "ollama" | "ollama_http" => ModelProviderKind::OllamaHttp,
+                    "tgi" => ModelProviderKind::Tgi,
+                    "vllm" => ModelProviderKind::Vllm,
+                    _ => ModelProviderKind::OpenAiCompatible,
+                }
+            }
+
+            fn load_providers(path: &PathBuf) -> Vec<RemoteModelProviderConfig> {
+                fs::read_to_string(path)
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_default()
+            }
+
+            fn save_providers(
+                path: &PathBuf,
+                providers: &[RemoteModelProviderConfig],
+            ) -> Result<()> {
+                fs::write(path, serde_json::to_vec_pretty(providers)?)?;
+                Ok(())
+            }
+
+            match command {
+                ModelCommands::Add {
+                    id,
+                    kind,
+                    base_url,
+                    api_key_env,
+                    default_model,
+                } => {
+                    let kind = parse_kind(&kind);
+                    let config = RemoteModelProviderConfig {
+                        id: id.clone(),
+                        kind,
+                        base_url: base_url.clone(),
+                        chat_path: String::new(),
+                        embed_path: String::new(),
+                        models_path: None,
+                        api_key_secret_ref: api_key_env.map(|v| format!("env:{v}")),
+                        default_model,
+                        supports_tool_calls: true,
+                        supports_streaming: false,
+                        supports_json_mode: false,
+                        extra_headers: vec![],
+                        created_at: Utc::now(),
+                    };
+                    validate_provider_config(&config)?;
+                    let mut providers = load_providers(&providers_path);
+                    providers.retain(|p| p.id != id);
+                    providers.push(config);
+                    save_providers(&providers_path, &providers)?;
+                    println!("provider_added:{id}");
+                }
+                ModelCommands::List => {
+                    let providers = load_providers(&providers_path);
+                    for p in &providers {
+                        println!("{} ({:?}) -> {}", p.id, p.kind, p.base_url);
+                    }
+                    if providers.is_empty() {
+                        println!("no_providers");
+                    }
+                }
+                ModelCommands::Remove { id } => {
+                    let mut providers = load_providers(&providers_path);
+                    let before = providers.len();
+                    providers.retain(|p| p.id != id);
+                    if providers.len() == before {
+                        println!("provider_not_found:{id}");
+                    } else {
+                        save_providers(&providers_path, &providers)?;
+                        println!("provider_removed:{id}");
+                    }
+                }
+                ModelCommands::Test { id } => {
+                    let providers = load_providers(&providers_path);
+                    let config = providers
+                        .into_iter()
+                        .find(|p| p.id == id)
+                        .ok_or_else(|| anyhow!("provider '{}' not found", id))?;
+                    let client = create_client(config)?;
+                    let health = rt.block_on(client.health_check())?;
+                    println!("health:{} message:{}", health.ok, health.message);
+                }
+                ModelCommands::Models { id } => {
+                    let providers = load_providers(&providers_path);
+                    let config = providers
+                        .into_iter()
+                        .find(|p| p.id == id)
+                        .ok_or_else(|| anyhow!("provider '{}' not found", id))?;
+                    let client = create_client(config)?;
+                    let models = rt.block_on(client.list_models())?;
+                    for m in models {
+                        println!("{} — {}", m.id, m.display_name);
+                    }
+                }
+                ModelCommands::Chat {
+                    provider,
+                    model,
+                    prompt,
+                    max_tokens,
+                } => {
+                    let providers = load_providers(&providers_path);
+                    let config = providers
+                        .into_iter()
+                        .find(|p| p.id == provider)
+                        .ok_or_else(|| anyhow!("provider '{}' not found", provider))?;
+                    let default_model = config.default_model.clone().unwrap_or_default();
+                    let client = create_client(config)?;
+                    let request = ChatRequest {
+                        model: model.clone().unwrap_or(default_model),
+                        messages: vec![ChatMessage {
+                            role: "user".to_string(),
+                            content: prompt.clone(),
+                        }],
+                        max_tokens: Some(max_tokens),
+                        ..Default::default()
+                    };
+                    let response = rt.block_on(client.chat(request))?;
+                    if let Some(content) = response.content {
+                        println!("{content}");
+                    } else if !response.tool_calls.is_empty() {
+                        println!("{}", serde_json::to_string_pretty(&response.tool_calls)?);
+                    } else {
+                        println!("{}", response.raw);
+                    }
+                }
+            }
+        }
+        Commands::Agent { command } => {
+            let agents_dir = base.join("agents");
+            fs::create_dir_all(&agents_dir)?;
+            let providers_path = base.join("providers.json");
+
+            fn load_agents(dir: &std::path::Path) -> Vec<ManagedAgentProfile> {
+                let Ok(entries) = std::fs::read_dir(dir) else {
+                    return vec![];
+                };
+                entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+                    .filter_map(|e| {
+                        fs::read_to_string(e.path())
+                            .ok()
+                            .and_then(|s| serde_json::from_str(&s).ok())
+                    })
+                    .collect()
+            }
+
+            fn save_agent(dir: &std::path::Path, profile: &ManagedAgentProfile) -> Result<()> {
+                let path = dir.join(format!("{}.json", profile.id));
+                fs::write(path, serde_json::to_vec_pretty(profile)?)?;
+                Ok(())
+            }
+
+            match command {
+                AgentCommands::Create {
+                    workspace,
+                    role,
+                    provider,
+                    model,
+                    max_steps,
+                } => {
+                    let profile = build_agent_profile(
+                        &workspace,
+                        parse_role(&role),
+                        &provider,
+                        &model,
+                        max_steps,
+                    );
+                    save_agent(&agents_dir, &profile)?;
+                    println!("agent_created:{}", profile.id);
+                }
+                AgentCommands::List => {
+                    let agents = load_agents(&agents_dir);
+                    for a in &agents {
+                        println!(
+                            "{} ({}) ws={} provider={} model={}",
+                            a.id, a.role, a.workspace_id, a.model_provider_id, a.model_id
+                        );
+                    }
+                    if agents.is_empty() {
+                        println!("no_agents");
+                    }
+                }
+                AgentCommands::Show { id } => {
+                    let agents = load_agents(&agents_dir);
+                    let agent = agents
+                        .into_iter()
+                        .find(|a| a.id == id || a.id.starts_with(&id));
+                    println!("{}", serde_json::to_string_pretty(&agent)?);
+                }
+                AgentCommands::Run {
+                    id,
+                    task,
+                    workspace,
+                } => {
+                    let agents = load_agents(&agents_dir);
+                    let profile = agents
+                        .into_iter()
+                        .find(|a| a.id == id || a.id.starts_with(&id))
+                        .ok_or_else(|| anyhow!("agent '{}' not found", id))?;
+
+                    // Load model provider config
+                    let providers: Vec<brainiak_core::RemoteModelProviderConfig> =
+                        fs::read_to_string(&providers_path)
+                            .ok()
+                            .and_then(|s| serde_json::from_str(&s).ok())
+                            .unwrap_or_default();
+                    let prov_config = providers
+                        .into_iter()
+                        .find(|p| p.id == profile.model_provider_id)
+                        .ok_or_else(|| {
+                            anyhow!("provider '{}' not registered", profile.model_provider_id)
+                        })?;
+                    let client = brainiak_models::create_client(prov_config)?;
+
+                    // Load workspace index if available
+                    let ws_id = workspace.as_deref().unwrap_or(&profile.workspace_id);
+                    let index = {
+                        let idx_path = base.join("workspaces").join(ws_id).join("index.json");
+                        if idx_path.exists() {
+                            let raw = fs::read_to_string(idx_path)?;
+                            let value: serde_json::Value = serde_json::from_str(&raw)?;
+                            serde_json::from_value(value["index"].clone()).unwrap_or_default()
+                        } else {
+                            brainiak_indexer::IndexOutput::default()
+                        }
+                    };
+
+                    // Load or default policy
+                    let policy = WorkspacePolicy {
+                        workspace_id: ws_id.to_string(),
+                        ..Default::default()
+                    };
+
+                    let rt = tokio::runtime::Runtime::new()?;
+                    let result = rt.block_on(run_managed_agent(
+                        &profile,
+                        &task,
+                        &index,
+                        &policy,
+                        client.as_ref(),
+                    ))?;
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                }
+            }
+        }
+        Commands::Api { addr } => {
+            let state = std::sync::Arc::new(tokio::sync::Mutex::new(AppState::new(base)?));
+            println!("brainiak_api_listening:{addr}");
+            let rt = tokio::runtime::Runtime::new()?;
+            rt.block_on(serve(state, &addr))?;
+        }
+        Commands::ApiKey => {
+            match storage.get_config("api_key")? {
+                Some(key) => println!("{key}"),
+                None => {
+                    // Key not yet created — initialise it (same logic as first API start).
+                    let key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
+                    println!("{key}");
+                }
+            }
+        }
+        Commands::Index { command } => match command {
+            IndexCommands::Rebuild { workspace } => {
+                let all = storage.list_workspaces()?;
+                let ws = all
+                    .into_iter()
+                    .find(|w| w.id == workspace)
+                    .ok_or_else(|| anyhow!("workspace not found"))?;
+                let index = build_index(&ws.roots)?;
+                let branch = ws
+                    .roots
+                    .first()
+                    .and_then(|r| current_branch(r).ok())
+                    .unwrap_or_else(|| "unknown".to_string());
+                let changed = ws
+                    .roots
+                    .first()
+                    .and_then(|r| changed_files(r).ok())
+                    .unwrap_or_default();
+                let payload = serde_json::json!({"workspace": ws.id, "branch": branch, "changed_files": changed, "index": index});
+                let out_path = base.join("workspaces").join(&workspace).join("index.json");
+                fs::write(&out_path, serde_json::to_vec_pretty(&payload)?)?;
+                println!("index_rebuilt:{}", out_path.display());
+            }
+            IndexCommands::Status { workspace } => {
+                let out_path = base.join("workspaces").join(&workspace).join("index.json");
+                if out_path.exists() {
+                    println!("{}", fs::read_to_string(out_path)?);
+                } else {
+                    println!("index_missing");
+                }
+            }
+        },
+    }
+
+    Ok(())
+}

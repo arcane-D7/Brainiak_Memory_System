@@ -1,0 +1,1170 @@
+use anyhow::{anyhow, Result};
+use brainiak_audit::{append_event, append_event_db};
+use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
+use brainiak_indexer::{find_files_by_intent, find_symbol, related_tests, IndexOutput};
+use brainiak_memory::{
+    hybrid_search_episodes, record_event, record_event_db, search_global_knowledge,
+    search_global_knowledge_db, search_workspace_memory,
+};
+use brainiak_policy::{evaluate_task, WorkspacePolicy};
+use brainiak_retrieval::{
+    enforce_budget, estimate_tokens, extract_snippets, hybrid_rank, sensitivity_filter,
+    ContextBudget,
+};
+use brainiak_sandbox::run_task as sandbox_run_task;
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------
+// Cross-platform path helpers — derive default file paths from brainiak home
+// ---------------------------------------------------------------------------
+
+fn brainiak_home_base() -> std::path::PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(|h| std::path::Path::new(&h).join(".brainiak"))
+        .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak"))
+}
+
+fn default_memory_path(workspace_id: &str) -> String {
+    brainiak_home_base()
+        .join("workspaces")
+        .join(workspace_id)
+        .join("memory.json")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn default_global_memory_path() -> String {
+    brainiak_home_base()
+        .join("global")
+        .join("memory.json")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn default_audit_path() -> String {
+    brainiak_home_base()
+        .join("audit")
+        .join("audit.log")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn default_db_path() -> String {
+    brainiak_home_base()
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Load the per-workspace policy from SQLite, falling back to the default policy
+/// if none has been saved or the database cannot be opened.
+fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> WorkspacePolicy {
+    (|| -> Result<WorkspacePolicy> {
+        let storage = brainiak_storage::Storage::open(db_path)?;
+        if let Some(json) = storage.load_workspace_policy(workspace_id)? {
+            Ok(serde_json::from_str(&json)?)
+        } else {
+            Ok(WorkspacePolicy::default())
+        }
+    })()
+    .unwrap_or_else(|_| WorkspacePolicy::default())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct McpRegistry {
+    pub clients: Vec<String>,
+}
+
+impl McpRegistry {
+    pub fn register_client(&mut self, client_id: &str) {
+        if !self.clients.iter().any(|c| c == client_id) {
+            self.clients.push(client_id.to_string());
+        }
+    }
+}
+
+pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+    match request.tool.as_str() {
+        "prepare_context_pack" => prepare_context_pack(request, index),
+        "get_workspace_orientation" => get_workspace_orientation(request, index),
+        "find_symbol" => {
+            let symbol = request
+                .args
+                .get("symbol")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing symbol"))?;
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({ "matches": find_symbol(index, symbol) }),
+            })
+        }
+        "find_file_by_intent" => {
+            let intent = request
+                .args
+                .get("intent")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing intent"))?;
+            let files = find_files_by_intent(index, intent, 8);
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({ "files": files }),
+            })
+        }
+        "search_workspace" => {
+            let query = request
+                .args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_lowercase();
+            // Search file paths
+            let file_matches: Vec<_> = index
+                .files
+                .iter()
+                .filter(|f| f.to_lowercase().contains(&query))
+                .take(10)
+                .map(|f| serde_json::json!({ "kind": "file", "path": f }))
+                .collect();
+            // Search symbol names and their defining files
+            let symbol_matches: Vec<_> = index
+                .symbols
+                .iter()
+                .filter(|s| s.name.to_lowercase().contains(&query))
+                .take(10)
+                .map(|s| serde_json::json!({ "kind": "symbol", "name": s.name, "symbol_kind": s.kind, "file": s.file, "line": s.line }))
+                .collect();
+            let mut results = file_matches;
+            results.extend(symbol_matches);
+            let total = results.len();
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({ "results": results, "total": total }),
+            })
+        }
+        "get_related_tests" => {
+            let target = request
+                .args
+                .get("target")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing target"))?;
+            let tests = related_tests(index, target);
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({ "tests": tests }),
+            })
+        }
+        "search_workspace_memory" => {
+            let query = request
+                .args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            // Prefer SQLite hybrid-search when db_path is available.
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if let Some(ref dp) = db_path {
+                // Use hybrid BM25 + cosine search. No embedding at query time —
+                // we rely on pre-computed embeddings (via REST API embed endpoint).
+                let scored = hybrid_search_episodes(dp, &request.workspace_id, query, None, 20)?;
+                let episodes: Vec<_> = scored.iter().map(|se| {
+                    serde_json::json!({
+                        "id": se.episode.id,
+                        "title": se.episode.title,
+                        "summary": se.episode.summary,
+                        "themes": se.episode.themes,
+                        "score": se.score,
+                        "match_kind": se.match_kind,
+                        "created_at": se.episode.created_at,
+                    })
+                }).collect();
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"episodes": episodes, "count": episodes.len()}),
+                })
+            } else {
+                let memory_path = request
+                    .args
+                    .get("memory_path")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+                let episodes = search_workspace_memory(&memory_path, query)?;
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"episodes": episodes}),
+                })
+            }
+        }
+        "search_global_knowledge" => {
+            let query = request
+                .args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            // Prefer SQLite backend when db_path is available.
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if let Some(ref dp) = db_path {
+                // Global knowledge is stored under the reserved workspace_id "global".
+                let results = search_global_knowledge_db(dp, "global", query, 20)?;
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"results": results}),
+                })
+            } else {
+                let memory_path = request
+                    .args
+                    .get("global_memory_path")
+                    .or_else(|| request.args.get("memory_path"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(default_global_memory_path);
+                let results = search_global_knowledge(&memory_path, query)?;
+                Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({"results": results}),
+                })
+            }
+        }
+        "preview_patch" => {
+            let patch = request
+                .args
+                .get("patch")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            // Parse the unified diff to extract real metadata.
+            let mut files_affected: Vec<serde_json::Value> = Vec::new();
+            let mut current_file: Option<String> = None;
+            let mut additions = 0usize;
+            let mut deletions = 0usize;
+            let mut is_destructive = false;
+
+            for line in patch.lines() {
+                if let Some(rest) = line.strip_prefix("+++ b/") {
+                    // New file path from unified diff header
+                    let fname = rest.to_string();
+                    current_file = Some(fname);
+                } else if line.starts_with("+++ /dev/null") {
+                    // File is being deleted
+                    is_destructive = true;
+                } else if line.starts_with("--- /dev/null") {
+                    // File is being created — not destructive
+                } else if line.starts_with("new file mode") || line.starts_with("deleted file mode")
+                {
+                    is_destructive = line.contains("deleted");
+                } else if line.starts_with('@') {
+                    // @@ hunk header — commit current file tally and reset
+                    if let Some(ref f) = current_file {
+                        // Check if we already have an entry for this file
+                        if !files_affected.iter().any(|e| e["file"].as_str() == Some(f)) {
+                            files_affected.push(serde_json::json!({ "file": f }));
+                        }
+                    }
+                } else if line.starts_with('+') && !line.starts_with("+++") {
+                    additions += 1;
+                } else if line.starts_with('-') && !line.starts_with("---") {
+                    deletions += 1;
+                }
+            }
+
+            // Flag large deletions as requiring extra attention
+            let requires_approval = is_destructive || deletions > 50;
+
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "files_affected": files_affected,
+                    "additions": additions,
+                    "deletions": deletions,
+                    "is_destructive": is_destructive,
+                    "requires_approval": requires_approval,
+                    "line_count": patch.lines().count(),
+                    "summary": format!(
+                        "{} file(s) affected, +{} -{} lines{}",
+                        files_affected.len(), additions, deletions,
+                        if is_destructive { " [DESTRUCTIVE]" } else { "" }
+                    )
+                }),
+            })
+        }
+        "run_task" => {
+            let task_id = request
+                .args
+                .get("task_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing task_id"))?;
+            let args = request
+                .args
+                .get("args")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            let cwd = request
+                .args
+                .get("cwd")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let memory_path = request
+                .args
+                .get("memory_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+            let audit_path = request
+                .args
+                .get("audit_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_audit_path);
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_db_path);
+            // Load actual per-workspace policy from SQLite, fall back to default.
+            let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
+            let decision = evaluate_task(task_id, &args.to_string(), &policy);
+            if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
+                let _ = append_event_db(
+                    &db_path,
+                    "task_denied",
+                    &request.workspace_id,
+                    &decision.reason,
+                    "mcp",
+                    "deny",
+                );
+                // Also try flat-file audit as a backup.
+                let _ = append_event(
+                    &audit_path,
+                    "task_denied",
+                    &request.workspace_id,
+                    &decision.reason,
+                );
+                let _ = record_event(
+                    &memory_path,
+                    &request.workspace_id,
+                    "security.denied",
+                    serde_json::json!({"task": task_id}),
+                );
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({"decision": decision}),
+                });
+            }
+            let result = sandbox_run_task(task_id, &args, cwd)?;
+            let _ = append_event_db(
+                &db_path,
+                "task_executed",
+                &request.workspace_id,
+                task_id,
+                "mcp",
+                "allow",
+            );
+            let _ = append_event(&audit_path, "task_executed", &request.workspace_id, task_id);
+            let _ = record_event_db(
+                &db_path,
+                &request.workspace_id,
+                "task.executed",
+                "mcp",
+                serde_json::json!({"task": task_id, "status": result.status}),
+                "internal",
+            );
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::to_value(result)?,
+            })
+        }
+        "record_memory_event" => {
+            let event_type = request
+                .args
+                .get("event_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("agent.event");
+            let content = request
+                .args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing content"))?;
+            let sensitivity = request
+                .args
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("internal");
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_db_path);
+            let id = record_event_db(
+                &db_path,
+                &request.workspace_id,
+                event_type,
+                "mcp",
+                serde_json::json!({"content": content}),
+                sensitivity,
+            )?;
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({"event_id": id, "workspace_id": request.workspace_id}),
+            })
+        }
+        _ => Err(anyhow!("unknown tool")),
+    }
+}
+
+fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+    let memory_path_owned = request
+        .args
+        .get("memory_path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+    let memory_path = memory_path_owned.as_str();
+    let task = request
+        .args
+        .get("task")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("missing task"))?;
+
+    let budget = ContextBudget {
+        max_tokens: request
+            .args
+            .get("budget")
+            .and_then(|b| b.get("max_tokens"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(12_000) as usize,
+        max_files: request
+            .args
+            .get("budget")
+            .and_then(|b| b.get("max_files"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(8) as usize,
+        max_snippet_lines: request
+            .args
+            .get("budget")
+            .and_then(|b| b.get("max_snippet_lines"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(80) as usize,
+    };
+
+    let recent_changes: Vec<String> = request
+        .args
+        .get("recent_changes")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+
+    let ranked = enforce_budget(hybrid_rank(index, task, &recent_changes), &budget);
+    let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
+    let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
+
+    // --- Filter ranked to only kept files ---
+    let ranked_kept: Vec<_> = ranked
+        .iter()
+        .filter(|r| files.contains(&r.path))
+        .cloned()
+        .collect();
+
+    // --- Real snippet extraction ---
+    let retrieved_snippets = extract_snippets(&ranked_kept, &budget);
+    let snippets: Vec<Snippet> = retrieved_snippets
+        .iter()
+        .map(|s| Snippet {
+            file: s.file.clone(),
+            reason: s.reason.clone(),
+            content: s.content.clone(),
+        })
+        .collect();
+
+    let tests = files
+        .iter()
+        .flat_map(|f| related_tests(index, f))
+        .collect::<Vec<_>>();
+    let estimated_tokens = estimate_tokens(&ranked_kept, &retrieved_snippets, &budget);
+
+    let _ = record_event(
+        memory_path,
+        &request.workspace_id,
+        "context.prepare",
+        serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
+    );
+
+    let mut excluded = vec![ExcludedItem {
+        path: ".env".to_string(),
+        reason: "protected sensitive file".to_string(),
+    }];
+    excluded.extend(excluded_sensitive.into_iter().map(|path| ExcludedItem {
+        path,
+        reason: "sensitivity filter".to_string(),
+    }));
+
+    let pack = ContextPack {
+        id: format!("ctx_{}", request.request_id),
+        workspace_id: request.workspace_id.clone(),
+        task: task.to_string(),
+        intent: classify_intent(task),
+        confidence: 0.82,
+        estimated_tokens,
+        files,
+        symbols: vec![],
+        snippets,
+        tests_to_run: tests,
+        prior_decisions: vec![],
+        risks: vec!["verify policy and related tests before merge".to_string()],
+        excluded,
+        themes: vec![],
+        related_graph_nodes: vec![],
+        policy_notes: vec![],
+        provider_constraints: vec![],
+        redacted: false,
+    };
+
+    Ok(ToolResponse {
+        ok: true,
+        output: serde_json::to_value(pack)?,
+    })
+}
+
+/// Returns a high-level workspace orientation: top files, test entrypoints,
+/// import graph summary, and recent git awareness.
+fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+    let top_files: Vec<&String> = index.files.iter().take(20).collect();
+    let test_entrypoints: Vec<&String> = index.tests.iter().take(10).collect();
+
+    // Top symbols by export status.
+    let mut exported_symbols: Vec<_> = index.symbols.iter().filter(|s| s.exported).collect();
+    exported_symbols.truncate(30);
+
+    // Files with the most imports (high-degree hub candidates).
+    let mut import_counts: Vec<(usize, &String)> = index
+        .import_graph
+        .iter()
+        .map(|(k, v)| (v.len(), k))
+        .collect();
+    import_counts.sort_by_key(|k| std::cmp::Reverse(k.0));
+    let hub_files: Vec<&String> = import_counts.iter().take(5).map(|(_, f)| *f).collect();
+
+    let orientation = serde_json::json!({
+        "workspace_id": request.workspace_id,
+        "total_files": index.files.len(),
+        "total_symbols": index.symbols.len(),
+        "total_tests": index.tests.len(),
+        "top_files": top_files,
+        "test_entrypoints": test_entrypoints,
+        "exported_symbols": exported_symbols,
+        "hub_files": hub_files,
+        "recommended_flow": [
+            "1. Run prepare_context_pack with your specific task",
+            "2. Use find_symbol for targeted symbol lookup",
+            "3. Use get_related_tests before any patch",
+            "4. Use preview_patch before run_task",
+            "5. Use search_workspace_memory for prior decisions"
+        ]
+    });
+
+    Ok(ToolResponse {
+        ok: true,
+        output: orientation,
+    })
+}
+
+fn classify_intent(task: &str) -> String {
+    if let Some(inf) = brainiak_bitnet::classify_task(task) {
+        return inf.intent;
+    }
+    let low = task.to_lowercase();
+    if low.contains("fix") || low.contains("bug") {
+        "bugfix".to_string()
+    } else if low.contains("test") {
+        "testing".to_string()
+    } else if low.contains("refactor") {
+        "refactoring".to_string()
+    } else {
+        "implementation".to_string()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MCP stdio transport (JSON-RPC 2.0 over stdin/stdout, LSP-style framing)
+// ---------------------------------------------------------------------------
+
+/// Runs the MCP stdio server. Reads JSON-RPC 2.0 messages from stdin,
+/// processes them using `handle_tool`, and writes responses to stdout.
+///
+/// Messages are framed using LSP-style `Content-Length` headers:
+/// ```text
+/// Content-Length: <n>\r\n
+/// \r\n
+/// <json-body>
+/// ```
+///
+/// `base_dir` should be the Brainiak home directory (e.g. `~/.brainiak`).
+/// The server runs until stdin is closed (EOF).
+pub fn serve_stdio(base_dir: &str) -> Result<()> {
+    use std::io::{BufRead, BufReader, Read};
+
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut out = stdout.lock();
+
+    eprintln!("brainiak-mcp: stdio server ready (base_dir={base_dir})");
+    eprintln!("brainiak-mcp: send JSON-RPC 2.0 messages framed with Content-Length headers");
+
+    loop {
+        // --- Read headers ---
+        let mut content_length: Option<usize> = None;
+        loop {
+            let mut line = String::new();
+            let n = reader.read_line(&mut line)?;
+            if n == 0 {
+                // EOF — clean shutdown
+                eprintln!("brainiak-mcp: stdin closed, shutting down");
+                return Ok(());
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                // Blank line = end of headers
+                break;
+            }
+            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
+                content_length = rest.trim().parse().ok();
+            }
+            // Other headers (Content-Type etc.) are silently ignored.
+        }
+
+        let len = match content_length {
+            Some(l) if l > 0 && l <= 10 * 1024 * 1024 => l, // 10 MB hard cap — guard against OOM
+            Some(l) if l > 10 * 1024 * 1024 => {
+                eprintln!("brainiak-mcp: oversized message ({l} bytes), skipping");
+                continue;
+            }
+            _ => continue, // malformed or zero-length — skip
+        };
+
+        let mut buf = vec![0u8; len];
+        if let Err(e) = reader.read_exact(&mut buf) {
+            eprintln!("brainiak-mcp: read error: {e}");
+            break;
+        }
+
+        let msg: serde_json::Value = match serde_json::from_slice(&buf) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("brainiak-mcp: JSON parse error: {e}");
+                continue;
+            }
+        };
+
+        match handle_jsonrpc_message(&msg, base_dir) {
+            Ok(Some(resp)) => write_jsonrpc_message(&mut out, &resp)?,
+            Ok(None) => {} // notification — no reply
+            Err(e) => {
+                let id = msg.get("id").cloned();
+                let err_resp = jsonrpc_error(id, -32603, &e.to_string());
+                write_jsonrpc_message(&mut out, &err_resp)?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn write_jsonrpc_message(out: &mut impl std::io::Write, msg: &serde_json::Value) -> Result<()> {
+    let bytes = serde_json::to_vec(msg)?;
+    write!(out, "Content-Length: {}\r\n\r\n", bytes.len())?;
+    out.write_all(&bytes)?;
+    out.flush()?;
+    Ok(())
+}
+
+fn handle_jsonrpc_message(
+    msg: &serde_json::Value,
+    base_dir: &str,
+) -> Result<Option<serde_json::Value>> {
+    let method = msg
+        .get("method")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let id = msg.get("id").cloned();
+    let params = msg.get("params");
+
+    // Notifications (no "id") — process but do NOT reply.
+    if id.is_none() {
+        // notifications/initialized is the only one we care about; rest are no-ops.
+        return Ok(None);
+    }
+
+    let result: serde_json::Value = match method {
+        "initialize" => {
+            serde_json::json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": {
+                    "name": "brainiak-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            })
+        }
+        "ping" => serde_json::json!({}),
+        "tools/list" => serde_json::json!({ "tools": mcp_tools_manifest() }),
+        "tools/call" => {
+            let name = params
+                .and_then(|p| p.get("name"))
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing tool name in tools/call"))?;
+
+            let arguments = params
+                .and_then(|p| p.get("arguments"))
+                .cloned()
+                .unwrap_or(serde_json::json!({}));
+
+            let workspace_id = arguments
+                .get("workspace_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("default");
+
+            let index = load_index_for_workspace(base_dir, workspace_id);
+
+            // Inject default cross-platform file paths so tools work without
+            // the caller having to supply them explicitly.
+            let mut augmented_args = arguments.clone();
+            if let Some(obj) = augmented_args.as_object_mut() {
+                let mem = std::path::Path::new(base_dir)
+                    .join("workspaces")
+                    .join(workspace_id)
+                    .join("memory.json")
+                    .to_string_lossy()
+                    .into_owned();
+                let global_mem = std::path::Path::new(base_dir)
+                    .join("global")
+                    .join("memory.json")
+                    .to_string_lossy()
+                    .into_owned();
+                let audit = std::path::Path::new(base_dir)
+                    .join("audit")
+                    .join("audit.log")
+                    .to_string_lossy()
+                    .into_owned();
+                obj.entry("memory_path")
+                    .or_insert_with(|| serde_json::Value::String(mem));
+                obj.entry("global_memory_path")
+                    .or_insert_with(|| serde_json::Value::String(global_mem));
+                obj.entry("audit_path")
+                    .or_insert_with(|| serde_json::Value::String(audit));
+                let db = std::path::Path::new(base_dir)
+                    .join("auth.db")
+                    .to_string_lossy()
+                    .into_owned();
+                obj.entry("db_path")
+                    .or_insert_with(|| serde_json::Value::String(db));
+            }
+
+            let req = brainiak_core::ToolRequest {
+                workspace_id: workspace_id.to_string(),
+                tool: name.to_string(),
+                args: augmented_args,
+                request_id: id
+                    .as_ref()
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "stdio".to_string()),
+            };
+
+            let resp = handle_tool(&req, &index)?;
+            let text = serde_json::to_string_pretty(&resp.output)
+                .unwrap_or_else(|_| resp.output.to_string());
+
+            serde_json::json!({
+                "content": [{ "type": "text", "text": text }],
+                "isError": !resp.ok
+            })
+        }
+        _ => return Ok(Some(jsonrpc_error(id, -32601, "Method not found"))),
+    };
+
+    Ok(Some(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result
+    })))
+}
+
+fn jsonrpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> serde_json::Value {
+    serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message }
+    })
+}
+
+fn load_index_for_workspace(base_dir: &str, workspace_id: &str) -> brainiak_indexer::IndexOutput {
+    let path = std::path::Path::new(base_dir)
+        .join("workspaces")
+        .join(workspace_id)
+        .join("index.json");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| {
+            let v: serde_json::Value = serde_json::from_str(&s).ok()?;
+            serde_json::from_value(v["index"].clone()).ok()
+        })
+        .unwrap_or_default()
+}
+
+fn mcp_tools_manifest() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "name": "prepare_context_pack",
+            "description": "Prepares a ranked context pack for a coding task by extracting the most relevant snippets from the workspace index.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "task": { "type": "string" }
+                },
+                "required": ["workspace_id", "task"]
+            }
+        },
+        {
+            "name": "get_workspace_orientation",
+            "description": "Returns a high-level summary of the workspace: top files, entry points, exported symbols, and import hubs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" }
+                },
+                "required": ["workspace_id"]
+            }
+        },
+        {
+            "name": "find_symbol",
+            "description": "Finds where a symbol (function, class, type) is defined in the workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "symbol": { "type": "string" }
+                },
+                "required": ["workspace_id", "symbol"]
+            }
+        },
+        {
+            "name": "find_file_by_intent",
+            "description": "Finds workspace files matching a natural-language description of the file's purpose.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "intent": { "type": "string" }
+                },
+                "required": ["workspace_id", "intent"]
+            }
+        },
+        {
+            "name": "search_workspace",
+            "description": "Searches for a text pattern across all indexed workspace files.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "query": { "type": "string" }
+                },
+                "required": ["workspace_id", "query"]
+            }
+        },
+        {
+            "name": "get_related_tests",
+            "description": "Returns test files related to a given source file or module name.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "target": { "type": "string" }
+                },
+                "required": ["workspace_id", "target"]
+            }
+        },
+        {
+            "name": "search_workspace_memory",
+            "description": "Searches past decisions, summaries, and context episodes stored in workspace memory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "query": { "type": "string" }
+                },
+                "required": ["workspace_id", "query"]
+            }
+        },
+        {
+            "name": "search_global_knowledge",
+            "description": "Searches the global cross-workspace knowledge base for patterns, conventions, and prior decisions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "preview_patch",
+            "description": "Previews a diff/patch showing lines affected before applying it to the workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "patch": { "type": "string", "description": "Unified diff string to preview" }
+                },
+                "required": ["workspace_id", "patch"]
+            }
+        },
+        {
+            "name": "run_task",
+            "description": "Runs a sandboxed task in the workspace after policy evaluation. Denied tasks are audit-logged.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "task_id": { "type": "string", "description": "Task identifier (e.g. 'lint', 'test', 'build')" },
+                    "args": { "type": "object" },
+                    "cwd": { "type": "string" }
+                },
+                "required": ["workspace_id", "task_id"]
+            }
+        },
+        {
+            "name": "record_memory_event",
+            "description": "Records an observation, decision, or event to workspace memory so future agents can retrieve it via search_workspace_memory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "content": { "type": "string", "description": "The content of the memory event to record" },
+                    "event_type": { "type": "string", "description": "Tag for the event type, e.g. 'decision', 'observation', 'error', 'fix'" },
+                    "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] }
+                },
+                "required": ["workspace_id", "content"]
+            }
+        }
+    ])
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brainiak_core::ToolRequest;
+    use brainiak_indexer::IndexOutput;
+
+    fn req(tool: &str, args: serde_json::Value) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "ws-test".to_string(),
+            tool: tool.to_string(),
+            args,
+            request_id: "req-1".to_string(),
+        }
+    }
+
+    fn empty_index() -> IndexOutput {
+        IndexOutput::default()
+    }
+
+    #[test]
+    fn unknown_tool_returns_error() {
+        let r = req("delete_everything", serde_json::json!({}));
+        let result = handle_tool(&r, &empty_index());
+        assert!(result.is_err(), "unknown tool should return Err");
+    }
+
+    #[test]
+    fn prepare_context_returns_ok() {
+        let r = req(
+            "prepare_context_pack",
+            serde_json::json!({ "task": "fix login bug" }),
+        );
+        let resp = handle_tool(&r, &empty_index()).unwrap();
+        assert!(resp.ok);
+        assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some());
+    }
+
+    #[test]
+    fn find_symbol_missing_arg_returns_error() {
+        let r = req("find_symbol", serde_json::json!({}));
+        assert!(handle_tool(&r, &empty_index()).is_err());
+    }
+
+    #[test]
+    fn find_symbol_returns_empty_matches() {
+        let r = req(
+            "find_symbol",
+            serde_json::json!({ "symbol": "nonexistent_fn_xyz" }),
+        );
+        let resp = handle_tool(&r, &empty_index()).unwrap();
+        assert!(resp.ok);
+        let matches = resp.output["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 0);
+    }
+
+    #[test]
+    fn search_workspace_returns_ok() {
+        let mut index = empty_index();
+        index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
+        let r = req("search_workspace", serde_json::json!({ "query": "auth" }));
+        let resp = handle_tool(&r, &index).unwrap();
+        assert!(resp.ok);
+        let results = resp.output["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["path"].as_str().unwrap(), "src/auth.rs");
+    }
+
+    #[test]
+    fn run_task_denied_returns_not_ok() {
+        // "rm_everything" is not in the allowlist → should be denied
+        let r = req(
+            "run_task",
+            serde_json::json!({ "task_id": "rm_everything", "args": {} }),
+        );
+        let resp = handle_tool(&r, &empty_index()).unwrap();
+        assert!(!resp.ok, "denied task must return ok:false");
+    }
+
+    #[test]
+    fn get_workspace_orientation_works() {
+        let r = req("get_workspace_orientation", serde_json::json!({}));
+        let resp = handle_tool(&r, &empty_index()).unwrap();
+        assert!(resp.ok);
+    }
+
+    #[test]
+    fn registry_deduplicates_clients() {
+        let mut reg = McpRegistry::default();
+        reg.register_client("client-a");
+        reg.register_client("client-a");
+        reg.register_client("client-b");
+        assert_eq!(reg.clients.len(), 2);
+    }
+
+    // --- JSON-RPC 2.0 transport integration tests ---
+
+    #[test]
+    fn jsonrpc_initialize_returns_server_info() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2024-11-05", "clientInfo": { "name": "test" } }
+        });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        assert_eq!(resp["jsonrpc"].as_str().unwrap(), "2.0");
+        assert_eq!(resp["id"].as_i64().unwrap(), 1);
+        let result = &resp["result"];
+        assert!(result.get("serverInfo").is_some());
+        assert_eq!(
+            result["serverInfo"]["name"].as_str().unwrap(),
+            "brainiak-mcp"
+        );
+        assert!(result.get("capabilities").is_some());
+    }
+
+    #[test]
+    fn jsonrpc_ping_returns_empty_result() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        assert_eq!(resp["id"].as_i64().unwrap(), 2);
+        assert!(resp.get("result").is_some());
+        assert!(resp.get("error").is_none());
+    }
+
+    #[test]
+    fn jsonrpc_tools_list_returns_11_tools() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let tools = &resp["result"]["tools"];
+        assert!(tools.is_array());
+        let tools_arr = tools.as_array().unwrap();
+        assert_eq!(tools_arr.len(), 11, "Expected 11 tools in manifest");
+        let names: Vec<&str> = tools_arr
+            .iter()
+            .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
+            .collect();
+        assert!(names.contains(&"prepare_context_pack"));
+        assert!(names.contains(&"get_workspace_orientation"));
+        assert!(names.contains(&"find_symbol"));
+        assert!(names.contains(&"get_related_tests"));
+        assert!(names.contains(&"record_memory_event"));
+    }
+
+    #[test]
+    fn jsonrpc_notification_returns_none() {
+        // Notifications have no "id" → server should NOT respond
+        let notification = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        });
+        let resp = handle_jsonrpc_message(&notification, ".").unwrap();
+        assert!(resp.is_none(), "notifications must not produce a response");
+    }
+
+    #[test]
+    fn jsonrpc_unknown_method_returns_error_code_32601() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "no_such_method" });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let error = &resp["error"];
+        assert!(resp.get("result").is_none());
+        assert_eq!(error["code"].as_i64().unwrap(), -32601);
+    }
+
+    #[test]
+    fn jsonrpc_tools_call_get_orientation_works() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "get_workspace_orientation",
+                "arguments": { "workspace_id": "test-ws" }
+            }
+        });
+        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        assert!(
+            resp.get("error").is_none(),
+            "should not have an error: {resp:?}"
+        );
+        let result = &resp["result"];
+        let content = result["content"].as_array().unwrap();
+        assert!(!content.is_empty());
+        assert_eq!(content[0]["type"].as_str().unwrap(), "text");
+    }
+
+    #[test]
+    fn write_jsonrpc_message_produces_correct_framing() {
+        let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": {} });
+        let mut buf: Vec<u8> = Vec::new();
+        write_jsonrpc_message(&mut buf, &msg).unwrap();
+        let text = String::from_utf8(buf).unwrap();
+        assert!(
+            text.starts_with("Content-Length: "),
+            "must start with Content-Length header"
+        );
+        assert!(
+            text.contains("\r\n\r\n"),
+            "must have CRLF blank line separator"
+        );
+        // Parse the body after the blank line
+        let parts: Vec<&str> = text.splitn(2, "\r\n\r\n").collect();
+        assert_eq!(parts.len(), 2);
+        let body: serde_json::Value = serde_json::from_str(parts[1]).unwrap();
+        assert_eq!(body["id"].as_i64().unwrap(), 1);
+    }
+}

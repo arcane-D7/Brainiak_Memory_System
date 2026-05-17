@@ -1,0 +1,897 @@
+use anyhow::Result;
+use brainiak_core::{RuntimeMode, StorageMode, Workspace};
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+
+pub struct Storage {
+    conn: Connection,
+}
+
+#[derive(Debug, Clone)]
+pub struct OnlineStorageConfig {
+    pub provider: String,
+    pub accepted_risks: bool,
+    pub conflict_strategy: String,
+}
+
+// ---------------------------------------------------------------------------
+// Storage row types for new tables
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct StoredModelProvider {
+    pub id: String,
+    pub kind: String,
+    pub base_url: String,
+    pub chat_path: String,
+    pub models_path: Option<String>,
+    pub api_key_secret_ref: Option<String>,
+    pub default_model: Option<String>,
+    pub config_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredSubagentProfile {
+    pub id: String,
+    pub provider_kind: String,
+    pub workspace_id: String,
+    pub profile_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredAuditEvent {
+    pub id: String,
+    pub event_type: String,
+    pub workspace_id: String,
+    pub detail: String,
+    pub actor: String,
+    pub decision: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredGraphNode {
+    pub id: String,
+    pub workspace_id: String,
+    pub kind: String,
+    pub label: String,
+    pub path: Option<String>,
+    pub evidence_level: String,
+    pub metadata_json: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredGraphEdge {
+    pub id: String,
+    pub workspace_id: String,
+    pub source_id: String,
+    pub target_id: String,
+    pub kind: String,
+    pub weight: f64,
+    pub metadata_json: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredMcpClient {
+    pub id: String,
+    pub workspace_id: String,
+    pub client_type: String,
+    pub transport: String,
+    pub registered_at: String,
+    pub last_seen_at: Option<String>,
+}
+
+impl Storage {
+    pub fn open(path: &str) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        let storage = Self { conn };
+        storage.migrate()?;
+        Ok(storage)
+    }
+
+    fn migrate(&self) -> Result<()> {
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+              version INTEGER PRIMARY KEY,
+              applied_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_config (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS users (
+              id INTEGER PRIMARY KEY,
+              password_hash TEXT NOT NULL,
+              recovery_key TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS workspaces (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              roots TEXT NOT NULL,
+              storage_mode TEXT NOT NULL,
+              runtime_mode TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS workspace_policies (
+              workspace_id TEXT PRIMARY KEY,
+              policy_json TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS mcp_clients (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              client_type TEXT NOT NULL,
+              transport TEXT NOT NULL DEFAULT 'stdio',
+              registered_at TEXT NOT NULL,
+              last_seen_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS model_providers (
+              id TEXT PRIMARY KEY,
+              kind TEXT NOT NULL,
+              base_url TEXT NOT NULL,
+              chat_path TEXT NOT NULL,
+              models_path TEXT,
+              api_key_secret_ref TEXT,
+              default_model TEXT,
+              config_json TEXT NOT NULL DEFAULT '{}',
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS subagent_profiles (
+              id TEXT PRIMARY KEY,
+              provider_kind TEXT NOT NULL,
+              workspace_id TEXT NOT NULL,
+              profile_json TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS audit_events (
+              id TEXT PRIMARY KEY,
+              event_type TEXT NOT NULL,
+              workspace_id TEXT NOT NULL,
+              detail TEXT NOT NULL,
+              actor TEXT NOT NULL DEFAULT 'system',
+              decision TEXT NOT NULL DEFAULT 'allow',
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS memory_raw_events (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              event_type TEXT NOT NULL,
+              source TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              sensitivity TEXT NOT NULL DEFAULT 'normal',
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS memory_episodes (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              title TEXT NOT NULL,
+              summary TEXT NOT NULL,
+              themes TEXT NOT NULL DEFAULT '[]',
+              related_events TEXT NOT NULL DEFAULT '[]',
+              sensitivity TEXT NOT NULL DEFAULT 'normal',
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS memory_facts (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              fact TEXT NOT NULL,
+              evidence TEXT NOT NULL DEFAULT '[]',
+              themes TEXT NOT NULL DEFAULT '[]',
+              confidence REAL NOT NULL DEFAULT 0.5,
+              sensitivity TEXT NOT NULL DEFAULT 'normal',
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS graph_nodes (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              kind TEXT NOT NULL,
+              label TEXT NOT NULL,
+              path TEXT,
+              evidence_level TEXT NOT NULL DEFAULT 'extracted',
+              metadata_json TEXT NOT NULL DEFAULT '{}',
+              updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS graph_edges (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              source_id TEXT NOT NULL,
+              target_id TEXT NOT NULL,
+              kind TEXT NOT NULL,
+              weight REAL NOT NULL DEFAULT 1.0,
+              metadata_json TEXT NOT NULL DEFAULT '{}',
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS backup_manifests (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              payload_hash TEXT NOT NULL,
+              nonce_b64 TEXT NOT NULL,
+              encrypted_size_bytes INTEGER NOT NULL,
+              provider TEXT NOT NULL DEFAULT 'local',
+              created_at TEXT NOT NULL
+            );
+            ",
+        )?;
+
+        // Additive migrations: add new columns to existing tables if they
+        // don't yet exist (safe to run every startup — idempotent).
+        self.add_column_if_not_exists("memory_episodes", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("memory_episodes", "embedding_model", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("memory_facts", "embedding_model", "TEXT")?;
+        self.add_column_if_not_exists("memory_raw_events", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("memory_raw_events", "embedding_model", "TEXT")?;
+
+        Ok(())
+    }
+
+    /// Add a column to a table if it does not already exist.
+    /// Safe to call on every startup — idempotent.
+    fn add_column_if_not_exists(
+        &self,
+        table: &str,
+        column: &str,
+        col_type: &str,
+    ) -> Result<()> {
+        let exists: bool = {
+            let mut stmt = self
+                .conn
+                .prepare(&format!("PRAGMA table_info({table})"))?;
+            let names: Vec<String> = stmt
+                .query_map([], |row| row.get::<_, String>(1))?
+                .filter_map(|r| r.ok())
+                .collect();
+            names.iter().any(|n| n == column)
+        };
+        if !exists {
+            self.conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {col_type}"
+            ))?;
+        }
+        Ok(())
+    }
+
+    // --- app_config ---
+
+    pub fn put_config(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO app_config(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_config(&self, key: &str) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT value FROM app_config WHERE key=?1")?;
+        let mut rows = stmt.query(params![key])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    // --- Embedding provider configuration ---
+
+    /// Get the provider ID configured for computing embeddings.
+    pub fn get_embedding_provider_id(&self) -> Result<Option<String>> {
+        self.get_config("embedding_provider_id")
+    }
+
+    /// Set the provider ID to use for computing embeddings.
+    pub fn set_embedding_provider_id(&self, provider_id: &str) -> Result<()> {
+        self.put_config("embedding_provider_id", provider_id)
+    }
+
+    /// Get the embedding model name (e.g. "nomic-embed-text").
+    pub fn get_embedding_model(&self) -> Result<Option<String>> {
+        self.get_config("embedding_model")
+    }
+
+    /// Set the embedding model name.
+    pub fn set_embedding_model(&self, model: &str) -> Result<()> {
+        self.put_config("embedding_model", model)
+    }
+
+    // --- users ---
+
+    pub fn upsert_user(&self, hash: &str, recovery_key: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM users", [])?;
+        self.conn.execute(
+            "INSERT INTO users(password_hash,recovery_key) VALUES (?1,?2)",
+            params![hash, recovery_key],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_user_hash(&self) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT password_hash FROM users LIMIT 1")?;
+        let mut rows = stmt.query([])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    // --- workspaces ---
+
+    pub fn create_workspace(&self, workspace: &Workspace) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO workspaces(id,name,roots,storage_mode,runtime_mode,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![
+                workspace.id,
+                workspace.name,
+                serde_json::to_string(&workspace.roots)?,
+                serde_json::to_string(&workspace.storage_mode)?,
+                serde_json::to_string(&workspace.runtime_mode)?,
+                workspace.created_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_workspace(&self, workspace_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM workspaces WHERE id=?1", params![workspace_id])?;
+        Ok(())
+    }
+
+    pub fn list_workspaces(&self) -> Result<Vec<Workspace>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,name,roots,storage_mode,runtime_mode,created_at FROM workspaces ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let created_at: String = row.get(5)?;
+            let dt = DateTime::parse_from_rfc3339(&created_at)
+                .map(|d| d.with_timezone(&Utc))
+                .unwrap_or_else(|_| Utc::now());
+            Ok(Workspace {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                roots: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(2)?)
+                    .unwrap_or_default(),
+                storage_mode: serde_json::from_str::<StorageMode>(&row.get::<_, String>(3)?)
+                    .unwrap_or(StorageMode::LocalOnly),
+                runtime_mode: serde_json::from_str::<RuntimeMode>(&row.get::<_, String>(4)?)
+                    .unwrap_or(RuntimeMode::ExternalIdeSubagent),
+                created_at: dt,
+            })
+        })?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn set_workspace_mode(&self, workspace_id: &str, storage_mode: StorageMode) -> Result<()> {
+        self.conn.execute(
+            "UPDATE workspaces SET storage_mode=?1 WHERE id=?2",
+            params![serde_json::to_string(&storage_mode)?, workspace_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_online_storage_config(&self, cfg: &OnlineStorageConfig) -> Result<()> {
+        self.put_config("online_storage_provider", &cfg.provider)?;
+        self.put_config(
+            "online_storage_accepted_risks",
+            if cfg.accepted_risks { "true" } else { "false" },
+        )?;
+        self.put_config("online_storage_conflict_strategy", &cfg.conflict_strategy)?;
+        Ok(())
+    }
+
+    // --- workspace_policies ---
+
+    pub fn save_workspace_policy(&self, workspace_id: &str, policy_json: &str) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO workspace_policies(workspace_id,policy_json,updated_at) VALUES (?1,?2,?3)
+             ON CONFLICT(workspace_id) DO UPDATE SET policy_json=excluded.policy_json, updated_at=excluded.updated_at",
+            params![workspace_id, policy_json, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_workspace_policy(&self, workspace_id: &str) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT policy_json FROM workspace_policies WHERE workspace_id=?1")?;
+        let mut rows = stmt.query(params![workspace_id])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    // --- mcp_clients ---
+
+    pub fn register_mcp_client(&self, client: &StoredMcpClient) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO mcp_clients(id,workspace_id,client_type,transport,registered_at,last_seen_at) VALUES (?1,?2,?3,?4,?5,?6)
+             ON CONFLICT(id) DO UPDATE SET last_seen_at=excluded.last_seen_at",
+            params![
+                client.id, client.workspace_id, client.client_type,
+                client.transport, client.registered_at, client.last_seen_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_mcp_clients(&self, workspace_id: &str) -> Result<Vec<StoredMcpClient>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,client_type,transport,registered_at,last_seen_at FROM mcp_clients WHERE workspace_id=?1",
+        )?;
+        let rows = stmt.query_map(params![workspace_id], |row| {
+            Ok(StoredMcpClient {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                client_type: row.get(2)?,
+                transport: row.get(3)?,
+                registered_at: row.get(4)?,
+                last_seen_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // --- model_providers ---
+
+    pub fn save_model_provider(&self, p: &StoredModelProvider) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO model_providers(id,kind,base_url,chat_path,models_path,api_key_secret_ref,default_model,config_json,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+             ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, base_url=excluded.base_url,
+               chat_path=excluded.chat_path, models_path=excluded.models_path,
+               api_key_secret_ref=excluded.api_key_secret_ref, default_model=excluded.default_model,
+               config_json=excluded.config_json, updated_at=excluded.updated_at",
+            params![
+                p.id, p.kind, p.base_url, p.chat_path, p.models_path,
+                p.api_key_secret_ref, p.default_model, p.config_json,
+                p.created_at, now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_model_provider(&self, id: &str) -> Result<Option<StoredModelProvider>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,kind,base_url,chat_path,models_path,api_key_secret_ref,default_model,config_json,created_at,updated_at
+             FROM model_providers WHERE id=?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(StoredModelProvider {
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                base_url: row.get(2)?,
+                chat_path: row.get(3)?,
+                models_path: row.get(4)?,
+                api_key_secret_ref: row.get(5)?,
+                default_model: row.get(6)?,
+                config_json: row.get(7)?,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn list_model_providers(&self) -> Result<Vec<StoredModelProvider>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,kind,base_url,chat_path,models_path,api_key_secret_ref,default_model,config_json,created_at,updated_at
+             FROM model_providers ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredModelProvider {
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                base_url: row.get(2)?,
+                chat_path: row.get(3)?,
+                models_path: row.get(4)?,
+                api_key_secret_ref: row.get(5)?,
+                default_model: row.get(6)?,
+                config_json: row.get(7)?,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn delete_model_provider(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM model_providers WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    // --- subagent_profiles ---
+
+    pub fn save_subagent_profile(&self, p: &StoredSubagentProfile) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO subagent_profiles(id,provider_kind,workspace_id,profile_json,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6)
+             ON CONFLICT(id) DO UPDATE SET provider_kind=excluded.provider_kind,
+               profile_json=excluded.profile_json, updated_at=excluded.updated_at",
+            params![p.id, p.provider_kind, p.workspace_id, p.profile_json, p.created_at, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_subagent_profile(&self, id: &str) -> Result<Option<StoredSubagentProfile>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,provider_kind,workspace_id,profile_json,created_at,updated_at FROM subagent_profiles WHERE id=?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(StoredSubagentProfile {
+                id: row.get(0)?,
+                provider_kind: row.get(1)?,
+                workspace_id: row.get(2)?,
+                profile_json: row.get(3)?,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn list_subagent_profiles(&self, workspace_id: &str) -> Result<Vec<StoredSubagentProfile>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,provider_kind,workspace_id,profile_json,created_at,updated_at FROM subagent_profiles WHERE workspace_id=?1",
+        )?;
+        let rows = stmt.query_map(params![workspace_id], |row| {
+            Ok(StoredSubagentProfile {
+                id: row.get(0)?,
+                provider_kind: row.get(1)?,
+                workspace_id: row.get(2)?,
+                profile_json: row.get(3)?,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // --- audit_events ---
+
+    pub fn append_audit_event(&self, event: &StoredAuditEvent) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO audit_events(id,event_type,workspace_id,detail,actor,decision,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                event.id,
+                event.event_type,
+                event.workspace_id,
+                event.detail,
+                event.actor,
+                event.decision,
+                event.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_audit_events(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> Result<Vec<StoredAuditEvent>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,event_type,workspace_id,detail,actor,decision,created_at
+             FROM audit_events WHERE workspace_id=?1 ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![workspace_id, limit as i64], |row| {
+            Ok(StoredAuditEvent {
+                id: row.get(0)?,
+                event_type: row.get(1)?,
+                workspace_id: row.get(2)?,
+                detail: row.get(3)?,
+                actor: row.get(4)?,
+                decision: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // --- graph_nodes ---
+
+    pub fn upsert_graph_node(&self, node: &StoredGraphNode) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO graph_nodes(id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+             ON CONFLICT(id) DO UPDATE SET label=excluded.label, path=excluded.path,
+               evidence_level=excluded.evidence_level, metadata_json=excluded.metadata_json,
+               updated_at=excluded.updated_at",
+            params![
+                node.id, node.workspace_id, node.kind, node.label,
+                node.path, node.evidence_level, node.metadata_json, node.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn query_graph_nodes(
+        &self,
+        workspace_id: &str,
+        kind: Option<&str>,
+    ) -> Result<Vec<StoredGraphNode>> {
+        let (sql, param_kind): (&str, Option<&str>) = if kind.is_some() {
+            (
+                "SELECT id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at
+              FROM graph_nodes WHERE workspace_id=?1 AND kind=?2 ORDER BY updated_at DESC",
+                kind,
+            )
+        } else {
+            (
+                "SELECT id,workspace_id,kind,label,path,evidence_level,metadata_json,updated_at
+              FROM graph_nodes WHERE workspace_id=?1 ORDER BY updated_at DESC",
+                None,
+            )
+        };
+
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = if let Some(k) = param_kind {
+            stmt.query_map(params![workspace_id, k], map_graph_node)?
+        } else {
+            stmt.query_map(params![workspace_id], map_graph_node)?
+        };
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // --- graph_edges ---
+
+    pub fn upsert_graph_edge(&self, edge: &StoredGraphEdge) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO graph_edges(id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+             ON CONFLICT(id) DO UPDATE SET weight=excluded.weight, metadata_json=excluded.metadata_json",
+            params![
+                edge.id, edge.workspace_id, edge.source_id, edge.target_id,
+                edge.kind, edge.weight, edge.metadata_json, edge.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn query_graph_edges(
+        &self,
+        workspace_id: &str,
+        source_id: Option<&str>,
+    ) -> Result<Vec<StoredGraphEdge>> {
+        let (sql, param_src): (&str, Option<&str>) =
+            if source_id.is_some() {
+                ("SELECT id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at
+              FROM graph_edges WHERE workspace_id=?1 AND source_id=?2", source_id)
+            } else {
+                ("SELECT id,workspace_id,source_id,target_id,kind,weight,metadata_json,created_at
+              FROM graph_edges WHERE workspace_id=?1", None)
+            };
+
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = if let Some(s) = param_src {
+            stmt.query_map(params![workspace_id, s], map_graph_edge)?
+        } else {
+            stmt.query_map(params![workspace_id], map_graph_edge)?
+        };
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // --- memory (raw events / episodes / facts) ---
+
+    pub fn save_memory_event(
+        &self,
+        id: &str,
+        workspace_id: &str,
+        event_type: &str,
+        source: &str,
+        payload_json: &str,
+        sensitivity: &str,
+    ) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO memory_raw_events(id,workspace_id,event_type,source,payload,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
+            params![id, workspace_id, event_type, source, payload_json, sensitivity, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_episode(
+        &self,
+        id: &str,
+        workspace_id: &str,
+        title: &str,
+        summary: &str,
+        themes_json: &str,
+        sensitivity: &str,
+    ) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO memory_episodes(id,workspace_id,title,summary,themes,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
+            params![id, workspace_id, title, summary, themes_json, sensitivity, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_fact(
+        &self,
+        id: &str,
+        workspace_id: &str,
+        fact: &str,
+        themes_json: &str,
+        confidence: f64,
+        sensitivity: &str,
+    ) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO memory_facts(id,workspace_id,fact,themes,confidence,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
+            params![id, workspace_id, fact, themes_json, confidence, sensitivity, now],
+        )?;
+        Ok(())
+    }
+}
+
+// --- private row mapping helpers ---
+
+fn map_graph_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredGraphNode> {
+    Ok(StoredGraphNode {
+        id: row.get(0)?,
+        workspace_id: row.get(1)?,
+        kind: row.get(2)?,
+        label: row.get(3)?,
+        path: row.get(4)?,
+        evidence_level: row.get(5)?,
+        metadata_json: row.get(6)?,
+        updated_at: row.get(7)?,
+    })
+}
+
+fn map_graph_edge(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredGraphEdge> {
+    Ok(StoredGraphEdge {
+        id: row.get(0)?,
+        workspace_id: row.get(1)?,
+        source_id: row.get(2)?,
+        target_id: row.get(3)?,
+        kind: row.get(4)?,
+        weight: row.get(5)?,
+        metadata_json: row.get(6)?,
+        created_at: row.get(7)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn in_memory() -> Storage {
+        Storage::open(":memory:").unwrap()
+    }
+
+    #[test]
+    fn test_create_and_list_workspace() {
+        let s = in_memory();
+        use brainiak_core::RuntimeMode;
+        let ws = Workspace {
+            id: "ws1".to_string(),
+            name: "Test".to_string(),
+            roots: vec!["/tmp/test".to_string()],
+            storage_mode: StorageMode::LocalOnly,
+            runtime_mode: RuntimeMode::ExternalIdeSubagent,
+            created_at: Utc::now(),
+        };
+        s.create_workspace(&ws).unwrap();
+        let list = s.list_workspaces().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "ws1");
+    }
+
+    #[test]
+    fn test_workspace_policy_roundtrip() {
+        let s = in_memory();
+        s.save_workspace_policy("ws1", r#"{"allowed":true}"#)
+            .unwrap();
+        let loaded = s.load_workspace_policy("ws1").unwrap();
+        assert_eq!(loaded, Some(r#"{"allowed":true}"#.to_string()));
+    }
+
+    #[test]
+    fn test_model_provider_crud() {
+        let s = in_memory();
+        let p = StoredModelProvider {
+            id: "prov1".to_string(),
+            kind: "open_ai_compatible".to_string(),
+            base_url: "http://localhost:8000".to_string(),
+            chat_path: "/v1/chat/completions".to_string(),
+            models_path: None,
+            api_key_secret_ref: Some("env:MY_KEY".to_string()),
+            default_model: Some("qwen".to_string()),
+            config_json: "{}".to_string(),
+            created_at: Utc::now().to_rfc3339(),
+            updated_at: Utc::now().to_rfc3339(),
+        };
+        s.save_model_provider(&p).unwrap();
+        let list = s.list_model_providers().unwrap();
+        assert_eq!(list.len(), 1);
+        let got = s.get_model_provider("prov1").unwrap();
+        assert!(got.is_some());
+        s.delete_model_provider("prov1").unwrap();
+        assert!(s.get_model_provider("prov1").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_graph_nodes_and_edges() {
+        let s = in_memory();
+        let node = StoredGraphNode {
+            id: "n1".to_string(),
+            workspace_id: "ws1".to_string(),
+            kind: "file".to_string(),
+            label: "src/main.rs".to_string(),
+            path: Some("src/main.rs".to_string()),
+            evidence_level: "extracted".to_string(),
+            metadata_json: "{}".to_string(),
+            updated_at: Utc::now().to_rfc3339(),
+        };
+        s.upsert_graph_node(&node).unwrap();
+        let nodes = s.query_graph_nodes("ws1", None).unwrap();
+        assert_eq!(nodes.len(), 1);
+
+        let edge = StoredGraphEdge {
+            id: "e1".to_string(),
+            workspace_id: "ws1".to_string(),
+            source_id: "n1".to_string(),
+            target_id: "n2".to_string(),
+            kind: "contains".to_string(),
+            weight: 1.0,
+            metadata_json: "{}".to_string(),
+            created_at: Utc::now().to_rfc3339(),
+        };
+        s.upsert_graph_edge(&edge).unwrap();
+        let edges = s.query_graph_edges("ws1", None).unwrap();
+        assert_eq!(edges.len(), 1);
+    }
+
+    #[test]
+    fn test_audit_event() {
+        let s = in_memory();
+        let ev = StoredAuditEvent {
+            id: "ev1".to_string(),
+            event_type: "task_denied".to_string(),
+            workspace_id: "ws1".to_string(),
+            detail: "rm -rf flagged".to_string(),
+            actor: "cli".to_string(),
+            decision: "deny".to_string(),
+            created_at: Utc::now().to_rfc3339(),
+        };
+        s.append_audit_event(&ev).unwrap();
+        let list = s.list_audit_events("ws1", 10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].decision, "deny");
+    }
+}

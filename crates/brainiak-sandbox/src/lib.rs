@@ -1,0 +1,281 @@
+use anyhow::{Result, anyhow};
+use serde::{Deserialize, Serialize};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+/// Default maximum wall-clock time for any sandboxed task.
+const TASK_TIMEOUT_SECS: u64 = 60;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskResult {
+    pub status: String,
+    pub exit_code: i32,
+    pub summary: String,
+    pub redacted_output: String,
+}
+
+/// A user-defined task that extends the built-in allowlist.
+///
+/// Callers (MCP, CLI, API) load custom tasks from storage and pass them to
+/// `run_task_with_custom`. The sandbox crate stays decoupled from storage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomTask {
+    /// Unique identifier used to invoke the task (e.g. "pnpm_build").
+    pub id: String,
+    /// The program to run (e.g. "pnpm", "node", "python").
+    /// Must not be an absolute path and must not contain shell meta-characters.
+    pub command: String,
+    /// Fixed arguments (appended before any runtime args).
+    pub args: Vec<String>,
+    /// Per-task timeout override. Falls back to `TASK_TIMEOUT_SECS` if None.
+    pub timeout_secs: Option<u64>,
+}
+
+pub fn run_task(task_id: &str, args: &serde_json::Value, cwd: &str) -> Result<TaskResult> {
+    run_task_with_custom(task_id, args, cwd, &[])
+}
+
+/// Run a task. Custom tasks in `custom` are tried before the built-in list.
+pub fn run_task_with_custom(
+    task_id: &str,
+    args: &serde_json::Value,
+    cwd: &str,
+    custom: &[CustomTask],
+) -> Result<TaskResult> {
+    // Check custom tasks first so users can override built-ins if needed.
+    if let Some(ct) = custom.iter().find(|t| t.id == task_id) {
+        // Validate command: no absolute paths, no shell operators.
+        validate_command(&ct.command)?;
+        let timeout = ct.timeout_secs.unwrap_or(TASK_TIMEOUT_SECS);
+        return spawn_task(task_id, &ct.command, &ct.args, cwd, timeout);
+    }
+
+    let (cmd, cmd_args): (&str, Vec<String>) = match task_id {
+        "pnpm_test" => {
+            let mut v = vec!["test".to_string()];
+            if let Some(filter) = args.get("filter").and_then(|v| v.as_str()) {
+                v.push("--filter".to_string());
+                v.push(filter.to_string());
+            }
+            ("pnpm", v)
+        }
+        "pnpm_lint" => ("pnpm", vec!["lint".to_string()]),
+        "pnpm_typecheck" => ("pnpm", vec!["typecheck".to_string()]),
+        "git_status" => ("git", vec!["status".to_string(), "--short".to_string()]),
+        "git_diff" => ("git", vec!["diff".to_string()]),
+        "cargo_check" => {
+            let mut v = vec!["check".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            ("cargo", v)
+        }
+        "cargo_build" => {
+            let mut v = vec!["build".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            ("cargo", v)
+        }
+        "cargo_test" => {
+            let mut v = vec!["test".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            ("cargo", v)
+        }
+        "cargo_clippy" => {
+            let mut v = vec!["clippy".to_string()];
+            if let Some(pkg) = args.get("package").and_then(|v| v.as_str()) {
+                v.push("-p".to_string());
+                v.push(pkg.to_string());
+            } else {
+                v.push("--workspace".to_string());
+            }
+            v.push("--".to_string());
+            v.push("-D".to_string());
+            v.push("warnings".to_string());
+            ("cargo", v)
+        }
+        _ => return Err(anyhow!("task_id '{}' not in allowlist", task_id)),
+    };
+
+    spawn_task(task_id, cmd, &cmd_args, cwd, TASK_TIMEOUT_SECS)
+}
+
+/// Reject commands that look like shell injection attempts.
+fn validate_command(cmd: &str) -> Result<()> {
+    if cmd.contains('/') || cmd.contains('\\') {
+        return Err(anyhow!("custom task command must not be an absolute path"));
+    }
+    let forbidden: &[char] = &['|', ';', '&', '`', '$', '(', ')', '<', '>', '\n', '\r'];
+    if cmd.chars().any(|c| forbidden.contains(&c)) {
+        return Err(anyhow!("custom task command contains forbidden shell characters"));
+    }
+    Ok(())
+}
+
+fn spawn_task(
+    task_id: &str,
+    cmd: &str,
+    cmd_args: &[String],
+    cwd: &str,
+    timeout_secs: u64,
+) -> Result<TaskResult> {
+    // Spawn the child process with captured stdout/stderr.
+    let child = Command::new(cmd)
+        .args(cmd_args)
+        .current_dir(cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| anyhow!("failed to spawn '{}': {}", cmd, e))?;
+
+    // Use a background thread + channel for cross-platform timeout.
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+
+    let output = match rx.recv_timeout(Duration::from_secs(timeout_secs)) {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return Err(anyhow!("task '{}' I/O error: {}", task_id, e)),
+        Err(_) => {
+            return Err(anyhow!(
+                "task '{}' timed out after {}s",
+                task_id,
+                timeout_secs
+            ));
+        }
+    };
+
+    let raw = String::from_utf8_lossy(&output.stdout).to_string();
+    let redacted = redact_output(&raw);
+    let exit_code = output.status.code().unwrap_or(1);
+
+    Ok(TaskResult {
+        status: if output.status.success() {
+            "completed"
+        } else {
+            "failed"
+        }
+        .to_string(),
+        exit_code,
+        summary: if output.status.success() {
+            format!("{task_id} completed")
+        } else {
+            format!("{task_id} failed (exit {exit_code})")
+        },
+        redacted_output: redacted,
+    })
+}
+
+fn redact_output(input: &str) -> String {
+    // Redact KEY=VALUE pairs for known sensitive variable names
+    let secret_keys = [
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_ACCESS_KEY_ID",
+        "OPENAI_API_KEY",
+        "BRAINIAK_API_KEY",
+        "PASSWORD",
+        "TOKEN",
+        "SECRET",
+    ];
+    let mut out = input.to_string();
+    for key in &secret_keys {
+        // Match KEY=<non-whitespace> and replace the whole token
+        let pattern = format!("{key}=[^\\s]*");
+        if let Ok(re) = regex::Regex::new(&pattern) {
+            out = re
+                .replace_all(&out, format!("{key}=[REDACTED]"))
+                .to_string();
+        }
+        // Also replace bare key occurrence (e.g. in log lines without "=")
+        out = out.replace(key, "[REDACTED]");
+    }
+    // Redact PEM-style private key markers
+    out = out.replace("PRIVATE KEY", "[REDACTED]");
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_task_is_rejected() {
+        let result = run_task("rm_everything", &serde_json::json!({}), ".");
+        assert!(result.is_err());
+        let msg = result.unwrap_err().to_string();
+        assert!(
+            msg.contains("allowlist"),
+            "error should mention allowlist: {msg}"
+        );
+    }
+
+    #[test]
+    fn custom_task_runs_git_version() {
+        let custom = vec![CustomTask {
+            id: "git_version".to_string(),
+            command: "git".to_string(),
+            args: vec!["--version".to_string()],
+            timeout_secs: Some(5),
+        }];
+        let result =
+            run_task_with_custom("git_version", &serde_json::json!({}), ".", &custom);
+        assert!(result.is_ok(), "custom git --version should succeed: {result:?}");
+        let tr = result.unwrap();
+        assert!(
+            tr.redacted_output.contains("git"),
+            "output should contain 'git': {}",
+            tr.redacted_output
+        );
+    }
+
+    #[test]
+    fn custom_task_absolute_path_rejected() {
+        let custom = vec![CustomTask {
+            id: "evil".to_string(),
+            command: "/bin/rm".to_string(),
+            args: vec![],
+            timeout_secs: None,
+        }];
+        let result = run_task_with_custom("evil", &serde_json::json!({}), ".", &custom);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn custom_task_shell_injection_rejected() {
+        let custom = vec![CustomTask {
+            id: "inject".to_string(),
+            command: "echo; rm -rf /".to_string(),
+            args: vec![],
+            timeout_secs: None,
+        }];
+        let result = run_task_with_custom("inject", &serde_json::json!({}), ".", &custom);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn redact_output_masks_secrets() {
+        let output = "token AWS_SECRET_ACCESS_KEY=XYZ PRIVATE KEY data";
+        let redacted = redact_output(output);
+        assert!(!redacted.contains("XYZ"));
+        assert!(!redacted.contains("PRIVATE KEY"));
+    }
+}
