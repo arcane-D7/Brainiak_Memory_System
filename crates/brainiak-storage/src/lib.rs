@@ -559,6 +559,24 @@ impl Storage {
         }
     }
 
+    pub fn list_all_subagent_profiles(&self) -> Result<Vec<StoredSubagentProfile>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,provider_kind,workspace_id,profile_json,created_at,updated_at
+             FROM subagent_profiles ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredSubagentProfile {
+                id: row.get(0)?,
+                provider_kind: row.get(1)?,
+                workspace_id: row.get(2)?,
+                profile_json: row.get(3)?,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     pub fn list_subagent_profiles(&self, workspace_id: &str) -> Result<Vec<StoredSubagentProfile>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,provider_kind,workspace_id,profile_json,created_at,updated_at FROM subagent_profiles WHERE workspace_id=?1",

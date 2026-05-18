@@ -174,7 +174,7 @@ function WorkspacesPage() {
 function ProvidersPage() {
   const [providers, setProviders] = useState<Provider[]>([])
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ id: '', kind: 'OpenAiCompatible', base_url: '', api_key_env: '', default_model: '' })
+  const [form, setForm] = useState({ id: '', kind: 'open_ai_compatible', base_url: '', api_key_env: '', default_model: '' })
   const [testing, setTesting] = useState<Record<string, string>>({})
 
   const load = useCallback(() => {
@@ -185,14 +185,14 @@ function ProvidersPage() {
   const add = async () => {
     try {
       const body: Record<string, unknown> = {
-        id: form.id, kind: form.kind as 'OpenAiCompatible', base_url: form.base_url,
+        id: form.id, kind: form.kind, base_url: form.base_url,
         chat_path: '', models_path: null, supports_tool_calls: true, supports_streaming: false, supports_json_mode: false,
         extra_headers: [], created_at: new Date().toISOString(),
       }
       if (form.api_key_env) body.api_key_secret_ref = `env:${form.api_key_env}`
       if (form.default_model) body.default_model = form.default_model
       await apiFetch('/providers', { method: 'POST', body: JSON.stringify(body) })
-      setForm({ id: '', kind: 'OpenAiCompatible', base_url: '', api_key_env: '', default_model: '' })
+        setForm({ id: '', kind: 'open_ai_compatible', base_url: '', api_key_env: '', default_model: '' })
       load()
     } catch (e) { setError(String(e)) }
   }
@@ -219,13 +219,13 @@ function ProvidersPage() {
         <div style={{ marginTop: '0.75rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
           <input style={styles.input} placeholder="ID" value={form.id} onChange={e => setForm({ ...form, id: e.target.value })} />
           <select style={styles.input} value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}>
-            <option value="OpenAiCompatible">OpenAI Compatible</option>
-            <option value="NvidiaNim">NVIDIA NIM</option>
-            <option value="OpenRouter">OpenRouter</option>
-            <option value="OllamaHttp">Ollama HTTP</option>
-            <option value="Vllm">vLLM</option>
-            <option value="Tgi">TGI</option>
-            <option value="CustomHttp">Custom HTTP</option>
+            <option value="open_ai_compatible">OpenAI Compatible</option>
+            <option value="nvidia_nim">NVIDIA NIM</option>
+            <option value="open_router">OpenRouter</option>
+            <option value="ollama_http">Ollama HTTP</option>
+            <option value="vllm">vLLM</option>
+            <option value="tgi">TGI</option>
+            <option value="custom_http">Custom HTTP</option>
           </select>
           <input style={styles.input} placeholder="Base URL" value={form.base_url} onChange={e => setForm({ ...form, base_url: e.target.value })} />
           <input style={styles.input} placeholder="API key env var (e.g. OPENAI_API_KEY)" value={form.api_key_env} onChange={e => setForm({ ...form, api_key_env: e.target.value })} />
@@ -346,12 +346,33 @@ function BackupPage() {
   const [workspaceId, setWorkspaceId] = useState('')
   const [result, setResult] = useState('')
   const [error, setError] = useState('')
+  const [backups, setBackups] = useState<{ id: string; created_at?: string }[]>([])
 
   const runBackup = async () => {
     setError(''); setResult('')
     try {
       const res = await apiFetch('/backup/run', { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) })
       setResult(`Backup created: ${res.backup_id}`)
+      listBackups()
+    } catch (e) { setError(String(e)) }
+  }
+
+  const listBackups = async () => {
+    if (!workspaceId) return
+    try {
+      const res = await apiFetch(`/backup/${workspaceId}/list`) as { backups?: { id: string; created_at?: string }[] }
+      setBackups(res.backups ?? [])
+    } catch (_) { /* ignore */ }
+  }
+
+  const restoreBackup = async (backupId?: string) => {
+    setError(''); setResult('')
+    try {
+      const res = await apiFetch(`/backup/${workspaceId}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ backup_id: backupId }),
+      })
+      setResult(`Restored ${res.bytes} bytes from backup ${res.backup_id}`)
     } catch (e) { setError(String(e)) }
   }
 
@@ -362,16 +383,36 @@ function BackupPage() {
       {result && <div style={{ color: '#34d399', fontSize: '0.85rem', marginBottom: '1rem' }}>{result}</div>}
       <div style={styles.card}>
         <strong style={{ color: '#9ca3af' }}>Run Backup</strong>
-        <div style={{ marginTop: '0.75rem' }}>
-          <input style={styles.input} placeholder="Workspace ID" value={workspaceId} onChange={e => setWorkspaceId(e.target.value)} />
+        <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <input style={{ ...styles.input, marginBottom: 0, flex: 1 }} placeholder="Workspace ID" value={workspaceId} onChange={e => setWorkspaceId(e.target.value)} />
           <button type="button" style={styles.btn} onClick={runBackup}>Run Backup</button>
+          <button type="button" style={{ ...styles.btn, background: '#374151' }} onClick={listBackups}>List</button>
         </div>
       </div>
+      {backups.length > 0 && (
+        <div style={styles.card}>
+          <strong style={{ color: '#9ca3af' }}>Available Backups</strong>
+          <table style={{ ...styles.table, marginTop: '0.75rem' }}>
+            <thead><tr><th style={styles.th}>Backup ID</th><th style={styles.th}>Created</th><th style={styles.th}>Actions</th></tr></thead>
+            <tbody>
+              {backups.map(b => (
+                <tr key={b.id}>
+                  <td style={styles.td}><code style={{ fontSize: '0.75rem' }}>{b.id}</code></td>
+                  <td style={{ ...styles.td, color: '#6b7280', fontSize: '0.8rem' }}>{b.created_at ?? '—'}</td>
+                  <td style={styles.td}><button type="button" style={styles.btn} onClick={() => restoreBackup(b.id)}>Restore</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div style={styles.card}>
-        <strong style={{ color: '#9ca3af' }}>Restore</strong>
+        <strong style={{ color: '#9ca3af' }}>Restore Latest</strong>
         <p style={{ color: '#6b7280', fontSize: '0.85rem', marginTop: '0.5rem' }}>
-          Use the CLI to restore: <code>brainiak backup restore --workspace &lt;id&gt;</code>
+          Restores the most recent backup for the workspace above, or use the CLI:{' '}
+          <code>brainiak backup restore --workspace &lt;id&gt;</code>
         </p>
+        <button type="button" style={styles.btn} onClick={() => restoreBackup()} disabled={!workspaceId}>Restore Latest</button>
       </div>
     </div>
   )
@@ -571,18 +612,15 @@ function MemoryBrowserPage() {
     if (!wsId) { setError('Select a workspace first.'); return }
     setLoading(true); setError('')
     try {
-      const args = JSON.stringify({ workspace_id: wsId, query: query || '' })
-      const r = await apiFetch('/context/prepare', {
-        method: 'POST',
-        body: JSON.stringify({ workspace_id: wsId, task: `search memory: ${query || 'all'}` }),
-      })
-      // Memory isn't exposed via REST yet — show raw index info
-      const episodes: MemoryEpisode[] = (r as { memory?: MemoryEpisode[] }).memory ?? []
-      if (episodes.length === 0) {
-        setEpisodes([{ content: `Memory index not yet available via API. Run: brainiak workspace ${wsId} to inspect memory directly.\n\nRaw context pack response:\n${JSON.stringify(r, null, 2)}`, kind: 'info' }])
-      } else {
-        setEpisodes(episodes)
-      }
+      const r = await apiFetch(`/memory/${wsId}/episodes?q=${encodeURIComponent(query)}`) as { episodes?: MemoryEpisode[] }
+      const fetched: MemoryEpisode[] = (r.episodes ?? []).map(ep => ({
+        ...ep,
+        content: (ep as unknown as { summary?: string; title?: string }).summary
+          ?? (ep as unknown as { title?: string }).title
+          ?? ep.content
+          ?? '',
+      }))
+      setEpisodes(fetched.length > 0 ? fetched : [{ content: 'No memory episodes found for this workspace yet.', kind: 'info' }])
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
   }
 
@@ -663,16 +701,7 @@ function GraphPage() {
     if (!wsId) { setError('Select a workspace first.'); return }
     setLoading(true); setError('')
     try {
-      // Graph summary exposed through MCP context endpoint
-      const r = await apiFetch('/context/prepare', {
-        method: 'POST',
-        body: JSON.stringify({ workspace_id: wsId, task: 'graph summary' }),
-      })
-      const g: GraphData = (r as { graph?: GraphData }).graph ?? {
-        workspace_id: wsId,
-        nodes: (r as { top_files?: string[] }).top_files?.map((f: string, i: number) => ({ id: String(i), label: f, kind: 'file', path: f })) ?? [],
-        edges: [],
-      }
+      const g = await apiFetch(`/graph/${wsId}`) as GraphData
       setGraph(g)
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
   }

@@ -86,6 +86,10 @@ enum Commands {
     },
     /// Print the API Bearer key (same key the server expects)
     ApiKey,
+    /// Run installation and connectivity health checks
+    Doctor,
+    /// End-to-end smoke test: storage, memory, MCP tools
+    SmokeTest,
 }
 
 #[derive(Subcommand)]
@@ -993,6 +997,147 @@ fn main() -> Result<()> {
                     let key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
                     println!("{key}");
                 }
+            }
+        }
+        Commands::Doctor => {
+            let mut ok = true;
+
+            // Check ~/.brainiak directory
+            if base.exists() {
+                println!("[ok] brainiak home: {}", base.display());
+            } else {
+                println!("[error] brainiak home missing: {}", base.display());
+                ok = false;
+            }
+
+            // Check auth.db
+            if db_path.exists() {
+                println!("[ok] database: {}", db_path.display());
+            } else {
+                println!("[warn] database not found: {} — run `brainiak init`", db_path.display());
+                ok = false;
+            }
+
+            // Check API key is set
+            match storage.get_config("api_key")? {
+                Some(key) => println!("[ok] api_key: {}…", &key[..key.len().min(8)]),
+                None => println!("[warn] api_key: not set — run `brainiak api` first"),
+            }
+
+            // Count workspaces
+            let ws_count = storage.list_workspaces().map(|v| v.len()).unwrap_or(0);
+            println!("[ok] workspaces: {ws_count}");
+
+            // Count providers
+            let prov_count = storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
+            println!("[ok] providers: {prov_count}");
+
+            // Check brainiak binary is in PATH
+            let in_path = std::process::Command::new("brainiak")
+                .arg("--version")
+                .output()
+                .is_ok();
+            if in_path {
+                println!("[ok] brainiak binary: found in PATH");
+            } else {
+                println!("[warn] brainiak binary: not found in PATH — add ~/.cargo/bin to PATH");
+            }
+
+            if ok {
+                println!("doctor: all checks passed");
+            } else {
+                println!("doctor: some checks failed — see warnings above");
+            }
+        }
+        Commands::SmokeTest => {
+            let mut passed = 0u32;
+            let mut failed = 0u32;
+
+            macro_rules! check {
+                ($label:expr, $expr:expr) => {
+                    match (|| -> Result<()> { $expr; Ok(()) })() {
+                        Ok(()) => { println!("[pass] {}", $label); passed += 1; }
+                        Err(e) => { println!("[fail] {}: {e}", $label); failed += 1; }
+                    }
+                };
+            }
+
+            // 1. Storage connectivity
+            check!("storage open", {
+                let _ = storage.list_workspaces()?;
+            });
+
+            // 2. Workspace list (may be empty)
+            check!("list workspaces", {
+                let count = storage.list_workspaces()?.len();
+                println!("       workspaces={count}");
+            });
+
+            // 3. Provider list
+            check!("list providers", {
+                let count = storage.list_model_providers()?.len();
+                println!("       providers={count}");
+            });
+
+            // 4. Record a memory event via MCP tool
+            check!("record memory event", {
+                let index = brainiak_indexer::IndexOutput::default();
+                let req = brainiak_core::ToolRequest {
+                    workspace_id: "smoke_test_ws".to_string(),
+                    tool: "record_memory_event".to_string(),
+                    args: serde_json::json!({
+                        "content": "smoke test ping",
+                        "event_type": "smoke_test",
+                        "sensitivity": "internal",
+                        "db_path": base.join("auth.db").to_string_lossy().into_owned()
+                    }),
+                    request_id: "smoke".to_string(),
+                };
+                let _ = handle_tool(&req, &index)?;
+            });
+
+            // 5. Search workspace memory via MCP tool
+            check!("search workspace memory", {
+                let index = brainiak_indexer::IndexOutput::default();
+                let req = brainiak_core::ToolRequest {
+                    workspace_id: "smoke_test_ws".to_string(),
+                    tool: "search_workspace_memory".to_string(),
+                    args: serde_json::json!({
+                        "query": "smoke",
+                        "db_path": base.join("auth.db").to_string_lossy().into_owned()
+                    }),
+                    request_id: "smoke".to_string(),
+                };
+                let _ = handle_tool(&req, &index)?;
+            });
+
+            // 6. MCP prepare_context_pack
+            check!("mcp prepare_context_pack", {
+                let index = brainiak_indexer::IndexOutput::default();
+                let req = brainiak_core::ToolRequest {
+                    workspace_id: "smoke_test_ws".to_string(),
+                    tool: "prepare_context_pack".to_string(),
+                    args: serde_json::json!({"task": "smoke test"}),
+                    request_id: "smoke".to_string(),
+                };
+                let _ = handle_tool(&req, &index)?;
+            });
+
+            // 7. MCP get_workspace_orientation
+            check!("mcp get_workspace_orientation", {
+                let index = brainiak_indexer::IndexOutput::default();
+                let req = brainiak_core::ToolRequest {
+                    workspace_id: "smoke_test_ws".to_string(),
+                    tool: "get_workspace_orientation".to_string(),
+                    args: serde_json::json!({}),
+                    request_id: "smoke".to_string(),
+                };
+                let _ = handle_tool(&req, &index)?;
+            });
+
+            println!("\nsmoke_test: {passed} passed, {failed} failed");
+            if failed > 0 {
+                std::process::exit(1);
             }
         }
         Commands::Index { command } => match command {

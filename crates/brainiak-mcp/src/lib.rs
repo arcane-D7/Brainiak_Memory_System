@@ -496,6 +496,52 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
     );
 
+    // --- Enrich with memory hits (prior decisions) ---
+    let db_path = request
+        .args
+        .get("db_path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(default_db_path);
+    let prior_decisions: Vec<String> =
+        hybrid_search_episodes(&db_path, &request.workspace_id, task, None, 5)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|se| format!("[{}] {}: {}", se.match_kind, se.episode.title, se.episode.summary))
+            .collect();
+
+    // --- Enrich with graph themes ---
+    let themes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
+        let storage = brainiak_storage::Storage::open(&db_path)?;
+        let nodes = storage.query_graph_nodes(&request.workspace_id, Some("theme"))?;
+        Ok(nodes.into_iter().map(|n| n.label).collect())
+    })()
+    .unwrap_or_default();
+
+    // --- Policy notes and provider constraints ---
+    let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
+    let mut policy_notes: Vec<String> = Vec::new();
+    if policy.deny_all_remote_providers {
+        policy_notes.push("Remote providers are disabled for this workspace.".to_string());
+    }
+    if policy.require_context_preview {
+        policy_notes.push("Context preview required before sending to remote models.".to_string());
+    }
+    if !policy.approved_model_providers.is_empty() {
+        policy_notes.push(format!(
+            "Approved providers: {}",
+            policy.approved_model_providers.join(", ")
+        ));
+    }
+    if !policy.tool_denylist.is_empty() {
+        policy_notes.push(format!("Denied tools: {}", policy.tool_denylist.join(", ")));
+    }
+    let provider_constraints: Vec<String> = if policy.deny_all_remote_providers {
+        vec!["offline_only".to_string()]
+    } else {
+        policy.approved_model_providers.clone()
+    };
+
     let mut excluded = vec![ExcludedItem {
         path: ".env".to_string(),
         reason: "protected sensitive file".to_string(),
@@ -516,13 +562,13 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         symbols: vec![],
         snippets,
         tests_to_run: tests,
-        prior_decisions: vec![],
+        prior_decisions,
         risks: vec!["verify policy and related tests before merge".to_string()],
         excluded,
-        themes: vec![],
+        themes,
         related_graph_nodes: vec![],
-        policy_notes: vec![],
-        provider_constraints: vec![],
+        policy_notes,
+        provider_constraints,
         redacted: false,
     };
 

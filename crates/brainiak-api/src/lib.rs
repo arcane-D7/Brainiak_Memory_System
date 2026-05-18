@@ -15,7 +15,8 @@ use brainiak_memory::{
     store_episode_embedding,
 };
 use brainiak_models::{create_client, validate_provider_config, EmbeddingRequest};
-use brainiak_storage::Storage;
+use brainiak_storage::{Storage, StoredModelProvider};
+use chrono::Utc;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use rand::RngCore;
 use serde::Deserialize;
@@ -47,7 +48,6 @@ const RATE_LIMIT_PER_MINUTE: u32 = 100;
 pub struct AppState {
     pub storage: Storage,
     pub base_dir: PathBuf,
-    pub providers_path: PathBuf,
     /// Auto-generated API key stored in SQLite config.
     /// Required in `Authorization: Bearer <key>` for all routes except /health.
     pub api_key: String,
@@ -65,7 +65,6 @@ impl AppState {
                 .to_str()
                 .ok_or_else(|| anyhow::anyhow!("invalid db path"))?,
         )?;
-        let providers_path = base_dir.join("providers.json");
         let api_key = Self::load_or_create_api_key(&storage)?;
         let rate_limiter = Arc::new(RateLimiter::keyed(
             Quota::per_minute(NonZeroU32::new(RATE_LIMIT_PER_MINUTE).unwrap()),
@@ -73,7 +72,6 @@ impl AppState {
         Ok(Self {
             storage,
             base_dir,
-            providers_path,
             api_key,
             rate_limiter,
         })
@@ -89,17 +87,36 @@ impl AppState {
         Ok(key)
     }
 
-    fn load_providers(&self) -> Vec<RemoteModelProviderConfig> {
-        std::fs::read_to_string(&self.providers_path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    }
+}
 
-    fn save_providers(&self, providers: &[RemoteModelProviderConfig]) -> Result<()> {
-        std::fs::write(&self.providers_path, serde_json::to_vec_pretty(providers)?)?;
-        Ok(())
+// ---------------------------------------------------------------------------
+// Provider ↔ storage conversion helpers
+// ---------------------------------------------------------------------------
+
+/// Serialize a `RemoteModelProviderConfig` into a storage row.
+/// The full config is preserved in `config_json` so no fields are lost.
+fn config_to_stored(config: &RemoteModelProviderConfig) -> StoredModelProvider {
+    let kind_str = serde_json::to_string(&config.kind)
+        .unwrap_or_default()
+        .trim_matches('"')
+        .to_string();
+    StoredModelProvider {
+        id: config.id.clone(),
+        kind: kind_str,
+        base_url: config.base_url.clone(),
+        chat_path: config.chat_path.clone(),
+        models_path: config.models_path.clone(),
+        api_key_secret_ref: config.api_key_secret_ref.clone(),
+        default_model: config.default_model.clone(),
+        config_json: serde_json::to_string(config).unwrap_or_default(),
+        created_at: config.created_at.to_rfc3339(),
+        updated_at: Utc::now().to_rfc3339(),
     }
+}
+
+/// Deserialize a storage row back into a `RemoteModelProviderConfig`.
+fn stored_to_config(stored: &StoredModelProvider) -> Option<RemoteModelProviderConfig> {
+    serde_json::from_str(&stored.config_json).ok()
 }
 
 /// Generates a cryptographically random URL-safe base64 API key (256 bits).
@@ -288,7 +305,13 @@ async fn list_providers(
     State(state): State<SharedState>,
 ) -> ApiResult<Vec<RemoteModelProviderConfig>> {
     let s = state.lock().await;
-    Ok(Json(s.load_providers()))
+    let providers: Vec<RemoteModelProviderConfig> = s
+        .storage
+        .list_model_providers()?
+        .iter()
+        .filter_map(stored_to_config)
+        .collect();
+    Ok(Json(providers))
 }
 
 async fn add_provider(
@@ -297,10 +320,7 @@ async fn add_provider(
 ) -> ApiResult<RemoteModelProviderConfig> {
     validate_provider_config(&config)?;
     let s = state.lock().await;
-    let mut providers = s.load_providers();
-    providers.retain(|p| p.id != config.id);
-    providers.push(config.clone());
-    s.save_providers(&providers)?;
+    s.storage.save_model_provider(&config_to_stored(&config))?;
     Ok(Json(config))
 }
 
@@ -314,7 +334,7 @@ async fn get_provider(
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Option<RemoteModelProviderConfig>> {
     let s = state.lock().await;
-    Ok(Json(s.load_providers().into_iter().find(|p| p.id == id)))
+    Ok(Json(s.storage.get_model_provider(&id)?.as_ref().and_then(stored_to_config)))
 }
 
 async fn delete_provider(
@@ -322,13 +342,10 @@ async fn delete_provider(
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let mut providers = s.load_providers();
-    let before = providers.len();
-    providers.retain(|p| p.id != id);
-    if providers.len() == before {
+    if s.storage.get_model_provider(&id)?.is_none() {
         return Err(ApiError(anyhow::anyhow!("provider not found: {id}")));
     }
-    s.save_providers(&providers)?;
+    s.storage.delete_model_provider(&id)?;
     Ok(Json(json!({ "deleted": id })))
 }
 
@@ -338,9 +355,10 @@ async fn test_provider(
 ) -> ApiResult<Value> {
     let config = {
         let s = state.lock().await;
-        s.load_providers()
-            .into_iter()
-            .find(|p| p.id == id)
+        s.storage
+            .get_model_provider(&id)?
+            .as_ref()
+            .and_then(stored_to_config)
             .ok_or_else(|| ApiError(anyhow::anyhow!("provider not found: {id}")))?
     };
     let client = create_client(config)?;
@@ -354,9 +372,10 @@ async fn list_provider_models(
 ) -> ApiResult<Value> {
     let config = {
         let s = state.lock().await;
-        s.load_providers()
-            .into_iter()
-            .find(|p| p.id == id)
+        s.storage
+            .get_model_provider(&id)?
+            .as_ref()
+            .and_then(stored_to_config)
             .ok_or_else(|| ApiError(anyhow::anyhow!("provider not found: {id}")))?
     };
     let client = create_client(config)?;
@@ -368,31 +387,16 @@ async fn list_provider_models(
 // Subagents
 // ---------------------------------------------------------------------------
 
-fn agents_dir(base_dir: &std::path::Path) -> PathBuf {
-    base_dir.join("subagents")
-}
-
-fn load_subagent_profiles(base_dir: &std::path::Path) -> Vec<brainiak_subagents::SubagentProfile> {
-    let dir = agents_dir(base_dir);
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return vec![];
-    };
-    entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|e| {
-            std::fs::read_to_string(e.path())
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-        })
-        .collect()
-}
-
 async fn list_subagents(
     State(state): State<SharedState>,
 ) -> ApiResult<Vec<brainiak_subagents::SubagentProfile>> {
     let s = state.lock().await;
-    Ok(Json(load_subagent_profiles(&s.base_dir)))
+    let stored = s.storage.list_all_subagent_profiles()?;
+    let profiles: Vec<brainiak_subagents::SubagentProfile> = stored
+        .iter()
+        .filter_map(|sp| serde_json::from_str(&sp.profile_json).ok())
+        .collect();
+    Ok(Json(profiles))
 }
 
 #[derive(Deserialize)]
@@ -415,10 +419,16 @@ async fn create_subagent(
         &req.workspace,
         brainiak_subagents::ModelStrategy::PreferFreeOrIncluded,
     );
-    let dir = agents_dir(&s.base_dir);
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{}.json", profile.id));
-    brainiak_subagents::save_profile(path.to_str().unwrap_or_default(), &profile)?;
+    let now = Utc::now().to_rfc3339();
+    let profile_json = serde_json::to_string(&profile)?;
+    s.storage.save_subagent_profile(&brainiak_storage::StoredSubagentProfile {
+        id: profile.id.clone(),
+        provider_kind: req.provider.clone(),
+        workspace_id: req.workspace.clone(),
+        profile_json,
+        created_at: now.clone(),
+        updated_at: now,
+    })?;
 
     if req.install {
         let ws_roots = s.storage.list_workspaces()?;
@@ -464,7 +474,8 @@ async fn prepare_context(
         tool: "prepare_context_pack".to_string(),
         args: json!({
             "task": req.task,
-            "memory_path": s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy()
+            "memory_path": s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy(),
+            "db_path": s.base_dir.join("auth.db").to_string_lossy()
         }),
         request_id: Uuid::new_v4().to_string(),
     };
@@ -664,13 +675,14 @@ async fn embed_workspace_memory(
             .storage
             .get_embedding_model()?
             .unwrap_or_else(|| "nomic-embed-text".to_string());
-        let providers = s.load_providers();
-        let config = providers
-            .into_iter()
-            .find(|p| p.id == provider_id)
+        let config = s
+            .storage
+            .get_model_provider(&provider_id)?
+            .as_ref()
+            .and_then(stored_to_config)
             .ok_or_else(|| {
                 ApiError(anyhow::anyhow!(
-                    "embedding provider '{provider_id}' not found in providers.json"
+                    "embedding provider '{provider_id}' not configured — add it via POST /api/v1/providers"
                 ))
             })?;
         (db_path, config, embedding_model)
@@ -710,6 +722,165 @@ async fn embed_workspace_memory(
     }
 
     Ok(Json(json!({ "embedded": embedded, "workspace_id": workspace_id })))
+}
+
+// ---------------------------------------------------------------------------
+// Graph
+// ---------------------------------------------------------------------------
+
+async fn get_graph(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let nodes = s.storage.query_graph_nodes(&id, None)?;
+    let edges = s.storage.query_graph_edges(&id, None)?;
+    let nodes_json: Vec<Value> = nodes
+        .iter()
+        .map(|n| {
+            let edge_count = edges.iter().filter(|e| e.source_id == n.id).count();
+            json!({
+                "id": n.id,
+                "label": n.label,
+                "kind": n.kind,
+                "path": n.path,
+                "edge_count": edge_count,
+            })
+        })
+        .collect();
+    let edges_json: Vec<Value> = edges
+        .iter()
+        .map(|e| {
+            json!({
+                "from": e.source_id,
+                "to": e.target_id,
+                "kind": e.kind,
+                "weight": e.weight,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "workspace_id": id,
+        "nodes": nodes_json,
+        "edges": edges_json,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Workspace orientation
+// ---------------------------------------------------------------------------
+
+async fn get_orientation(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let idx_path = s
+        .base_dir
+        .join("workspaces")
+        .join(&id)
+        .join("index.json");
+    let index = if idx_path.exists() {
+        let raw = std::fs::read_to_string(&idx_path)?;
+        let val: Value = serde_json::from_str(&raw)?;
+        serde_json::from_value(val["index"].clone()).unwrap_or_default()
+    } else {
+        brainiak_indexer::IndexOutput::default()
+    };
+    let tool_req = brainiak_core::ToolRequest {
+        workspace_id: id.clone(),
+        tool: "get_workspace_orientation".to_string(),
+        args: json!({}),
+        request_id: Uuid::new_v4().to_string(),
+    };
+    let resp = brainiak_mcp::handle_tool(&tool_req, &index)?;
+    Ok(Json(resp.output))
+}
+
+// ---------------------------------------------------------------------------
+// Backup list / restore
+// ---------------------------------------------------------------------------
+
+async fn list_backups(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let backup_dir = s.base_dir.join("backups");
+    let mut backups: Vec<Value> = vec![];
+    if backup_dir.exists() && let Ok(entries) = std::fs::read_dir(&backup_dir) {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let path = entry.path();
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default()
+                    .to_string();
+                if name.starts_with(id.as_str())
+                    && name.ends_with(".json")
+                    && !name.ends_with("_latest.json")
+                    && let Ok(raw) = std::fs::read_to_string(&path)
+                    && let Ok(val) = serde_json::from_str::<Value>(&raw)
+                    && let Some(manifest) = val.get("manifest")
+                {
+                    backups.push(manifest.clone());
+                }
+            }
+        }
+    backups.sort_by(|a, b| {
+        let a = a["created_at"].as_str().unwrap_or("");
+        let b = b["created_at"].as_str().unwrap_or("");
+        b.cmp(a)
+    });
+    let count = backups.len();
+    Ok(Json(json!({
+        "backups": backups,
+        "count": count,
+        "workspace_id": id
+    })))
+}
+
+#[derive(Deserialize)]
+struct RestoreBackupRequest {
+    backup_id: Option<String>,
+}
+
+async fn restore_backup(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+    Json(req): Json<RestoreBackupRequest>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let backup_dir = s.base_dir.join("backups");
+    let backup_file = if let Some(ref backup_id) = req.backup_id {
+        backup_dir.join(format!("{backup_id}.json"))
+    } else {
+        backup_dir.join(format!("{id}_latest.json"))
+    };
+    if !backup_file.exists() {
+        return Err(ApiError(anyhow::anyhow!("backup file not found")));
+    }
+    let raw = std::fs::read_to_string(&backup_file)?;
+    let val: Value = serde_json::from_str(&raw)?;
+    let payload_b64 = val["payload"]
+        .as_str()
+        .ok_or_else(|| ApiError(anyhow::anyhow!("invalid backup: missing payload")))?;
+    let manifest: brainiak_backup::BackupManifest =
+        serde_json::from_value(val["manifest"].clone())
+            .map_err(|e| ApiError(anyhow::anyhow!("invalid backup manifest: {e}")))?;
+    let key_path = s.base_dir.join("secrets").join("backup.key");
+    let key = brainiak_backup::load_or_create_backup_key(&key_path)?;
+    let encrypted = brainiak_backup::import_encrypted_base64(payload_b64)?;
+    let restored = brainiak_backup::restore_with_manifest(&manifest, &encrypted, &key)?;
+    let ws_memory_dir = s.base_dir.join("workspaces").join(&id);
+    std::fs::create_dir_all(&ws_memory_dir)?;
+    std::fs::write(ws_memory_dir.join("memory.json"), &restored)?;
+    Ok(Json(json!({
+        "restored": true,
+        "workspace_id": id,
+        "backup_id": manifest.id,
+        "bytes": restored.len(),
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -766,8 +937,13 @@ pub fn build_router(state: SharedState) -> Router {
         )
         // Context
         .route("/api/v1/context/prepare", post(prepare_context))
+        .route("/api/v1/context/orientation/{id}", get(get_orientation))
+        // Graph
+        .route("/api/v1/graph/{id}", get(get_graph))
         // Backup
         .route("/api/v1/backup/run", post(run_backup))
+        .route("/api/v1/backup/{id}/list", get(list_backups))
+        .route("/api/v1/backup/{id}/restore", post(restore_backup))
         // Audit
         .route("/api/v1/audit", get(list_audit_events))
         // Memory
