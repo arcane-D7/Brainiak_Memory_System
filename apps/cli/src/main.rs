@@ -993,6 +993,15 @@ fn main() -> Result<()> {
                         ..Default::default()
                     };
 
+                    // Resolve workspace root path from storage; fall back to "."
+                    let workspace_root = storage
+                        .list_workspaces()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .find(|w| w.id == ws_id)
+                        .and_then(|w| w.roots.into_iter().next())
+                        .unwrap_or_else(|| ".".to_string());
+
                     let rt = tokio::runtime::Runtime::new()?;
                     let result = rt.block_on(run_managed_agent(
                         &profile,
@@ -1000,6 +1009,7 @@ fn main() -> Result<()> {
                         &index,
                         &policy,
                         client.as_ref(),
+                        &workspace_root,
                     ))?;
                     println!("{}", serde_json::to_string_pretty(&result)?);
                 }

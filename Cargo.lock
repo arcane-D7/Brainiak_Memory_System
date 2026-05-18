@@ -257,6 +257,7 @@ dependencies = [
  "brainiak-mcp",
  "brainiak-models",
  "brainiak-policy",
+ "brainiak-sandbox",
  "brainiak-storage",
  "serde",
  "serde_json",
