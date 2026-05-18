@@ -15,7 +15,9 @@ use brainiak_memory::{
     store_episode_embedding,
 };
 use brainiak_models::{create_client, validate_provider_config, EmbeddingRequest};
-use brainiak_storage::{Storage, StoredModelProvider};
+use brainiak_storage::{
+    Storage, StoredModelProvider, provider_config_to_stored, stored_to_provider_config,
+};
 use chrono::Utc;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use rand::RngCore;
@@ -96,27 +98,12 @@ impl AppState {
 /// Serialize a `RemoteModelProviderConfig` into a storage row.
 /// The full config is preserved in `config_json` so no fields are lost.
 fn config_to_stored(config: &RemoteModelProviderConfig) -> StoredModelProvider {
-    let kind_str = serde_json::to_string(&config.kind)
-        .unwrap_or_default()
-        .trim_matches('"')
-        .to_string();
-    StoredModelProvider {
-        id: config.id.clone(),
-        kind: kind_str,
-        base_url: config.base_url.clone(),
-        chat_path: config.chat_path.clone(),
-        models_path: config.models_path.clone(),
-        api_key_secret_ref: config.api_key_secret_ref.clone(),
-        default_model: config.default_model.clone(),
-        config_json: serde_json::to_string(config).unwrap_or_default(),
-        created_at: config.created_at.to_rfc3339(),
-        updated_at: Utc::now().to_rfc3339(),
-    }
+    provider_config_to_stored(config)
 }
 
 /// Deserialize a storage row back into a `RemoteModelProviderConfig`.
 fn stored_to_config(stored: &StoredModelProvider) -> Option<RemoteModelProviderConfig> {
-    serde_json::from_str(&stored.config_json).ok()
+    stored_to_provider_config(stored)
 }
 
 /// Generates a cryptographically random URL-safe base64 API key (256 bits).
