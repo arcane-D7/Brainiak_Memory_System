@@ -3387,3 +3387,100 @@ This gives Brainiak a strong and coherent identity:
 ```txt
 Brainiak is the local context, memory, and security layer for coding agents.
 ```
+
+---
+
+## 27. Implementation Status
+
+**Last updated:** 2026-05-18
+
+### Workspace structure
+
+```txt
+22 library crates  +  2 application crates (cli, dashboard)
+Binary: brainiak.exe  (~/.cargo/bin/brainiak)
+REST API: 127.0.0.1:7747   (Axum 0.8, Bearer token, per-IP rate limiting)
+MCP: stdio JSON-RPC 2.0 (LSP Content-Length framing), 13 tools
+Storage: SQLite WAL  (~/.brainiak/auth.db, rusqlite 0.37 bundled)
+Dashboard: single-file React (no external deps), served at :4173
+```
+
+### Phase completion
+
+| Phase | Title | Status |
+|-------|-------|--------|
+| 1 | Foundation — Rust workspace, SQLite, auth, dashboard skeleton | ✅ Done |
+| 2 | Indexer — filesystem scanner, tree-sitter symbols, git status | ✅ Done |
+| 3 | MCP Server — 13 tools, stdio JSON-RPC 2.0 | ✅ Done |
+| 4 | Policy Engine — provenance, protected paths, audit log | ✅ Done |
+| 5 | Hierarchical Memory — episodes, facts, themes, graph, hybrid search | ✅ Done |
+| 6 | Context Pack v1 — hybrid retrieval, token budget, sensitivity filter | ✅ Done |
+| 7 | Subagent Configuration — profiles, provider adapters, SQLite persistence | ✅ Done |
+| 8 | Backup and Restore — encrypted backup, manifest, restore API | ✅ Done |
+| 9 | BitNet Local Micro-Agent — bridge crate scaffold | 🔄 Scaffold only |
+| 10 | Online Only Advanced Mode | 🔄 Not started |
+
+### P0 production-readiness items (completed 2026-05-18)
+
+| Item | Description | Status |
+|------|-------------|--------|
+| Storage unification — providers | `model_providers` fully read/written through SQLite; file-based JSON eliminated | ✅ |
+| Storage unification — subagents | `subagent_profiles` fully read/written through SQLite; `list_all_subagent_profiles()` added | ✅ |
+| API: graph endpoint | `GET /api/v1/graph/{id}` returns graph nodes + edges for workspace | ✅ |
+| API: orientation endpoint | `GET /api/v1/context/orientation/{id}` returns workspace orientation pack | ✅ |
+| API: backup list endpoint | `GET /api/v1/backup/{id}/list` returns backup manifests | ✅ |
+| API: backup restore endpoint | `POST /api/v1/backup/{id}/restore` triggers restore from manifest | ✅ |
+| Dashboard: provider kind serialization | Dropdown values changed to `snake_case` matching `#[serde(rename_all = "snake_case")]` | ✅ |
+| Dashboard: memory browser | Calls `/api/v1/memory/{id}/episodes?q=…` and reads `episodes` array | ✅ |
+| Dashboard: graph page | Calls dedicated `/api/v1/graph/{id}` endpoint | ✅ |
+| Dashboard: backup UI | Workspace input, Run Backup, List, per-backup Restore, Restore Latest | ✅ |
+
+### P1 enrichment items (completed 2026-05-18)
+
+| Item | Description | Status |
+|------|-------------|--------|
+| MCP `prepare_context_pack` enrichment | `prior_decisions` from `hybrid_search_episodes`, `themes` from graph nodes, `policy_notes` from workspace policy, `provider_constraints` inferred from policy | ✅ |
+| CLI `doctor` command | Checks brainiak home dir, auth.db, api_key, workspace count, provider count, binary in PATH | ✅ |
+| CLI `smoke-test` command | End-to-end: storage open → list workspaces → list providers → MCP record event → MCP search memory → MCP prepare_context_pack → MCP orientation | ✅ |
+
+### Build verification (2026-05-18)
+
+```txt
+cargo build --workspace          → Finished ✅
+cargo clippy --workspace --all-targets -- -D warnings  → Finished ✅
+cargo test --workspace           → all tests pass ✅
+```
+
+### Key technical facts
+
+```txt
+ModelProviderKind serialization: snake_case
+  open_ai_compatible | nvidia_nim | ollama_http | tgi | vllm | custom_http | open_router
+
+MCP tools (13):
+  prepare_context_pack
+  get_workspace_orientation
+  find_symbol
+  find_file_by_intent
+  search_workspace
+  get_related_tests
+  record_memory_event
+  search_workspace_memory
+  run_task
+  evaluate_policy
+  get_audit_log
+  register_mcp_client
+  generate_subagent_config
+
+REST API base: /api/v1
+  Workspaces:   GET /workspaces  POST /workspaces  GET /workspaces/:id  DELETE /workspaces/:id
+  Memory:       POST /memory/:id/embed  GET /memory/:id/episodes  GET /memory/:id/facts
+  Context:      POST /context/prepare  GET /context/orientation/:id
+  Graph:        GET /graph/:id
+  Providers:    GET|POST /providers  GET|DELETE /providers/:id  POST /providers/:id/test  GET /providers/:id/models
+  Subagents:    GET|POST /subagents
+  Backup:       POST /backup/:id/run  GET /backup/:id/list  POST /backup/:id/restore
+  Index:        POST /index/:id
+  Audit:        GET /audit/:id
+  Auth:         POST /auth/login  POST /auth/unlock
+```
