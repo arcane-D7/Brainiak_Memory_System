@@ -42,11 +42,14 @@ Run locally on a clean setup:
 - [ ] Sensitive paths (`.env`, `.ssh`, private keys) excluded from context packs
 - [ ] API endpoints require Bearer token (health endpoint excepted)
 - [ ] `cargo audit` passes (or known advisories are documented with justification)
-- [ ] `pnpm audit` passes (or continue-on-error is documented)
+- [ ] `pnpm audit` passes or `continue-on-error: true` — this is acceptable for alpha and is set in `.github/workflows/ci.yml`
 
 ## Documentation
 
 - [ ] `README.md` is complete and accurate
+- [ ] `README.md` says `Apache-2.0`, not `MIT`
+- [ ] `LICENSE` file exists and contains `Apache License`
+- [ ] `.github/workflows/ci.yml` exists
 - [ ] `SECURITY.md` is present and up to date
 - [ ] `CHANGELOG.md` has a complete entry for the release version
 - [ ] Known limitations are documented in both README and CHANGELOG
