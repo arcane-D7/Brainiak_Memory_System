@@ -17,7 +17,7 @@ All Brainiak data is stored locally:
 | `~/.brainiak/workspaces/<id>/index.json` | Workspace file index |
 | `~/.brainiak/agents/` | Managed agent profiles |
 
-**No data is sent to any remote server by Brainiak itself.** Data only leaves your machine through model provider HTTP requests (when you configure a remote provider) or through backup upload (when you implement a cloud backup target).
+**No data is sent to any remote server by Brainiak itself.** Data only leaves your machine through model provider HTTP requests (when you configure a remote provider). Cloud backup is not implemented in v0.1.0-alpha.1 — only local AES-GCM backup is available.
 
 ---
 

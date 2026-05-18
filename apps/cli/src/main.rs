@@ -1283,27 +1283,61 @@ fn main() -> Result<()> {
                 warnings.push("no workspaces created  →  run: brainiak workspace create <id> --path <path>".into());
             }
 
-            // 8. README completeness check (file must exist and be non-trivial)
+            // 8. README completeness check (file must exist, be non-trivial, and say Apache-2.0)
             let readme = std::env::current_dir()
                 .ok()
                 .map(|d| d.join("README.md"))
                 .filter(|p| p.exists());
             match readme {
-                Some(p) => {
-                    let len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-                    if len < 500 {
+                Some(ref p) => {
+                    let content = fs::read_to_string(p).unwrap_or_default();
+                    if content.len() < 500 {
                         warnings.push(format!(
-                            "README.md at {} appears too short ({len} bytes) — update before release",
-                            p.display()
+                            "README.md at {} appears too short ({} bytes) — update before release",
+                            p.display(), content.len()
                         ));
                     } else {
-                        println!("[ok] README.md: {} bytes", len);
+                        println!("[ok] README.md: {} bytes", content.len());
+                    }
+                    if content.contains("MIT — see") || content.contains("MIT License") {
+                        errors.push("README.md claims MIT license but LICENSE is Apache-2.0 — fix the License section".into());
+                    }
+                    if content.contains("Apache-2.0") || content.contains("Apache License") {
+                        println!("[ok] README.md license: Apache-2.0");
                     }
                 }
                 None => warnings.push("README.md not found in current directory".into()),
             }
 
-            // 9. brainiak binary in PATH
+            // 9. LICENSE file exists and is Apache-2.0
+            let license_path = std::env::current_dir()
+                .ok()
+                .map(|d| d.join("LICENSE"))
+                .filter(|p| p.exists());
+            match license_path {
+                Some(ref p) => {
+                    let content = fs::read_to_string(p).unwrap_or_default();
+                    if content.contains("Apache") {
+                        println!("[ok] LICENSE: Apache-2.0");
+                    } else {
+                        errors.push("LICENSE file does not contain 'Apache' — expected Apache-2.0".into());
+                    }
+                }
+                None => errors.push("LICENSE file not found in current directory".into()),
+            }
+
+            // 10. CI workflow exists
+            let ci_path = std::env::current_dir()
+                .ok()
+                .map(|d| d.join(".github").join("workflows").join("ci.yml"))
+                .filter(|p| p.exists());
+            if ci_path.is_some() {
+                println!("[ok] CI workflow: .github/workflows/ci.yml");
+            } else {
+                errors.push("CI workflow not found at .github/workflows/ci.yml".into());
+            }
+
+            // 11. brainiak binary in PATH
             let in_path = std::process::Command::new("brainiak")
                 .arg("--version")
                 .output()

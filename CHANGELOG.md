@@ -40,13 +40,12 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - `api-key` — print current Bearer token
 - Legacy `~/.brainiak/providers.json` auto-migrated to SQLite on first `model` command
 
-**MCP server** (13 tools, stdio JSON-RPC 2.0)
+**MCP server** (11 tools, stdio JSON-RPC 2.0)
 - `prepare_context_pack` — enriched with memory hits, graph themes, policy notes, provider constraints
 - `get_workspace_orientation`
 - `find_symbol`, `find_file_by_intent`, `search_workspace`, `get_related_tests`
-- `record_memory_event`, `search_workspace_memory`
-- `run_task`, `evaluate_policy`, `get_audit_log`
-- `register_mcp_client`, `generate_subagent_config`
+- `record_memory_event`, `search_workspace_memory`, `search_global_knowledge`
+- `run_task`, `preview_patch`
 - `.vscode/mcp.json` generated on `brainiak init`
 
 **REST API** (Axum 0.8, `127.0.0.1:7747`)
@@ -103,7 +102,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - **Managed agents are experimental** — not suitable for production use
 - **Dashboard is minimal** — functional but not polished
 - **BitNet local model** — scaffold only, not functional
-- **Cloud/online storage** — scaffold only; no working cloud integration
+- **Cloud/online backup** — not implemented in v0.1.0-alpha.1; only local AES-GCM backup is available
 - **No binary releases** — install from source only
 - **No team/multi-user support** — single-user local only
 - **Embeddings require an external provider** — no bundled embedding model

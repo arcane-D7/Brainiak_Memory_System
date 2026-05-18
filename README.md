@@ -39,7 +39,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 | REST API | Axum 0.8, Bearer auth (stable) |
 | Dashboard | Minimal React UI (alpha quality) |
 | Managed agents | **Experimental — not production ready** |
-| Online backup | Encrypted local only (cloud templates scaffold only) |
+| Online backup | Local AES-GCM only — cloud provider **not implemented** in v0.1.0-alpha.1 |
 | BitNet local model | Scaffold only — not functional |
 
 ---
@@ -48,7 +48,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 
 - **Local SQLite memory** — workspace-scoped episodes, facts, themes, and knowledge graph
 - **MCP stdio server** — 13 tools, JSON-RPC 2.0 (LSP Content-Length framing)
-- **Workspace indexing** — filesystem scanner, tree-sitter symbol extraction, git awareness
+- **Workspace indexing** — filesystem scanner, regex-based symbol extraction, git awareness
 - **Context pack generation** — hybrid BM25 + cosine + RRF retrieval, token budget, sensitivity filter
 - **Workspace memory search** — lexical + semantic search across recorded decisions
 - **Knowledge graph** — themes, episodes, relationships stored in SQLite
@@ -200,7 +200,7 @@ brainiak mcp start
 
 The server communicates over stdio using JSON-RPC 2.0 with LSP Content-Length framing.
 
-**Tools exposed (13):**
+**Tools exposed (11):**
 
 | Tool | Description |
 |------|-------------|
@@ -208,15 +208,13 @@ The server communicates over stdio using JSON-RPC 2.0 with LSP Content-Length fr
 | `get_workspace_orientation` | Returns workspace overview for agent orientation |
 | `find_symbol` | Find a symbol by name across the workspace index |
 | `find_file_by_intent` | Find files matching a natural language description |
-| `search_workspace` | Full-text search across the workspace index |
+| `search_workspace` | Search for a text pattern across all indexed workspace files |
 | `get_related_tests` | Find tests related to a file or symbol |
-| `record_memory_event` | Record a decision or event in workspace memory |
-| `search_workspace_memory` | Search recorded memory episodes |
+| `search_workspace_memory` | Search past decisions and context episodes in workspace memory |
+| `search_global_knowledge` | Search the global cross-workspace knowledge base |
+| `preview_patch` | Preview a diff/patch showing lines affected before applying it |
 | `run_task` | Execute an allowed task (subject to policy) |
-| `evaluate_policy` | Check whether an action is allowed |
-| `get_audit_log` | Retrieve recent audit events |
-| `register_mcp_client` | Register an MCP client with the server |
-| `generate_subagent_config` | Generate a subagent configuration for an IDE |
+| `record_memory_event` | Record a decision or event in workspace memory |
 
 **Example `.vscode/mcp.json`:**
 
@@ -410,7 +408,7 @@ Backups are AES-GCM encrypted using a device key stored at `~/.brainiak/secrets/
 - **No binary releases yet** — install from source only
 - **No automatic installer** — manual `cargo install` required
 - **BitNet local micro-agent** — scaffold only, not functional in this release
-- **Online/cloud storage** — scaffold only; cloud backup requires manual setup
+- **Cloud/online backup** — not implemented in v0.1.0-alpha.1; only local AES-GCM backup is available
 - **No team/multi-user mode** — single-user local only
 - **Embeddings require a provider** — no built-in embedding model
 
@@ -493,4 +491,4 @@ CI runs automatically on every push to `main` and on pull requests.
 
 ## License
 
-MIT — see [LICENSE](LICENSE)
+Apache-2.0 — see [LICENSE](LICENSE)
