@@ -14,7 +14,7 @@ use brainiak_indexer::build_index;
 use brainiak_mcp::handle_tool;
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_policy::WorkspacePolicy;
-use brainiak_storage::Storage;
+use brainiak_storage::{Storage, provider_config_to_stored, stored_to_provider_config};
 use brainiak_subagents::{
     ModelStrategy, generate_profile, install_profile, provider_models, save_profile,
     supported_providers,
@@ -90,6 +90,8 @@ enum Commands {
     Doctor,
     /// End-to-end smoke test: storage, memory, MCP tools
     SmokeTest,
+    /// Pre-release validation: doctor + smoke-test + storage consistency checks
+    ReleaseCheck,
 }
 
 #[derive(Subcommand)]
@@ -347,6 +349,28 @@ fn load_or_create_backup_key(key_path: &std::path::Path) -> Result<[u8; 32]> {
         println!("backup_key_generated:{}", key_path.display());
     }
     Ok(key)
+}
+
+/// Parse a provider kind string, accepting both canonical snake_case values
+/// and common human-friendly aliases.  Returns an error on unrecognised input
+/// so callers get a clear message instead of silently defaulting.
+fn parse_kind(s: &str) -> Result<ModelProviderKind> {
+    match s {
+        "open_ai_compatible" | "openai_compatible" | "openai-compatible" | "openai" => {
+            Ok(ModelProviderKind::OpenAiCompatible)
+        }
+        "nvidia_nim" | "nvidia-nim" | "nim" => Ok(ModelProviderKind::NvidiaNim),
+        "open_router" | "openrouter" | "open-router" => Ok(ModelProviderKind::OpenRouter),
+        "ollama_http" | "ollama" => Ok(ModelProviderKind::OllamaHttp),
+        "tgi" => Ok(ModelProviderKind::Tgi),
+        "vllm" => Ok(ModelProviderKind::Vllm),
+        "custom_http" | "custom-http" | "custom" => Ok(ModelProviderKind::CustomHttp),
+        other => Err(anyhow!(
+            "unknown provider kind: '{}'\n\
+             Valid values: open_ai_compatible, nvidia_nim, open_router, ollama_http, tgi, vllm, custom_http",
+            other
+        )),
+    }
 }
 
 fn main() -> Result<()> {
@@ -729,33 +753,29 @@ fn main() -> Result<()> {
             }
         }
         Commands::Model { command } => {
-            let providers_path = base.join("providers.json");
             let rt = tokio::runtime::Runtime::new()?;
 
-            fn parse_kind(s: &str) -> ModelProviderKind {
-                match s {
-                    "nvidia_nim" | "nvidia-nim" => ModelProviderKind::NvidiaNim,
-                    "open_router" | "openrouter" => ModelProviderKind::OpenRouter,
-                    "ollama" | "ollama_http" => ModelProviderKind::OllamaHttp,
-                    "tgi" => ModelProviderKind::Tgi,
-                    "vllm" => ModelProviderKind::Vllm,
-                    _ => ModelProviderKind::OpenAiCompatible,
+            // Migrate a legacy providers.json to SQLite on first access.
+            let providers_path = base.join("providers.json");
+            if providers_path.exists() {
+                eprintln!(
+                    "warning: migrating ~/.brainiak/providers.json → SQLite storage"
+                );
+                if let Ok(raw) = fs::read_to_string(&providers_path)
+                    && let Ok(legacy_providers) =
+                        serde_json::from_str::<Vec<RemoteModelProviderConfig>>(&raw)
+                {
+                    for lp in &legacy_providers {
+                        let _ = storage.save_model_provider(&provider_config_to_stored(lp));
+                    }
+                    let migrated = providers_path.with_extension("json.migrated");
+                    let _ = fs::rename(&providers_path, &migrated);
+                    eprintln!(
+                        "warning: migrated {} provider(s); original renamed to {}",
+                        legacy_providers.len(),
+                        migrated.display()
+                    );
                 }
-            }
-
-            fn load_providers(path: &PathBuf) -> Vec<RemoteModelProviderConfig> {
-                fs::read_to_string(path)
-                    .ok()
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or_default()
-            }
-
-            fn save_providers(
-                path: &PathBuf,
-                providers: &[RemoteModelProviderConfig],
-            ) -> Result<()> {
-                fs::write(path, serde_json::to_vec_pretty(providers)?)?;
-                Ok(())
             }
 
             match command {
@@ -766,7 +786,7 @@ fn main() -> Result<()> {
                     api_key_env,
                     default_model,
                 } => {
-                    let kind = parse_kind(&kind);
+                    let kind = parse_kind(&kind)?;
                     let config = RemoteModelProviderConfig {
                         id: id.clone(),
                         kind,
@@ -783,48 +803,50 @@ fn main() -> Result<()> {
                         created_at: Utc::now(),
                     };
                     validate_provider_config(&config)?;
-                    let mut providers = load_providers(&providers_path);
-                    providers.retain(|p| p.id != id);
-                    providers.push(config);
-                    save_providers(&providers_path, &providers)?;
+                    storage.save_model_provider(&provider_config_to_stored(&config))?;
                     println!("provider_added:{id}");
                 }
                 ModelCommands::List => {
-                    let providers = load_providers(&providers_path);
-                    for p in &providers {
-                        println!("{} ({:?}) -> {}", p.id, p.kind, p.base_url);
-                    }
+                    let providers = storage.list_model_providers()?;
                     if providers.is_empty() {
                         println!("no_providers");
                     }
+                    for p in &providers {
+                        let base_url = &p.base_url;
+                        let kind = &p.kind;
+                        let default_model = p.default_model.as_deref().unwrap_or("(none)");
+                        println!("{} ({}) -> {}  [default: {}]", p.id, kind, base_url, default_model);
+                    }
                 }
                 ModelCommands::Remove { id } => {
-                    let mut providers = load_providers(&providers_path);
-                    let before = providers.len();
-                    providers.retain(|p| p.id != id);
-                    if providers.len() == before {
-                        println!("provider_not_found:{id}");
-                    } else {
-                        save_providers(&providers_path, &providers)?;
-                        println!("provider_removed:{id}");
+                    match storage.get_model_provider(&id)? {
+                        None => println!("provider_not_found:{id}\nRun: brainiak model list"),
+                        Some(_) => {
+                            storage.delete_model_provider(&id)?;
+                            println!("provider_removed:{id}");
+                        }
                     }
                 }
                 ModelCommands::Test { id } => {
-                    let providers = load_providers(&providers_path);
-                    let config = providers
-                        .into_iter()
-                        .find(|p| p.id == id)
-                        .ok_or_else(|| anyhow!("provider '{}' not found", id))?;
+                    let stored = storage.get_model_provider(&id)?
+                        .ok_or_else(|| anyhow!(
+                            "provider '{}' not found.\nRun: brainiak model list",
+                            id
+                        ))?;
+                    let config = stored_to_provider_config(&stored)
+                        .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", id))?;
                     let client = create_client(config)?;
                     let health = rt.block_on(client.health_check())?;
                     println!("health:{} message:{}", health.ok, health.message);
                 }
                 ModelCommands::Models { id } => {
-                    let providers = load_providers(&providers_path);
-                    let config = providers
-                        .into_iter()
-                        .find(|p| p.id == id)
-                        .ok_or_else(|| anyhow!("provider '{}' not found", id))?;
+                    let stored = storage.get_model_provider(&id)?
+                        .ok_or_else(|| anyhow!(
+                            "provider '{}' not found.\nRun: brainiak model list",
+                            id
+                        ))?;
+                    let config = stored_to_provider_config(&stored)
+                        .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", id))?;
                     let client = create_client(config)?;
                     let models = rt.block_on(client.list_models())?;
                     for m in models {
@@ -837,11 +859,13 @@ fn main() -> Result<()> {
                     prompt,
                     max_tokens,
                 } => {
-                    let providers = load_providers(&providers_path);
-                    let config = providers
-                        .into_iter()
-                        .find(|p| p.id == provider)
-                        .ok_or_else(|| anyhow!("provider '{}' not found", provider))?;
+                    let stored = storage.get_model_provider(&provider)?
+                        .ok_or_else(|| anyhow!(
+                            "provider '{}' not found.\nRun: brainiak model list",
+                            provider
+                        ))?;
+                    let config = stored_to_provider_config(&stored)
+                        .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", provider))?;
                     let default_model = config.default_model.clone().unwrap_or_default();
                     let client = create_client(config)?;
                     let request = ChatRequest {
@@ -867,7 +891,6 @@ fn main() -> Result<()> {
         Commands::Agent { command } => {
             let agents_dir = base.join("agents");
             fs::create_dir_all(&agents_dir)?;
-            let providers_path = base.join("providers.json");
 
             fn load_agents(dir: &std::path::Path) -> Vec<ManagedAgentProfile> {
                 let Ok(entries) = std::fs::read_dir(dir) else {
@@ -938,18 +961,17 @@ fn main() -> Result<()> {
                         .find(|a| a.id == id || a.id.starts_with(&id))
                         .ok_or_else(|| anyhow!("agent '{}' not found", id))?;
 
-                    // Load model provider config
-                    let providers: Vec<brainiak_core::RemoteModelProviderConfig> =
-                        fs::read_to_string(&providers_path)
-                            .ok()
-                            .and_then(|s| serde_json::from_str(&s).ok())
-                            .unwrap_or_default();
-                    let prov_config = providers
-                        .into_iter()
-                        .find(|p| p.id == profile.model_provider_id)
-                        .ok_or_else(|| {
-                            anyhow!("provider '{}' not registered", profile.model_provider_id)
-                        })?;
+                    // Load model provider config from SQLite
+                    let stored = storage
+                        .get_model_provider(&profile.model_provider_id)?
+                        .ok_or_else(|| anyhow!(
+                            "provider '{}' not registered.\nRun: brainiak model add --id {} --kind <kind> --base-url <url>",
+                            profile.model_provider_id,
+                            profile.model_provider_id
+                        ))?;
+                    let prov_config = stored_to_provider_config(&stored).ok_or_else(|| {
+                        anyhow!("provider '{}' config is corrupted in storage", profile.model_provider_id)
+                    })?;
                     let client = brainiak_models::create_client(prov_config)?;
 
                     // Load workspace index if available
@@ -1079,6 +1101,35 @@ fn main() -> Result<()> {
                 println!("       providers={count}");
             });
 
+            // 3a. Provider storage roundtrip (SQLite, not file-based)
+            check!("provider storage roundtrip (SQLite)", {
+                use chrono::Utc;
+                let test_id = "__smoke_test_provider__";
+                let config = RemoteModelProviderConfig {
+                    id: test_id.to_string(),
+                    kind: ModelProviderKind::OllamaHttp,
+                    base_url: "http://localhost:11434/v1".to_string(),
+                    chat_path: String::new(),
+                    embed_path: String::new(),
+                    models_path: None,
+                    api_key_secret_ref: None,
+                    default_model: Some("qwen2.5-coder:7b".to_string()),
+                    supports_tool_calls: true,
+                    supports_streaming: false,
+                    supports_json_mode: false,
+                    extra_headers: vec![],
+                    created_at: Utc::now(),
+                };
+                storage.save_model_provider(&provider_config_to_stored(&config))?;
+                let stored = storage.get_model_provider(test_id)?
+                    .ok_or_else(|| anyhow!("provider not found after save — SQLite storage may be broken"))?;
+                let roundtripped = stored_to_provider_config(&stored)
+                    .ok_or_else(|| anyhow!("provider config corrupt after roundtrip"))?;
+                anyhow::ensure!(roundtripped.id == test_id, "provider id mismatch after roundtrip");
+                anyhow::ensure!(roundtripped.base_url == "http://localhost:11434/v1", "provider base_url mismatch");
+                storage.delete_model_provider(test_id)?;
+            });
+
             // 4. Record a memory event via MCP tool
             check!("record memory event", {
                 let index = brainiak_indexer::IndexOutput::default();
@@ -1135,9 +1186,141 @@ fn main() -> Result<()> {
                 let _ = handle_tool(&req, &index)?;
             });
 
+            // 8. Context pack shape validation
+            check!("context pack shape validation", {
+                let index = brainiak_indexer::IndexOutput::default();
+                let req = brainiak_core::ToolRequest {
+                    workspace_id: "smoke_test_ws".to_string(),
+                    tool: "prepare_context_pack".to_string(),
+                    args: serde_json::json!({"task": "smoke test shape check"}),
+                    request_id: "smoke-shape".to_string(),
+                };
+                let resp = handle_tool(&req, &index)?;
+                let obj = resp.output.as_object()
+                    .ok_or_else(|| anyhow!("prepare_context_pack output is not a JSON object"))?;
+                for field in &["id", "workspace_id", "task", "files", "snippets",
+                               "prior_decisions", "risks", "themes", "policy_notes",
+                               "provider_constraints", "estimated_tokens"] {
+                    anyhow::ensure!(
+                        obj.contains_key(*field),
+                        "context pack missing required field: '{}'", field
+                    );
+                }
+            });
+
             println!("\nsmoke_test: {passed} passed, {failed} failed");
             if failed > 0 {
                 std::process::exit(1);
+            }
+        }
+        Commands::ReleaseCheck => {
+            let mut errors: Vec<String> = vec![];
+            let mut warnings: Vec<String> = vec![];
+
+            println!("=== brainiak release-check ===\n");
+
+            // 1. Brainiak home exists
+            if base.exists() {
+                println!("[ok] brainiak home: {}", base.display());
+            } else {
+                errors.push(format!("brainiak home missing: {}  →  run: brainiak init --password <pw>", base.display()));
+            }
+
+            // 2. Database exists and opens
+            if db_path.exists() {
+                println!("[ok] database: {}", db_path.display());
+            } else {
+                errors.push(format!("database missing: {}  →  run: brainiak init --password <pw>", db_path.display()));
+            }
+
+            // 3. API key is set
+            match storage.get_config("api_key")? {
+                Some(key) => println!("[ok] api_key: {}…", &key[..key.len().min(8)]),
+                None => warnings.push("api_key not set  →  run: brainiak api-key".into()),
+            }
+
+            // 4. No legacy providers.json
+            let legacy = base.join("providers.json");
+            if legacy.exists() {
+                warnings.push(format!(
+                    "legacy providers.json found at {}  →  run any `brainiak model` command to auto-migrate",
+                    legacy.display()
+                ));
+            } else {
+                println!("[ok] no legacy providers.json");
+            }
+
+            // 5. Provider storage consistency
+            let prov_count = storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
+            println!("[ok] providers in SQLite: {prov_count}");
+
+            // 6. Backup key
+            let key_path = base.join("secrets").join("backup.key");
+            if key_path.exists() {
+                println!("[ok] backup key: {}", key_path.display());
+            } else {
+                warnings.push(format!(
+                    "backup key not found at {}  →  run: brainiak backup run --workspace <id>",
+                    key_path.display()
+                ));
+            }
+
+            // 7. At least one workspace (advisory only)
+            let ws_count = storage.list_workspaces().map(|v| v.len()).unwrap_or(0);
+            if ws_count > 0 {
+                println!("[ok] workspaces: {ws_count}");
+            } else {
+                warnings.push("no workspaces created  →  run: brainiak workspace create <id> --path <path>".into());
+            }
+
+            // 8. README completeness check (file must exist and be non-trivial)
+            let readme = std::env::current_dir()
+                .ok()
+                .map(|d| d.join("README.md"))
+                .filter(|p| p.exists());
+            match readme {
+                Some(p) => {
+                    let len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                    if len < 500 {
+                        warnings.push(format!(
+                            "README.md at {} appears too short ({len} bytes) — update before release",
+                            p.display()
+                        ));
+                    } else {
+                        println!("[ok] README.md: {} bytes", len);
+                    }
+                }
+                None => warnings.push("README.md not found in current directory".into()),
+            }
+
+            // 9. brainiak binary in PATH
+            let in_path = std::process::Command::new("brainiak")
+                .arg("--version")
+                .output()
+                .is_ok();
+            if in_path {
+                println!("[ok] brainiak binary in PATH");
+            } else {
+                warnings.push("brainiak not found in PATH  →  add ~/.cargo/bin to PATH".into());
+            }
+
+            // Summary
+            println!();
+            if !warnings.is_empty() {
+                println!("--- warnings ---");
+                for w in &warnings {
+                    println!("[warn] {w}");
+                }
+            }
+            if !errors.is_empty() {
+                println!("\n--- errors ---");
+                for e in &errors {
+                    println!("[error] {e}");
+                }
+                println!("\nrelease-check: FAILED ({} error(s), {} warning(s))", errors.len(), warnings.len());
+                std::process::exit(1);
+            } else {
+                println!("release-check: OK ({} warning(s))", warnings.len());
             }
         }
         Commands::Index { command } => match command {

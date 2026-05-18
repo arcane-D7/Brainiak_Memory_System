@@ -503,13 +503,43 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 // Context Pack Explorer
 // ---------------------------------------------------------------------------
 
-interface ContextFile { path: string; score: number; snippet: string }
+interface ContextSnippet {
+  file: string
+  reason: string
+  content: string
+}
+
+interface ExcludedItem {
+  path: string
+  reason: string
+}
+
+interface ContextPack {
+  id: string
+  workspace_id: string
+  task: string
+  intent: string
+  confidence: number
+  estimated_tokens: number
+  files: string[]
+  symbols: string[]
+  snippets: ContextSnippet[]
+  tests_to_run: string[]
+  prior_decisions: string[]
+  risks: string[]
+  excluded: ExcludedItem[]
+  themes: string[]
+  related_graph_nodes: string[]
+  policy_notes: string[]
+  provider_constraints: string[]
+  redacted: boolean
+}
 
 function ContextPackPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [wsId, setWsId] = useState('')
   const [task, setTask] = useState('')
-  const [result, setResult] = useState<{ files?: ContextFile[]; token_budget?: number; tokens_used?: number } | null>(null)
+  const [result, setResult] = useState<ContextPack | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -528,8 +558,27 @@ function ContextPackPage() {
     setLoading(true); setError(''); setResult(null)
     try {
       const r = await apiFetch('/context/prepare', { method: 'POST', body: JSON.stringify({ workspace_id: wsId, task }) })
-      setResult(r as { files?: ContextFile[]; token_budget?: number; tokens_used?: number })
+      setResult(r as ContextPack)
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
+  }
+
+  const badge = (color: string, text: string) => (
+    <span style={styles.badge(color)}>{text}</span>
+  )
+
+  const section = (title: string, items: string[], emptyMsg?: string) => {
+    if (items.length === 0 && !emptyMsg) return null
+    return (
+      <div style={{ marginTop: '0.75rem' }}>
+        <div style={{ color: '#9ca3af', fontSize: '0.78rem', marginBottom: '0.3rem', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>{title}</div>
+        {items.length === 0
+          ? <div style={{ color: '#4b5563', fontSize: '0.82rem' }}>{emptyMsg}</div>
+          : <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
+              {items.map((it, i) => <li key={i} style={{ color: '#d1d5db', fontSize: '0.82rem', marginBottom: '0.15rem' }}>{it}</li>)}
+            </ul>
+        }
+      </div>
+    )
   }
 
   return (
@@ -557,27 +606,72 @@ function ContextPackPage() {
         </div>
         {error && <div style={styles.error}>{error}</div>}
       </div>
+
       {result && (
         <div style={styles.card}>
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', color: '#9ca3af', fontSize: '0.82rem' }}>
-            <span>Files: <strong style={{ color: '#e5e7eb' }}>{result.files?.length ?? 0}</strong></span>
-            {result.token_budget != null && <span>Token budget: <strong style={{ color: '#e5e7eb' }}>{result.token_budget}</strong></span>}
-            {result.tokens_used != null && <span>Used: <strong style={{ color: '#e5e7eb' }}>{result.tokens_used}</strong></span>}
+          {/* Header row */}
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' as const, marginBottom: '0.75rem', alignItems: 'center' }}>
+            <code style={{ color: '#6b7280', fontSize: '0.75rem' }}>id: {result.id}</code>
+            {badge('#60a5fa', `~${result.estimated_tokens} tokens`)}
+            {badge('#a78bfa', `confidence ${typeof result.confidence === 'number' ? (result.confidence * 100).toFixed(0) : '?'}%`)}
+            {result.redacted && badge('#ef4444', 'redacted')}
           </div>
-          {(result.files ?? []).length === 0 && (
-            <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>
-              No files in index yet. Run <code>brainiak index rebuild --workspace {wsId}</code> first.
+
+          {result.intent && (
+            <div style={{ marginBottom: '0.75rem', color: '#d1d5db', fontSize: '0.85rem' }}>
+              <span style={{ color: '#9ca3af' }}>intent: </span>{result.intent}
             </div>
           )}
-          {(result.files ?? []).map((f, i) => (
-            <div key={i} style={{ ...styles.card, marginBottom: '0.5rem', borderColor: '#374151' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.3rem' }}>
-                <code style={{ color: '#60a5fa', fontSize: '0.82rem' }}>{f.path}</code>
-                <span style={styles.badge('#a78bfa')}>score {f.score.toFixed(3)}</span>
-              </div>
-              {f.snippet && <pre style={{ margin: 0, fontSize: '0.78rem', color: '#9ca3af', whiteSpace: 'pre-wrap' as const, overflowWrap: 'break-word' as const }}>{f.snippet}</pre>}
+
+          {/* Files */}
+          <div style={{ marginTop: '0.5rem' }}>
+            <div style={{ color: '#9ca3af', fontSize: '0.78rem', marginBottom: '0.3rem', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>
+              Files ({result.files.length})
             </div>
-          ))}
+            {result.files.length === 0 ? (
+              <div style={{ color: '#4b5563', fontSize: '0.82rem' }}>
+                No files in index yet. Run <code>brainiak index rebuild --workspace {wsId}</code> first.
+              </div>
+            ) : (
+              result.files.map((f, i) => {
+                const snips = result.snippets.filter(s => s.file === f)
+                return (
+                  <div key={i} style={{ ...styles.card, marginBottom: '0.4rem', borderColor: '#374151' }}>
+                    <code style={{ color: '#60a5fa', fontSize: '0.82rem' }}>{f}</code>
+                    {snips.length === 0 && (
+                      <div style={{ color: '#4b5563', fontSize: '0.78rem', marginTop: '0.2rem' }}>no snippets extracted</div>
+                    )}
+                    {snips.map((s, j) => (
+                      <div key={j} style={{ marginTop: '0.35rem' }}>
+                        <div style={{ color: '#9ca3af', fontSize: '0.75rem' }}>{s.reason}</div>
+                        <pre style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: '#d1d5db', whiteSpace: 'pre-wrap' as const, overflowWrap: 'break-word' as const, background: '#111827', padding: '0.4rem', borderRadius: '4px' }}>{s.content}</pre>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          {section('Tests to run', result.tests_to_run, 'none identified')}
+          {section('Prior decisions', result.prior_decisions, 'none recorded')}
+          {section('Risks', result.risks, 'none identified')}
+          {section('Themes', result.themes)}
+          {section('Policy notes', result.policy_notes)}
+          {section('Provider constraints', result.provider_constraints)}
+
+          {result.excluded.length > 0 && (
+            <div style={{ marginTop: '0.75rem' }}>
+              <div style={{ color: '#9ca3af', fontSize: '0.78rem', marginBottom: '0.3rem', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Excluded ({result.excluded.length})</div>
+              <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
+                {result.excluded.map((ex, i) => (
+                  <li key={i} style={{ color: '#6b7280', fontSize: '0.82rem', marginBottom: '0.15rem' }}>
+                    <code style={{ color: '#9ca3af' }}>{ex.path}</code> — {ex.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </div>
