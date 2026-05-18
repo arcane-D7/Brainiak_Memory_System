@@ -9,6 +9,7 @@ anyhow.workspace = true
 async-trait.workspace = true
 brainiak-core.workspace = true
 brainiak-indexer.workspace = true
+brainiak-sandbox.workspace = true
 brainiak-mcp.workspace = true
 brainiak-models.workspace = true
 brainiak-policy.workspace = true

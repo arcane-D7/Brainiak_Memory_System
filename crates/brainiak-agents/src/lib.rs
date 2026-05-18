@@ -191,7 +191,7 @@ fn default_system_prompt(role: &ManagedAgentRole) -> String {
 // Dispatch a tool call from the agent
 // ---------------------------------------------------------------------------
 
-fn dispatch_tool(tool_name: &str, args: &Value, index: &brainiak_indexer::IndexOutput) -> Value {
+fn dispatch_tool(tool_name: &str, args: &Value, index: &brainiak_indexer::IndexOutput, cwd: &str) -> Value {
     match tool_name {
         "search_workspace" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
@@ -221,19 +221,16 @@ fn dispatch_tool(tool_name: &str, args: &Value, index: &brainiak_indexer::IndexO
             }
         }
         "run_task" => {
-            // Sandboxed: only allow known safe tasks
             let task = args.get("task").and_then(|v| v.as_str()).unwrap_or("");
-            let safe_tasks = [
-                "pnpm_test",
-                "pnpm_lint",
-                "pnpm_typecheck",
-                "cargo_test",
-                "cargo_check",
-            ];
-            if !safe_tasks.contains(&task) {
-                return json!({ "error": format!("task '{}' not in allowlist", task) });
+            match brainiak_sandbox::run_task(task, args, cwd) {
+                Ok(result) => json!({
+                    "status": result.status,
+                    "exit_code": result.exit_code,
+                    "summary": result.summary,
+                    "output": result.redacted_output,
+                }),
+                Err(e) => json!({ "error": e.to_string() }),
             }
-            json!({ "status": "simulated", "task": task, "note": "run_task is simulated in this environment" })
         }
         _ => json!({ "error": format!("unknown tool: {}", tool_name) }),
     }
@@ -252,6 +249,7 @@ pub async fn run_managed_agent(
     index: &brainiak_indexer::IndexOutput,
     policy: &WorkspacePolicy,
     model_client: &dyn ModelClient,
+    workspace_root: &str,
 ) -> Result<AgentRunResult> {
     let mut result = AgentRunResult {
         agent_id: profile.id.clone(),
@@ -362,7 +360,7 @@ pub async fn run_managed_agent(
             json!({ "error": format!("policy denied tool '{}'", tc.name) })
         } else {
             let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
-            dispatch_tool(&tc.name, &args, index)
+            dispatch_tool(&tc.name, &args, index, workspace_root)
         };
 
         let step = AgentStep {
@@ -465,22 +463,24 @@ mod tests {
     #[test]
     fn dispatch_unknown_tool_returns_error() {
         let index = IndexOutput::default();
-        let result = dispatch_tool("rm_rf", &json!({}), &index);
+        let result = dispatch_tool("rm_rf", &json!({}), &index, ".");
         assert!(result.get("error").is_some());
     }
 
     #[test]
     fn dispatch_run_task_unknown_denied() {
         let index = IndexOutput::default();
-        let result = dispatch_tool("run_task", &json!({"task": "rm -rf /"}), &index);
+        let result = dispatch_tool("run_task", &json!({"task": "rm -rf /"}), &index, ".");
         assert!(result.get("error").is_some());
     }
 
     #[test]
-    fn dispatch_run_task_safe_allowed() {
+    fn dispatch_run_task_real_sandbox_path() {
+        // Verifies the real sandbox is called (not the old mock).
+        // git_status runs `git status --short` — always available in CI.
         let index = IndexOutput::default();
-        let result = dispatch_tool("run_task", &json!({"task": "pnpm_test"}), &index);
-        assert!(result.get("error").is_none());
-        assert_eq!(result["status"], "simulated");
+        let result = dispatch_tool("run_task", &json!({"task": "git_status"}), &index, ".");
+        // Real sandbox always returns exit_code; mock never did.
+        assert!(result.get("exit_code").is_some(), "expected real sandbox response, got: {result}");
     }
 }
