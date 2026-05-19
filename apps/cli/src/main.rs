@@ -758,9 +758,7 @@ fn main() -> Result<()> {
             // Migrate a legacy providers.json to SQLite on first access.
             let providers_path = base.join("providers.json");
             if providers_path.exists() {
-                eprintln!(
-                    "warning: migrating ~/.brainiak/providers.json → SQLite storage"
-                );
+                eprintln!("warning: migrating ~/.brainiak/providers.json → SQLite storage");
                 if let Ok(raw) = fs::read_to_string(&providers_path)
                     && let Ok(legacy_providers) =
                         serde_json::from_str::<Vec<RemoteModelProviderConfig>>(&raw)
@@ -815,38 +813,37 @@ fn main() -> Result<()> {
                         let base_url = &p.base_url;
                         let kind = &p.kind;
                         let default_model = p.default_model.as_deref().unwrap_or("(none)");
-                        println!("{} ({}) -> {}  [default: {}]", p.id, kind, base_url, default_model);
+                        println!(
+                            "{} ({}) -> {}  [default: {}]",
+                            p.id, kind, base_url, default_model
+                        );
                     }
                 }
-                ModelCommands::Remove { id } => {
-                    match storage.get_model_provider(&id)? {
-                        None => println!("provider_not_found:{id}\nRun: brainiak model list"),
-                        Some(_) => {
-                            storage.delete_model_provider(&id)?;
-                            println!("provider_removed:{id}");
-                        }
+                ModelCommands::Remove { id } => match storage.get_model_provider(&id)? {
+                    None => println!("provider_not_found:{id}\nRun: brainiak model list"),
+                    Some(_) => {
+                        storage.delete_model_provider(&id)?;
+                        println!("provider_removed:{id}");
                     }
-                }
+                },
                 ModelCommands::Test { id } => {
-                    let stored = storage.get_model_provider(&id)?
-                        .ok_or_else(|| anyhow!(
-                            "provider '{}' not found.\nRun: brainiak model list",
-                            id
-                        ))?;
-                    let config = stored_to_provider_config(&stored)
-                        .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", id))?;
+                    let stored = storage.get_model_provider(&id)?.ok_or_else(|| {
+                        anyhow!("provider '{}' not found.\nRun: brainiak model list", id)
+                    })?;
+                    let config = stored_to_provider_config(&stored).ok_or_else(|| {
+                        anyhow!("provider '{}' config is corrupted in storage", id)
+                    })?;
                     let client = create_client(config)?;
                     let health = rt.block_on(client.health_check())?;
                     println!("health:{} message:{}", health.ok, health.message);
                 }
                 ModelCommands::Models { id } => {
-                    let stored = storage.get_model_provider(&id)?
-                        .ok_or_else(|| anyhow!(
-                            "provider '{}' not found.\nRun: brainiak model list",
-                            id
-                        ))?;
-                    let config = stored_to_provider_config(&stored)
-                        .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", id))?;
+                    let stored = storage.get_model_provider(&id)?.ok_or_else(|| {
+                        anyhow!("provider '{}' not found.\nRun: brainiak model list", id)
+                    })?;
+                    let config = stored_to_provider_config(&stored).ok_or_else(|| {
+                        anyhow!("provider '{}' config is corrupted in storage", id)
+                    })?;
                     let client = create_client(config)?;
                     let models = rt.block_on(client.list_models())?;
                     for m in models {
@@ -859,13 +856,15 @@ fn main() -> Result<()> {
                     prompt,
                     max_tokens,
                 } => {
-                    let stored = storage.get_model_provider(&provider)?
-                        .ok_or_else(|| anyhow!(
+                    let stored = storage.get_model_provider(&provider)?.ok_or_else(|| {
+                        anyhow!(
                             "provider '{}' not found.\nRun: brainiak model list",
                             provider
-                        ))?;
-                    let config = stored_to_provider_config(&stored)
-                        .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", provider))?;
+                        )
+                    })?;
+                    let config = stored_to_provider_config(&stored).ok_or_else(|| {
+                        anyhow!("provider '{}' config is corrupted in storage", provider)
+                    })?;
                     let default_model = config.default_model.clone().unwrap_or_default();
                     let client = create_client(config)?;
                     let request = ChatRequest {
@@ -970,7 +969,10 @@ fn main() -> Result<()> {
                             profile.model_provider_id
                         ))?;
                     let prov_config = stored_to_provider_config(&stored).ok_or_else(|| {
-                        anyhow!("provider '{}' config is corrupted in storage", profile.model_provider_id)
+                        anyhow!(
+                            "provider '{}' config is corrupted in storage",
+                            profile.model_provider_id
+                        )
                     })?;
                     let client = brainiak_models::create_client(prov_config)?;
 
@@ -1046,7 +1048,10 @@ fn main() -> Result<()> {
             if db_path.exists() {
                 println!("[ok] database: {}", db_path.display());
             } else {
-                println!("[warn] database not found: {} — run `brainiak init`", db_path.display());
+                println!(
+                    "[warn] database not found: {} — run `brainiak init`",
+                    db_path.display()
+                );
                 ok = false;
             }
 
@@ -1087,9 +1092,18 @@ fn main() -> Result<()> {
 
             macro_rules! check {
                 ($label:expr, $expr:expr) => {
-                    match (|| -> Result<()> { $expr; Ok(()) })() {
-                        Ok(()) => { println!("[pass] {}", $label); passed += 1; }
-                        Err(e) => { println!("[fail] {}: {e}", $label); failed += 1; }
+                    match (|| -> Result<()> {
+                        $expr;
+                        Ok(())
+                    })() {
+                        Ok(()) => {
+                            println!("[pass] {}", $label);
+                            passed += 1;
+                        }
+                        Err(e) => {
+                            println!("[fail] {}: {e}", $label);
+                            failed += 1;
+                        }
                     }
                 };
             }
@@ -1131,12 +1145,19 @@ fn main() -> Result<()> {
                     created_at: Utc::now(),
                 };
                 storage.save_model_provider(&provider_config_to_stored(&config))?;
-                let stored = storage.get_model_provider(test_id)?
-                    .ok_or_else(|| anyhow!("provider not found after save — SQLite storage may be broken"))?;
+                let stored = storage.get_model_provider(test_id)?.ok_or_else(|| {
+                    anyhow!("provider not found after save — SQLite storage may be broken")
+                })?;
                 let roundtripped = stored_to_provider_config(&stored)
                     .ok_or_else(|| anyhow!("provider config corrupt after roundtrip"))?;
-                anyhow::ensure!(roundtripped.id == test_id, "provider id mismatch after roundtrip");
-                anyhow::ensure!(roundtripped.base_url == "http://localhost:11434/v1", "provider base_url mismatch");
+                anyhow::ensure!(
+                    roundtripped.id == test_id,
+                    "provider id mismatch after roundtrip"
+                );
+                anyhow::ensure!(
+                    roundtripped.base_url == "http://localhost:11434/v1",
+                    "provider base_url mismatch"
+                );
                 storage.delete_model_provider(test_id)?;
             });
 
@@ -1206,14 +1227,27 @@ fn main() -> Result<()> {
                     request_id: "smoke-shape".to_string(),
                 };
                 let resp = handle_tool(&req, &index)?;
-                let obj = resp.output.as_object()
+                let obj = resp
+                    .output
+                    .as_object()
                     .ok_or_else(|| anyhow!("prepare_context_pack output is not a JSON object"))?;
-                for field in &["id", "workspace_id", "task", "files", "snippets",
-                               "prior_decisions", "risks", "themes", "policy_notes",
-                               "provider_constraints", "estimated_tokens"] {
+                for field in &[
+                    "id",
+                    "workspace_id",
+                    "task",
+                    "files",
+                    "snippets",
+                    "prior_decisions",
+                    "risks",
+                    "themes",
+                    "policy_notes",
+                    "provider_constraints",
+                    "estimated_tokens",
+                ] {
                     anyhow::ensure!(
                         obj.contains_key(*field),
-                        "context pack missing required field: '{}'", field
+                        "context pack missing required field: '{}'",
+                        field
                     );
                 }
             });
@@ -1233,14 +1267,20 @@ fn main() -> Result<()> {
             if base.exists() {
                 println!("[ok] brainiak home: {}", base.display());
             } else {
-                errors.push(format!("brainiak home missing: {}  →  run: brainiak init --password <pw>", base.display()));
+                errors.push(format!(
+                    "brainiak home missing: {}  →  run: brainiak init --password <pw>",
+                    base.display()
+                ));
             }
 
             // 2. Database exists and opens
             if db_path.exists() {
                 println!("[ok] database: {}", db_path.display());
             } else {
-                errors.push(format!("database missing: {}  →  run: brainiak init --password <pw>", db_path.display()));
+                errors.push(format!(
+                    "database missing: {}  →  run: brainiak init --password <pw>",
+                    db_path.display()
+                ));
             }
 
             // 3. API key is set
@@ -1280,7 +1320,10 @@ fn main() -> Result<()> {
             if ws_count > 0 {
                 println!("[ok] workspaces: {ws_count}");
             } else {
-                warnings.push("no workspaces created  →  run: brainiak workspace create <id> --path <path>".into());
+                warnings.push(
+                    "no workspaces created  →  run: brainiak workspace create <id> --path <path>"
+                        .into(),
+                );
             }
 
             // 8. README completeness check (file must exist, be non-trivial, and say Apache-2.0)
@@ -1294,7 +1337,8 @@ fn main() -> Result<()> {
                     if content.len() < 500 {
                         warnings.push(format!(
                             "README.md at {} appears too short ({} bytes) — update before release",
-                            p.display(), content.len()
+                            p.display(),
+                            content.len()
                         ));
                     } else {
                         println!("[ok] README.md: {} bytes", content.len());
@@ -1320,7 +1364,9 @@ fn main() -> Result<()> {
                     if content.contains("Apache") {
                         println!("[ok] LICENSE: Apache-2.0");
                     } else {
-                        errors.push("LICENSE file does not contain 'Apache' — expected Apache-2.0".into());
+                        errors.push(
+                            "LICENSE file does not contain 'Apache' — expected Apache-2.0".into(),
+                        );
                     }
                 }
                 None => errors.push("LICENSE file not found in current directory".into()),
@@ -1361,7 +1407,11 @@ fn main() -> Result<()> {
                 for e in &errors {
                     println!("[error] {e}");
                 }
-                println!("\nrelease-check: FAILED ({} error(s), {} warning(s))", errors.len(), warnings.len());
+                println!(
+                    "\nrelease-check: FAILED ({} error(s), {} warning(s))",
+                    errors.len(),
+                    warnings.len()
+                );
                 std::process::exit(1);
             } else {
                 println!("release-check: OK ({} warning(s))", warnings.len());

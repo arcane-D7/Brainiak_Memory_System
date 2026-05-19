@@ -121,7 +121,9 @@ fn validate_command(cmd: &str) -> Result<()> {
     }
     let forbidden: &[char] = &['|', ';', '&', '`', '$', '(', ')', '<', '>', '\n', '\r'];
     if cmd.chars().any(|c| forbidden.contains(&c)) {
-        return Err(anyhow!("custom task command contains forbidden shell characters"));
+        return Err(anyhow!(
+            "custom task command contains forbidden shell characters"
+        ));
     }
     Ok(())
 }
@@ -236,9 +238,11 @@ mod tests {
             args: vec!["--version".to_string()],
             timeout_secs: Some(5),
         }];
-        let result =
-            run_task_with_custom("git_version", &serde_json::json!({}), ".", &custom);
-        assert!(result.is_ok(), "custom git --version should succeed: {result:?}");
+        let result = run_task_with_custom("git_version", &serde_json::json!({}), ".", &custom);
+        assert!(
+            result.is_ok(),
+            "custom git --version should succeed: {result:?}"
+        );
         let tr = result.unwrap();
         assert!(
             tr.redacted_output.contains("git"),

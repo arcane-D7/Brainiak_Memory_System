@@ -34,7 +34,10 @@ pub struct Doc {
 
 impl Doc {
     pub fn new(id: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { id: id.into(), text: text.into() }
+        Self {
+            id: id.into(),
+            text: text.into(),
+        }
     }
 }
 
@@ -67,8 +70,7 @@ pub fn bm25_rank(query: &str, docs: &[Doc]) -> Vec<(String, f32)> {
     // Number of documents containing each query term (for IDF).
     let mut doc_freq: HashMap<&str, usize> = HashMap::new();
     for tokens in &tokenized {
-        let unique: std::collections::HashSet<&str> =
-            tokens.iter().map(String::as_str).collect();
+        let unique: std::collections::HashSet<&str> = tokens.iter().map(String::as_str).collect();
         for t in unique {
             *doc_freq.entry(t).or_default() += 1;
         }
@@ -156,8 +158,7 @@ pub fn rrf_fuse(rankings: &[&[(String, f32)]], c: f32) -> Vec<(String, f32)> {
     let mut rrf_scores: HashMap<String, f32> = HashMap::new();
     for ranked in rankings {
         for (rank, (id, _)) in ranked.iter().enumerate() {
-            *rrf_scores.entry(id.clone()).or_default() +=
-                1.0 / (c + rank as f32 + 1.0);
+            *rrf_scores.entry(id.clone()).or_default() += 1.0 / (c + rank as f32 + 1.0);
         }
     }
     let mut result: Vec<(String, f32)> = rrf_scores.into_iter().collect();
@@ -210,11 +211,10 @@ pub fn bytes_to_embedding(bytes: &[u8]) -> Vec<f32> {
 /// filter tokens shorter than 2 chars, remove common English stop words.
 pub fn tokenize(text: &str) -> Vec<String> {
     static STOP_WORDS: &[&str] = &[
-        "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for",
-        "of", "with", "as", "is", "was", "are", "were", "be", "been", "has",
-        "have", "had", "do", "does", "did", "will", "would", "could", "should",
-        "may", "might", "can", "it", "its", "this", "that", "these", "those",
-        "by", "from", "up", "if", "not", "no", "so",
+        "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "as",
+        "is", "was", "are", "were", "be", "been", "has", "have", "had", "do", "does", "did",
+        "will", "would", "could", "should", "may", "might", "can", "it", "its", "this", "that",
+        "these", "those", "by", "from", "up", "if", "not", "no", "so",
     ];
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -247,9 +247,8 @@ pub fn estimate_tokens(text: &str) -> usize {
     // - words × 1.3 (average subword overhead)
     // - punctuation × 0.5 (operators and brackets are usually 1 token)
     // - uppercase letters × 0.2 (camelCase bonus)
-    let tokens = (word_count as f64 * 1.3
-        + punct_count as f64 * 0.5
-        + camel_count as f64 * 0.2) as usize;
+    let tokens =
+        (word_count as f64 * 1.3 + punct_count as f64 * 0.5 + camel_count as f64 * 0.2) as usize;
     tokens.max(1)
 }
 
@@ -301,10 +300,7 @@ mod tests {
             ("doc_b".into(), 0.8),
             ("doc_c".into(), 0.5),
         ];
-        let r2: Vec<(String, f32)> = vec![
-            ("doc_b".into(), 1.0),
-            ("doc_a".into(), 0.9),
-        ];
+        let r2: Vec<(String, f32)> = vec![("doc_b".into(), 1.0), ("doc_a".into(), 0.9)];
         let fused = rrf_fuse_default(&[&r1, &r2]);
         assert!(!fused.is_empty());
         // doc_a and doc_b both appear in both lists so should be top-2

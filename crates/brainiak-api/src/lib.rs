@@ -11,10 +11,9 @@ use axum::{
 use base64::Engine as _;
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
-    hybrid_search_episodes, record_event_db, search_workspace_memory_db,
-    store_episode_embedding,
+    hybrid_search_episodes, record_event_db, search_workspace_memory_db, store_episode_embedding,
 };
-use brainiak_models::{create_client, validate_provider_config, EmbeddingRequest};
+use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
 use brainiak_storage::{
     Storage, StoredModelProvider, provider_config_to_stored, stored_to_provider_config,
 };
@@ -23,11 +22,7 @@ use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use rand::RngCore;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    num::NonZeroU32,
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{num::NonZeroU32, path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
@@ -68,9 +63,9 @@ impl AppState {
                 .ok_or_else(|| anyhow::anyhow!("invalid db path"))?,
         )?;
         let api_key = Self::load_or_create_api_key(&storage)?;
-        let rate_limiter = Arc::new(RateLimiter::keyed(
-            Quota::per_minute(NonZeroU32::new(RATE_LIMIT_PER_MINUTE).unwrap()),
-        ));
+        let rate_limiter = Arc::new(RateLimiter::keyed(Quota::per_minute(
+            NonZeroU32::new(RATE_LIMIT_PER_MINUTE).unwrap(),
+        )));
         Ok(Self {
             storage,
             base_dir,
@@ -88,7 +83,6 @@ impl AppState {
         storage.put_config("api_key", &key)?;
         Ok(key)
     }
-
 }
 
 // ---------------------------------------------------------------------------
@@ -181,11 +175,7 @@ async fn rate_limit_middleware(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.split(',').next())
         .map(str::trim)
-        .or_else(|| {
-            req.headers()
-                .get("x-real-ip")
-                .and_then(|v| v.to_str().ok())
-        })
+        .or_else(|| req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()))
         .unwrap_or("unknown")
         .to_string();
 
@@ -321,7 +311,12 @@ async fn get_provider(
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Option<RemoteModelProviderConfig>> {
     let s = state.lock().await;
-    Ok(Json(s.storage.get_model_provider(&id)?.as_ref().and_then(stored_to_config)))
+    Ok(Json(
+        s.storage
+            .get_model_provider(&id)?
+            .as_ref()
+            .and_then(stored_to_config),
+    ))
 }
 
 async fn delete_provider(
@@ -408,14 +403,15 @@ async fn create_subagent(
     );
     let now = Utc::now().to_rfc3339();
     let profile_json = serde_json::to_string(&profile)?;
-    s.storage.save_subagent_profile(&brainiak_storage::StoredSubagentProfile {
-        id: profile.id.clone(),
-        provider_kind: req.provider.clone(),
-        workspace_id: req.workspace.clone(),
-        profile_json,
-        created_at: now.clone(),
-        updated_at: now,
-    })?;
+    s.storage
+        .save_subagent_profile(&brainiak_storage::StoredSubagentProfile {
+            id: profile.id.clone(),
+            provider_kind: req.provider.clone(),
+            workspace_id: req.workspace.clone(),
+            profile_json,
+            created_at: now.clone(),
+            updated_at: now,
+        })?;
 
     if req.install {
         let ws_roots = s.storage.list_workspaces()?;
@@ -570,14 +566,12 @@ async fn list_memory_episodes(
     Query(q): Query<MemorySearchQuery>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let db_path = s
-        .base_dir
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned();
+    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
     let query = q.q.as_deref().unwrap_or("");
     let episodes = search_workspace_memory_db(&db_path, &workspace_id, query, q.limit)?;
-    Ok(Json(json!({ "episodes": episodes, "count": episodes.len() })))
+    Ok(Json(
+        json!({ "episodes": episodes, "count": episodes.len() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -603,11 +597,7 @@ async fn record_memory(
     Json(req): Json<RecordMemoryRequest>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let db_path = s
-        .base_dir
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned();
+    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
     let id = record_event_db(
         &db_path,
         &workspace_id,
@@ -616,7 +606,9 @@ async fn record_memory(
         json!({"content": req.content}),
         &req.sensitivity,
     )?;
-    Ok(Json(json!({ "event_id": id, "workspace_id": workspace_id })))
+    Ok(Json(
+        json!({ "event_id": id, "workspace_id": workspace_id }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -679,10 +671,7 @@ async fn embed_workspace_memory(
 
     // Load episodes that have no embedding yet.
     let all_episodes = hybrid_search_episodes(&db_path, &workspace_id, "", None, 1000)?;
-    let unembedded: Vec<_> = all_episodes
-        .into_iter()
-        .map(|se| se.episode)
-        .collect();
+    let unembedded: Vec<_> = all_episodes.into_iter().map(|se| se.episode).collect();
 
     if unembedded.is_empty() {
         return Ok(Json(json!({ "embedded": 0, "workspace_id": workspace_id })));
@@ -708,7 +697,9 @@ async fn embed_workspace_memory(
         }
     }
 
-    Ok(Json(json!({ "embedded": embedded, "workspace_id": workspace_id })))
+    Ok(Json(
+        json!({ "embedded": embedded, "workspace_id": workspace_id }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -762,11 +753,7 @@ async fn get_orientation(
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let idx_path = s
-        .base_dir
-        .join("workspaces")
-        .join(&id)
-        .join("index.json");
+    let idx_path = s.base_dir.join("workspaces").join(&id).join("index.json");
     let index = if idx_path.exists() {
         let raw = std::fs::read_to_string(&idx_path)?;
         let val: Value = serde_json::from_str(&raw)?;
@@ -795,25 +782,27 @@ async fn list_backups(
     let s = state.lock().await;
     let backup_dir = s.base_dir.join("backups");
     let mut backups: Vec<Value> = vec![];
-    if backup_dir.exists() && let Ok(entries) = std::fs::read_dir(&backup_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default()
-                    .to_string();
-                if name.starts_with(id.as_str())
-                    && name.ends_with(".json")
-                    && !name.ends_with("_latest.json")
-                    && let Ok(raw) = std::fs::read_to_string(&path)
-                    && let Ok(val) = serde_json::from_str::<Value>(&raw)
-                    && let Some(manifest) = val.get("manifest")
-                {
-                    backups.push(manifest.clone());
-                }
+    if backup_dir.exists()
+        && let Ok(entries) = std::fs::read_dir(&backup_dir)
+    {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_string();
+            if name.starts_with(id.as_str())
+                && name.ends_with(".json")
+                && !name.ends_with("_latest.json")
+                && let Ok(raw) = std::fs::read_to_string(&path)
+                && let Ok(val) = serde_json::from_str::<Value>(&raw)
+                && let Some(manifest) = val.get("manifest")
+            {
+                backups.push(manifest.clone());
             }
         }
+    }
     backups.sort_by(|a, b| {
         let a = a["created_at"].as_str().unwrap_or("");
         let b = b["created_at"].as_str().unwrap_or("");
@@ -852,9 +841,8 @@ async fn restore_backup(
     let payload_b64 = val["payload"]
         .as_str()
         .ok_or_else(|| ApiError(anyhow::anyhow!("invalid backup: missing payload")))?;
-    let manifest: brainiak_backup::BackupManifest =
-        serde_json::from_value(val["manifest"].clone())
-            .map_err(|e| ApiError(anyhow::anyhow!("invalid backup manifest: {e}")))?;
+    let manifest: brainiak_backup::BackupManifest = serde_json::from_value(val["manifest"].clone())
+        .map_err(|e| ApiError(anyhow::anyhow!("invalid backup manifest: {e}")))?;
     let key_path = s.base_dir.join("secrets").join("backup.key");
     let key = brainiak_backup::load_or_create_backup_key(&key_path)?;
     let encrypted = brainiak_backup::import_encrypted_base64(payload_b64)?;
@@ -938,10 +926,7 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/memory/{workspace_id}/episodes",
             get(list_memory_episodes),
         )
-        .route(
-            "/api/v1/memory/{workspace_id}/record",
-            post(record_memory),
-        )
+        .route("/api/v1/memory/{workspace_id}/record", post(record_memory))
         .route(
             "/api/v1/memory/{workspace_id}/embed",
             post(embed_workspace_memory),
