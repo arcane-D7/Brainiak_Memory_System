@@ -1,0 +1,45 @@
+# Normalize line endings to LF in the repository.
+# This prevents cargo fmt --check from failing on Windows CI runners
+# because rustfmt always outputs LF regardless of platform.
+
+* text=auto eol=lf
+
+# Rust source files — always LF
+*.rs text eol=lf
+
+# TOML config files — always LF
+*.toml text eol=lf
+
+# TypeScript / JavaScript / JSON — always LF
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.json text eol=lf
+
+# YAML — always LF
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Markdown and text — always LF
+*.md text eol=lf
+*.txt text eol=lf
+
+# Shell scripts — LF required
+*.sh text eol=lf
+
+# Windows batch files — CRLF only on Windows
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaries — no line ending conversion
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.eot binary
