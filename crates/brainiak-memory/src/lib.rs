@@ -1,6 +1,6 @@
 use anyhow::Result;
 use brainiak_search::{
-    bm25_rank, bytes_to_embedding, cosine_rank, embedding_to_bytes, rrf_fuse_default, Doc,
+    Doc, bm25_rank, bytes_to_embedding, cosine_rank, embedding_to_bytes, rrf_fuse_default,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -500,7 +500,11 @@ pub fn hybrid_search_episodes(
     // embeddings are available.
     let embed_docs: Vec<(String, Vec<f32>)> = rows
         .iter()
-        .filter_map(|r| r.embedding.as_ref().map(|e| (r.episode.id.clone(), e.clone())))
+        .filter_map(|r| {
+            r.embedding
+                .as_ref()
+                .map(|e| (r.episode.id.clone(), e.clone()))
+        })
         .collect();
 
     let cosine_scores: Vec<(String, f32)> = if let Some(qe) = query_embedding {
@@ -517,15 +521,14 @@ pub fn hybrid_search_episodes(
     let (fused, match_kind) = if cosine_scores.is_empty() {
         (bm25_scores.clone(), "bm25")
     } else {
-        (
-            rrf_fuse_default(&[&bm25_scores, &cosine_scores]),
-            "hybrid",
-        )
+        (rrf_fuse_default(&[&bm25_scores, &cosine_scores]), "hybrid")
     };
 
     // Map IDs back to episodes.
-    let episode_map: std::collections::HashMap<&str, &Episode> =
-        rows.iter().map(|r| (r.episode.id.as_str(), &r.episode)).collect();
+    let episode_map: std::collections::HashMap<&str, &Episode> = rows
+        .iter()
+        .map(|r| (r.episode.id.as_str(), &r.episode))
+        .collect();
 
     let results: Vec<ScoredEpisode> = fused
         .iter()
@@ -619,10 +622,7 @@ pub fn hybrid_search_facts(
     let (fused, match_kind) = if cosine_scores.is_empty() {
         (bm25_scores.clone(), "bm25")
     } else {
-        (
-            rrf_fuse_default(&[&bm25_scores, &cosine_scores]),
-            "hybrid",
-        )
+        (rrf_fuse_default(&[&bm25_scores, &cosine_scores]), "hybrid")
     };
 
     let fact_map: std::collections::HashMap<&str, &SemanticFact> =

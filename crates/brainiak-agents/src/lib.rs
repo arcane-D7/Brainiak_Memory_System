@@ -191,7 +191,12 @@ fn default_system_prompt(role: &ManagedAgentRole) -> String {
 // Dispatch a tool call from the agent
 // ---------------------------------------------------------------------------
 
-fn dispatch_tool(tool_name: &str, args: &Value, index: &brainiak_indexer::IndexOutput, cwd: &str) -> Value {
+fn dispatch_tool(
+    tool_name: &str,
+    args: &Value,
+    index: &brainiak_indexer::IndexOutput,
+    cwd: &str,
+) -> Value {
     match tool_name {
         "search_workspace" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
@@ -481,6 +486,9 @@ mod tests {
         let index = IndexOutput::default();
         let result = dispatch_tool("run_task", &json!({"task": "git_status"}), &index, ".");
         // Real sandbox always returns exit_code; mock never did.
-        assert!(result.get("exit_code").is_some(), "expected real sandbox response, got: {result}");
+        assert!(
+            result.get("exit_code").is_some(),
+            "expected real sandbox response, got: {result}"
+        );
     }
 }

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::process::Command;
@@ -99,11 +99,7 @@ pub fn recently_changed_files(repo_path: &str, max_commits: usize) -> Result<Vec
 /// Return the diff output between two refs (or working tree if None).
 /// If `from_ref` is None, diff shows unstaged working-tree changes.
 /// If `to_ref` is None, diff shows changes from `from_ref` to working tree.
-pub fn git_diff(
-    repo_path: &str,
-    from_ref: Option<&str>,
-    to_ref: Option<&str>,
-) -> Result<String> {
+pub fn git_diff(repo_path: &str, from_ref: Option<&str>, to_ref: Option<&str>) -> Result<String> {
     let mut args: Vec<&str> = vec!["diff"];
     if let Some(from) = from_ref {
         args.push(from);

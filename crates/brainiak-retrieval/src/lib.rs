@@ -1,5 +1,5 @@
-use brainiak_indexer::{extract_snippet, find_symbol, IndexOutput};
-use brainiak_search::{bm25_rank, estimate_tokens as search_estimate_tokens, Doc};
+use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
+use brainiak_search::{Doc, bm25_rank, estimate_tokens as search_estimate_tokens};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,8 +75,7 @@ pub fn hybrid_rank(index: &IndexOutput, task: &str, recent_changes: &[String]) -
         .iter()
         .filter_map(|path| {
             let bm25_score = *bm25_map.get(path.as_str()).unwrap_or(&0.0);
-            let symbol_score =
-                symbols.iter().filter(|s| &s.file == path).count() as f32 * 1.5;
+            let symbol_score = symbols.iter().filter(|s| &s.file == path).count() as f32 * 1.5;
             let git_score = if recent_changes.iter().any(|f| f == path) {
                 2.0
             } else {

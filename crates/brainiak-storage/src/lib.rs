@@ -238,16 +238,9 @@ impl Storage {
 
     /// Add a column to a table if it does not already exist.
     /// Safe to call on every startup — idempotent.
-    fn add_column_if_not_exists(
-        &self,
-        table: &str,
-        column: &str,
-        col_type: &str,
-    ) -> Result<()> {
+    fn add_column_if_not_exists(&self, table: &str, column: &str, col_type: &str) -> Result<()> {
         let exists: bool = {
-            let mut stmt = self
-                .conn
-                .prepare(&format!("PRAGMA table_info({table})"))?;
+            let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
             let names: Vec<String> = stmt
                 .query_map([], |row| row.get::<_, String>(1))?
                 .filter_map(|r| r.ok())
@@ -833,7 +826,9 @@ pub fn provider_config_to_stored(config: &RemoteModelProviderConfig) -> StoredMo
 /// Deserialize a [`StoredModelProvider`] row back into a
 /// [`RemoteModelProviderConfig`].  Returns `None` if the stored `config_json`
 /// is malformed.
-pub fn stored_to_provider_config(stored: &StoredModelProvider) -> Option<RemoteModelProviderConfig> {
+pub fn stored_to_provider_config(
+    stored: &StoredModelProvider,
+) -> Option<RemoteModelProviderConfig> {
     serde_json::from_str(&stored.config_json).ok()
 }
 

@@ -405,7 +405,9 @@ impl ModelClient for OpenAiCompatibleClient {
             .unwrap_or_default()
             .iter()
             .filter_map(|item| {
-                item.get("embedding")?.as_array()?.iter()
+                item.get("embedding")?
+                    .as_array()?
+                    .iter()
                     .map(|v| v.as_f64().map(|f| f as f32))
                     .collect::<Option<Vec<f32>>>()
             })
@@ -425,7 +427,11 @@ impl ModelClient for OpenAiCompatibleClient {
             .unwrap_or(&request.model)
             .to_string();
 
-        Ok(EmbeddingResponse { embeddings, model, usage })
+        Ok(EmbeddingResponse {
+            embeddings,
+            model,
+            usage,
+        })
     }
 }
 

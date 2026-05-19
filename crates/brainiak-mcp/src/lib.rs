@@ -1,15 +1,15 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
-use brainiak_indexer::{find_files_by_intent, find_symbol, related_tests, IndexOutput};
+use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use brainiak_memory::{
     hybrid_search_episodes, record_event, record_event_db, search_global_knowledge,
     search_global_knowledge_db, search_workspace_memory,
 };
-use brainiak_policy::{evaluate_task, WorkspacePolicy};
+use brainiak_policy::{WorkspacePolicy, evaluate_task};
 use brainiak_retrieval::{
-    enforce_budget, estimate_tokens, extract_snippets, hybrid_rank, sensitivity_filter,
-    ContextBudget,
+    ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
+    sensitivity_filter,
 };
 use brainiak_sandbox::run_task as sandbox_run_task;
 use serde::{Deserialize, Serialize};
@@ -170,17 +170,20 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 // Use hybrid BM25 + cosine search. No embedding at query time —
                 // we rely on pre-computed embeddings (via REST API embed endpoint).
                 let scored = hybrid_search_episodes(dp, &request.workspace_id, query, None, 20)?;
-                let episodes: Vec<_> = scored.iter().map(|se| {
-                    serde_json::json!({
-                        "id": se.episode.id,
-                        "title": se.episode.title,
-                        "summary": se.episode.summary,
-                        "themes": se.episode.themes,
-                        "score": se.score,
-                        "match_kind": se.match_kind,
-                        "created_at": se.episode.created_at,
+                let episodes: Vec<_> = scored
+                    .iter()
+                    .map(|se| {
+                        serde_json::json!({
+                            "id": se.episode.id,
+                            "title": se.episode.title,
+                            "summary": se.episode.summary,
+                            "themes": se.episode.themes,
+                            "score": se.score,
+                            "match_kind": se.match_kind,
+                            "created_at": se.episode.created_at,
+                        })
                     })
-                }).collect();
+                    .collect();
                 Ok(ToolResponse {
                     ok: true,
                     output: serde_json::json!({"episodes": episodes, "count": episodes.len()}),
@@ -507,7 +510,12 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         hybrid_search_episodes(&db_path, &request.workspace_id, task, None, 5)
             .unwrap_or_default()
             .into_iter()
-            .map(|se| format!("[{}] {}: {}", se.match_kind, se.episode.title, se.episode.summary))
+            .map(|se| {
+                format!(
+                    "[{}] {}: {}",
+                    se.match_kind, se.episode.title, se.episode.summary
+                )
+            })
             .collect();
 
     // --- Enrich with graph themes ---
