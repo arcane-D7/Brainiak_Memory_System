@@ -15,6 +15,36 @@ use brainiak_sandbox::run_task as sandbox_run_task;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
+// Embedding helper — non-fatal; falls back to BM25-only when not configured
+// ---------------------------------------------------------------------------
+
+/// Attempt to compute a query embedding using whatever embedding provider is
+/// configured for the workspace.  Returns `None` on any error (missing config,
+/// network failure, etc.) so callers can gracefully fall back to BM25-only
+/// search.
+async fn try_embed_query(db_path: &str, query: &str) -> Option<Vec<f32>> {
+    use brainiak_models::{EmbeddingRequest, create_client};
+    use brainiak_storage::{Storage, stored_to_provider_config};
+
+    let storage = Storage::open(db_path).ok()?;
+    let provider_id = storage.get_embedding_provider_id().ok()??;
+    let model = storage
+        .get_embedding_model()
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "text-embedding-3-small".to_string());
+    let stored = storage.get_model_provider(&provider_id).ok()??;
+    let config = stored_to_provider_config(&stored)?;
+    let client = create_client(config).ok()?;
+    let req = EmbeddingRequest {
+        model,
+        input: vec![query.to_string()],
+    };
+    let resp = client.embed(req).await.ok()?;
+    resp.embeddings.into_iter().next()
+}
+
+// ---------------------------------------------------------------------------
 // Cross-platform path helpers — derive default file paths from brainiak home
 // ---------------------------------------------------------------------------
 
@@ -167,9 +197,13 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(ref dp) = db_path {
-                // Use hybrid BM25 + cosine search. No embedding at query time —
-                // we rely on pre-computed embeddings (via REST API embed endpoint).
-                let scored = hybrid_search_episodes(dp, &request.workspace_id, query, None, 20)?;
+                // Attempt embedding for semantic re-ranking; fall back to BM25-only on error.
+                let query_emb: Option<Vec<f32>> =
+                    tokio::runtime::Handle::try_current()
+                        .ok()
+                        .and_then(|handle| handle.block_on(try_embed_query(dp, query)));
+                let scored =
+                    hybrid_search_episodes(dp, &request.workspace_id, query, query_emb.as_deref(), 20)?;
                 let episodes: Vec<_> = scored
                     .iter()
                     .map(|se| {
@@ -424,13 +458,6 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
 }
 
 fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
-    let memory_path_owned = request
-        .args
-        .get("memory_path")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| default_memory_path(&request.workspace_id));
-    let memory_path = memory_path_owned.as_str();
     let task = request
         .args
         .get("task")
@@ -492,22 +519,32 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         .collect::<Vec<_>>();
     let estimated_tokens = estimate_tokens(&ranked_kept, &retrieved_snippets, &budget);
 
-    let _ = record_event(
-        memory_path,
-        &request.workspace_id,
-        "context.prepare",
-        serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
-    );
-
-    // --- Enrich with memory hits (prior decisions) ---
+    // --- db_path must be resolved before any SQLite calls ---
     let db_path = request
         .args
         .get("db_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(default_db_path);
+
+    let _ = record_event_db(
+        &db_path,
+        &request.workspace_id,
+        "context.prepare",
+        "mcp",
+        serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
+        "internal",
+    );
+
+    // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
+    let query_emb: Option<Vec<f32>> =
+        tokio::runtime::Handle::try_current()
+            .ok()
+            .and_then(|handle| {
+                handle.block_on(try_embed_query(&db_path, task))
+            });
     let prior_decisions: Vec<String> =
-        hybrid_search_episodes(&db_path, &request.workspace_id, task, None, 5)
+        hybrid_search_episodes(&db_path, &request.workspace_id, task, query_emb.as_deref(), 5)
             .unwrap_or_default()
             .into_iter()
             .map(|se| {
@@ -518,7 +555,49 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
             })
             .collect();
 
-    // --- Enrich with graph themes ---
+    // --- Symbols matching task terms (from index) ---
+    let task_lower = task.to_lowercase();
+    let symbols: Vec<String> = index
+        .symbols
+        .iter()
+        .filter(|s| {
+            files.contains(&s.file)
+                || s.name.to_lowercase().contains(task_lower.split_whitespace().next().unwrap_or(""))
+        })
+        .take(20)
+        .map(|s| format!("{}::{} ({}:{})", s.file, s.name, s.kind, s.line))
+        .collect();
+
+    // --- Related graph nodes from storage ---
+    let related_graph_nodes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
+        let storage = brainiak_storage::Storage::open(&db_path)?;
+        let nodes = storage.query_graph_nodes(&request.workspace_id, None)?;
+        let task_tokens: Vec<String> = task
+            .split_whitespace()
+            .map(|t| t.to_lowercase())
+            .collect();
+        Ok(nodes
+            .into_iter()
+            .filter(|n| {
+                let label_low = n.label.to_lowercase();
+                let path_low = n.path.as_deref().unwrap_or("").to_lowercase();
+                task_tokens
+                    .iter()
+                    .any(|t| label_low.contains(t.as_str()) || path_low.contains(t.as_str()))
+            })
+            .take(10)
+            .map(|n| n.id)
+            .collect())
+    })()
+    .unwrap_or_default();
+
+    // Confidence: weight by fraction of files that had positive BM25 score
+    let confidence = if ranked_kept.is_empty() {
+        0.0_f32
+    } else {
+        let scored = ranked_kept.iter().filter(|r| r.score > 0.0).count();
+        (scored as f32 / ranked_kept.len() as f32).clamp(0.1, 1.0)
+    };
     let themes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
         let storage = brainiak_storage::Storage::open(&db_path)?;
         let nodes = storage.query_graph_nodes(&request.workspace_id, Some("theme"))?;
@@ -564,17 +643,17 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         workspace_id: request.workspace_id.clone(),
         task: task.to_string(),
         intent: classify_intent(task),
-        confidence: 0.82,
+        confidence,
         estimated_tokens,
         files,
-        symbols: vec![],
+        symbols,
         snippets,
         tests_to_run: tests,
         prior_decisions,
         risks: vec!["verify policy and related tests before merge".to_string()],
         excluded,
         themes,
-        related_graph_nodes: vec![],
+        related_graph_nodes,
         policy_notes,
         provider_constraints,
         redacted: false,
@@ -662,7 +741,7 @@ fn classify_intent(task: &str) -> String {
 /// `base_dir` should be the Brainiak home directory (e.g. `~/.brainiak`).
 /// The server runs until stdin is closed (EOF).
 pub fn serve_stdio(base_dir: &str) -> Result<()> {
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::{BufRead, BufReader};
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -670,46 +749,24 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     let mut out = stdout.lock();
 
     eprintln!("brainiak-mcp: stdio server ready (base_dir={base_dir})");
-    eprintln!("brainiak-mcp: send JSON-RPC 2.0 messages framed with Content-Length headers");
+    eprintln!("brainiak-mcp: transport=newline-delimited JSON (MCP stdio spec)");
 
     loop {
-        // --- Read headers ---
-        let mut content_length: Option<usize> = None;
-        loop {
-            let mut line = String::new();
-            let n = reader.read_line(&mut line)?;
-            if n == 0 {
-                // EOF — clean shutdown
-                eprintln!("brainiak-mcp: stdin closed, shutting down");
-                return Ok(());
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                // Blank line = end of headers
-                break;
-            }
-            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
-                content_length = rest.trim().parse().ok();
-            }
-            // Other headers (Content-Type etc.) are silently ignored.
+        let mut line = String::new();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            eprintln!("brainiak-mcp: stdin closed, shutting down");
+            return Ok(());
         }
 
-        let len = match content_length {
-            Some(l) if l > 0 && l <= 10 * 1024 * 1024 => l, // 10 MB hard cap — guard against OOM
-            Some(l) if l > 10 * 1024 * 1024 => {
-                eprintln!("brainiak-mcp: oversized message ({l} bytes), skipping");
-                continue;
-            }
-            _ => continue, // malformed or zero-length — skip
-        };
-
-        let mut buf = vec![0u8; len];
-        if let Err(e) = reader.read_exact(&mut buf) {
-            eprintln!("brainiak-mcp: read error: {e}");
-            break;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue; // skip blank lines
         }
 
-        let msg: serde_json::Value = match serde_json::from_slice(&buf) {
+        eprintln!("brainiak-mcp: received {} bytes", trimmed.len());
+
+        let msg: serde_json::Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("brainiak-mcp: JSON parse error: {e}");
@@ -717,10 +774,19 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
             }
         };
 
+        eprintln!("brainiak-mcp: dispatching method={:?}", msg.get("method").and_then(|v| v.as_str()).unwrap_or("?"));
+
         match handle_jsonrpc_message(&msg, base_dir) {
-            Ok(Some(resp)) => write_jsonrpc_message(&mut out, &resp)?,
-            Ok(None) => {} // notification — no reply
+            Ok(Some(resp)) => {
+                eprintln!("brainiak-mcp: writing response");
+                write_jsonrpc_message(&mut out, &resp)?;
+                eprintln!("brainiak-mcp: response sent");
+            }
+            Ok(None) => {
+                eprintln!("brainiak-mcp: notification, no reply");
+            }
             Err(e) => {
+                eprintln!("brainiak-mcp: handler error: {e}");
                 let id = msg.get("id").cloned();
                 let err_resp = jsonrpc_error(id, -32603, &e.to_string());
                 write_jsonrpc_message(&mut out, &err_resp)?;
@@ -728,13 +794,14 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
         }
     }
 
+    #[allow(unreachable_code)]
     Ok(())
 }
 
 fn write_jsonrpc_message(out: &mut impl std::io::Write, msg: &serde_json::Value) -> Result<()> {
     let bytes = serde_json::to_vec(msg)?;
-    write!(out, "Content-Length: {}\r\n\r\n", bytes.len())?;
     out.write_all(&bytes)?;
+    out.write_all(b"\n")?;
     out.flush()?;
     Ok(())
 }
@@ -1012,6 +1079,106 @@ fn mcp_tools_manifest() -> serde_json::Value {
 }
 
 // ---------------------------------------------------------------------------
+// HTTP server (JSON-RPC 2.0 over axum)
+// ---------------------------------------------------------------------------
+
+/// Start an HTTP MCP server on `port`.
+///
+/// Endpoints:
+/// - `GET  /health` — liveness probe
+/// - `GET  /tools`  — list available MCP tools (JSON)
+/// - `POST /mcp/rpc` — JSON-RPC 2.0 dispatch (same protocol as stdio)
+///
+/// Optional bearer-token authentication: if `api_key` is `Some(key)`, every
+/// POST request must include `Authorization: Bearer <key>` or it is rejected
+/// with 401.
+pub async fn serve_http(
+    port: u16,
+    api_key: Option<String>,
+    base_dir: String,
+) -> Result<()> {
+    use axum::{
+        Router,
+        body::Bytes,
+        extract::{State},
+        http::{HeaderMap, StatusCode},
+        response::Json,
+        routing::{get, post},
+    };
+    use std::sync::Arc;
+
+    #[derive(Clone)]
+    struct AppState {
+        api_key: Option<String>,
+        base_dir: String,
+    }
+
+    let state = Arc::new(AppState {
+        api_key: api_key.clone(),
+        base_dir: base_dir.clone(),
+    });
+
+    async fn health() -> Json<serde_json::Value> {
+        Json(serde_json::json!({ "ok": true, "server": "brainiak-mcp" }))
+    }
+
+    async fn list_tools() -> Json<serde_json::Value> {
+        Json(serde_json::json!({ "tools": mcp_tools_manifest() }))
+    }
+
+    async fn rpc(
+        State(state): State<Arc<AppState>>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+        // Auth check
+        if let Some(ref expected_key) = state.api_key {
+            let bearer = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .unwrap_or_default();
+            if bearer != expected_key {
+                return Err((StatusCode::UNAUTHORIZED, "invalid API key".to_string()));
+            }
+        }
+
+        let msg: serde_json::Value = serde_json::from_slice(&body)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
+
+        match handle_jsonrpc_message(&msg, &state.base_dir) {
+            Ok(Some(resp)) => Ok(Json(resp)),
+            Ok(None) => Ok(Json(serde_json::json!({}))), // notification
+            Err(e) => {
+                let id = msg.get("id").cloned();
+                Ok(Json(jsonrpc_error(id, -32603, &e.to_string())))
+            }
+        }
+    }
+
+    let router = Router::new()
+        .route("/health", get(health))
+        .route("/tools", get(list_tools))
+        .route("/mcp/rpc", post(rpc))
+        .with_state(state);
+
+    let addr: std::net::SocketAddr = format!("0.0.0.0:{port}")
+        .parse()
+        .map_err(|e| anyhow!("invalid address: {e}"))?;
+
+    eprintln!("brainiak-mcp: HTTP server listening on {addr}");
+    if api_key.is_some() {
+        eprintln!("brainiak-mcp: authentication enabled (Bearer token)");
+    } else {
+        eprintln!("brainiak-mcp: WARNING — no API key set; server is unauthenticated");
+    }
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -1207,18 +1374,13 @@ mod tests {
         let mut buf: Vec<u8> = Vec::new();
         write_jsonrpc_message(&mut buf, &msg).unwrap();
         let text = String::from_utf8(buf).unwrap();
+        // MCP stdio transport uses newline-delimited JSON
         assert!(
-            text.starts_with("Content-Length: "),
-            "must start with Content-Length header"
+            text.ends_with('\n'),
+            "must end with newline"
         );
-        assert!(
-            text.contains("\r\n\r\n"),
-            "must have CRLF blank line separator"
-        );
-        // Parse the body after the blank line
-        let parts: Vec<&str> = text.splitn(2, "\r\n\r\n").collect();
-        assert_eq!(parts.len(), 2);
-        let body: serde_json::Value = serde_json::from_str(parts[1]).unwrap();
+        let line = text.trim_end_matches('\n');
+        let body: serde_json::Value = serde_json::from_str(line).unwrap();
         assert_eq!(body["id"].as_i64().unwrap(), 1);
     }
 }

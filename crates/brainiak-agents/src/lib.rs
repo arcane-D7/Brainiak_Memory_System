@@ -215,13 +215,27 @@ fn dispatch_tool(
         }
         "read_file" => {
             let path_str = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            // Security: only allow relative paths that exist in the index
+            // Security: only allow relative paths that exist in the index.
+            // Build the absolute path by joining the workspace root so that
+            // the file can actually be found on disk regardless of process CWD.
             let is_in_index = index.files.iter().any(|f| f.ends_with(path_str));
             if !is_in_index {
                 return json!({ "error": "file not in workspace index" });
             }
-            match std::fs::read_to_string(path_str) {
-                Ok(content) => json!({ "content": content }),
+            let abs_path = std::path::Path::new(cwd).join(path_str);
+            let start = args.get("start_line").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+            let end = args.get("end_line").and_then(|v| v.as_u64());
+            match std::fs::read_to_string(&abs_path) {
+                Ok(content) => {
+                    // Optionally slice to requested line range.
+                    let lines: Vec<&str> = content.lines().collect();
+                    let from = start.saturating_sub(1).min(lines.len());
+                    let to = end
+                        .map(|e| (e as usize).min(lines.len()))
+                        .unwrap_or(lines.len());
+                    let slice = lines[from..to].join("\n");
+                    json!({ "content": slice })
+                }
                 Err(e) => json!({ "error": e.to_string() }),
             }
         }
@@ -296,10 +310,14 @@ pub async fn run_managed_agent(
         ChatMessage {
             role: "system".to_string(),
             content: system_prompt,
+            tool_call_id: None,
+            tool_calls: None,
         },
         ChatMessage {
             role: "user".to_string(),
             content: task.to_string(),
+            tool_call_id: None,
+            tool_calls: None,
         },
     ];
 
@@ -334,11 +352,9 @@ pub async fn run_managed_agent(
             return Ok(result);
         }
 
-        // Process the first tool call (most providers return one at a time)
-        let tc = &response.tool_calls[0];
-
-        if tc.name == "finish" {
-            let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
+        // Check if the model called "finish" (may be in any position).
+        if let Some(finish_tc) = response.tool_calls.iter().find(|tc| tc.name == "finish") {
+            let args: Value = serde_json::from_str(&finish_tc.arguments).unwrap_or(Value::Null);
             let answer = args
                 .get("answer")
                 .and_then(|v| v.as_str())
@@ -357,38 +373,59 @@ pub async fn run_managed_agent(
             return Ok(result);
         }
 
-        // Policy check on tool
-        let tool_decision = brainiak_policy::evaluate_tool(&tc.name, &profile.workspace_id, policy);
-        let policy_denied = tool_decision.decision == PolicyDecisionKind::Deny;
+        // Build the OpenAI-compatible tool_calls array to echo back in the
+        // assistant message (required by the OpenAI chat completions API).
+        let tool_calls_value: Value = response
+            .tool_calls
+            .iter()
+            .map(|tc| {
+                json!({
+                    "id": tc.id,
+                    "type": "function",
+                    "function": { "name": tc.name, "arguments": tc.arguments }
+                })
+            })
+            .collect::<Vec<_>>()
+            .into();
 
-        let tool_result = if policy_denied {
-            json!({ "error": format!("policy denied tool '{}'", tc.name) })
-        } else {
-            let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
-            dispatch_tool(&tc.name, &args, index, workspace_root)
-        };
-
-        let step = AgentStep {
-            step: step_num,
-            tool_called: Some(tc.name.clone()),
-            tool_args: serde_json::from_str(&tc.arguments).ok(),
-            tool_result: Some(tool_result.clone()),
-            policy_denied,
-            model_response: response.content.clone(),
-        };
-        result.steps.push(step);
-
-        // Feed tool result back into the conversation
-        // Add assistant message with tool call
+        // Add assistant message with the tool_calls array (required by OpenAI).
         messages.push(ChatMessage {
             role: "assistant".to_string(),
             content: response.content.clone().unwrap_or_default(),
+            tool_call_id: None,
+            tool_calls: Some(tool_calls_value),
         });
-        // Add tool result message
-        messages.push(ChatMessage {
-            role: "tool".to_string(),
-            content: serde_json::to_string(&tool_result)?,
-        });
+
+        // Process ALL tool calls returned by the model (not just the first).
+        for tc in &response.tool_calls {
+            let tool_decision =
+                brainiak_policy::evaluate_tool(&tc.name, &profile.workspace_id, policy);
+            let policy_denied = tool_decision.decision == PolicyDecisionKind::Deny;
+
+            let tool_result = if policy_denied {
+                json!({ "error": format!("policy denied tool '{}'", tc.name) })
+            } else {
+                let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
+                dispatch_tool(&tc.name, &args, index, workspace_root)
+            };
+
+            result.steps.push(AgentStep {
+                step: step_num,
+                tool_called: Some(tc.name.clone()),
+                tool_args: serde_json::from_str(&tc.arguments).ok(),
+                tool_result: Some(tool_result.clone()),
+                policy_denied,
+                model_response: response.content.clone(),
+            });
+
+            // Feed each tool result back with the matching tool_call_id.
+            messages.push(ChatMessage {
+                role: "tool".to_string(),
+                content: serde_json::to_string(&tool_result)?,
+                tool_call_id: Some(tc.id.clone()),
+                tool_calls: None,
+            });
+        }
     }
 
     result.error = Some(format!("agent exhausted max_steps ({})", profile.max_steps));

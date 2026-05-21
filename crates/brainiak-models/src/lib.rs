@@ -12,6 +12,14 @@ use serde_json::Value;
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// Required by OpenAI when role == "tool" — must match the tool_call id
+    /// from the preceding assistant message's tool_calls array.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    /// Present on assistant messages that issued tool calls. The array must be
+    /// echoed back in the subsequent tool-result messages via tool_call_id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +38,9 @@ pub struct ChatRequest {
     pub tools: Option<Vec<ToolSpec>>,
     pub tool_choice: Option<String>,
     pub response_format: Option<String>,
+    /// When `Some(true)`, the API will stream SSE events.  Used by `stream_chat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -98,13 +109,26 @@ pub trait ModelClient: Send + Sync {
     async fn health_check(&self) -> Result<ProviderHealth>;
     async fn list_models(&self) -> Result<Vec<ModelInfo>>;
     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse>;
+
     /// Compute embeddings for a batch of texts.
-    /// Uses the `/v1/embeddings` endpoint (OpenAI-compatible, Ollama, etc.).
-    /// Override to customise; default returns an error for providers that
-    /// don't support embeddings.
     async fn embed(&self, request: EmbeddingRequest) -> Result<EmbeddingResponse> {
         let _ = request;
         Err(anyhow!("embeddings not supported by this provider"))
+    }
+
+    /// Stream a chat response, sending each text delta via `tx`.
+    /// Returns the accumulated `ChatResponse` when the stream ends.
+    /// Default implementation falls back to a non-streaming `chat()` call.
+    async fn stream_chat(
+        &self,
+        request: ChatRequest,
+        tx: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<ChatResponse> {
+        let response = self.chat(request).await?;
+        if let Some(ref content) = response.content {
+            let _ = tx.send(content.clone()).await;
+        }
+        Ok(response)
     }
 }
 
@@ -249,15 +273,23 @@ impl ModelClient for OpenAiCompatibleClient {
             .await?
             .error_for_status()?;
         let body: Value = resp.json().await?;
+        // OpenAI-compatible providers use "data"; Ollama uses "models".
         let models = body
             .get("data")
             .and_then(|d| d.as_array())
+            .or_else(|| body.get("models").and_then(|d| d.as_array()))
             .cloned()
             .unwrap_or_default();
         let infos = models
             .iter()
             .filter_map(|m| {
-                let id = m.get("id")?.as_str()?.to_string();
+                // OpenAI: {"id": "..."}; Ollama: {"name": "...", "model": "..."}
+                let id = m
+                    .get("id")
+                    .or_else(|| m.get("model"))
+                    .or_else(|| m.get("name"))
+                    .and_then(|v| v.as_str())?
+                    .to_string();
                 Some(ModelInfo {
                     display_name: id.clone(),
                     id,
@@ -431,6 +463,81 @@ impl ModelClient for OpenAiCompatibleClient {
             embeddings,
             model,
             usage,
+        })
+    }
+
+    /// SSE streaming implementation for OpenAI-compatible providers.
+    async fn stream_chat(
+        &self,
+        mut request: ChatRequest,
+        tx: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<ChatResponse> {
+        use futures_util::StreamExt;
+
+        request.stream = Some(true);
+        let url = format!(
+            "{}{}",
+            self.config.base_url.trim_end_matches('/'),
+            self.config.chat_path
+        );
+
+        let mut body = serde_json::json!({
+            "model": request.model,
+            "messages": request.messages,
+            "stream": true,
+        });
+        if let Some(t) = request.temperature { body["temperature"] = t.into(); }
+        if let Some(m) = request.max_tokens  { body["max_tokens"]  = m.into(); }
+
+        let resp = self
+            .build_post_builder(&url)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
+
+        let mut byte_stream = resp.bytes_stream();
+        let mut buf = Vec::<u8>::new();
+        let mut full_content = String::new();
+
+        while let Some(chunk) = byte_stream.next().await {
+            let chunk = chunk.map_err(|e| anyhow!("stream read error: {e}"))?;
+            buf.extend_from_slice(&chunk);
+            // Process all complete lines in the buffer
+            while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
+                let line = String::from_utf8_lossy(&line_bytes);
+                let line = line.trim();
+                if line.is_empty() { continue; }
+                let data = if let Some(d) = line.strip_prefix("data: ") { d } else { continue };
+                if data == "[DONE]" {
+                    return Ok(ChatResponse {
+                        content: if full_content.is_empty() { None } else { Some(full_content) },
+                        tool_calls: vec![],
+                        usage: None,
+                        raw: Value::Null,
+                    });
+                }
+                if let Ok(val) = serde_json::from_str::<Value>(data) {
+                    let delta = val
+                        .get("choices")
+                        .and_then(|c| c.get(0))
+                        .and_then(|c| c.get("delta"))
+                        .and_then(|d| d.get("content"))
+                        .and_then(|c| c.as_str())
+                        .unwrap_or_default();
+                    if !delta.is_empty() {
+                        full_content.push_str(delta);
+                        let _ = tx.send(delta.to_string()).await;
+                    }
+                }
+            }
+        }
+        Ok(ChatResponse {
+            content: if full_content.is_empty() { None } else { Some(full_content) },
+            tool_calls: vec![],
+            usage: None,
+            raw: Value::Null,
         })
     }
 }

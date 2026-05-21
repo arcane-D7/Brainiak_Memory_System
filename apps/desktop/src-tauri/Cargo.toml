@@ -1,0 +1,29 @@
+[package]
+name = "brainiak-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+name = "brainiak_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "brainiak-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+
+# Brainiak crates — start the REST API embedded in the desktop process.
+brainiak-api     = { path = "../../../crates/brainiak-api" }
+brainiak-storage = { path = "../../../crates/brainiak-storage" }
+brainiak-core    = { path = "../../../crates/brainiak-core" }
+
+anyhow  = "1.0"
+tokio   = { version = "1", features = ["full"] }
+dirs    = "6.0"
