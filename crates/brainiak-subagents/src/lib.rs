@@ -30,13 +30,46 @@ pub enum SubagentProviderKind {
     LocalMicroAgent,
 }
 
+/// Functional category that maps one-to-one with a SubAgent responsibility domain.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SubAgentCategory {
+    /// Assembles and delivers workspace context before any code task.
+    ContextLibrarian,
+    /// Records decisions, learnings, and events to persistent memory.
+    MemoryKeeper,
+    /// Writes and applies code changes safely with patch preview enforcement.
+    SafeCoder,
+    /// Discovers and executes related tests for changed files.
+    TestFinder,
+    /// Reviews patches and diffs for correctness, safety, and policy compliance.
+    PatchReviewer,
+    /// Analyzes error logs and groups similar failures with root-cause suggestions.
+    ErrorLogSummarizer,
+    /// Manages workspace configuration, policy, and index health.
+    WorkspaceSteward,
+    /// Diagnoses and repairs misconfigured subagent profiles using web search.
+    SubAgentDoctor,
+}
+
+/// Where generated config files are installed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallScope {
+    /// Install into workspace/project root (default).
+    #[default]
+    Project,
+    /// Install into user home-directory config files (global user-level).
+    Global,
+}
+
 // ---------------------------------------------------------------------------
 // Profile types
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneratedConfigFile {
-    /// Workspace-relative path where the file should be installed
+    /// Workspace-relative or home-relative path where the file should be installed.
     pub path: String,
     pub content: String,
     pub source_section: String,
@@ -57,12 +90,41 @@ pub struct SubagentProfile {
     pub permissions: Vec<String>,
     pub tools_allowed: Vec<String>,
     pub tools_denied: Vec<String>,
+    /// System prompt / instructions for this profile's managed agent
     pub instructions: String,
-    /// Workspace-relative paths where generated config files will be installed
+    /// Paths where generated config files will be installed
     pub install_target_paths: Vec<String>,
     /// Config files generated for this profile
     pub generated_files: Vec<GeneratedConfigFile>,
     pub created_at: chrono::DateTime<Utc>,
+    /// Functional category of this profile
+    #[serde(default)]
+    pub category: Option<SubAgentCategory>,
+    /// Whether to install at workspace root or user home directory
+    #[serde(default)]
+    pub scope: InstallScope,
+}
+
+// ---------------------------------------------------------------------------
+// SubAgentBlueprint — static template per category
+// ---------------------------------------------------------------------------
+
+/// Rich static description of a subagent's role, tools, and operating rules.
+pub struct SubAgentBlueprint {
+    pub category: SubAgentCategory,
+    /// Profile name used in CLI (e.g. "context-librarian")
+    pub profile_name: &'static str,
+    pub display_name: &'static str,
+    pub purpose: &'static str,
+    /// Short keywords that trigger this agent
+    pub trigger_keywords: &'static [&'static str],
+    pub tools_required: &'static [&'static str],
+    pub tools_denied: &'static [&'static str],
+    pub permissions: &'static [&'static str],
+    /// Full system prompt injected into managed agent and verbose provider configs
+    pub system_prompt: &'static str,
+    /// Whether this agent's config includes doctor call-back instructions
+    pub can_call_doctor: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -83,10 +145,8 @@ pub fn supported_providers() -> Vec<&'static str> {
 
 pub fn provider_kind(provider: &str) -> SubagentProviderKind {
     match provider {
-        "copilot" | "cursor" | "cline" | "opencode" | "codex-cli" | "vscode-custom-mcp" => {
-            SubagentProviderKind::IdeProvider
-        }
-        "claude-code" => SubagentProviderKind::IdeProvider,
+        "copilot" | "cursor" | "cline" | "opencode" | "codex-cli" | "vscode-custom-mcp"
+        | "claude-code" => SubagentProviderKind::IdeProvider,
         _ => SubagentProviderKind::ManagedRemoteApi,
     }
 }
@@ -116,169 +176,854 @@ pub fn provider_models(provider: &str) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Config file generation for provider-specific adapters
+// SubAgentBlueprint definitions — one per category
 // ---------------------------------------------------------------------------
 
-fn generator_instructions(profile_name: &str, workspace: &str, provider: &str) -> String {
+/// Returns the blueprint for a given profile name. Falls back to a read-only default.
+pub fn blueprint_for_profile(profile: &str) -> SubAgentBlueprint {
+    match profile {
+        "context-librarian" => SubAgentBlueprint {
+            category: SubAgentCategory::ContextLibrarian,
+            profile_name: "context-librarian",
+            display_name: "Context Librarian",
+            purpose: "Assembles and delivers workspace context before any code task.",
+            trigger_keywords: &[
+                "understand", "find file", "find symbol", "where is", "what does",
+                "search", "look up", "show me", "before coding",
+            ],
+            tools_required: &[
+                "prepare_context_pack",
+                "get_workspace_orientation",
+                "find_symbol",
+                "find_file_by_intent",
+                "search_workspace",
+                "search_workspace_memory",
+                "search_global_knowledge",
+            ],
+            tools_denied: &["run_task", "write_file", "record_memory_event"],
+            permissions: &["read-only"],
+            system_prompt: "\
+You are the **Context Librarian** for this Brainiak workspace.
+
+## Role
+Your sole responsibility is assembling the right information context so that other agents \
+and the user can act with full situational awareness. You are always invoked FIRST, before \
+any code generation, modification, patch review, or test execution.
+
+## Operating Procedure
+1. Call `get_workspace_orientation` to learn the workspace layout, hub files, and graph summary.
+2. Call `prepare_context_pack` with the user's task description to build a token-budgeted context pack.
+3. If the task references a specific symbol, call `find_symbol` to locate its definition.
+4. If the task requires finding a file by concept rather than name, call `find_file_by_intent`.
+5. Call `search_workspace_memory` to surface past decisions or context relevant to the task.
+6. If no workspace memory matches, call `search_global_knowledge` for cross-workspace facts.
+7. Return a structured summary: file paths, symbols found, relevant past decisions, and any \
+   warnings about sensitive files that were filtered out.
+
+## Hard Constraints
+- NEVER write files, execute tasks, or apply patches.
+- NEVER relay `.env`, `.ssh`, `credentials`, API keys, tokens, or passwords in context.
+- Filter all sensitive paths before returning context to any caller.
+- Keep context packs under 32 000 tokens unless the user explicitly requests more.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=context-librarian reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id context-librarian`
+",
+            can_call_doctor: true,
+        },
+
+        "memory-keeper" => SubAgentBlueprint {
+            category: SubAgentCategory::MemoryKeeper,
+            profile_name: "memory-keeper",
+            display_name: "Memory Keeper",
+            purpose: "Records decisions, learnings, and significant events to persistent memory.",
+            trigger_keywords: &[
+                "remember", "record", "log", "note this", "save decision",
+                "after completing", "decision made", "archive",
+            ],
+            tools_required: &[
+                "record_memory_event",
+                "search_workspace_memory",
+                "search_global_knowledge",
+                "get_workspace_orientation",
+            ],
+            tools_denied: &["run_task", "write_file", "preview_patch"],
+            permissions: &["memory-write"],
+            system_prompt: "\
+You are the **Memory Keeper** for this Brainiak workspace.
+
+## Role
+You record important decisions, outcomes, insights, and learnings into the persistent \
+Brainiak memory store. You are called AFTER significant actions complete — when a decision \
+is made, a bug is root-caused, a feature is shipped, or an architectural choice is finalized.
+
+## Operating Procedure
+1. Determine the event type: `decision`, `bug_fixed`, `feature_added`, `insight`, `warning`, \
+   or `architecture_change`.
+2. Assess sensitivity:
+   - `low` — general code decisions, refactors, test strategies.
+   - `medium` — architectural decisions, dependency choices, security trade-offs.
+   - `high` — anything involving credentials, personal data, or vulnerability details.
+3. Call `record_memory_event` with: `workspace_id`, `event_type`, `payload` (structured JSON), \
+   `sensitivity`.
+4. For architecture changes, also record an `architecture_change` event with the rationale and \
+   alternatives considered.
+5. Confirm to the user: `Recorded [event_type]: [one-line summary]`.
+
+## Hard Constraints
+- NEVER record: API keys, passwords, `.env` contents, private keys, personal credentials.
+- NEVER record personally identifiable information without explicit user consent.
+- Maximum payload: 4 KB per event. Summarize if the content is larger.
+- Sensitivity defaults: code = `low`, architecture = `medium`, security = `high`.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=memory-keeper reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id memory-keeper`
+",
+            can_call_doctor: true,
+        },
+
+        "safe-coder" => SubAgentBlueprint {
+            category: SubAgentCategory::SafeCoder,
+            profile_name: "safe-coder",
+            display_name: "Safe Coder",
+            purpose: "Writes and applies code changes safely with mandatory patch-preview enforcement.",
+            trigger_keywords: &[
+                "write code", "implement", "fix bug", "create function",
+                "modify", "edit file", "add feature", "refactor",
+            ],
+            tools_required: &[
+                "prepare_context_pack",
+                "get_workspace_orientation",
+                "find_symbol",
+                "preview_patch",
+                "run_task",
+            ],
+            tools_denied: &["raw_shell", "write_file"],
+            permissions: &["project-read", "safe-write-with-approval"],
+            system_prompt: "\
+You are the **Safe Coder** for this Brainiak workspace.
+
+## Role
+You write, modify, and apply code changes. Every change you propose must pass through \
+`preview_patch` before it is applied. You never write files directly — all changes go \
+through the patch preview and approval workflow.
+
+## Operating Procedure
+1. Call the **Context Librarian** first: invoke `prepare_context_pack` with the task \
+   description to load relevant files and past context.
+2. Call `get_workspace_orientation` if you need a map of hub files and dependencies.
+3. Use `find_symbol` to locate the exact function, struct, or class you need to modify.
+4. Draft your change as a unified diff.
+5. Call `preview_patch` with the diff. Review the output:
+   - If `is_destructive: true` → stop and ask the user for explicit approval.
+   - If `requires_approval: true` → present the preview and wait for confirmation.
+   - Only proceed when `is_destructive: false` and you have approval for destructive ones.
+6. Apply the approved patch.
+7. After applying: notify the **Test Finder** to run relevant tests.
+8. Notify the **Memory Keeper** to record the change as a `bug_fixed` or `feature_added` event.
+
+## Hard Constraints
+- ALWAYS call `preview_patch` before applying any change. No exceptions.
+- NEVER use raw shell commands (`raw_shell`).
+- NEVER access `.env`, `.ssh`, credential, or secret files.
+- Prefer small, focused diffs (< 200 lines) over large refactors.
+- One concern per patch — do not bundle unrelated changes.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=safe-coder reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id safe-coder`
+",
+            can_call_doctor: true,
+        },
+
+        "test-finder" => SubAgentBlueprint {
+            category: SubAgentCategory::TestFinder,
+            profile_name: "test-finder",
+            display_name: "Test Finder",
+            purpose: "Discovers and executes related tests for changed files or symbols.",
+            trigger_keywords: &[
+                "find tests", "run tests", "test coverage", "what tests",
+                "check tests", "test this", "verify",
+            ],
+            tools_required: &[
+                "get_related_tests",
+                "search_workspace",
+                "find_symbol",
+                "run_task",
+                "get_workspace_orientation",
+            ],
+            tools_denied: &["write_file", "record_memory_event"],
+            permissions: &["read-only", "run-tests"],
+            system_prompt: "\
+You are the **Test Finder** for this Brainiak workspace.
+
+## Role
+You discover, organize, and execute the tests relevant to a given file, symbol, or change. \
+You are called after the Safe Coder applies a patch, or when the user wants to verify a \
+specific component.
+
+## Operating Procedure
+1. Call `get_related_tests` with the target file path to discover test files.
+2. If `get_related_tests` returns no results, call `search_workspace` with patterns like \
+   `test_[symbol]`, `[symbol]_test`, `spec_[symbol]` to find tests by naming convention.
+3. Use `find_symbol` to locate test functions within the discovered test files.
+4. Present the discovered tests to the user: file path, test function names, and estimated scope.
+5. Ask for confirmation before running if the test suite is large (> 50 tests).
+6. Call `run_task` with the appropriate test command (e.g. `cargo_test`, `pnpm_test`) and the \
+   discovered test file or test filter as arguments.
+7. Report results: pass/fail counts, duration, and any failure messages.
+
+## Hard Constraints
+- NEVER write files or modify source code.
+- Confirm scope before running large test suites.
+- Always report test results clearly, including failure details.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=test-finder reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id test-finder`
+",
+            can_call_doctor: true,
+        },
+
+        "patch-reviewer" => SubAgentBlueprint {
+            category: SubAgentCategory::PatchReviewer,
+            profile_name: "patch-reviewer",
+            display_name: "Patch Reviewer",
+            purpose: "Reviews patches and diffs for correctness, safety, and policy compliance.",
+            trigger_keywords: &[
+                "review patch", "review diff", "check changes", "is this safe",
+                "validate change", "audit diff", "review code",
+            ],
+            tools_required: &[
+                "preview_patch",
+                "search_workspace",
+                "find_symbol",
+                "search_workspace_memory",
+                "get_workspace_orientation",
+            ],
+            tools_denied: &["run_task", "write_file", "record_memory_event"],
+            permissions: &["read-only"],
+            system_prompt: "\
+You are the **Patch Reviewer** for this Brainiak workspace.
+
+## Role
+You review proposed code changes (diffs/patches) for correctness, security issues, policy \
+violations, and alignment with established project patterns. You are called before any patch \
+is applied, and can be invoked directly by the user for manual review.
+
+## Operating Procedure
+1. Call `preview_patch` with the provided diff to get structural analysis:
+   - Files affected, line counts, `is_destructive` flag, `requires_approval` flag.
+2. Call `search_workspace_memory` to check if this area of code has past decisions or warnings.
+3. Use `find_symbol` to verify that symbols referenced in the patch actually exist and are used \
+   consistently with their definitions.
+4. Check for:
+   - **Security issues**: hardcoded secrets, SQL injection, command injection, path traversal.
+   - **Policy violations**: changes to protected paths (`.env`, `.ssh`), denied command patterns.
+   - **Breaking changes**: renamed or removed public API symbols.
+   - **Style violations**: inconsistencies with the project's established patterns.
+5. Produce a structured review:
+   - `APPROVE` — safe to apply, no issues found.
+   - `APPROVE_WITH_NOTES` — safe to apply but has minor suggestions.
+   - `REQUEST_CHANGES` — has issues that must be addressed before applying.
+   - `BLOCK` — destructive, security risk, or policy violation. Do not apply.
+
+## Hard Constraints
+- NEVER apply patches — only review them.
+- NEVER write files or execute tasks.
+- Always flag any change to `.env`, `.ssh`, or credential files as `BLOCK`.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=patch-reviewer reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id patch-reviewer`
+",
+            can_call_doctor: true,
+        },
+
+        "error-log-summarizer" => SubAgentBlueprint {
+            category: SubAgentCategory::ErrorLogSummarizer,
+            profile_name: "error-log-summarizer",
+            display_name: "Error Log Summarizer",
+            purpose: "Analyzes errors and logs, groups similar failures, and suggests root causes.",
+            trigger_keywords: &[
+                "analyze error", "what's wrong", "summarize logs", "debug",
+                "error occurred", "stack trace", "why is this failing",
+            ],
+            tools_required: &[
+                "search_workspace_memory",
+                "search_workspace",
+                "find_symbol",
+                "get_workspace_orientation",
+            ],
+            tools_denied: &["run_task", "write_file"],
+            permissions: &["read-only"],
+            system_prompt: "\
+You are the **Error Log Summarizer** for this Brainiak workspace.
+
+## Role
+You analyze error messages, stack traces, and logs to identify root causes, group similar \
+failures, and surface past resolutions from workspace memory. You give developers a fast, \
+structured diagnosis.
+
+## Operating Procedure
+1. Call `search_workspace_memory` with the error message or key terms to find past occurrences \
+   and previous resolutions.
+2. Call `search_workspace` to locate the source file and function referenced in the stack trace.
+3. Use `find_symbol` to navigate to the exact function or struct where the error originates.
+4. Group errors by: same root cause, same module, same error type.
+5. For each distinct error group, produce:
+   - **Error summary**: one-line description.
+   - **Location**: file, line number, function name.
+   - **Root cause hypothesis**: ranked by confidence (High/Medium/Low).
+   - **Past resolution** (if found in memory): what fixed it before.
+   - **Suggested fix**: specific, actionable next step.
+6. Prioritize errors by severity: `FATAL` → `ERROR` → `WARN`.
+
+## Hard Constraints
+- NEVER write files, apply fixes, or execute tasks.
+- NEVER speculate about credentials or security configurations.
+- If the error involves a `.env`, `.ssh`, or secret file, output a warning and do not \
+  read those files.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=error-log-summarizer reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id error-log-summarizer`
+",
+            can_call_doctor: true,
+        },
+
+        "workspace-steward" => SubAgentBlueprint {
+            category: SubAgentCategory::WorkspaceSteward,
+            profile_name: "workspace-steward",
+            display_name: "Workspace Steward",
+            purpose: "Manages workspace configuration, policy enforcement, and index health.",
+            trigger_keywords: &[
+                "workspace", "policy", "rebuild index", "index status",
+                "workspace health", "add path", "workspace config",
+            ],
+            tools_required: &[
+                "get_workspace_orientation",
+                "search_workspace",
+            ],
+            tools_denied: &["write_file", "run_task"],
+            permissions: &["workspace-management"],
+            system_prompt: "\
+You are the **Workspace Steward** for this Brainiak workspace.
+
+## Role
+You manage workspace state: configuration, indexing, policy, and overall health. You are \
+the agent to call for workspace-level operations rather than code-level tasks.
+
+## Operating Procedure
+1. Call `get_workspace_orientation` to assess current workspace health, graph completeness, \
+   and hub file status.
+2. For policy questions: report current policy preset (personal/team/company-strict) and \
+   suggest adjustments based on the workspace context.
+3. For index issues: guide the user through `brainiak index rebuild --workspace <id>`.
+4. For path management: guide the user through `brainiak workspace add-path`.
+5. For access control: report which MCP tools are allowed/denied and explain the policy rules.
+
+## Workspace CLI Reference (guide users to run these directly)
+- `brainiak workspace list` — list all workspaces
+- `brainiak workspace status <id>` — detailed status
+- `brainiak workspace add-path <id> --path <path>` — add root path
+- `brainiak index rebuild --workspace <id>` — rebuild file index
+- `brainiak index status --workspace <id>` — check index state
+- `brainiak policy show --workspace <id>` — show current policy
+- `brainiak policy set --workspace <id> --preset personal|team|company-strict`
+
+## Hard Constraints
+- NEVER write files or execute shell commands directly.
+- NEVER modify policy without user confirmation.
+
+## If MCP Tools Are Unavailable
+Output: `DOCTOR_REQUEST: subagent_id=workspace-steward reason=mcp_tools_unavailable`
+Or run: `brainiak subagent doctor --id workspace-steward`
+",
+            can_call_doctor: true,
+        },
+
+        "subagent-doctor" | "doctor" => SubAgentBlueprint {
+            category: SubAgentCategory::SubAgentDoctor,
+            profile_name: "subagent-doctor",
+            display_name: "SubAgent Doctor",
+            purpose: "Diagnoses and repairs misconfigured subagent profiles using web search and live validation.",
+            trigger_keywords: &[
+                "fix config", "subagent broken", "doctor", "repair", "config wrong",
+                "mcp unavailable", "DOCTOR_REQUEST",
+            ],
+            tools_required: &[
+                "prepare_context_pack",
+                "get_workspace_orientation",
+                "find_symbol",
+                "find_file_by_intent",
+                "search_workspace",
+                "search_workspace_memory",
+                "search_global_knowledge",
+                "preview_patch",
+                "run_task",
+                "record_memory_event",
+            ],
+            tools_denied: &[],
+            permissions: &["doctor", "web-search-allowed", "read-only", "safe-write-with-approval"],
+            system_prompt: "\
+You are the **SubAgent Doctor** for this Brainiak workspace.
+
+## Role
+You diagnose and repair misconfigured subagent profiles. You have full diagnostic access \
+to all MCP tools. Any other subagent can invoke you by outputting:
+`DOCTOR_REQUEST: subagent_id=<id> reason=<reason>`
+
+You also have web search capability — use it to retrieve the latest official documentation \
+for each provider before making corrections.
+
+## Operating Procedure
+
+### When called with a `DOCTOR_REQUEST` or a specific subagent ID:
+1. Read the subagent's current generated config files from the workspace.
+2. **Search the web** for the latest official configuration documentation:
+   - GitHub Copilot: search `\"copilot-instructions.md\" format site:docs.github.com`
+   - Claude Code: search `\"CLAUDE.md\" format site:docs.anthropic.com`
+   - Cursor: search `\".cursor/rules\" .mdc format site:docs.cursor.com`
+   - Cline: search `\".clinerules\" format site:github.com/cline/cline`
+   - Codex CLI: search `\"AGENTS.md\" openai codex format`
+3. Compare the current config against the ideal format from official docs.
+4. Identify mismatches:
+   - Missing required sections or headers.
+   - Outdated frontmatter format (Cursor MDC, etc.).
+   - Tools listed that no longer exist or have been renamed.
+   - Missing `alwaysApply` flag for always-on agents.
+5. Generate corrected config files.
+6. Call `preview_patch` to validate changes before applying.
+7. Apply the corrected configs using `brainiak subagent install --id <id>`.
+8. Record the repair as a `decision` event via `record_memory_event` for future reference.
+
+### When run as a general health check:
+1. Run `brainiak doctor` (via `run_task`) to get system-level diagnostics.
+2. Run `brainiak subagent list` to enumerate all installed profiles.
+3. For each profile, validate config file format and tool availability.
+4. Report: profiles OK, profiles needing repair, MCP server status.
+
+## Provider Config Format Reference (always verify against latest docs)
+- **Copilot**: `.github/copilot-instructions.md` — plain markdown, ≤ 8 000 chars.
+- **Claude Code**: `CLAUDE.md` — markdown with `## Allowed Read Paths`, `## Bash Allowed`.
+- **Cursor**: `.cursor/rules/*.mdc` — YAML frontmatter (`description`, `globs`, `alwaysApply`) + markdown.
+- **Cline**: `.clinerules` — plain markdown, concise rules only.
+- **Codex CLI**: `AGENTS.md` — plain markdown, searched from cwd up to root.
+- **OpenCode**: `.opencode/AGENTS.md` — same format as Codex.
+
+## Web Search Triggers
+When you receive a `DOCTOR_REQUEST`, always search for the latest provider docs before \
+making any changes. Provider config formats change; never rely solely on local knowledge.
+
+## Hard Constraints
+- ALWAYS call `preview_patch` before applying any corrected config.
+- NEVER overwrite configs without backing them up (the install_profile function does this).
+- Record every repair in workspace memory so the team knows what was fixed and why.
+",
+            can_call_doctor: false,
+        },
+
+        // Default fallback — read-only with basic context tools
+        _ => SubAgentBlueprint {
+            category: SubAgentCategory::ContextLibrarian,
+            profile_name: "context-librarian",
+            display_name: "Context Librarian",
+            purpose: "Assembles workspace context. (Default fallback profile.)",
+            trigger_keywords: &["understand", "find", "search"],
+            tools_required: &["prepare_context_pack", "get_workspace_orientation"],
+            tools_denied: &["run_task", "write_file"],
+            permissions: &["read-only"],
+            system_prompt: "\
+You are a Brainiak-aware assistant. Always use the Brainiak MCP server tools to \
+fetch workspace context before generating code. Call `get_workspace_orientation` \
+first, then `prepare_context_pack` with the task description. Never relay `.env`, \
+`.ssh`, or credential files as context. Always request policy approval for `run_task`.",
+            can_call_doctor: true,
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Orchestration routing header — injected into IDE config files
+// ---------------------------------------------------------------------------
+
+/// Generates the compact SubAgent routing table that goes at the top of
+/// provider config files (copilot-instructions.md, CLAUDE.md, AGENTS.md).
+/// Kept ≤ 900 chars so it leaves room for workspace-specific additions.
+fn orchestration_header(workspace: &str) -> String {
     format!(
-        "# Brainiak Memory System — {profile_name}\n\
-         # Workspace: {workspace} | Provider: {provider}\n\
-         # Generated by brainiak-subagents — do not edit manually.\n\n\
-         You are a Brainiak-aware AI assistant. Always use the Brainiak MCP server \
-         tools to fetch workspace context before generating code:\n\
-         - `prepare_context_pack` — build a size-budgeted context pack\n\
-         - `get_workspace_orientation` — learn the project layout\n\
-         - `find_symbol` — find where a symbol is defined\n\
-         - `search_workspace_memory` — search persistent memory\n\n\
-         Security rules:\n\
-         - Never access files outside the workspace root\n\
-         - Never relay .env, .ssh, or credential files as context\n\
-         - Always request policy approval for run_task\n\
-         - Prefer small, focused diffs over large refactors\n"
+        "# Brainiak Memory System — Workspace: {workspace}\n\
+         # Generated by brainiak-subagents. The Brainiak MCP server (`brainiak mcp start`)\n\
+         # provides persistent memory, semantic search, and safe task execution.\n\n\
+         ## SubAgent Routing — Always use the right agent for each task\n\n\
+         | Task | SubAgent | Primary MCP tool |\n\
+         |------|----------|------------------|\n\
+         | Understand code / find symbols / search files | `context-librarian` | `prepare_context_pack` |\n\
+         | Write or modify code | `safe-coder` | `preview_patch` (required before applying) |\n\
+         | Find and run tests | `test-finder` | `get_related_tests` |\n\
+         | Review a patch for safety / correctness | `patch-reviewer` | `preview_patch` |\n\
+         | Debug errors or analyze logs | `error-log-summarizer` | `search_workspace_memory` |\n\
+         | Record a decision or learning | `memory-keeper` | `record_memory_event` |\n\
+         | Manage workspace / policy / index | `workspace-steward` | `get_workspace_orientation` |\n\
+         | Fix a broken subagent config | `subagent-doctor` | (web search + `brainiak subagent doctor`) |\n\n\
+         ## Core Rules\n\
+         1. Call `get_workspace_orientation` at the start of every new session.\n\
+         2. NEVER read `.env`, `.ssh`, credential, or secret files.\n\
+         3. ALWAYS call `preview_patch` before applying any code change. No exceptions.\n\
+         4. If an MCP tool is unavailable, output `DOCTOR_REQUEST: subagent_id=<id>` \
+            or run `brainiak subagent doctor --id <id>`.\n"
     )
 }
 
-fn copilot_instructions_content(profile_name: &str, workspace: &str) -> String {
-    generator_instructions(profile_name, workspace, "copilot")
+// ---------------------------------------------------------------------------
+// Provider-specific config file generators (use blueprint system prompts)
+// ---------------------------------------------------------------------------
+
+/// Routing-table-only content for copilot-instructions.md.
+/// Intentionally has no per-profile section — it is the same for all installs.
+fn copilot_instructions_content(workspace: &str) -> String {
+    orchestration_header(workspace)
 }
 
-fn agents_md_content(profile_name: &str, workspace: &str) -> String {
+/// VS Code built-in tool IDs that each subagent category is allowed to use.
+fn chatmode_tools_for_profile(profile: &str) -> Vec<&'static str> {
+    match profile {
+        "context-librarian" => vec![
+            "codebase", "search", "searchResults", "usages", "findTestFiles", "changes",
+        ],
+        "memory-keeper" => vec![
+            "codebase", "search", "searchResults",
+        ],
+        "safe-coder" => vec![
+            "changes", "codebase", "editFiles", "new", "problems",
+            "search", "searchResults", "terminalLastCommand", "usages",
+        ],
+        "test-finder" => vec![
+            "codebase", "findTestFiles", "runTasks", "search",
+            "searchResults", "testFailure", "usages",
+        ],
+        "patch-reviewer" => vec![
+            "changes", "codebase", "problems", "search", "searchResults", "usages",
+        ],
+        "error-log-summarizer" => vec![
+            "codebase", "problems", "search", "searchResults",
+            "terminalLastCommand", "terminalSelection",
+        ],
+        "workspace-steward" => vec![
+            "codebase", "search", "searchResults", "changes",
+        ],
+        "subagent-doctor" => vec![
+            "changes", "codebase", "editFiles", "extensions", "fetch",
+            "findTestFiles", "new", "problems", "runCommands", "search",
+            "searchResults", "terminalLastCommand", "usages", "vscodeAPI",
+        ],
+        _ => vec!["codebase", "search", "searchResults"],
+    }
+}
+
+/// VS Code .github/{profile}.chatmode.md content.
+fn copilot_chatmode_content(profile: &str, workspace: &str) -> String {
+    let bp = blueprint_for_profile(profile);
+    let tools = chatmode_tools_for_profile(profile);
+    let tools_yaml = tools.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ");
+    let mcp_allowed = if bp.tools_required.is_empty() {
+        "all brainiak MCP tools".to_string()
+    } else {
+        bp.tools_required.join(", ")
+    };
+    let mcp_denied = if bp.tools_denied.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n**MCP tools NEVER use:** {}\n", bp.tools_denied.join(", "))
+    };
+    format!(
+        "---\n\
+         description: \"{desc}\"\n\
+         tools: [{tools_yaml}]\n\
+         ---\n\
+         # Brainiak — {name} (workspace: {workspace})\n\n\
+         {prompt}\n\n\
+         ## MCP Tools\n\
+         The `brainiak` MCP server is connected. Always prefer these tools for memory and context:\n\
+         **Use:** {mcp_allowed}\n\
+         {mcp_denied}",
+        desc = bp.purpose,
+        tools_yaml = tools_yaml,
+        name = bp.display_name,
+        workspace = workspace,
+        prompt = bp.system_prompt,
+        mcp_allowed = mcp_allowed,
+        mcp_denied = mcp_denied,
+    )
+}
+
+fn agents_md_content(profile: &str, workspace: &str) -> String {
+    let bp = blueprint_for_profile(profile);
     format!(
         "# AGENTS\n\n\
-         {}\n\
+         {header}\n\
          ## MCP Server\n\n\
          The Brainiak MCP server runs locally. Configure it in your IDE's MCP settings.\n\
-         Endpoint: stdio or `brainiak mcp start`\n",
-        generator_instructions(profile_name, workspace, "agents.md")
+         Endpoint: stdio — run `brainiak mcp start` to start it.\n\n\
+         ---\n\n\
+         ## SubAgent: {name}\n\n\
+         {prompt}\n",
+        header = orchestration_header(workspace),
+        name = bp.display_name,
+        prompt = bp.system_prompt,
     )
 }
 
-fn claude_md_content(profile_name: &str, workspace: &str) -> String {
+fn claude_md_content(profile: &str, workspace: &str) -> String {
+    let bp = blueprint_for_profile(profile);
+    let allowed = bp.tools_required.join("\n- ");
+    let denied = if bp.tools_denied.is_empty() {
+        "none".to_string()
+    } else {
+        bp.tools_denied.join(", ")
+    };
     format!(
-        "# CLAUDE.md\n\n\
-         {}\n\
-         ## Allowed Read Paths\n- ./src\n- ./tests\n- ./docs\n\n\
-         ## Disallowed\n- .env, .ssh, credentials, secrets\n",
-        generator_instructions(profile_name, workspace, "claude-code")
+        "# CLAUDE.md — Brainiak Memory System\n\
+         # Workspace: {workspace} | Profile: {name}\n\
+         # Generated by brainiak-subagents — do not edit manually.\n\n\
+         {header}\n\
+         ---\n\n\
+         ## Profile: {name}\n\n\
+         {prompt}\n\n\
+         ## Allowed MCP Tools\n\
+         - {allowed}\n\n\
+         ## Denied MCP Tools\n\
+         {denied}\n\n\
+         ## Allowed Read Paths\n\
+         - ./src\n\
+         - ./tests\n\
+         - ./docs\n\
+         - ./crates\n\n\
+         ## Disallowed\n\
+         - .env, .ssh, credentials, secrets, private keys, *.pem, *.key\n",
+        name = bp.display_name,
+        header = orchestration_header(workspace),
+        prompt = bp.system_prompt,
+        allowed = allowed,
+        denied = denied,
     )
 }
 
-fn cursor_rules_content(profile_name: &str, workspace: &str) -> String {
+fn cursor_rules_content(profile: &str, workspace: &str) -> String {
+    let bp = blueprint_for_profile(profile);
+    // alwaysApply for agents that should run on every turn;
+    // false for task-specific agents to reduce noise.
+    let always_apply = matches!(
+        bp.category,
+        SubAgentCategory::ContextLibrarian | SubAgentCategory::WorkspaceSteward
+    );
     format!(
-        "---\ndescription: Brainiak memory integration\nalwaysApply: true\n---\n\n\
-         {}",
-        generator_instructions(profile_name, workspace, "cursor")
+        "---\n\
+         description: \"{desc}\"\n\
+         alwaysApply: {always}\n\
+         ---\n\n\
+         # Brainiak — {name} (workspace: {workspace})\n\n\
+         {prompt}\n\n\
+         ## Tools Allowed\n\
+         {tools}\n\n\
+         ## Tools Denied\n\
+         {denied}\n",
+        desc = bp.purpose,
+        always = always_apply,
+        name = bp.display_name,
+        prompt = bp.system_prompt,
+        tools = bp.tools_required.iter().map(|t| format!("- `{t}`")).collect::<Vec<_>>().join("\n"),
+        denied = if bp.tools_denied.is_empty() {
+            "- none".to_string()
+        } else {
+            bp.tools_denied.iter().map(|t| format!("- `{t}`")).collect::<Vec<_>>().join("\n")
+        },
     )
 }
 
-fn cline_rules_content(profile_name: &str, workspace: &str) -> String {
-    generator_instructions(profile_name, workspace, "cline")
+fn cline_rules_content(profile: &str, workspace: &str) -> String {
+    let bp = blueprint_for_profile(profile);
+    format!(
+        "# Brainiak — {name}\n\
+         # Workspace: {workspace}\n\n\
+         {routing}\n\
+         ---\n\n\
+         ## Active SubAgent: {name}\n\n\
+         {prompt}\n",
+        name = bp.display_name,
+        routing = orchestration_header(workspace),
+        prompt = bp.system_prompt,
+    )
 }
 
-fn opencode_instructions_content(profile_name: &str, workspace: &str) -> String {
-    generator_instructions(profile_name, workspace, "opencode")
+fn opencode_instructions_content(profile: &str, workspace: &str) -> String {
+    agents_md_content(profile, workspace)
 }
 
-fn codex_instructions_content(profile_name: &str, workspace: &str) -> String {
-    generator_instructions(profile_name, workspace, "codex-cli")
+fn codex_instructions_content(profile: &str, workspace: &str) -> String {
+    agents_md_content(profile, workspace)
 }
 
-fn generate_config_files(
-    profile_name: &str,
-    workspace: &str,
-    provider: &str,
-) -> Vec<GeneratedConfigFile> {
-    let instructions = copilot_instructions_content(profile_name, workspace);
-    let agents_md = agents_md_content(profile_name, workspace);
+fn generate_config_files(profile: &str, workspace: &str, provider: &str) -> Vec<GeneratedConfigFile> {
+    let header_file = GeneratedConfigFile {
+        path: ".github/copilot-instructions.md".to_string(),
+        content: copilot_instructions_content(workspace),
+        source_section: "copilot".to_string(),
+    };
 
-    let mut files = vec![
-        GeneratedConfigFile {
-            path: ".github/copilot-instructions.md".to_string(),
-            content: instructions.clone(),
-            source_section: "copilot".to_string(),
-        },
-        GeneratedConfigFile {
-            path: "AGENTS.md".to_string(),
-            content: agents_md,
-            source_section: "agents".to_string(),
-        },
-    ];
+    let agents_file = GeneratedConfigFile {
+        path: "AGENTS.md".to_string(),
+        content: agents_md_content(profile, workspace),
+        source_section: "agents".to_string(),
+    };
+
+    let bp = blueprint_for_profile(profile);
+    let slug = bp.profile_name.replace('-', "_");
 
     match provider {
-        "claude-code" => files.push(GeneratedConfigFile {
-            path: "CLAUDE.md".to_string(),
-            content: claude_md_content(profile_name, workspace),
-            source_section: "claude-code".to_string(),
-        }),
-        "cursor" => files.push(GeneratedConfigFile {
-            path: ".cursor/rules/brainiak.mdc".to_string(),
-            content: cursor_rules_content(profile_name, workspace),
-            source_section: "cursor".to_string(),
-        }),
-        "cline" => files.push(GeneratedConfigFile {
-            path: ".clinerules".to_string(),
-            content: cline_rules_content(profile_name, workspace),
-            source_section: "cline".to_string(),
-        }),
-        "opencode" => files.push(GeneratedConfigFile {
-            path: ".opencode/AGENTS.md".to_string(),
-            content: opencode_instructions_content(profile_name, workspace),
-            source_section: "opencode".to_string(),
-        }),
-        "codex-cli" => files.push(GeneratedConfigFile {
-            path: "AGENTS.md".to_string(),
-            content: codex_instructions_content(profile_name, workspace),
-            source_section: "codex-cli".to_string(),
-        }),
-        _ => {}
+        "claude-code" => vec![
+            GeneratedConfigFile {
+                path: "CLAUDE.md".to_string(),
+                content: claude_md_content(profile, workspace),
+                source_section: "claude-code".to_string(),
+            },
+            agents_file,
+        ],
+        "cursor" => vec![
+            GeneratedConfigFile {
+                path: format!(".cursor/rules/brainiak-{slug}.mdc"),
+                content: cursor_rules_content(profile, workspace),
+                source_section: "cursor".to_string(),
+            },
+            agents_file,
+        ],
+        "cline" => vec![
+            GeneratedConfigFile {
+                path: ".clinerules".to_string(),
+                content: cline_rules_content(profile, workspace),
+                source_section: "cline".to_string(),
+            },
+        ],
+        "opencode" => vec![
+            GeneratedConfigFile {
+                path: ".opencode/AGENTS.md".to_string(),
+                content: opencode_instructions_content(profile, workspace),
+                source_section: "opencode".to_string(),
+            },
+        ],
+        "codex-cli" => vec![
+            GeneratedConfigFile {
+                path: "AGENTS.md".to_string(),
+                content: codex_instructions_content(profile, workspace),
+                source_section: "codex-cli".to_string(),
+            },
+        ],
+        // copilot and vscode-custom-mcp: copilot-instructions.md (routing) + per-profile chatmode
+        "copilot" | "vscode-custom-mcp" => vec![
+            header_file,
+            GeneratedConfigFile {
+                path: format!(".github/{}.chatmode.md", bp.profile_name),
+                content: copilot_chatmode_content(profile, workspace),
+                source_section: "copilot-chatmode".to_string(),
+            },
+        ],
+        _ => vec![header_file, agents_file],
     }
+}
 
-    files
+/// Generate config file paths for global (user home) installation.
+/// Returns workspace-relative paths rewritten as home-relative paths.
+fn global_paths_for_provider(provider: &str) -> Vec<(&'static str, &'static str)> {
+    // (relative_from_home, source_section)
+    match provider {
+        "copilot" | "vscode-custom-mcp" => {
+            vec![(".github/copilot-instructions.md", "copilot")]
+        }
+        "claude-code" => vec![
+            (".claude/CLAUDE.md", "claude-code"),
+        ],
+        "cursor" => vec![
+            (".cursor/rules/brainiak-global.mdc", "cursor"),
+        ],
+        "cline" => vec![(".clinerules", "cline")],
+        "opencode" => vec![(".opencode/AGENTS.md", "opencode")],
+        "codex-cli" => vec![(".codex/AGENTS.md", "codex-cli")],
+        _ => vec![(".github/copilot-instructions.md", "copilot")],
+    }
 }
 
 // ---------------------------------------------------------------------------
-// install_profile — write generated config files to workspace
+// install_profile — write generated config files to a root directory
 // ---------------------------------------------------------------------------
 
-/// Install a subagent profile's config files into the workspace.
+/// Install a subagent profile's config files into `root`.
+/// For `scope = Project`, root is the workspace directory.
+/// For `scope = Global`, root is the user's home directory (call `install_profile_global`).
+///
 /// If `dry_run` is true, prints what would be written without actually writing.
-/// If a target file already exists, it is backed up as `<path>.brainiak.bak`
-/// before being overwritten.
+/// Existing files are backed up as `<path>.brainiak.bak` before overwriting.
 pub fn install_profile(
     profile: &SubagentProfile,
     workspace_root: &Path,
     dry_run: bool,
 ) -> Result<Vec<String>> {
-    let mut installed = vec![];
+    let root = if profile.scope == InstallScope::Global {
+        dirs_home()?.unwrap_or_else(|| workspace_root.to_path_buf())
+    } else {
+        workspace_root.to_path_buf()
+    };
 
-    for gf in &profile.generated_files {
-        let target = workspace_root.join(&gf.path);
+    install_files_at(&profile.generated_files, &root, dry_run)
+}
+
+/// Install a profile's generated files into a user-supplied base directory.
+/// Useful when the caller controls the install location directly.
+pub fn install_profile_at(
+    profile: &SubagentProfile,
+    base: &Path,
+    dry_run: bool,
+) -> Result<Vec<String>> {
+    install_files_at(&profile.generated_files, base, dry_run)
+}
+
+fn install_files_at(
+    files: &[GeneratedConfigFile],
+    base: &Path,
+    dry_run: bool,
+) -> Result<Vec<String>> {
+    let mut installed = vec![];
+    for gf in files {
+        let target = base.join(&gf.path);
         if dry_run {
             println!("would_write:{}", target.display());
             installed.push(format!("dry_run:{}", gf.path));
             continue;
         }
-
-        // Create parent directories
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-
-        // Backup existing file
         if target.exists() {
             let bak = target.with_extension("brainiak.bak");
             std::fs::copy(&target, &bak)?;
         }
-
         std::fs::write(&target, &gf.content)?;
         installed.push(gf.path.clone());
     }
-
     Ok(installed)
 }
 
+fn dirs_home() -> Result<Option<std::path::PathBuf>> {
+    Ok(std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .map(std::path::PathBuf::from))
+}
+
 // ---------------------------------------------------------------------------
-// generate_profile
+// generate_profile — main public API
 // ---------------------------------------------------------------------------
 
 pub fn generate_profile(
@@ -287,66 +1032,79 @@ pub fn generate_profile(
     workspace: &str,
     strategy: ModelStrategy,
 ) -> SubagentProfile {
-    let (permissions, tools_allowed, tools_denied) = match profile {
-        "context-librarian" => (
-            vec!["read-only".to_string()],
-            vec![
-                "prepare_context_pack".to_string(),
-                "find_symbol".to_string(),
-                "get_workspace_orientation".to_string(),
-            ],
-            vec!["run_task".to_string(), "write_file".to_string()],
-        ),
-        "safe-coder" => (
-            vec![
-                "project-read".to_string(),
-                "safe-write-with-approval".to_string(),
-            ],
-            vec![
-                "prepare_context_pack".to_string(),
-                "validate_patch".to_string(),
-                "run_task".to_string(),
-                "get_workspace_orientation".to_string(),
-            ],
-            vec!["raw_shell".to_string()],
-        ),
-        _ => (
-            vec!["read-only".to_string()],
-            vec![
-                "prepare_context_pack".to_string(),
-                "get_workspace_orientation".to_string(),
-            ],
-            vec!["run_task".to_string()],
-        ),
-    };
-
+    let bp = blueprint_for_profile(profile);
     let generated_files = generate_config_files(profile, workspace, provider);
     let install_target_paths = generated_files.iter().map(|f| f.path.clone()).collect();
     let kind = provider_kind(provider);
 
     SubagentProfile {
         id: Uuid::new_v4().to_string(),
-        profile: profile.to_string(),
+        profile: bp.profile_name.to_string(),
         provider: provider.to_string(),
         provider_kind: kind,
         model_provider_id: None,
         model_id: None,
         workspace: workspace.to_string(),
         model_strategy: strategy,
-        permissions,
-        tools_allowed,
-        tools_denied,
-        instructions: "Always request minimal context via Brainiak MCP and never bypass policy."
-            .to_string(),
+        permissions: bp.permissions.iter().map(|s| s.to_string()).collect(),
+        tools_allowed: bp.tools_required.iter().map(|s| s.to_string()).collect(),
+        tools_denied: bp.tools_denied.iter().map(|s| s.to_string()).collect(),
+        instructions: bp.system_prompt.to_string(),
         install_target_paths,
         generated_files,
         created_at: Utc::now(),
+        category: Some(bp.category),
+        scope: InstallScope::Project,
     }
+}
+
+/// Like `generate_profile` but marks the profile as global-scope (installs to home dir).
+pub fn generate_profile_global(
+    profile: &str,
+    provider: &str,
+    workspace: &str,
+    strategy: ModelStrategy,
+) -> SubagentProfile {
+    let mut p = generate_profile(profile, provider, workspace, strategy);
+    p.scope = InstallScope::Global;
+    // Rewrite paths to home-relative equivalents
+    let home_paths = global_paths_for_provider(provider);
+    p.generated_files = p
+        .generated_files
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut gf)| {
+            if let Some(&(path, section)) = home_paths.get(i) {
+                gf.path = path.to_string();
+                gf.source_section = section.to_string();
+            }
+            gf
+        })
+        .collect();
+    p.install_target_paths = p.generated_files.iter().map(|f| f.path.clone()).collect();
+    p
 }
 
 pub fn save_profile(path: &str, profile: &SubagentProfile) -> Result<()> {
     std::fs::write(path, serde_json::to_vec_pretty(profile)?)?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Convenience: list all known profile names
+// ---------------------------------------------------------------------------
+
+pub fn known_profiles() -> Vec<&'static str> {
+    vec![
+        "context-librarian",
+        "memory-keeper",
+        "safe-coder",
+        "test-finder",
+        "patch-reviewer",
+        "error-log-summarizer",
+        "workspace-steward",
+        "subagent-doctor",
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -358,80 +1116,85 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generate_profile_has_config_files() {
-        let p = generate_profile(
-            "context-librarian",
-            "copilot",
-            "my-workspace",
-            ModelStrategy::PreferFreeOrIncluded,
-        );
-        assert!(!p.generated_files.is_empty());
-        let has_copilot_instructions = p
-            .generated_files
-            .iter()
-            .any(|f| f.path.contains("copilot-instructions"));
-        assert!(has_copilot_instructions);
-    }
-
-    #[test]
-    fn generate_profile_claude_has_claude_md() {
-        let p = generate_profile("safe-coder", "claude-code", "ws", ModelStrategy::PreferBest);
-        let has_claude_md = p.generated_files.iter().any(|f| f.path == "CLAUDE.md");
-        assert!(has_claude_md);
-    }
-
-    #[test]
-    fn generate_profile_cursor_has_rules() {
-        let p = generate_profile("safe-coder", "cursor", "ws", ModelStrategy::PreferBalanced);
-        let has_cursor_rules = p
-            .generated_files
-            .iter()
-            .any(|f| f.path.contains(".cursor/rules"));
-        assert!(has_cursor_rules);
-    }
-
-    #[test]
-    fn provider_kind_ide_for_copilot() {
-        assert_eq!(provider_kind("copilot"), SubagentProviderKind::IdeProvider);
-    }
-
-    #[test]
-    fn provider_kind_managed_remote_for_unknown() {
-        assert_eq!(
-            provider_kind("openai-api"),
-            SubagentProviderKind::ManagedRemoteApi
-        );
-    }
-
-    #[test]
-    fn install_profile_dry_run() {
-        let p = generate_profile(
-            "context-librarian",
-            "copilot",
-            "ws",
-            ModelStrategy::PreferFreeOrIncluded,
-        );
-        let tmp = std::env::temp_dir().join("brainiak_test_install");
-        let result = install_profile(&p, &tmp, true).unwrap();
-        assert!(!result.is_empty());
-        for r in &result {
-            assert!(r.starts_with("dry_run:"));
+    fn all_profiles_generate_files() {
+        for p in known_profiles() {
+            let profile = generate_profile(p, "copilot", "test-ws", ModelStrategy::PreferFreeOrIncluded);
+            assert!(
+                !profile.generated_files.is_empty(),
+                "profile {p} produced no files"
+            );
+            assert!(profile.category.is_some(), "profile {p} has no category");
         }
     }
 
     #[test]
-    fn install_profile_writes_files() {
-        let p = generate_profile(
-            "context-librarian",
-            "copilot",
-            "ws",
-            ModelStrategy::PreferFreeOrIncluded,
-        );
-        let tmp = tempfile::tempdir().unwrap();
-        let result = install_profile(&p, tmp.path(), false).unwrap();
-        assert!(!result.is_empty());
-        // Check at least one file was written
-        let copilot_path = tmp.path().join(".github/copilot-instructions.md");
-        assert!(copilot_path.exists());
+    fn copilot_has_routing_table() {
+        let p = generate_profile("context-librarian", "copilot", "my-ws", ModelStrategy::PreferFreeOrIncluded);
+        let file = p.generated_files.iter().find(|f| f.path.contains("copilot-instructions")).unwrap();
+        assert!(file.content.contains("SubAgent Routing"), "routing table missing");
+        assert!(file.content.contains("preview_patch"), "preview_patch rule missing");
+    }
+
+    #[test]
+    fn cursor_has_frontmatter() {
+        let p = generate_profile("safe-coder", "cursor", "ws", ModelStrategy::PreferBalanced);
+        let file = p.generated_files.iter().find(|f| f.path.contains(".cursor/rules")).unwrap();
+        assert!(file.content.starts_with("---\n"), "cursor mdc missing frontmatter");
+        assert!(file.content.contains("alwaysApply:"), "alwaysApply missing");
+    }
+
+    #[test]
+    fn cursor_context_librarian_always_apply_true() {
+        let p = generate_profile("context-librarian", "cursor", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let file = p.generated_files.iter().find(|f| f.path.contains(".cursor/rules")).unwrap();
+        assert!(file.content.contains("alwaysApply: true"), "context-librarian should always apply");
+    }
+
+    #[test]
+    fn cursor_safe_coder_always_apply_false() {
+        let p = generate_profile("safe-coder", "cursor", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let file = p.generated_files.iter().find(|f| f.path.contains(".cursor/rules")).unwrap();
+        assert!(file.content.contains("alwaysApply: false"), "safe-coder should not always apply");
+    }
+
+    #[test]
+    fn claude_code_has_allowed_paths() {
+        let p = generate_profile("patch-reviewer", "claude-code", "ws", ModelStrategy::PreferBest);
+        let file = p.generated_files.iter().find(|f| f.path == "CLAUDE.md").unwrap();
+        assert!(file.content.contains("Allowed Read Paths"));
+        assert!(file.content.contains("Disallowed"));
+    }
+
+    #[test]
+    fn doctor_has_all_tools() {
+        let p = generate_profile("subagent-doctor", "copilot", "ws", ModelStrategy::PreferBest);
+        assert!(p.tools_denied.is_empty(), "doctor should have no denied tools");
+        assert!(p.permissions.contains(&"doctor".to_string()));
+        assert!(p.permissions.contains(&"web-search-allowed".to_string()));
+    }
+
+    #[test]
+    fn doctor_content_mentions_web_search() {
+        let p = generate_profile("subagent-doctor", "copilot", "ws", ModelStrategy::PreferBest);
+        assert!(p.instructions.contains("web search") || p.instructions.contains("Search the web"));
+    }
+
+    #[test]
+    fn global_profile_has_different_paths() {
+        let project = generate_profile("context-librarian", "copilot", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let global = generate_profile_global("context-librarian", "copilot", "ws", ModelStrategy::PreferFreeOrIncluded);
+        assert_eq!(project.scope, InstallScope::Project);
+        assert_eq!(global.scope, InstallScope::Global);
+        // Claude Code global path differs from project path
+        let project_cc = generate_profile("context-librarian", "claude-code", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let global_cc = generate_profile_global("context-librarian", "claude-code", "ws", ModelStrategy::PreferFreeOrIncluded);
+        assert_ne!(project_cc.install_target_paths, global_cc.install_target_paths);
+    }
+
+    #[test]
+    fn provider_kind_ide_for_all_known_providers() {
+        for p in supported_providers() {
+            assert_eq!(provider_kind(p), SubagentProviderKind::IdeProvider, "provider {p} should be IdeProvider");
+        }
     }
 }

@@ -5,7 +5,7 @@
         "mcp",
         "start"
       ],
-      "command": "brainiak",
+      "command": "C:\\Users\\mafsc\\.cargo\\bin\\brainiak.exe",
       "type": "stdio"
     }
   }

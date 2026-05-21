@@ -579,3 +579,853 @@ mod tests {
         assert_eq!(key, back);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Shared SigV4 / HMAC-SHA256 implementation (no extra crate needed)
+// ---------------------------------------------------------------------------
+//
+// AWS Signature Version 4 requires HMAC-SHA256.  We implement it here using
+// only sha2 (already a dependency) so we don't need the `hmac` crate.
+
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    // HMAC = SHA256((K XOR opad) || SHA256((K XOR ipad) || data))
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        let h = Sha256::digest(key);
+        k[..32].copy_from_slice(&h);
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = k;
+    let mut opad = k;
+    for i in 0..64 {
+        ipad[i] ^= 0x36;
+        opad[i] ^= 0x5c;
+    }
+    let inner = Sha256::new()
+        .chain_update(ipad)
+        .chain_update(data)
+        .finalize();
+    Sha256::new()
+        .chain_update(opad)
+        .chain_update(inner)
+        .finalize()
+        .into()
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    hex_encode(&Sha256::digest(data))
+}
+
+// ---------------------------------------------------------------------------
+// S3Provider — AWS S3 and any S3-compatible API (MinIO, Backblaze B2, etc.)
+// ---------------------------------------------------------------------------
+
+/// Uploads to an AWS S3 bucket (or S3-compatible endpoint) using SigV4.
+///
+/// Set `endpoint` to override the default `https://s3.{region}.amazonaws.com`.
+/// For Cloudflare R2, set endpoint to `https://{account_id}.r2.cloudflarestorage.com`.
+pub struct S3Provider {
+    pub region: String,
+    pub bucket: String,
+    pub access_key: String,
+    pub secret_key: String,
+    /// Custom endpoint (None → AWS default).
+    pub endpoint: Option<String>,
+    client: reqwest::Client,
+}
+
+impl S3Provider {
+    pub fn new(
+        region: impl Into<String>,
+        bucket: impl Into<String>,
+        access_key: impl Into<String>,
+        secret_key: impl Into<String>,
+        endpoint: Option<String>,
+    ) -> Self {
+        Self {
+            region: region.into(),
+            bucket: bucket.into(),
+            access_key: access_key.into(),
+            secret_key: secret_key.into(),
+            endpoint,
+            client: reqwest::Client::new(),
+        }
+    }
+
+    fn host(&self) -> String {
+        if let Some(ep) = &self.endpoint {
+            // Strip scheme for the Host header
+            ep.trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .to_string()
+        } else {
+            format!("{}.s3.{}.amazonaws.com", self.bucket, self.region)
+        }
+    }
+
+    fn base_url(&self) -> String {
+        if let Some(ep) = &self.endpoint {
+            format!("{}/{}", ep.trim_end_matches('/'), self.bucket)
+        } else {
+            format!(
+                "https://{}.s3.{}.amazonaws.com",
+                self.bucket, self.region
+            )
+        }
+    }
+
+    fn object_key(&self, workspace_id: &str, name: &str) -> String {
+        format!("{workspace_id}/{name}")
+    }
+
+    /// Build an AWS SigV4 Authorization header.
+    fn sigv4_auth(
+        &self,
+        method: &str,
+        path: &str,          // URL path (no host, no query)
+        query: &str,         // URL query string (already sorted)
+        headers: &[(&str, &str)], // (lowercase-name, value) — must include "host" and "x-amz-date"
+        payload: &[u8],
+    ) -> String {
+        let now = chrono::Utc::now();
+        let date = now.format("%Y%m%d").to_string();
+        let datetime = now.format("%Y%m%dT%H%M%SZ").to_string();
+
+        // 1. Canonical headers & signed headers list
+        let mut sorted = headers.to_vec();
+        sorted.sort_by_key(|(k, _)| *k);
+        let canonical_headers: String = sorted
+            .iter()
+            .map(|(k, v)| format!("{k}:{}\n", v.trim()))
+            .collect();
+        let signed_headers: String = sorted
+            .iter()
+            .map(|(k, _)| *k)
+            .collect::<Vec<_>>()
+            .join(";");
+
+        let payload_hash = sha256_hex(payload);
+
+        // 2. Canonical request
+        let canonical_request = format!(
+            "{method}\n{path}\n{query}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+        );
+
+        // 3. String to sign
+        let scope = format!("{date}/{}/{}/aws4_request", self.region, "s3");
+        let string_to_sign = format!(
+            "AWS4-HMAC-SHA256\n{datetime}\n{scope}\n{}",
+            sha256_hex(canonical_request.as_bytes())
+        );
+
+        // 4. Signing key
+        let k_secret = format!("AWS4{}", self.secret_key);
+        let k_date = hmac_sha256(k_secret.as_bytes(), date.as_bytes());
+        let k_region = hmac_sha256(&k_date, self.region.as_bytes());
+        let k_service = hmac_sha256(&k_region, b"s3");
+        let k_signing = hmac_sha256(&k_service, b"aws4_request");
+
+        // 5. Signature
+        let signature = hex_encode(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+
+        format!(
+            "AWS4-HMAC-SHA256 Credential={}/{scope},SignedHeaders={signed_headers},Signature={signature}",
+            self.access_key
+        )
+    }
+}
+
+#[async_trait]
+impl BackupProvider for S3Provider {
+    async fn upload(
+        &self,
+        workspace_id: &str,
+        manifest: &BackupManifest,
+        encrypted: &[u8],
+    ) -> Result<()> {
+        let now = chrono::Utc::now();
+        let datetime = now.format("%Y%m%dT%H%M%SZ").to_string();
+
+        // Upload ciphertext
+        let obj_key = self.object_key(workspace_id, &format!("{}.bin", manifest.id));
+        let path = format!("/{obj_key}");
+        let host = self.host();
+        let headers = [
+            ("content-type", "application/octet-stream"),
+            ("host", host.as_str()),
+            ("x-amz-content-sha256", &sha256_hex(encrypted)),
+            ("x-amz-date", datetime.as_str()),
+        ];
+        let auth = self.sigv4_auth("PUT", &path, "", &headers, encrypted);
+        let resp = self
+            .client
+            .put(format!("{}/{}", self.base_url(), obj_key))
+            .header("authorization", &auth)
+            .header("x-amz-date", &datetime)
+            .header("x-amz-content-sha256", sha256_hex(encrypted))
+            .header("content-type", "application/octet-stream")
+            .body(encrypted.to_vec())
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("S3 upload failed ({st}): {body}"));
+        }
+
+        // Upload manifest
+        let mf_bytes = serde_json::to_vec(manifest)?;
+        let mf_key = self.object_key(workspace_id, &format!("{}.manifest.json", manifest.id));
+        let mf_path = format!("/{mf_key}");
+        let mf_sha = sha256_hex(&mf_bytes);
+        let mf_headers = [
+            ("content-type", "application/json"),
+            ("host", host.as_str()),
+            ("x-amz-content-sha256", mf_sha.as_str()),
+            ("x-amz-date", datetime.as_str()),
+        ];
+        let mf_auth = self.sigv4_auth("PUT", &mf_path, "", &mf_headers, &mf_bytes);
+        let mf_resp = self
+            .client
+            .put(format!("{}/{}", self.base_url(), mf_key))
+            .header("authorization", &mf_auth)
+            .header("x-amz-date", &datetime)
+            .header("x-amz-content-sha256", sha256_hex(&mf_bytes))
+            .header("content-type", "application/json")
+            .body(mf_bytes)
+            .send()
+            .await?;
+        if !mf_resp.status().is_success() {
+            let st = mf_resp.status();
+            let body = mf_resp.text().await.unwrap_or_default();
+            return Err(anyhow!("S3 manifest upload failed ({st}): {body}"));
+        }
+        Ok(())
+    }
+
+    async fn download(
+        &self,
+        workspace_id: &str,
+        backup_id: &str,
+    ) -> Result<(BackupManifest, Vec<u8>)> {
+        let now = chrono::Utc::now();
+        let datetime = now.format("%Y%m%dT%H%M%SZ").to_string();
+        let host = self.host();
+        let empty_sha = sha256_hex(b"");
+
+        // Download manifest
+        let mf_key = self.object_key(workspace_id, &format!("{backup_id}.manifest.json"));
+        let mf_path = format!("/{mf_key}");
+        let mf_headers = [
+            ("host", host.as_str()),
+            ("x-amz-content-sha256", empty_sha.as_str()),
+            ("x-amz-date", datetime.as_str()),
+        ];
+        let mf_auth = self.sigv4_auth("GET", &mf_path, "", &mf_headers, b"");
+        let mf_resp = self
+            .client
+            .get(format!("{}/{}", self.base_url(), mf_key))
+            .header("authorization", &mf_auth)
+            .header("x-amz-date", &datetime)
+            .header("x-amz-content-sha256", &empty_sha)
+            .send()
+            .await?;
+        if !mf_resp.status().is_success() {
+            return Err(anyhow!("S3: manifest not found for {backup_id}"));
+        }
+        let manifest: BackupManifest = mf_resp.json().await?;
+
+        // Download ciphertext
+        let obj_key = self.object_key(workspace_id, &format!("{backup_id}.bin"));
+        let obj_path = format!("/{obj_key}");
+        let obj_headers = [
+            ("host", host.as_str()),
+            ("x-amz-content-sha256", empty_sha.as_str()),
+            ("x-amz-date", datetime.as_str()),
+        ];
+        let obj_auth = self.sigv4_auth("GET", &obj_path, "", &obj_headers, b"");
+        let obj_resp = self
+            .client
+            .get(format!("{}/{}", self.base_url(), obj_key))
+            .header("authorization", &obj_auth)
+            .header("x-amz-date", &datetime)
+            .header("x-amz-content-sha256", &empty_sha)
+            .send()
+            .await?;
+        if !obj_resp.status().is_success() {
+            return Err(anyhow!("S3: payload not found for {backup_id}"));
+        }
+        Ok((manifest, obj_resp.bytes().await?.to_vec()))
+    }
+
+    async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
+        let now = chrono::Utc::now();
+        let datetime = now.format("%Y%m%dT%H%M%SZ").to_string();
+        let host = self.host();
+        let prefix = format!("{workspace_id}/");
+        let query = format!("list-type=2&prefix={}&delimiter=/", urlenc(&prefix));
+        let empty_sha = sha256_hex(b"");
+        let headers = [
+            ("host", host.as_str()),
+            ("x-amz-content-sha256", empty_sha.as_str()),
+            ("x-amz-date", datetime.as_str()),
+        ];
+        let auth = self.sigv4_auth("GET", "/", &query, &headers, b"");
+        let resp = self
+            .client
+            .get(format!("{}/?{}", self.base_url(), query))
+            .header("authorization", &auth)
+            .header("x-amz-date", &datetime)
+            .header("x-amz-content-sha256", &empty_sha)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Ok(vec![]);
+        }
+        // Parse XML to extract manifest keys
+        let body = resp.text().await?;
+        let mut manifests = Vec::new();
+        for cap in body
+            .split("<Key>")
+            .skip(1)
+            .filter_map(|s| s.split("</Key>").next())
+        {
+            if !cap.ends_with(".manifest.json") {
+                continue;
+            }
+            let backup_id = cap
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches(".manifest.json");
+            if let Ok((m, _)) = self.download(workspace_id, backup_id).await {
+                manifests.push(m);
+            }
+        }
+        Ok(manifests)
+    }
+
+    async fn delete(&self, workspace_id: &str, backup_id: &str) -> Result<()> {
+        for suffix in [".bin", ".manifest.json"] {
+            let now = chrono::Utc::now();
+            let datetime = now.format("%Y%m%dT%H%M%SZ").to_string();
+            let host = self.host();
+            let key = self.object_key(workspace_id, &format!("{backup_id}{suffix}"));
+            let path = format!("/{key}");
+            let empty_sha = sha256_hex(b"");
+            let headers = [
+                ("host", host.as_str()),
+                ("x-amz-content-sha256", empty_sha.as_str()),
+                ("x-amz-date", datetime.as_str()),
+            ];
+            let auth = self.sigv4_auth("DELETE", &path, "", &headers, b"");
+            let _ = self
+                .client
+                .delete(format!("{}/{}", self.base_url(), key))
+                .header("authorization", &auth)
+                .header("x-amz-date", &datetime)
+                .header("x-amz-content-sha256", &empty_sha)
+                .send()
+                .await;
+        }
+        Ok(())
+    }
+}
+
+fn urlenc(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '/') {
+                vec![c]
+            } else {
+                format!("%{:02X}", c as u32).chars().collect()
+            }
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// R2Provider — Cloudflare R2 (S3-compatible, different endpoint format)
+// ---------------------------------------------------------------------------
+
+/// Uploads to Cloudflare R2 using the S3-compatible API.
+///
+/// `account_id` is the Cloudflare account ID visible in the R2 dashboard.
+/// Use your R2 API token as `access_key` and the secret as `secret_key`.
+pub struct R2Provider(S3Provider);
+
+impl R2Provider {
+    pub fn new(
+        account_id: impl Into<String>,
+        bucket: impl Into<String>,
+        access_key: impl Into<String>,
+        secret_key: impl Into<String>,
+    ) -> Self {
+        let account_id = account_id.into();
+        let endpoint = format!("https://{account_id}.r2.cloudflarestorage.com");
+        R2Provider(S3Provider::new(
+            "auto", // R2 uses "auto" as the region
+            bucket,
+            access_key,
+            secret_key,
+            Some(endpoint),
+        ))
+    }
+}
+
+#[async_trait]
+impl BackupProvider for R2Provider {
+    async fn upload(&self, w: &str, m: &BackupManifest, e: &[u8]) -> Result<()> {
+        self.0.upload(w, m, e).await
+    }
+    async fn download(&self, w: &str, id: &str) -> Result<(BackupManifest, Vec<u8>)> {
+        self.0.download(w, id).await
+    }
+    async fn list(&self, w: &str) -> Result<Vec<BackupManifest>> {
+        self.0.list(w).await
+    }
+    async fn delete(&self, w: &str, id: &str) -> Result<()> {
+        self.0.delete(w, id).await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AzureBlobProvider — Azure Blob Storage with SAS token
+// ---------------------------------------------------------------------------
+
+/// Uploads to Azure Blob Storage using a Shared Access Signature (SAS) token.
+///
+/// Generate a SAS token in the Azure portal under Storage Account →
+/// Shared Access Signature, with Read/Write/List/Delete on Blob service.
+/// The `sas_token` should be the query string portion (starting with `sv=...`).
+///
+/// Example:
+/// ```text
+/// brainiak backup setup --provider azure \
+///   --account myaccount --container brainiak-backups \
+///   --sas-token "sv=2022-11-02&ss=b&srt=co&sp=rwdlacupiytfx&se=..."
+/// ```
+pub struct AzureBlobProvider {
+    pub storage_account: String,
+    pub container: String,
+    pub sas_token: String,  // query string without leading '?'
+    client: reqwest::Client,
+}
+
+impl AzureBlobProvider {
+    pub fn new(
+        storage_account: impl Into<String>,
+        container: impl Into<String>,
+        sas_token: impl Into<String>,
+    ) -> Self {
+        Self {
+            storage_account: storage_account.into(),
+            container: container.into(),
+            sas_token: sas_token.into(),
+            client: reqwest::Client::new(),
+        }
+    }
+
+    fn blob_url(&self, workspace_id: &str, name: &str) -> String {
+        format!(
+            "https://{}.blob.core.windows.net/{}/{}/{}?{}",
+            self.storage_account, self.container, workspace_id, name, self.sas_token
+        )
+    }
+
+    fn list_url(&self, workspace_id: &str) -> String {
+        format!(
+            "https://{}.blob.core.windows.net/{}?restype=container&comp=list&prefix={}/&{}",
+            self.storage_account, self.container, workspace_id, self.sas_token
+        )
+    }
+}
+
+#[async_trait]
+impl BackupProvider for AzureBlobProvider {
+    async fn upload(
+        &self,
+        workspace_id: &str,
+        manifest: &BackupManifest,
+        encrypted: &[u8],
+    ) -> Result<()> {
+        // Upload ciphertext
+        let resp = self
+            .client
+            .put(self.blob_url(workspace_id, &format!("{}.bin", manifest.id)))
+            .header("x-ms-blob-type", "BlockBlob")
+            .header("content-type", "application/octet-stream")
+            .body(encrypted.to_vec())
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Azure upload failed ({st}): {body}"));
+        }
+        // Upload manifest
+        let mf_bytes = serde_json::to_vec(manifest)?;
+        let mf_resp = self
+            .client
+            .put(self.blob_url(
+                workspace_id,
+                &format!("{}.manifest.json", manifest.id),
+            ))
+            .header("x-ms-blob-type", "BlockBlob")
+            .header("content-type", "application/json")
+            .body(mf_bytes)
+            .send()
+            .await?;
+        if !mf_resp.status().is_success() {
+            let st = mf_resp.status();
+            let body = mf_resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Azure manifest upload failed ({st}): {body}"));
+        }
+        Ok(())
+    }
+
+    async fn download(
+        &self,
+        workspace_id: &str,
+        backup_id: &str,
+    ) -> Result<(BackupManifest, Vec<u8>)> {
+        let mf_resp = self
+            .client
+            .get(self.blob_url(workspace_id, &format!("{backup_id}.manifest.json")))
+            .send()
+            .await?;
+        if !mf_resp.status().is_success() {
+            return Err(anyhow!("Azure: manifest not found for {backup_id}"));
+        }
+        let manifest: BackupManifest = mf_resp.json().await?;
+
+        let obj_resp = self
+            .client
+            .get(self.blob_url(workspace_id, &format!("{backup_id}.bin")))
+            .send()
+            .await?;
+        if !obj_resp.status().is_success() {
+            return Err(anyhow!("Azure: payload not found for {backup_id}"));
+        }
+        Ok((manifest, obj_resp.bytes().await?.to_vec()))
+    }
+
+    async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
+        let resp = self
+            .client
+            .get(self.list_url(workspace_id))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Ok(vec![]);
+        }
+        let body = resp.text().await?;
+        let mut manifests = Vec::new();
+        for cap in body
+            .split("<Name>")
+            .skip(1)
+            .filter_map(|s| s.split("</Name>").next())
+        {
+            if !cap.ends_with(".manifest.json") {
+                continue;
+            }
+            let fname = cap.rsplit('/').next().unwrap_or_default();
+            let backup_id = fname.trim_end_matches(".manifest.json");
+            if let Ok((m, _)) = self.download(workspace_id, backup_id).await {
+                manifests.push(m);
+            }
+        }
+        Ok(manifests)
+    }
+
+    async fn delete(&self, workspace_id: &str, backup_id: &str) -> Result<()> {
+        for suffix in [".bin", ".manifest.json"] {
+            let _ = self
+                .client
+                .delete(self.blob_url(workspace_id, &format!("{backup_id}{suffix}")))
+                .send()
+                .await;
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// GcsProvider — Google Cloud Storage (XML API with Bearer token)
+// ---------------------------------------------------------------------------
+
+/// Uploads to Google Cloud Storage using a Bearer token.
+///
+/// Obtain a token with:  `gcloud auth print-access-token`
+/// For production, use a service account key and generate the token via the
+/// Google OAuth2 token endpoint, or use workload identity.
+pub struct GcsProvider {
+    pub bucket: String,
+    pub access_token: String, // Bearer token
+    client: reqwest::Client,
+}
+
+impl GcsProvider {
+    pub fn new(
+        bucket: impl Into<String>,
+        access_token: impl Into<String>,
+    ) -> Self {
+        Self {
+            bucket: bucket.into(),
+            access_token: access_token.into(),
+            client: reqwest::Client::new(),
+        }
+    }
+
+    fn upload_url(&self, object: &str) -> String {
+        format!(
+            "https://storage.googleapis.com/upload/storage/v1/b/{}/o?uploadType=media&name={}",
+            self.bucket,
+            urlenc(object)
+        )
+    }
+
+    fn download_url(&self, object: &str) -> String {
+        format!(
+            "https://storage.googleapis.com/storage/v1/b/{}/o/{}?alt=media",
+            self.bucket,
+            urlenc(object)
+        )
+    }
+
+    fn list_url(&self, prefix: &str) -> String {
+        format!(
+            "https://storage.googleapis.com/storage/v1/b/{}/o?prefix={}",
+            self.bucket,
+            urlenc(prefix)
+        )
+    }
+
+    fn delete_url(&self, object: &str) -> String {
+        format!(
+            "https://storage.googleapis.com/storage/v1/b/{}/o/{}",
+            self.bucket,
+            urlenc(object)
+        )
+    }
+
+    fn auth(&self) -> String {
+        format!("Bearer {}", self.access_token)
+    }
+
+    fn obj_name(&self, workspace_id: &str, name: &str) -> String {
+        format!("{workspace_id}/{name}")
+    }
+}
+
+#[async_trait]
+impl BackupProvider for GcsProvider {
+    async fn upload(
+        &self,
+        workspace_id: &str,
+        manifest: &BackupManifest,
+        encrypted: &[u8],
+    ) -> Result<()> {
+        let obj = self.obj_name(workspace_id, &format!("{}.bin", manifest.id));
+        let resp = self
+            .client
+            .post(self.upload_url(&obj))
+            .header("authorization", self.auth())
+            .header("content-type", "application/octet-stream")
+            .body(encrypted.to_vec())
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("GCS upload failed ({st}): {body}"));
+        }
+        let mf_bytes = serde_json::to_vec(manifest)?;
+        let mf_obj = self.obj_name(workspace_id, &format!("{}.manifest.json", manifest.id));
+        let mf_resp = self
+            .client
+            .post(self.upload_url(&mf_obj))
+            .header("authorization", self.auth())
+            .header("content-type", "application/json")
+            .body(mf_bytes)
+            .send()
+            .await?;
+        if !mf_resp.status().is_success() {
+            let st = mf_resp.status();
+            let body = mf_resp.text().await.unwrap_or_default();
+            return Err(anyhow!("GCS manifest upload failed ({st}): {body}"));
+        }
+        Ok(())
+    }
+
+    async fn download(
+        &self,
+        workspace_id: &str,
+        backup_id: &str,
+    ) -> Result<(BackupManifest, Vec<u8>)> {
+        let mf_obj = self.obj_name(workspace_id, &format!("{backup_id}.manifest.json"));
+        let mf_resp = self
+            .client
+            .get(self.download_url(&mf_obj))
+            .header("authorization", self.auth())
+            .send()
+            .await?;
+        if !mf_resp.status().is_success() {
+            return Err(anyhow!("GCS: manifest not found for {backup_id}"));
+        }
+        let manifest: BackupManifest = mf_resp.json().await?;
+
+        let obj = self.obj_name(workspace_id, &format!("{backup_id}.bin"));
+        let obj_resp = self
+            .client
+            .get(self.download_url(&obj))
+            .header("authorization", self.auth())
+            .send()
+            .await?;
+        if !obj_resp.status().is_success() {
+            return Err(anyhow!("GCS: payload not found for {backup_id}"));
+        }
+        Ok((manifest, obj_resp.bytes().await?.to_vec()))
+    }
+
+    async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
+        let prefix = format!("{workspace_id}/");
+        let resp = self
+            .client
+            .get(self.list_url(&prefix))
+            .header("authorization", self.auth())
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Ok(vec![]);
+        }
+        let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        let items = body
+            .get("items")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut manifests = Vec::new();
+        for item in &items {
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or_default();
+            if !name.ends_with(".manifest.json") {
+                continue;
+            }
+            let fname = name.rsplit('/').next().unwrap_or_default();
+            let backup_id = fname.trim_end_matches(".manifest.json");
+            if let Ok((m, _)) = self.download(workspace_id, backup_id).await {
+                manifests.push(m);
+            }
+        }
+        Ok(manifests)
+    }
+
+    async fn delete(&self, workspace_id: &str, backup_id: &str) -> Result<()> {
+        for suffix in [".bin", ".manifest.json"] {
+            let obj = self.obj_name(workspace_id, &format!("{backup_id}{suffix}"));
+            let _ = self
+                .client
+                .delete(self.delete_url(&obj))
+                .header("authorization", self.auth())
+                .send()
+                .await;
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Factory function — create a provider from string config
+// ---------------------------------------------------------------------------
+
+/// Config map passed to [`create_backup_provider`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BackupProviderConfig {
+    /// "local" | "supabase" | "s3" | "r2" | "azure" | "gcs"
+    pub provider: String,
+    // --- local ---
+    pub backup_dir: Option<String>,
+    // --- supabase ---
+    pub supabase_url: Option<String>,
+    pub supabase_token: Option<String>,
+    pub supabase_bucket: Option<String>,
+    // --- s3 ---
+    pub s3_region: Option<String>,
+    pub s3_bucket: Option<String>,
+    pub s3_access_key: Option<String>,
+    pub s3_secret_key: Option<String>,
+    pub s3_endpoint: Option<String>,
+    // --- r2 ---
+    pub r2_account_id: Option<String>,
+    pub r2_bucket: Option<String>,
+    pub r2_access_key: Option<String>,
+    pub r2_secret_key: Option<String>,
+    // --- azure ---
+    pub azure_account: Option<String>,
+    pub azure_container: Option<String>,
+    pub azure_sas_token: Option<String>,
+    // --- gcs ---
+    pub gcs_bucket: Option<String>,
+    pub gcs_access_token: Option<String>,
+}
+
+/// Create a `Box<dyn BackupProvider>` from a config map.
+pub fn create_backup_provider(cfg: &BackupProviderConfig) -> Result<Box<dyn BackupProvider>> {
+    match cfg.provider.as_str() {
+        "local" => {
+            let dir = cfg
+                .backup_dir
+                .clone()
+                .ok_or_else(|| anyhow!("backup_dir required for local provider"))?;
+            Ok(Box::new(LocalProvider {
+                backup_dir: std::path::PathBuf::from(dir),
+            }))
+        }
+        "supabase" => {
+            let url = cfg
+                .supabase_url
+                .clone()
+                .ok_or_else(|| anyhow!("supabase_url required"))?;
+            let token = cfg
+                .supabase_token
+                .clone()
+                .ok_or_else(|| anyhow!("supabase_token required"))?;
+            let bucket = cfg
+                .supabase_bucket
+                .clone()
+                .unwrap_or_else(|| "brainiak-backups".to_string());
+            Ok(Box::new(SupabaseStorageProvider::new(url, token, bucket)))
+        }
+        "s3" => {
+            let region = cfg.s3_region.clone().unwrap_or_else(|| "us-east-1".to_string());
+            let bucket = cfg.s3_bucket.clone().ok_or_else(|| anyhow!("s3_bucket required"))?;
+            let ak = cfg.s3_access_key.clone().ok_or_else(|| anyhow!("s3_access_key required"))?;
+            let sk = cfg.s3_secret_key.clone().ok_or_else(|| anyhow!("s3_secret_key required"))?;
+            Ok(Box::new(S3Provider::new(region, bucket, ak, sk, cfg.s3_endpoint.clone())))
+        }
+        "r2" => {
+            let account = cfg.r2_account_id.clone().ok_or_else(|| anyhow!("r2_account_id required"))?;
+            let bucket = cfg.r2_bucket.clone().ok_or_else(|| anyhow!("r2_bucket required"))?;
+            let ak = cfg.r2_access_key.clone().ok_or_else(|| anyhow!("r2_access_key required"))?;
+            let sk = cfg.r2_secret_key.clone().ok_or_else(|| anyhow!("r2_secret_key required"))?;
+            Ok(Box::new(R2Provider::new(account, bucket, ak, sk)))
+        }
+        "azure" => {
+            let account = cfg.azure_account.clone().ok_or_else(|| anyhow!("azure_account required"))?;
+            let container = cfg.azure_container.clone().ok_or_else(|| anyhow!("azure_container required"))?;
+            let sas = cfg.azure_sas_token.clone().ok_or_else(|| anyhow!("azure_sas_token required"))?;
+            Ok(Box::new(AzureBlobProvider::new(account, container, sas)))
+        }
+        "gcs" => {
+            let bucket = cfg.gcs_bucket.clone().ok_or_else(|| anyhow!("gcs_bucket required"))?;
+            let token = cfg.gcs_access_token.clone().ok_or_else(|| anyhow!("gcs_access_token required"))?;
+            Ok(Box::new(GcsProvider::new(bucket, token)))
+        }
+        other => Err(anyhow!("unknown backup provider: '{}'\nValid: local, supabase, s3, r2, azure, gcs", other)),
+    }
+}

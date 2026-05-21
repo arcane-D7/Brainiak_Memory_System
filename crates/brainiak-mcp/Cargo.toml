@@ -6,14 +6,17 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
 brainiak-audit = { path = "../brainiak-audit" }
 brainiak-bitnet = { path = "../brainiak-bitnet" }
 brainiak-core = { path = "../brainiak-core" }
 brainiak-indexer = { path = "../brainiak-indexer" }
 brainiak-memory = { path = "../brainiak-memory" }
+brainiak-models = { path = "../brainiak-models" }
 brainiak-policy = { path = "../brainiak-policy" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
 brainiak-storage = { path = "../brainiak-storage" }
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true

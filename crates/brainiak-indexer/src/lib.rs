@@ -43,6 +43,12 @@ pub struct IndexOutput {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CachedHashes {
     pub entries: HashMap<String, String>,
+    /// Cached symbols per file path (preserved across incremental builds).
+    #[serde(default)]
+    pub symbols: HashMap<String, Vec<SymbolInfo>>,
+    /// Cached import lists per file path (preserved across incremental builds).
+    #[serde(default)]
+    pub imports: HashMap<String, Vec<String>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -140,12 +146,13 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
 
             if changed && let Ok(content) = std::fs::read_to_string(entry.path()) {
                 let mut imports = vec![];
+                let mut file_symbols: Vec<SymbolInfo> = vec![];
                 for (idx, line) in content.lines().enumerate() {
                     let trimmed = line.trim();
                     if let Some(caps) = symbol_re.captures(trimmed) {
                         let exported =
                             trimmed.starts_with("export ") || trimmed.starts_with("pub ");
-                        output.symbols.push(SymbolInfo {
+                        file_symbols.push(SymbolInfo {
                             kind: caps[1].to_string(),
                             name: caps[2].to_string(),
                             file: path.clone(),
@@ -159,8 +166,26 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
                         imports.push(caps[1].to_string());
                     }
                 }
+                // Update symbol and import cache for changed files.
+                cached.symbols.insert(path.clone(), file_symbols.clone());
+                if !imports.is_empty() {
+                    cached.imports.insert(path.clone(), imports.clone());
+                } else {
+                    cached.imports.remove(&path);
+                }
+                output.symbols.extend(file_symbols);
                 if !imports.is_empty() {
                     output.import_graph.insert(path, imports);
+                }
+            } else {
+                // File unchanged — restore symbols and imports from cache.
+                if let Some(cached_syms) = cached.symbols.get(&path) {
+                    output.symbols.extend(cached_syms.clone());
+                }
+                if let Some(cached_imports) = cached.imports.get(&path) {
+                    if !cached_imports.is_empty() {
+                        output.import_graph.insert(path, cached_imports.clone());
+                    }
                 }
             }
         }

@@ -10,19 +10,27 @@ use brainiak_core::{
     AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
 };
 use brainiak_git::{changed_files, current_branch};
-use brainiak_indexer::build_index;
+use brainiak_graph::{
+    build_workspace_graph, export_graph_json, find_god_nodes, generate_agent_report,
+};
+use brainiak_indexer::{IndexOptions, build_index_with_options};
+use brainiak_memory::{
+    add_fact_db, create_episode_db, load_graph_db, record_event_db, search_workspace_memory_db,
+};
 use brainiak_mcp::handle_tool;
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_policy::WorkspacePolicy;
-use brainiak_storage::{Storage, provider_config_to_stored, stored_to_provider_config};
+use brainiak_search::{Doc, bm25_rank};
+use brainiak_storage::{Storage, StoredGraphEdge, StoredGraphNode, provider_config_to_stored, stored_to_provider_config};
 use brainiak_subagents::{
-    ModelStrategy, generate_profile, install_profile, provider_models, save_profile,
-    supported_providers,
+    InstallScope, ModelStrategy, generate_profile, generate_profile_global,
+    install_profile, known_profiles, provider_models, save_profile, supported_providers,
 };
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
 use rand::RngCore;
+use rust_embed::RustEmbed;
 use std::fs;
 use std::path::PathBuf;
 
@@ -36,12 +44,14 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     Init {
+        /// Optional master password — can also be configured later in the dashboard
         #[arg(long)]
-        password: String,
+        password: Option<String>,
     },
     Login {
+        /// Master password (required only if one was configured at init or via the dashboard)
         #[arg(long)]
-        password: String,
+        password: Option<String>,
     },
     Workspace {
         #[command(subcommand)]
@@ -79,13 +89,53 @@ enum Commands {
         #[command(subcommand)]
         command: AgentCommands,
     },
+    /// Manage workspace memory (episodes, facts, events)
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommands,
+    },
+    /// Workspace knowledge graph operations
+    Graph {
+        #[command(subcommand)]
+        command: GraphCommands,
+    },
+    /// Workspace policy management
+    Policy {
+        #[command(subcommand)]
+        command: PolicyCommands,
+    },
+    /// Audit trail management
+    Audit {
+        #[command(subcommand)]
+        command: AuditCommands,
+    },
+    /// Hybrid BM25 search across workspace memory
+    Search {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        query: String,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
     /// Start the REST API server
     Api {
         #[arg(long, default_value = "127.0.0.1:7747")]
         addr: String,
     },
+    /// Serve the built-in web dashboard (also starts the REST API)
+    Dashboard {
+        /// Port for the combined dashboard + API server
+        #[arg(long, default_value_t = 7748)]
+        port: u16,
+    },
     /// Print the API Bearer key (same key the server expects)
     ApiKey,
+    /// Multi-device sync via user-owned cloud database
+    Sync {
+        #[command(subcommand)]
+        command: SyncCommands,
+    },
     /// Run installation and connectivity health checks
     Doctor,
     /// End-to-end smoke test: storage, memory, MCP tools
@@ -98,12 +148,26 @@ enum Commands {
 enum WorkspaceCommands {
     Create {
         id: String,
-        #[arg(long)]
-        path: String,
+        /// One or more root paths (repeat --path for multiple)
+        #[arg(long, required = true)]
+        path: Vec<String>,
         #[arg(long, default_value = "local_only")]
         storage: String,
         #[arg(long, default_value = "external_ide_subagent")]
         runtime: String,
+    },
+    /// Add additional root paths to an existing workspace
+    AddPath {
+        id: String,
+        #[arg(long, required = true)]
+        path: Vec<String>,
+    },
+    /// Delete a workspace and all its local data
+    Delete {
+        id: String,
+        /// Skip confirmation prompt
+        #[arg(long)]
+        force: bool,
     },
     List,
     Status {
@@ -121,6 +185,9 @@ enum IndexCommands {
     Rebuild {
         #[arg(long)]
         workspace: String,
+        /// Force a full re-index ignoring the incremental cache
+        #[arg(long)]
+        full: bool,
     },
     Status {
         #[arg(long)]
@@ -129,8 +196,203 @@ enum IndexCommands {
 }
 
 #[derive(Subcommand)]
+enum MemoryCommands {
+    /// List episodes and facts for a workspace
+    List {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Search episodes by keyword
+    Search {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        query: String,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+    /// Record a raw event
+    AddEvent {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        event_type: String,
+        #[arg(long)]
+        payload: String,
+        #[arg(long, default_value = "low")]
+        sensitivity: String,
+    },
+    /// Create an episode (summary of related events)
+    AddEpisode {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        summary: String,
+        #[arg(long, value_delimiter = ',')]
+        themes: Vec<String>,
+        #[arg(long, default_value = "low")]
+        sensitivity: String,
+    },
+    /// Add a semantic fact
+    AddFact {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        fact: String,
+        #[arg(long, value_delimiter = ',')]
+        themes: Vec<String>,
+        #[arg(long, default_value_t = 1.0)]
+        confidence: f64,
+    },
+}
+
+#[derive(Subcommand)]
+enum GraphCommands {
+    /// Build workspace knowledge graph from current index
+    Build {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Show a text summary of the workspace graph
+    Show {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Export full graph as JSON
+    Export {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Show the most connected (god) nodes
+    GodNodes {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum PolicyCommands {
+    /// Show current policy for a workspace
+    Show {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Set a policy preset (personal | team | company-strict)
+    Set {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        preset: String,
+    },
+    /// Allow an MCP tool
+    AllowTool {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        tool: String,
+    },
+    /// Deny an MCP tool
+    DenyTool {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        tool: String,
+    },
+    /// Approve a model provider for this workspace
+    AllowProvider {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        provider: String,
+    },
+    /// Suggest policy improvements based on audit history
+    Suggest {
+        #[arg(long)]
+        workspace: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum AuditCommands {
+    /// List audit events for a workspace
+    List {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+    /// Export all audit events for a workspace as JSON
+    Export {
+        #[arg(long)]
+        workspace: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SyncCommands {
+    /// Configure multi-device sync for a workspace
+    Setup {
+        #[arg(long)]
+        workspace: String,
+        /// Provider: supabase | turso | neon | mongo_atlas
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        url: String,
+        /// API key / token (use env:VAR_NAME or keychain:NAME)
+        #[arg(long)]
+        api_key: String,
+        #[arg(long, default_value = "postgres")]
+        database: String,
+        #[arg(long, default_value = "last_write_wins")]
+        conflict_strategy: String,
+    },
+    /// Push local workspace memory to remote database
+    Push {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Pull remote data and merge into local workspace
+    Pull {
+        #[arg(long)]
+        workspace: String,
+        /// Only pull records newer than this RFC3339 timestamp
+        #[arg(long)]
+        since: Option<String>,
+    },
+    /// Check reachability and last-sync timestamps
+    Status {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Print the schema SQL/template for a provider (copy and run in your DB)
+    Schema {
+        /// Provider: supabase | turso | neon | mongo_atlas
+        #[arg(long)]
+        provider: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum McpCommands {
-    Start,
+    /// Start the MCP server (stdio or HTTP)
+    Start {
+        /// Transport: "stdio" (default) or "http"
+        #[arg(long, default_value = "stdio")]
+        transport: String,
+        /// Port for HTTP transport (ignored for stdio)
+        #[arg(long, default_value_t = 7007)]
+        port: u16,
+        /// Bearer API key for HTTP transport (use env:VAR_NAME for security)
+        #[arg(long)]
+        api_key: Option<String>,
+    },
     Status,
     Clients,
     RegisterClient {
@@ -194,6 +456,9 @@ enum SubagentCommands {
         model_strategy: String,
         #[arg(long, default_value_t = false)]
         install: bool,
+        /// Install to user home directory (global) instead of workspace root
+        #[arg(long, default_value_t = false)]
+        global: bool,
     },
     Models {
         #[arg(long)]
@@ -269,6 +534,9 @@ enum ModelCommands {
         prompt: String,
         #[arg(long, default_value_t = 2048)]
         max_tokens: u32,
+        /// Stream the response token-by-token (SSE)
+        #[arg(long, default_value_t = false)]
+        stream: bool,
     },
 }
 
@@ -297,9 +565,19 @@ enum AgentCommands {
         task: String,
         #[arg(long)]
         workspace: Option<String>,
+        /// Override the agent's max_steps for this run
+        #[arg(long)]
+        max_steps: Option<u32>,
     },
     /// Show details of a saved agent profile
     Show { id: String },
+    /// List previous agent run results for a workspace
+    RunHistory {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
 }
 
 fn brainiak_home() -> Result<PathBuf> {
@@ -384,43 +662,97 @@ fn main() -> Result<()> {
         Commands::Init { password } => {
             let cfg = AppConfig::default();
             storage.put_config("config", &toml::to_string(&cfg)?)?;
-            let hash = hash_password(&password)?;
-            // Generate a cryptographically random 32-byte recovery key (hex-encoded).
-            let mut recovery_bytes = [0u8; 32];
-            rand::rng().fill_bytes(&mut recovery_bytes);
-            let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
-            storage.upsert_user(&hash, &recovery_key)?;
-            println!("recovery_key:{recovery_key}");
-            println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
+
+            // Password is optional — can be set later via the dashboard.
+            if let Some(ref pwd) = password {
+                let hash = hash_password(pwd)?;
+                // Generate a cryptographically random 32-byte recovery key (hex-encoded).
+                let mut recovery_bytes = [0u8; 32];
+                rand::rng().fill_bytes(&mut recovery_bytes);
+                let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
+                storage.upsert_user(&hash, &recovery_key)?;
+                println!("recovery_key:{recovery_key}");
+                println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
+            } else {
+                println!("no_password_set: you can configure a master password later via the dashboard");
+            }
+
+            // Resolve the absolute path of the running brainiak binary so that
+            // VS Code / Cursor can find it even if it is not on the system PATH.
+            let exe_path = std::env::current_exe()
+                .unwrap_or_else(|_| std::path::PathBuf::from("brainiak"));
 
             // Write .vscode/mcp.json in the current working directory so
             // IDEs that support MCP (Copilot, Cursor, etc.) auto-discover
             // the brainiak stdio server without manual configuration.
+            // VS Code requires MCP servers in the dedicated mcp.json file,
+            // NOT in settings.json ("mcp.migration.userConfigFound" notification).
             let vscode_dir = std::env::current_dir()?.join(".vscode");
             fs::create_dir_all(&vscode_dir)?;
             let mcp_cfg_path = vscode_dir.join("mcp.json");
-            if !mcp_cfg_path.exists() {
+            let brainiak_entry = serde_json::json!({
+                "type": "stdio",
+                "command": exe_path.to_string_lossy(),
+                "args": ["mcp", "start"]
+            });
+            let needs_write = if mcp_cfg_path.exists() {
+                // Merge: ensure brainiak entry is present in existing file
+                let existing = fs::read_to_string(&mcp_cfg_path).unwrap_or_default();
+                let mut obj: serde_json::Value = serde_json::from_str(&existing)
+                    .unwrap_or_else(|_| serde_json::json!({"servers": {}}));
+                let servers = obj["servers"].as_object_mut();
+                if servers.map(|s| !s.contains_key("brainiak")).unwrap_or(true) {
+                    obj["servers"]["brainiak"] = brainiak_entry.clone();
+                    fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&obj)?)?;
+                    println!("mcp_config_updated:{}", mcp_cfg_path.display());
+                } else {
+                    println!("mcp_config_ok:{}", mcp_cfg_path.display());
+                }
+                false
+            } else {
+                true
+            };
+            if needs_write {
                 let mcp_json = serde_json::json!({
                     "servers": {
-                        "brainiak": {
-                            "type": "stdio",
-                            "command": "brainiak",
-                            "args": ["mcp", "start"]
-                        }
+                        "brainiak": brainiak_entry
                     }
                 });
                 fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&mcp_json)?)?;
                 println!("mcp_config_written:{}", mcp_cfg_path.display());
             }
+            // Check for legacy "mcp" key in settings.json (triggers VS Code notification).
+            // VS Code's mcpMigration.ts auto-migrates it, but we clean it proactively.
+            let ws_settings_path = std::env::current_dir()?.join(".vscode").join("settings.json");
+            if ws_settings_path.exists() {
+                let raw = fs::read_to_string(&ws_settings_path).unwrap_or_default();
+                if raw.contains("\"mcp\"") {
+                    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        if v.as_object_mut().map(|o| o.remove("mcp").is_some()).unwrap_or(false) {
+                            fs::write(&ws_settings_path, serde_json::to_vec_pretty(&v)?)?;
+                            println!("mcp_legacy_removed_from_settings:{}",
+                                ws_settings_path.display());
+                        }
+                    }
+                }
+            }
 
             println!("Brainiak initialized at {}", base.display());
         }
         Commands::Login { password } => {
-            let Some(hash) = storage.get_user_hash()? else {
-                return Err(anyhow!("run `brainiak init --password <pwd>` first"));
-            };
-            let ok = verify_password(&password, &hash)?;
-            println!("{}", if ok { "login_ok" } else { "login_failed" });
+            match storage.get_user_hash()? {
+                None => {
+                    // No password has been configured — treat as open access.
+                    println!("login_ok");
+                }
+                Some(hash) => {
+                    let pwd = password.ok_or_else(|| {
+                        anyhow!("a password was configured: supply it with --password <pwd>")
+                    })?;
+                    let ok = verify_password(&pwd, &hash)?;
+                    println!("{}", if ok { "login_ok" } else { "login_failed" });
+                }
+            }
         }
         Commands::Workspace { command } => match command {
             WorkspaceCommands::Create {
@@ -432,7 +764,7 @@ fn main() -> Result<()> {
                 let workspace = Workspace {
                     id: id.clone(),
                     name: id.clone(),
-                    roots: vec![path],
+                    roots: path,
                     storage_mode: parse_storage(&storage_mode),
                     runtime_mode: parse_runtime(&runtime),
                     created_at: Utc::now(),
@@ -441,6 +773,38 @@ fn main() -> Result<()> {
                 let ws_dir = base.join("workspaces").join(&id);
                 fs::create_dir_all(ws_dir)?;
                 println!("workspace_created:{id}");
+            }
+            WorkspaceCommands::AddPath { id, path } => {
+                let all = storage.list_workspaces()?;
+                let mut ws = all
+                    .into_iter()
+                    .find(|w| w.id == id)
+                    .ok_or_else(|| anyhow!("workspace '{}' not found", id))?;
+                let added: Vec<_> = path
+                    .iter()
+                    .filter(|p| !ws.roots.contains(p))
+                    .cloned()
+                    .collect();
+                ws.roots.extend(added.iter().cloned());
+                storage.create_workspace(&ws)?;
+                println!("workspace_updated:{id} roots:{}", ws.roots.join(","));
+            }
+            WorkspaceCommands::Delete { id, force } => {
+                let all = storage.list_workspaces()?;
+                if !all.iter().any(|w| w.id == id) {
+                    return Err(anyhow!("workspace '{}' not found", id));
+                }
+                if !force {
+                    println!("This will permanently delete workspace '{id}' and all its local data.");
+                    println!("Re-run with --force to confirm.");
+                    return Ok(());
+                }
+                storage.delete_workspace(&id)?;
+                let ws_dir = base.join("workspaces").join(&id);
+                if ws_dir.exists() {
+                    fs::remove_dir_all(&ws_dir)?;
+                }
+                println!("workspace_deleted:{id}");
             }
             WorkspaceCommands::List => {
                 for ws in storage.list_workspaces()? {
@@ -477,11 +841,28 @@ fn main() -> Result<()> {
         Commands::Mcp { command } => {
             let clients_path = base.join("mcp_clients.json");
             match command {
-                McpCommands::Start => {
+                McpCommands::Start { transport, port, api_key } => {
                     storage.put_config("mcp_status", "running")?;
                     let base_str = base.to_str().ok_or_else(|| anyhow!("invalid base dir"))?;
-                    // Blocks until stdin is closed (i.e. the IDE disconnects).
-                    brainiak_mcp::serve_stdio(base_str)?;
+                    match transport.as_str() {
+                        "http" => {
+                            // Resolve api_key from env:VAR if needed
+                            let resolved_key = api_key.as_deref().map(|k| {
+                                if let Some(var) = k.strip_prefix("env:") {
+                                    std::env::var(var).unwrap_or_else(|_| k.to_string())
+                                } else {
+                                    k.to_string()
+                                }
+                            });
+                            let base_owned = base_str.to_string();
+                            let rt = tokio::runtime::Runtime::new()?;
+                            rt.block_on(brainiak_mcp::serve_http(port, resolved_key, base_owned))?;
+                        }
+                        _ => {
+                            // Default: stdio (LSP-style Content-Length framed JSON-RPC 2.0)
+                            brainiak_mcp::serve_stdio(base_str)?;
+                        }
+                    }
                     storage.put_config("mcp_status", "stopped")?;
                 }
                 McpCommands::Status => {
@@ -566,10 +947,19 @@ fn main() -> Result<()> {
         Commands::Backup { command } => {
             let backup_dir = base.join("backups");
             fs::create_dir_all(&backup_dir)?;
+            let db_path_str = db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?;
             // Key file lives outside SQLite — one 32-byte random key per device.
             let key_path = base.join("secrets").join("backup.key");
             match command {
                 BackupCommands::Setup { provider } => {
+                    let valid = ["local", "s3", "r2", "b2", "gcs", "azure", "gdrive", "custom"];
+                    if !valid.contains(&provider.as_str()) {
+                        eprintln!(
+                            "warning: '{}' is not a known provider. Valid: {}",
+                            provider,
+                            valid.join(", ")
+                        );
+                    }
                     storage.put_config("backup_provider", &provider)?;
                     println!("backup_provider_set:{}", provider);
                 }
@@ -577,22 +967,32 @@ fn main() -> Result<()> {
                     let provider = storage
                         .get_config("backup_provider")?
                         .unwrap_or_else(|| "none".to_string());
-                    println!(
-                        "backup_test:{}",
-                        if provider == "none" {
-                            "not_configured"
-                        } else {
-                            "ok"
-                        }
-                    );
+                    if provider == "none" {
+                        println!("backup_test:not_configured");
+                        println!("Run: brainiak backup setup --provider <name>");
+                        return Ok(());
+                    }
+                    // Verify the backup key exists and that encrypt/decrypt round-trips cleanly.
+                    let key = load_or_create_backup_key(&key_path)?;
+                    let nonce = generate_nonce();
+                    let probe = b"brainiak-backup-probe";
+                    let (manifest, encrypted) =
+                        create_backup_payload("__probe__", probe, &key, &nonce)?;
+                    let restored = restore_with_manifest(&manifest, &encrypted, &key)?;
+                    if restored.as_slice() == probe.as_slice() {
+                        println!("backup_test:ok provider:{provider} encryption:ok");
+                    } else {
+                        println!("backup_test:failed reason:encryption_roundtrip_mismatch");
+                    }
                 }
                 BackupCommands::Run { workspace } => {
                     // Load or create the device backup key.
                     let key = load_or_create_backup_key(&key_path)?;
-                    // Generate a fresh random nonce for every backup.
                     let nonce = generate_nonce();
-                    let ws_memory = base.join("workspaces").join(&workspace).join("memory.json");
-                    let payload = fs::read(ws_memory).unwrap_or_else(|_| b"{}".to_vec());
+                    // Serialize the full memory graph FROM SQLite (episodes + facts + events).
+                    let memory_graph =
+                        brainiak_memory::load_graph_db(db_path_str, &workspace)?;
+                    let payload = serde_json::to_vec(&memory_graph)?;
                     let (manifest, encrypted) =
                         create_backup_payload(&workspace, &payload, &key, &nonce)?;
                     let blob = export_encrypted_base64(&encrypted);
@@ -603,11 +1003,16 @@ fn main() -> Result<()> {
                     fs::write(backup_dir.join(format!("{}.json", manifest.id)), &save)?;
                     // Latest-pointer so restore works without specifying a backup ID.
                     fs::write(backup_dir.join(format!("{}_latest.json", workspace)), &save)?;
-                    println!("backup_created:{}", manifest.id);
+                    let ep_count = memory_graph.episodes.len();
+                    let fact_count = memory_graph.facts.len();
+                    let ev_count = memory_graph.raw_events.len();
+                    println!(
+                        "backup_created:{} episodes:{ep_count} facts:{fact_count} events:{ev_count}",
+                        manifest.id
+                    );
                 }
                 BackupCommands::Restore { workspace } => {
                     let key = load_or_create_backup_key(&key_path)?;
-                    // Try the latest-pointer file first; fall back to the legacy name.
                     let latest = backup_dir.join(format!("{}_latest.json", workspace));
                     let legacy = backup_dir.join(format!("{}.json", workspace));
                     let src = if latest.exists() { latest } else { legacy };
@@ -623,18 +1028,98 @@ fn main() -> Result<()> {
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| anyhow!("missing payload"))?;
                     let encrypted = import_encrypted_base64(payload_b64)?;
-                    let restored = restore_with_manifest(&manifest, &encrypted, &key)?;
+                    let raw = restore_with_manifest(&manifest, &encrypted, &key)?;
+                    // --- Re-insert into SQLite ---
+                    let graph: brainiak_memory::MemoryGraph =
+                        serde_json::from_slice(&raw).unwrap_or_default();
+                    let mut ep_count = 0usize;
+                    let mut fact_count = 0usize;
+                    let mut ev_count = 0usize;
+                    for ep in &graph.episodes {
+                        if brainiak_memory::create_episode_db(
+                            db_path_str,
+                            &workspace,
+                            &ep.title,
+                            &ep.summary,
+                            ep.themes.clone(),
+                            &ep.sensitivity,
+                        )
+                        .is_ok()
+                        {
+                            ep_count += 1;
+                        }
+                    }
+                    for fact in &graph.facts {
+                        if brainiak_memory::add_fact_db(
+                            db_path_str,
+                            &workspace,
+                            &fact.fact,
+                            fact.themes.clone(),
+                            fact.confidence as f64,
+                            &fact.sensitivity,
+                        )
+                        .is_ok()
+                        {
+                            fact_count += 1;
+                        }
+                    }
+                    for ev in &graph.raw_events {
+                        if brainiak_memory::record_event_db(
+                            db_path_str,
+                            &workspace,
+                            &ev.event_type,
+                            &ev.source,
+                            ev.payload.clone(),
+                            &ev.sensitivity,
+                        )
+                        .is_ok()
+                        {
+                            ev_count += 1;
+                        }
+                    }
+                    // Also write the flat-file fallback for legacy paths.
                     let target = base.join("workspaces").join(&workspace).join("memory.json");
                     if let Some(parent) = target.parent() {
                         fs::create_dir_all(parent)?;
                     }
-                    fs::write(target, restored)?;
-                    println!("backup_restored");
+                    let _ = fs::write(target, &raw);
+                    println!(
+                        "backup_restored episodes:{ep_count} facts:{fact_count} events:{ev_count}"
+                    );
                 }
                 BackupCommands::List => {
-                    for entry in fs::read_dir(backup_dir)? {
-                        let entry = entry?;
-                        println!("{}", entry.path().display());
+                    let mut entries: Vec<_> = fs::read_dir(&backup_dir)?
+                        .filter_map(|e| e.ok())
+                        .filter(|e| {
+                            e.path()
+                                .extension()
+                                .is_some_and(|x| x == "json")
+                        })
+                        .collect();
+                    entries.sort_by_key(|e| e.file_name());
+                    if entries.is_empty() {
+                        println!("no_backups");
+                        return Ok(());
+                    }
+                    println!("{:<36}  {:<20}  {:>8}  {}", "id", "created_at", "size", "workspace");
+                    println!("{}", "-".repeat(80));
+                    for entry in entries {
+                        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                        let raw = fs::read_to_string(entry.path()).unwrap_or_default();
+                        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+                        let bid = v
+                            .pointer("/manifest/id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("?");
+                        let ws = v
+                            .pointer("/manifest/workspace_id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("?");
+                        let ts = v
+                            .pointer("/manifest/created_at")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("?");
+                        println!("{:<36}  {:<20}  {:>6}KB  {}", bid, &ts[..ts.len().min(19)], size / 1024, ws);
                     }
                 }
             }
@@ -645,6 +1130,9 @@ fn main() -> Result<()> {
             match command {
                 SubagentCommands::Setup => {
                     println!("supported_providers:{}", supported_providers().join(","));
+                    println!("known_profiles:{}", known_profiles().join(","));
+                    println!();
+                    println!("Usage: brainiak subagent create <profile> --provider <provider> --workspace <ws> [--install] [--global]");
                 }
                 SubagentCommands::Create {
                     profile,
@@ -652,6 +1140,7 @@ fn main() -> Result<()> {
                     workspace,
                     model_strategy,
                     install,
+                    global,
                 } => {
                     let strategy = match model_strategy.as_str() {
                         "prefer-low-cost" => ModelStrategy::PreferLowCost,
@@ -660,7 +1149,11 @@ fn main() -> Result<()> {
                         "manual" => ModelStrategy::Manual,
                         _ => ModelStrategy::PreferFreeOrIncluded,
                     };
-                    let generated = generate_profile(&profile, &provider, &workspace, strategy);
+                    let generated = if global {
+                        generate_profile_global(&profile, &provider, &workspace, strategy)
+                    } else {
+                        generate_profile(&profile, &provider, &workspace, strategy)
+                    };
                     let out = dir.join(format!("{}.json", generated.id));
                     save_profile(
                         out.to_str()
@@ -668,21 +1161,28 @@ fn main() -> Result<()> {
                         &generated,
                     )?;
                     if install {
-                        let ws_roots = storage.list_workspaces()?;
-                        let ws_root = ws_roots
-                            .iter()
-                            .find(|w| w.id == workspace)
-                            .and_then(|w| w.roots.first().cloned())
-                            .unwrap_or_else(|| ".".to_string());
+                        let install_base: std::path::PathBuf = if global {
+                            dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."))
+                        } else {
+                            let ws_roots = storage.list_workspaces()?;
+                            let ws_root = ws_roots
+                                .iter()
+                                .find(|w| w.id == workspace)
+                                .and_then(|w| w.roots.first().cloned())
+                                .unwrap_or_else(|| ".".to_string());
+                            std::path::PathBuf::from(ws_root)
+                        };
                         let installed =
-                            install_profile(&generated, std::path::Path::new(&ws_root), false)?;
+                            install_profile(&generated, &install_base, false)?;
                         println!(
-                            "subagent_installed:{} files:{}",
+                            "subagent_installed:{} scope:{} files:{}",
                             generated.id,
+                            if global { "global" } else { "project" },
                             installed.join(",")
                         );
                     } else {
-                        println!("subagent_created:{}", generated.id);
+                        println!("subagent_created:{} scope:{}", generated.id,
+                            if matches!(generated.scope, InstallScope::Global) { "global" } else { "project" });
                     }
                 }
                 SubagentCommands::Models { provider } => {
@@ -693,10 +1193,32 @@ fn main() -> Result<()> {
                 }
                 SubagentCommands::Test { id } => {
                     let path = dir.join(format!("{}.json", id));
-                    println!(
-                        "subagent_test:{}",
-                        if path.exists() { "ok" } else { "missing" }
-                    );
+                    if !path.exists() {
+                        println!("subagent_test:missing id:{id}");
+                        println!("Run: brainiak subagent list  (to see known profile IDs)");
+                        return Ok(());
+                    }
+                    let raw = fs::read(&path)?;
+                    match serde_json::from_slice::<brainiak_subagents::SubagentProfile>(&raw) {
+                        Err(e) => println!("subagent_test:invalid_json error:{e}"),
+                        Ok(profile) => {
+                            println!("[ok] file: {}", path.display());
+                            println!("[ok] id: {}", profile.id);
+                            println!("[ok] profile: {}", profile.profile);
+                            println!("[ok] provider: {}", profile.provider);
+                            println!("[ok] workspace: {}", profile.workspace);
+                            println!("[ok] permissions: {}", profile.permissions.join(", "));
+                            println!("[ok] tools_allowed: {}", profile.tools_allowed.join(", "));
+                            if !profile.tools_denied.is_empty() {
+                                println!("[ok] tools_denied: {}", profile.tools_denied.join(", "));
+                            }
+                            println!("[ok] generated_files: {}", profile.generated_files.len());
+                            for gf in &profile.generated_files {
+                                println!("       - {}", gf.path);
+                            }
+                            println!("subagent_test:ok");
+                        }
+                    }
                 }
                 SubagentCommands::Install { id } => {
                     let path = dir.join(format!("{}.json", id));
@@ -721,23 +1243,42 @@ fn main() -> Result<()> {
         }
         Commands::Security { command } => {
             let mut sessions = SessionStore::default();
-            let session = sessions.create();
+            let _session = sessions.create();
             let clients_path = base.join("mcp_clients.json");
             match command {
                 SecurityCommands::Sessions => {
-                    println!("active_session:{}", session.id);
-                    println!(
-                        "security_defaults: level0-1 allow, level2 ask, level3 allowlist, level4 ask/deny, level5 deny"
-                    );
+                    // SessionStore is in-process only; show global policy and MCP client registrations.
+                    let clients_raw =
+                        fs::read_to_string(&clients_path).unwrap_or_else(|_| "[]".to_string());
+                    let clients: Vec<String> =
+                        serde_json::from_str(&clients_raw).unwrap_or_default();
+                    println!("registered_mcp_clients: {}", clients.len());
+                    for c in &clients {
+                        println!("  - {c}");
+                    }
+                    println!();
+                    println!("security_policy:");
+                    println!("  level 0-1: allow");
+                    println!("  level 2:   ask");
+                    println!("  level 3:   allowlist required");
+                    println!("  level 4:   ask / deny");
+                    println!("  level 5:   deny");
+                    println!();
+                    println!("note: sessions are in-process only — no persistent session store.");
+                    println!("      Use 'brainiak audit list --workspace <id>' to review activity.");
                 }
                 SecurityCommands::Unlock {
                     session_id,
                     minutes,
                 } => {
-                    let _ = sessions.unlock_sensitive(&session.id, minutes);
-                    let unlocked = sessions.is_sensitive_unlocked(&session_id)
-                        || sessions.is_sensitive_unlocked(&session.id);
-                    println!("sensitive_unlocked:{unlocked}");
+                    match sessions.unlock_sensitive(&session_id, minutes) {
+                        Ok(_) => println!(
+                            "sensitive_unlocked:ok session:{session_id} duration_minutes:{minutes}"
+                        ),
+                        Err(e) => println!(
+                            "sensitive_unlock:failed session:{session_id} reason:{e}"
+                        ),
+                    }
                 }
                 SecurityCommands::Clients => {
                     let clients =
@@ -855,6 +1396,7 @@ fn main() -> Result<()> {
                     model,
                     prompt,
                     max_tokens,
+                    stream,
                 } => {
                     let stored = storage.get_model_provider(&provider)?.ok_or_else(|| {
                         anyhow!(
@@ -872,17 +1414,32 @@ fn main() -> Result<()> {
                         messages: vec![ChatMessage {
                             role: "user".to_string(),
                             content: prompt.clone(),
+                            tool_call_id: None,
+                            tool_calls: None,
                         }],
                         max_tokens: Some(max_tokens),
                         ..Default::default()
                     };
-                    let response = rt.block_on(client.chat(request))?;
-                    if let Some(content) = response.content {
-                        println!("{content}");
-                    } else if !response.tool_calls.is_empty() {
-                        println!("{}", serde_json::to_string_pretty(&response.tool_calls)?);
+                    if stream {
+                        use std::io::Write;
+                        let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(256);
+                        let rt2 = tokio::runtime::Runtime::new()?;
+                        let handle = rt2.spawn(async move { client.stream_chat(request, tx).await });
+                        while let Some(token) = rt.block_on(rx.recv()) {
+                            print!("{token}");
+                            std::io::stdout().flush()?;
+                        }
+                        println!();
+                        let _ = rt2.block_on(handle)?;
                     } else {
-                        println!("{}", response.raw);
+                        let response = rt.block_on(client.chat(request))?;
+                        if let Some(content) = response.content {
+                            println!("{content}");
+                        } else if !response.tool_calls.is_empty() {
+                            println!("{}", serde_json::to_string_pretty(&response.tool_calls)?);
+                        } else {
+                            println!("{}", response.raw);
+                        }
                     }
                 }
             }
@@ -953,12 +1510,18 @@ fn main() -> Result<()> {
                     id,
                     task,
                     workspace,
+                    max_steps,
                 } => {
                     let agents = load_agents(&agents_dir);
-                    let profile = agents
+                    let mut profile = agents
                         .into_iter()
                         .find(|a| a.id == id || a.id.starts_with(&id))
                         .ok_or_else(|| anyhow!("agent '{}' not found", id))?;
+
+                    // Apply CLI override for max_steps
+                    if let Some(ms) = max_steps {
+                        profile.max_steps = ms;
+                    }
 
                     // Load model provider config from SQLite
                     let stored = storage
@@ -1005,6 +1568,7 @@ fn main() -> Result<()> {
                         .unwrap_or_else(|| ".".to_string());
 
                     let rt = tokio::runtime::Runtime::new()?;
+                    let started_at = chrono::Utc::now().to_rfc3339();
                     let result = rt.block_on(run_managed_agent(
                         &profile,
                         &task,
@@ -1013,7 +1577,466 @@ fn main() -> Result<()> {
                         client.as_ref(),
                         &workspace_root,
                     ))?;
+                    let finished_at = chrono::Utc::now().to_rfc3339();
+                    // Persist run history to SQLite.
+                    let run_id = format!("run_{}", uuid::Uuid::new_v4());
+                    let stored_run = brainiak_storage::StoredAgentRun {
+                        id: run_id,
+                        agent_id: result.agent_id.clone(),
+                        workspace_id: result.workspace_id.clone(),
+                        task: result.task.clone(),
+                        steps_json: serde_json::to_string(&result.steps)
+                            .unwrap_or_else(|_| "[]".to_string()),
+                        final_response: result.final_response.clone(),
+                        success: result.success,
+                        error: result.error.clone(),
+                        started_at,
+                        finished_at,
+                    };
+                    let _ = storage.save_agent_run(&stored_run);
                     println!("{}", serde_json::to_string_pretty(&result)?);
+                }
+                AgentCommands::RunHistory { workspace, limit } => {
+                    let runs = storage.list_agent_runs(&workspace, limit)?;
+                    if runs.is_empty() {
+                        println!("no_runs");
+                    } else {
+                        println!(
+                            "{:<36}  {:<36}  {:<7}  {:<19}  {}",
+                            "run_id", "agent_id", "success", "finished_at", "task"
+                        );
+                        println!("{}", "-".repeat(100));
+                        for r in &runs {
+                            let ts = &r.finished_at[..r.finished_at.len().min(19)];
+                            let task_preview = if r.task.len() > 40 {
+                                format!("{}…", &r.task[..39])
+                            } else {
+                                r.task.clone()
+                            };
+                            println!(
+                                "{:<36}  {:<36}  {:<7}  {:<19}  {}",
+                                r.id, r.agent_id, r.success, ts, task_preview
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        Commands::Memory { command } => {
+            let db_path_str = db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?;
+            match command {
+                MemoryCommands::List { workspace, limit } => {
+                    let results =
+                        search_workspace_memory_db(db_path_str, &workspace, "", limit)?;
+                    if results.is_empty() {
+                        println!("no_episodes");
+                    } else {
+                        for ep in &results {
+                            println!("ep:{} title:{} summary:{}", ep.id, ep.title, ep.summary);
+                        }
+                    }
+                }
+                MemoryCommands::Search {
+                    workspace,
+                    query,
+                    limit,
+                } => {
+                    let results =
+                        search_workspace_memory_db(db_path_str, &workspace, &query, limit)?;
+                    if results.is_empty() {
+                        println!("no_results");
+                    } else {
+                        for (i, ep) in results.iter().enumerate() {
+                            println!(
+                                "[{}] ep:{} title:{} summary:{}",
+                                i + 1,
+                                ep.id,
+                                ep.title,
+                                ep.summary
+                            );
+                        }
+                    }
+                }
+                MemoryCommands::AddEvent {
+                    workspace,
+                    event_type,
+                    payload,
+                    sensitivity,
+                } => {
+                    let val: serde_json::Value = serde_json::from_str(&payload)
+                        .unwrap_or_else(|_| serde_json::json!({"raw": payload}));
+                    let id = record_event_db(
+                        db_path_str,
+                        &workspace,
+                        &event_type,
+                        "cli",
+                        val,
+                        &sensitivity,
+                    )?;
+                    println!("event_created:{id}");
+                }
+                MemoryCommands::AddEpisode {
+                    workspace,
+                    title,
+                    summary,
+                    themes,
+                    sensitivity,
+                } => {
+                    let id = create_episode_db(
+                        db_path_str,
+                        &workspace,
+                        &title,
+                        &summary,
+                        themes,
+                        &sensitivity,
+                    )?;
+                    println!("episode_created:{id}");
+                }
+                MemoryCommands::AddFact {
+                    workspace,
+                    fact,
+                    themes,
+                    confidence,
+                } => {
+                    let id = add_fact_db(
+                        db_path_str,
+                        &workspace,
+                        &fact,
+                        themes,
+                        confidence,
+                        "low",
+                    )?;
+                    println!("fact_created:{id}");
+                }
+            }
+        }
+        Commands::Graph { command } => {
+            let db_path_str = db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?;
+            match command {
+                GraphCommands::Build { workspace } => {
+                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
+                    let v: serde_json::Value = serde_json::from_str(&raw)?;
+                    let index: brainiak_indexer::IndexOutput =
+                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
+                    let memory = load_graph_db(db_path_str, &workspace)?;
+                    let graph = build_workspace_graph(&workspace, &index, &memory);
+                    println!(
+                        "graph_built workspace:{workspace} nodes:{} edges:{}",
+                        graph.nodes.len(),
+                        graph.edges.len()
+                    );
+                    // Persist graph to SQLite so the REST API can serve it.
+                    let storage = Storage::open(db_path_str)?;
+                    let mut persisted_nodes = 0usize;
+                    let mut persisted_edges = 0usize;
+                    for node in &graph.nodes {
+                        let stored = StoredGraphNode {
+                            id: node.id.clone(),
+                            workspace_id: node.workspace_id.clone(),
+                            kind: format!("{:?}", node.kind).to_lowercase(),
+                            label: node.label.clone(),
+                            path: node.path.clone(),
+                            evidence_level: format!("{:?}", node.evidence_level).to_lowercase(),
+                            metadata_json: node.metadata.to_string(),
+                            updated_at: chrono::Utc::now().to_rfc3339(),
+                        };
+                        if storage.upsert_graph_node(&stored).is_ok() {
+                            persisted_nodes += 1;
+                        }
+                    }
+                    for edge in &graph.edges {
+                        let stored = StoredGraphEdge {
+                            id: edge.id.clone(),
+                            workspace_id: edge.workspace_id.clone(),
+                            source_id: edge.source_id.clone(),
+                            target_id: edge.target_id.clone(),
+                            kind: format!("{:?}", edge.kind).to_lowercase(),
+                            weight: edge.weight,
+                            metadata_json: edge.metadata.to_string(),
+                            created_at: chrono::Utc::now().to_rfc3339(),
+                        };
+                        if storage.upsert_graph_edge(&stored).is_ok() {
+                            persisted_edges += 1;
+                        }
+                    }
+                    println!("graph_persisted nodes:{persisted_nodes} edges:{persisted_edges}");
+                }
+                GraphCommands::Show { workspace } => {
+                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
+                    let v: serde_json::Value = serde_json::from_str(&raw)?;
+                    let index: brainiak_indexer::IndexOutput =
+                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
+                    let memory = load_graph_db(db_path_str, &workspace)?;
+                    let graph = build_workspace_graph(&workspace, &index, &memory);
+                    let report = generate_agent_report(&graph);
+                    println!("{report}");
+                }
+                GraphCommands::Export { workspace } => {
+                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
+                    let v: serde_json::Value = serde_json::from_str(&raw)?;
+                    let index: brainiak_indexer::IndexOutput =
+                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
+                    let memory = load_graph_db(db_path_str, &workspace)?;
+                    let graph = build_workspace_graph(&workspace, &index, &memory);
+                    let json = export_graph_json(&graph);
+                    println!("{}", serde_json::to_string_pretty(&json)?);
+                }
+                GraphCommands::GodNodes { workspace, limit } => {
+                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
+                    let v: serde_json::Value = serde_json::from_str(&raw)?;
+                    let index: brainiak_indexer::IndexOutput =
+                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
+                    let memory = load_graph_db(db_path_str, &workspace)?;
+                    let graph = build_workspace_graph(&workspace, &index, &memory);
+                    let nodes = find_god_nodes(&graph, limit);
+                    if nodes.is_empty() {
+                        println!("no_god_nodes");
+                    } else {
+                        // Compute edge counts manually from graph edges
+                        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                        for e in &graph.edges {
+                            *counts.entry(e.source_id.as_str()).or_insert(0) += 1;
+                            *counts.entry(e.target_id.as_str()).or_insert(0) += 1;
+                        }
+                        println!("{:<36}  {:>6}  {}", "id", "edges", "label");
+                        println!("{}", "-".repeat(60));
+                        for n in nodes {
+                            let ec = counts.get(n.id.as_str()).copied().unwrap_or(0);
+                            println!("{:<36}  {:>6}  {}", n.id, ec, n.label);
+                        }
+                    }
+                }
+            }
+        }
+        Commands::Policy { command } => {
+            match command {
+                PolicyCommands::Show { workspace } => {
+                    let json = storage.load_workspace_policy(&workspace)?;
+                    match json {
+                        None => println!("no_policy_set — using defaults"),
+                        Some(j) => {
+                            let v: serde_json::Value = serde_json::from_str(&j)?;
+                            println!("{}", serde_json::to_string_pretty(&v)?);
+                        }
+                    }
+                }
+                PolicyCommands::Set { workspace, preset } => {
+                    let preset_enum = match preset.to_lowercase().as_str() {
+                        "personal" => brainiak_policy::PolicyPreset::Personal,
+                        "team" => brainiak_policy::PolicyPreset::Team,
+                        "company-strict" => brainiak_policy::PolicyPreset::CompanyStrict,
+                        other => return Err(anyhow!("unknown preset '{}' — valid: personal, team, company-strict", other)),
+                    };
+                    let policy = WorkspacePolicy {
+                        workspace_id: workspace.clone(),
+                        preset: preset_enum,
+                        ..Default::default()
+                    };
+                    let json = serde_json::to_string(&policy)?;
+                    storage.save_workspace_policy(&workspace, &json)?;
+                    println!("policy_set:{workspace} preset:{preset}");
+                }
+                PolicyCommands::AllowTool { workspace, tool } => {
+                    let raw = storage
+                        .load_workspace_policy(&workspace)?
+                        .unwrap_or_else(|| {
+                            serde_json::to_string(&WorkspacePolicy {
+                                workspace_id: workspace.clone(),
+                                ..Default::default()
+                            })
+                            .unwrap()
+                        });
+                    let mut policy: WorkspacePolicy = serde_json::from_str(&raw)?;
+                    if !policy.tool_allowlist.contains(&tool) {
+                        policy.tool_allowlist.push(tool.clone());
+                    }
+                    policy.tool_denylist.retain(|t| t != &tool);
+                    storage.save_workspace_policy(&workspace, &serde_json::to_string(&policy)?)?;
+                    println!("tool_allowed:{tool}");
+                }
+                PolicyCommands::DenyTool { workspace, tool } => {
+                    let raw = storage
+                        .load_workspace_policy(&workspace)?
+                        .unwrap_or_else(|| {
+                            serde_json::to_string(&WorkspacePolicy {
+                                workspace_id: workspace.clone(),
+                                ..Default::default()
+                            })
+                            .unwrap()
+                        });
+                    let mut policy: WorkspacePolicy = serde_json::from_str(&raw)?;
+                    if !policy.tool_denylist.contains(&tool) {
+                        policy.tool_denylist.push(tool.clone());
+                    }
+                    policy.tool_allowlist.retain(|t| t != &tool);
+                    storage.save_workspace_policy(&workspace, &serde_json::to_string(&policy)?)?;
+                    println!("tool_denied:{tool}");
+                }
+                PolicyCommands::AllowProvider { workspace, provider } => {
+                    let raw = storage
+                        .load_workspace_policy(&workspace)?
+                        .unwrap_or_else(|| {
+                            serde_json::to_string(&WorkspacePolicy {
+                                workspace_id: workspace.clone(),
+                                ..Default::default()
+                            })
+                            .unwrap()
+                        });
+                    let mut policy: WorkspacePolicy = serde_json::from_str(&raw)?;
+                    if !policy.approved_model_providers.contains(&provider) {
+                        policy.approved_model_providers.push(provider.clone());
+                    }
+                    storage.save_workspace_policy(&workspace, &serde_json::to_string(&policy)?)?;
+                    println!("provider_approved:{provider}");
+                }
+                PolicyCommands::Suggest { workspace } => {
+                    use brainiak_policy::{AuditEventSummary, suggest_policy_updates};
+
+                    // Load policy (or default).
+                    let raw = storage
+                        .load_workspace_policy(&workspace)?
+                        .unwrap_or_else(|| {
+                            serde_json::to_string(&WorkspacePolicy {
+                                workspace_id: workspace.clone(),
+                                ..Default::default()
+                            })
+                            .unwrap()
+                        });
+                    let policy: WorkspacePolicy = serde_json::from_str(&raw)?;
+
+                    // Load recent audit events and aggregate into summaries.
+                    let events = storage.list_audit_events(&workspace, 500)?;
+                    let mut agg: std::collections::HashMap<(String, String, String), usize> =
+                        std::collections::HashMap::new();
+                    for ev in &events {
+                        let key = (
+                            ev.event_type.clone(),
+                            ev.detail.clone(),
+                            ev.decision.clone(),
+                        );
+                        *agg.entry(key).or_default() += 1;
+                    }
+                    let summaries: Vec<AuditEventSummary> = agg
+                        .into_iter()
+                        .map(|((event_type, detail, decision), count)| AuditEventSummary {
+                            event_type,
+                            detail,
+                            decision,
+                            count,
+                        })
+                        .collect();
+
+                    let suggestions = suggest_policy_updates(&summaries, &policy);
+                    if suggestions.is_empty() {
+                        println!("no_suggestions: policy looks good for workspace '{workspace}'");
+                    } else {
+                        println!("Policy suggestions for workspace '{workspace}':\n");
+                        for (i, s) in suggestions.iter().enumerate() {
+                            println!(
+                                "  [{}] {} — {}",
+                                i + 1,
+                                s.kind.to_uppercase(),
+                                s.target
+                            );
+                            println!("      Reason: {}", s.reason);
+                            println!(
+                                "      Confidence: {:.0}%  |  Current state: {}",
+                                s.confidence * 100.0,
+                                s.current_state
+                            );
+                            println!();
+                        }
+                    }
+                }
+            }
+        }
+        Commands::Audit { command } => {
+            match command {
+                AuditCommands::List { workspace, limit } => {
+                    let events = storage.list_audit_events(&workspace, limit)?;
+                    if events.is_empty() {
+                        println!("no_audit_events");
+                    } else {
+                        println!(
+                            "{:<36}  {:<20}  {:<16}  {:<16}  {}",
+                            "id", "created_at", "event_type", "actor", "detail"
+                        );
+                        println!("{}", "-".repeat(100));
+                        for ev in &events {
+                            let ts = &ev.created_at;
+                            let ts_short = &ts[..ts.len().min(19)];
+                            println!(
+                                "{:<36}  {:<20}  {:<16}  {:<16}  {}",
+                                ev.id, ts_short, ev.event_type, ev.actor, ev.detail
+                            );
+                        }
+                    }
+                }
+                AuditCommands::Export { workspace } => {
+                    let events = storage.list_audit_events(&workspace, usize::MAX)?;
+                    let json = serde_json::to_string_pretty(&events)?;
+                    let out = base
+                        .join("workspaces")
+                        .join(&workspace)
+                        .join("audit_export.json");
+                    fs::write(&out, &json)?;
+                    println!("audit_exported:{} events:{}", out.display(), events.len());
+                }
+            }
+        }
+        Commands::Search {
+            workspace,
+            query,
+            limit,
+        } => {
+            let idx_path = base.join("workspaces").join(&workspace).join("index.json");
+            if !idx_path.exists() {
+                println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
+                return Ok(());
+            }
+            let raw = fs::read_to_string(&idx_path)?;
+            let v: serde_json::Value = serde_json::from_str(&raw)?;
+            let index: brainiak_indexer::IndexOutput =
+                serde_json::from_value(v["index"].clone()).unwrap_or_default();
+
+            // Build docs from file infos + symbol names
+            let mut docs: Vec<Doc> = index
+                .file_infos
+                .iter()
+                .map(|f| Doc {
+                    id: f.path.clone(),
+                    text: format!("{} {}", f.path, f.language),
+                })
+                .collect();
+            // Also add plain-path entries for files not in file_infos
+            for path in &index.files {
+                if !index.file_infos.iter().any(|fi| &fi.path == path) {
+                    docs.push(Doc {
+                        id: path.clone(),
+                        text: path.clone(),
+                    });
+                }
+            }
+            for sym in &index.symbols {
+                docs.push(Doc {
+                    id: format!("symbol:{}", sym.name),
+                    text: format!("{} {}", sym.name, sym.kind),
+                });
+            }
+
+            let ranked = bm25_rank(&query, &docs);
+            let top: Vec<_> = ranked.into_iter().take(limit).collect();
+            if top.is_empty() {
+                println!("no_results");
+            } else {
+                println!("{:<6}  {:.4}  {}", "rank", "score", "id");
+                println!("{}", "-".repeat(80));
+                for (i, (id, score)) in top.iter().enumerate() {
+                    println!("{:<6}  {:.4}  {}", i + 1, score, id);
                 }
             }
         }
@@ -1023,6 +2046,118 @@ fn main() -> Result<()> {
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(serve(state, &addr))?;
         }
+        Commands::Dashboard { port } => {
+            // ── 1. Prefer the native Tauri desktop app when it is installed ──────
+            // Look for `brainiak-desktop[.exe]` next to the running CLI binary.
+            let desktop_bin = std::env::current_exe().ok().and_then(|p| {
+                p.parent().map(|dir| {
+                    dir.join(if cfg!(windows) {
+                        "brainiak-desktop.exe"
+                    } else {
+                        "brainiak-desktop"
+                    })
+                })
+            });
+
+            if let Some(ref bin) = desktop_bin {
+                if bin.exists() {
+                    println!("brainiak_desktop_launching:{}", bin.display());
+                    std::process::Command::new(bin).spawn()?;
+                    return Ok(());
+                }
+            }
+
+            // ── 2. Fallback: combined web server (API + static UI on one port) ──
+            // Embed the built dashboard dist at compile time.
+            #[derive(RustEmbed)]
+            #[folder = "../../apps/dashboard/dist/"]
+            struct DashboardAssets;
+
+            use axum::{
+                Router,
+                body::Body,
+                http::{HeaderMap, HeaderValue, StatusCode, header},
+                response::IntoResponse,
+                routing::get,
+            };
+
+            async fn serve_asset(uri: axum::extract::OriginalUri) -> impl IntoResponse {
+                let path = uri.0.path().trim_start_matches('/');
+                let path = if path.is_empty() { "index.html" } else { path };
+
+                match DashboardAssets::get(path) {
+                    Some(content) => {
+                        let mime = content
+                            .metadata
+                            .mimetype()
+                            .parse::<HeaderValue>()
+                            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+                        let mut headers = HeaderMap::new();
+                        headers.insert(header::CONTENT_TYPE, mime);
+                        (StatusCode::OK, headers, Body::from(content.data.to_vec()))
+                    }
+                    None => {
+                        // SPA fallback: serve index.html for unknown paths
+                        match DashboardAssets::get("index.html") {
+                            Some(content) => {
+                                let mut headers = HeaderMap::new();
+                                headers.insert(
+                                    header::CONTENT_TYPE,
+                                    HeaderValue::from_static("text/html"),
+                                );
+                                (StatusCode::OK, headers, Body::from(content.data.to_vec()))
+                            }
+                            None => (
+                                StatusCode::NOT_FOUND,
+                                HeaderMap::new(),
+                                Body::from("dashboard not found — rebuild with: pnpm --dir apps/dashboard run build"),
+                            ),
+                        }
+                    }
+                }
+            }
+
+            let api_key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
+            let state = std::sync::Arc::new(tokio::sync::Mutex::new(AppState::new(base.clone())?));
+
+            // Merge the API router (with its own auth/CORS layers) with the static
+            // file fallback on a single port so that relative /api/v1/* calls from
+            // the SPA resolve correctly without any cross-origin overhead.
+            let api_router = brainiak_api::build_router(state);
+            let combined = api_router.merge(Router::new().fallback(get(serve_asset)));
+
+            let addr = format!("127.0.0.1:{port}");
+
+            println!("brainiak_dashboard_listening:http://{addr}");
+            println!();
+            println!("  Dashboard:  http://{addr}");
+            println!("  API:        http://{addr}/api/v1");
+            println!("  Bearer key: {api_key}");
+            if desktop_bin.map(|b| !b.exists()).unwrap_or(true) {
+                println!();
+                println!("  Tip: install brainiak-desktop for the native Tauri window.");
+            }
+            println!();
+
+            let rt = tokio::runtime::Runtime::new()?;
+            rt.block_on(async move {
+                let listener = tokio::net::TcpListener::bind(&addr).await?;
+                tokio::try_join!(
+                    async move { axum::serve(listener, combined).await.map_err(|e| anyhow!(e)) },
+                    async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                        let url = format!("http://{addr}");
+                        #[cfg(target_os = "windows")]
+                        let _ = std::process::Command::new("cmd").args(["/c", "start", &url]).spawn();
+                        #[cfg(target_os = "macos")]
+                        let _ = std::process::Command::new("open").arg(&url).spawn();
+                        #[cfg(target_os = "linux")]
+                        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                        Ok::<(), anyhow::Error>(())
+                    }
+                )
+            })?;
+        }
         Commands::ApiKey => {
             match storage.get_config("api_key")? {
                 Some(key) => println!("{key}"),
@@ -1030,6 +2165,143 @@ fn main() -> Result<()> {
                     // Key not yet created — initialise it (same logic as first API start).
                     let key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
                     println!("{key}");
+                }
+            }
+        }
+        Commands::Sync { command } => {
+            use brainiak_sync::{SyncConfig, create_sync_provider, schema_template};
+            let db_path_str = db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?;
+            const SYNC_CFG_KEY: &str = "sync_config";
+
+            match command {
+                SyncCommands::Setup {
+                    workspace,
+                    provider,
+                    url,
+                    api_key,
+                    database,
+                    conflict_strategy,
+                } => {
+                    let cfg = SyncConfig {
+                        provider: provider.clone(),
+                        url,
+                        api_key_ref: api_key,
+                        database_name: database,
+                        conflict_strategy,
+                    };
+                    let key = format!("{SYNC_CFG_KEY}_{workspace}");
+                    storage.put_config(&key, &serde_json::to_string(&cfg)?)?;
+                    println!("sync_configured provider:{provider} workspace:{workspace}");
+                    println!("Run `brainiak sync schema --provider {provider}` to get the SQL to set up your database.");
+                }
+                SyncCommands::Push { workspace } => {
+                    let key = format!("{SYNC_CFG_KEY}_{workspace}");
+                    let cfg_str = storage.get_config(&key)?.ok_or_else(|| {
+                        anyhow!("sync not configured for workspace '{workspace}'. Run `brainiak sync setup` first.")
+                    })?;
+                    let cfg: SyncConfig = serde_json::from_str(&cfg_str)?;
+                    let provider = create_sync_provider(&cfg)?;
+                    // Load local memory as SyncPayload
+                    let graph = brainiak_memory::load_graph_db(db_path_str, &workspace)?;
+                    let payload = brainiak_sync::SyncPayload {
+                        episodes: graph.episodes.iter().map(|e| serde_json::to_value(e).unwrap_or_default()).collect(),
+                        facts: graph.facts.iter().map(|f| serde_json::to_value(f).unwrap_or_default()).collect(),
+                        events: graph.raw_events.iter().map(|e| serde_json::to_value(e).unwrap_or_default()).collect(),
+                        synced_at: chrono::Utc::now().to_rfc3339(),
+                        schema_version: 1,
+                    };
+                    let rt = tokio::runtime::Runtime::new()?;
+                    let stats = rt.block_on(provider.push(&workspace, &payload))?;
+                    if let Some(err) = &stats.error {
+                        eprintln!("sync_push_error: {err}");
+                    }
+                    println!(
+                        "sync_pushed episodes:{} facts:{} events:{}",
+                        stats.pushed_episodes, stats.pushed_facts, stats.pushed_events
+                    );
+                }
+                SyncCommands::Pull { workspace, since } => {
+                    let key = format!("{SYNC_CFG_KEY}_{workspace}");
+                    let cfg_str = storage.get_config(&key)?.ok_or_else(|| {
+                        anyhow!("sync not configured for workspace '{workspace}'. Run `brainiak sync setup` first.")
+                    })?;
+                    let cfg: SyncConfig = serde_json::from_str(&cfg_str)?;
+                    let sync_provider = create_sync_provider(&cfg)?;
+                    let rt = tokio::runtime::Runtime::new()?;
+                    let payload = rt.block_on(sync_provider.pull(&workspace, since.as_deref()))?;
+                    // Merge into local SQLite
+                    let mut ep = 0usize;
+                    let mut fa = 0usize;
+                    let mut ev = 0usize;
+                    for episode in &payload.episodes {
+                        if let (Some(id), Some(title), Some(summary)) = (
+                            episode.get("id").and_then(|v| v.as_str()),
+                            episode.get("title").and_then(|v| v.as_str()),
+                            episode.get("summary").and_then(|v| v.as_str()),
+                        ) {
+                            let themes: Vec<String> = episode.get("themes")
+                                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                                .unwrap_or_default();
+                            let sensitivity = episode.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+                            let _ = storage.save_episode(id, &workspace, title, summary,
+                                &serde_json::to_string(&themes)?, sensitivity);
+                            ep += 1;
+                        }
+                    }
+                    for fact in &payload.facts {
+                        if let (Some(id), Some(f)) = (
+                            fact.get("id").and_then(|v| v.as_str()),
+                            fact.get("fact").and_then(|v| v.as_str()),
+                        ) {
+                            let themes: Vec<String> = fact.get("themes")
+                                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                                .unwrap_or_default();
+                            let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
+                            let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+                            let _ = storage.save_fact(id, &workspace, f,
+                                &serde_json::to_string(&themes)?, confidence, sensitivity);
+                            fa += 1;
+                        }
+                    }
+                    for event in &payload.events {
+                        if let (Some(id), Some(et)) = (
+                            event.get("id").and_then(|v| v.as_str()),
+                            event.get("event_type").and_then(|v| v.as_str()),
+                        ) {
+                            let source = event.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
+                            let payload_val = event.get("payload").cloned().unwrap_or_default();
+                            let sensitivity = event.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+                            let _ = storage.save_memory_event(id, &workspace, et, source,
+                                &payload_val.to_string(), sensitivity);
+                            ev += 1;
+                        }
+                    }
+                    println!("sync_pulled episodes:{ep} facts:{fa} events:{ev}");
+                }
+                SyncCommands::Status { workspace } => {
+                    let key = format!("{SYNC_CFG_KEY}_{workspace}");
+                    match storage.get_config(&key)? {
+                        None => println!("sync_not_configured workspace:{workspace}"),
+                        Some(cfg_str) => {
+                            let cfg: SyncConfig = serde_json::from_str(&cfg_str)?;
+                            let sync_provider = create_sync_provider(&cfg)?;
+                            let rt = tokio::runtime::Runtime::new()?;
+                            let status = rt.block_on(sync_provider.status(&workspace))?;
+                            println!(
+                                "sync_status provider:{} reachable:{} workspace:{}",
+                                status.provider, status.remote_reachable, status.workspace_id
+                            );
+                        }
+                    }
+                }
+                SyncCommands::Schema { provider } => {
+                    match schema_template(&provider) {
+                        Some(sql) => println!("{sql}"),
+                        None => eprintln!(
+                            "no schema template for '{}'. Valid: supabase, turso, neon, mongo_atlas",
+                            provider
+                        ),
+                    }
                 }
             }
         }
@@ -1418,13 +2690,18 @@ fn main() -> Result<()> {
             }
         }
         Commands::Index { command } => match command {
-            IndexCommands::Rebuild { workspace } => {
+            IndexCommands::Rebuild { workspace, full } => {
                 let all = storage.list_workspaces()?;
                 let ws = all
                     .into_iter()
                     .find(|w| w.id == workspace)
                     .ok_or_else(|| anyhow!("workspace not found"))?;
-                let index = build_index(&ws.roots)?;
+                let cache_path = base.join("workspaces").join(&workspace).join("file_hashes.json");
+                let opts = IndexOptions {
+                    cache_path: if full { None } else { Some(cache_path) },
+                    brainiak_ignore: true,
+                };
+                let index = build_index_with_options(&ws.roots, &opts)?;
                 let branch = ws
                     .roots
                     .first()
@@ -1438,15 +2715,43 @@ fn main() -> Result<()> {
                 let payload = serde_json::json!({"workspace": ws.id, "branch": branch, "changed_files": changed, "index": index});
                 let out_path = base.join("workspaces").join(&workspace).join("index.json");
                 fs::write(&out_path, serde_json::to_vec_pretty(&payload)?)?;
-                println!("index_rebuilt:{}", out_path.display());
+                println!(
+                    "index_rebuilt:{} files:{} symbols:{} tests:{} mode:{}",
+                    out_path.display(),
+                    index.files.len(),
+                    index.symbols.len(),
+                    index.tests.len(),
+                    if full { "full" } else { "incremental" }
+                );
             }
             IndexCommands::Status { workspace } => {
                 let out_path = base.join("workspaces").join(&workspace).join("index.json");
-                if out_path.exists() {
-                    println!("{}", fs::read_to_string(out_path)?);
-                } else {
-                    println!("index_missing");
+                if !out_path.exists() {
+                    println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
+                    return Ok(());
                 }
+                let raw = fs::read_to_string(&out_path)?;
+                let v: serde_json::Value = serde_json::from_str(&raw)?;
+                let branch = v["branch"].as_str().unwrap_or("unknown");
+                let files = v["index"]["files"]
+                    .as_array()
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let symbols = v["index"]["symbols"]
+                    .as_array()
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let tests = v["index"]["tests"]
+                    .as_array()
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+                println!("workspace:  {workspace}");
+                println!("branch:     {branch}");
+                println!("files:      {files}");
+                println!("symbols:    {symbols}");
+                println!("tests:      {tests}");
+                println!("index_size: {}KB", size / 1024);
             }
         },
     }

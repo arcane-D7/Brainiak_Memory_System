@@ -113,6 +113,11 @@ const ALL_MCP_TOOLS: &[&str] = &[
     "validate_patch",
     "run_task",
     "get_workspace_orientation",
+    "record_memory_event",
+    // Agent-internal tools (not MCP tools, but policy-evaluated by managed agents)
+    "read_file",
+    "write_file",
+    "list_directory",
 ];
 
 // ---------------------------------------------------------------------------
@@ -279,6 +284,237 @@ fn deny(reason: &str) -> PolicyDecision {
         redactions: vec![],
         audit_required: true,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Policy suggestion engine (heuristic analysis of audit history)
+// ---------------------------------------------------------------------------
+
+/// A single actionable suggestion derived by analysing audit event patterns.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PolicySuggestion {
+    /// Category of suggestion.
+    /// One of: `allow_tool`, `deny_tool`, `allow_provider`, `deny_provider`,
+    /// `review_path`, `enable_context_preview`.
+    pub kind: String,
+    /// The subject of the suggestion (tool name, provider id, path pattern, …).
+    pub target: String,
+    /// Human-readable explanation.
+    pub reason: String,
+    /// Confidence score in `[0.0, 1.0]`.
+    pub confidence: f32,
+    /// Current policy state for the target: `not_configured`, `allowed`, or `denied`.
+    pub current_state: String,
+}
+
+/// A summary of an audit event suitable for feeding into suggestion analysis.
+#[derive(Debug, Clone)]
+pub struct AuditEventSummary {
+    /// Type of audit event, e.g. `tool_call`, `file_access`, `provider_call`.
+    pub event_type: String,
+    /// Detail string (tool name, file path, provider id, …).
+    pub detail: String,
+    /// Policy decision that was made: `allow`, `deny`, or `ask`.
+    pub decision: String,
+    /// Number of times this (event_type, detail, decision) combination was observed.
+    pub count: usize,
+}
+
+/// Minimum number of observations before we suggest allowing a tool.
+const MIN_CALLS_FOR_ALLOW_SUGGESTION: usize = 3;
+/// Minimum number of observations before we suggest denying a never-used tool.
+const MIN_OBSERVED_TOOLS_FOR_DENY_SUGGESTION: usize = 5;
+/// Confidence for suggestions backed by many observations.
+const HIGH_CONFIDENCE: f32 = 0.85;
+const MEDIUM_CONFIDENCE: f32 = 0.60;
+const LOW_CONFIDENCE: f32 = 0.40;
+
+/// Analyse `audit_events` and the current `policy` to produce a list of
+/// actionable suggestions for improving the policy.
+///
+/// The heuristics are:
+/// 1. **Frequently allowed tool → add to allowlist**: If a tool is called
+///    `>= MIN_CALLS_FOR_ALLOW_SUGGESTION` times and is *not* yet in
+///    `tool_allowlist`, suggest adding it.
+/// 2. **Never-called tool on allowlist → add to denylist**: If the allowlist
+///    is populated but a tool in it has zero observed calls, it is unused —
+///    suggest moving it to the denylist to reduce attack surface.
+/// 3. **Frequently denied tool → review or add to denylist**: If a tool was
+///    denied >= 2 times, suggest explicitly adding it to `tool_denylist`.
+/// 4. **Provider used but not approved**: If a provider call was observed and
+///    the provider is not in `approved_model_providers`, suggest adding it.
+/// 5. **Sensitive path accessed**: If a file_access event targets a path that
+///    matches a common secret pattern, suggest adding it to
+///    `protected_path_patterns`.
+/// 6. **High provider volume without context-preview**: If `>= 10` provider
+///    calls are observed and `require_context_preview` is false, suggest
+///    enabling it.
+pub fn suggest_policy_updates(
+    audit_events: &[AuditEventSummary],
+    policy: &WorkspacePolicy,
+) -> Vec<PolicySuggestion> {
+    let mut suggestions: Vec<PolicySuggestion> = Vec::new();
+
+    // Pre-compute aggregated maps for efficiency.
+    let mut tool_call_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut tool_deny_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut provider_call_ids: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
+    let mut total_provider_calls: usize = 0;
+    let mut sensitive_paths_accessed: Vec<String> = Vec::new();
+
+    let sensitive_path_markers = [
+        ".env", ".pem", "id_rsa", "id_ed25519", ".ssh", ".aws",
+        "secret", "private_key", "access_token", ".config/gcloud",
+    ];
+
+    for ev in audit_events {
+        match ev.event_type.as_str() {
+            "tool_call" => {
+                if ev.decision == "allow" || ev.decision == "allowed" {
+                    *tool_call_counts.entry(ev.detail.clone()).or_default() += ev.count;
+                } else if ev.decision == "deny" || ev.decision == "denied" {
+                    *tool_deny_counts.entry(ev.detail.clone()).or_default() += ev.count;
+                }
+            }
+            "provider_call" => {
+                provider_call_ids.insert(ev.detail.clone());
+                total_provider_calls += ev.count;
+            }
+            "file_access" => {
+                let low = ev.detail.to_lowercase();
+                if sensitive_path_markers.iter().any(|m| low.contains(m)) {
+                    sensitive_paths_accessed.push(ev.detail.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // --- Heuristic 1: Frequently called tool not in allowlist ---
+    for (tool, count) in &tool_call_counts {
+        if *count >= MIN_CALLS_FOR_ALLOW_SUGGESTION
+            && !policy.tool_allowlist.iter().any(|t| t == tool)
+            && !policy.tool_denylist.iter().any(|t| t == tool)
+        {
+            let confidence = if *count >= 10 { HIGH_CONFIDENCE } else { MEDIUM_CONFIDENCE };
+            suggestions.push(PolicySuggestion {
+                kind: "allow_tool".to_string(),
+                target: tool.clone(),
+                reason: format!(
+                    "Tool '{}' was used {} time(s) but is not explicitly in the allowlist. \
+                     Add it to `tool_allowlist` to document intentional usage.",
+                    tool, count
+                ),
+                confidence,
+                current_state: "not_configured".to_string(),
+            });
+        }
+    }
+
+    // --- Heuristic 2: Repeatedly denied tool → add to denylist ---
+    for (tool, count) in &tool_deny_counts {
+        if *count >= 2 && !policy.tool_denylist.iter().any(|t| t == tool) {
+            suggestions.push(PolicySuggestion {
+                kind: "deny_tool".to_string(),
+                target: tool.clone(),
+                reason: format!(
+                    "Tool '{}' was denied {} time(s). Explicitly adding it to `tool_denylist` \
+                     will make this denial permanent and auditable.",
+                    tool, count
+                ),
+                confidence: HIGH_CONFIDENCE,
+                current_state: if policy.tool_allowlist.iter().any(|t| t == tool) {
+                    "allowed".to_string()
+                } else {
+                    "not_configured".to_string()
+                },
+            });
+        }
+    }
+
+    // --- Heuristic 3: Tool in allowlist but never observed being called ---
+    if !policy.tool_allowlist.is_empty()
+        && tool_call_counts.len() >= MIN_OBSERVED_TOOLS_FOR_DENY_SUGGESTION
+    {
+        for allowed_tool in &policy.tool_allowlist {
+            if !tool_call_counts.contains_key(allowed_tool) {
+                suggestions.push(PolicySuggestion {
+                    kind: "deny_tool".to_string(),
+                    target: allowed_tool.clone(),
+                    reason: format!(
+                        "Tool '{}' is in `tool_allowlist` but was never observed being called. \
+                         Consider moving it to `tool_denylist` to reduce attack surface.",
+                        allowed_tool
+                    ),
+                    confidence: LOW_CONFIDENCE,
+                    current_state: "allowed".to_string(),
+                });
+            }
+        }
+    }
+
+    // --- Heuristic 4: Provider used but not in approved list ---
+    if !provider_call_ids.is_empty() {
+        for provider_id in &provider_call_ids {
+            if !policy.approved_model_providers.is_empty()
+                && !policy.approved_model_providers.iter().any(|p| p == provider_id)
+            {
+                suggestions.push(PolicySuggestion {
+                    kind: "allow_provider".to_string(),
+                    target: provider_id.clone(),
+                    reason: format!(
+                        "Provider '{}' was used but is not in `approved_model_providers`. \
+                         Add it to explicitly approve sending data to this provider.",
+                        provider_id
+                    ),
+                    confidence: MEDIUM_CONFIDENCE,
+                    current_state: "not_configured".to_string(),
+                });
+            }
+        }
+    }
+
+    // --- Heuristic 5: Sensitive paths accessed ---
+    for path in &sensitive_paths_accessed {
+        let already_protected = policy
+            .protected_path_patterns
+            .iter()
+            .any(|p| path.to_lowercase().contains(&p.to_lowercase()));
+        if !already_protected {
+            suggestions.push(PolicySuggestion {
+                kind: "review_path".to_string(),
+                target: path.clone(),
+                reason: format!(
+                    "Path '{}' matches a sensitive-file pattern and was accessed. \
+                     Consider adding a matching glob to `protected_path_patterns`.",
+                    path
+                ),
+                confidence: HIGH_CONFIDENCE,
+                current_state: "not_configured".to_string(),
+            });
+        }
+    }
+
+    // --- Heuristic 6: Many provider calls without context preview ---
+    if total_provider_calls >= 10 && !policy.require_context_preview {
+        suggestions.push(PolicySuggestion {
+            kind: "enable_context_preview".to_string(),
+            target: "require_context_preview".to_string(),
+            reason: format!(
+                "{} provider call(s) were observed without context-preview enabled. \
+                 Setting `require_context_preview = true` lets you review what context \
+                 is sent to remote providers before it leaves the workspace.",
+                total_provider_calls
+            ),
+            confidence: MEDIUM_CONFIDENCE,
+            current_state: "not_configured".to_string(),
+        });
+    }
+
+    suggestions
 }
 
 // ---------------------------------------------------------------------------
