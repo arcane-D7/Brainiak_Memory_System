@@ -242,10 +242,11 @@ pre code { background: transparent; padding: 0; color: inherit; }
 
 // In the Tauri desktop app the WebView is served from the Tauri asset protocol
 // (tauri://localhost), so relative URLs don't reach the brainiak REST API.
-// Detect Tauri by checking window.__TAURI__ and point directly at the local
-// API server.  In the web/browser mode the combined server serves both the
-// SPA and the API on the same origin, so a relative path is correct.
+// Detect Tauri using __TAURI_INTERNALS__ which is always injected by the
+// Tauri 2 runtime (no extra config required), with __TAURI__ as fallback for
+// builds that still set withGlobalTauri:true.
 const isTauri =
+  typeof (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined' ||
   typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== 'undefined'
 
 const API_BASE = isTauri ? 'http://127.0.0.1:7748/api/v1' : '/api/v1'
