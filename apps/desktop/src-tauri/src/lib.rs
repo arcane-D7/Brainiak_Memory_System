@@ -100,8 +100,9 @@ pub fn run() {
         .setup(|app| {
             // ── System tray ───────────────────────────────────────────────────
             let show_item = MenuItem::with_id(app, "show", "Show Dashboard", true, None::<&str>)?;
+            let devtools_item = MenuItem::with_id(app, "devtools", "Open DevTools", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Brainiak", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &devtools_item, &quit_item])?;
 
             let icon = app.default_window_icon()
                 .cloned()
@@ -136,6 +137,11 @@ pub fn run() {
                         if let Some(win) = app.get_webview_window("main") {
                             win.show().ok();
                             win.set_focus().ok();
+                        }
+                    }
+                    "devtools" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            win.open_devtools();
                         }
                     }
                     "quit" => {
