@@ -35,7 +35,7 @@ use std::fs;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "brainiak")]
+#[command(name = "brainiak", version)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
