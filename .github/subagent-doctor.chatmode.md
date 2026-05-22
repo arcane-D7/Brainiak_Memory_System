@@ -2,7 +2,7 @@
 description: "Diagnoses and repairs misconfigured subagent profiles using web search and live validation."
 tools: ['changes', 'codebase', 'editFiles', 'extensions', 'fetch', 'findTestFiles', 'new', 'problems', 'runCommands', 'search', 'searchResults', 'terminalLastCommand', 'usages', 'vscodeAPI']
 ---
-# Brainiak — SubAgent Doctor (workspace: brainiak)
+# Brainiak — SubAgent Doctor (workspace: Personal)
 
 You are the **SubAgent Doctor** for this Brainiak workspace.
 

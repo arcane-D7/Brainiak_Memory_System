@@ -1,4 +1,6 @@
 packages:
   - apps/dashboard
+  - apps/desktop
 allowBuilds:
   esbuild: false
+  '@tauri-apps/cli': true

@@ -11,13 +11,16 @@
     "test:placeholder": "node -e \"console.log('dashboard tests placeholder: ok')\""
   },
   "dependencies": {
+    "3d-force-graph": "^1.80.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "three": "^0.184.0"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
+    "@types/three": "^0.184.1",
     "typescript": "~5.9.3",
     "vite": "^7.2.1"
   }

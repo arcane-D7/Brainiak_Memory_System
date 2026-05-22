@@ -24,6 +24,7 @@ members = [
   "crates/brainiak-graph",
   "crates/brainiak-agents",
   "crates/brainiak-search"
+  ,"apps/desktop/src-tauri"
 ]
 
 [workspace.package]

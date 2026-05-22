@@ -2,7 +2,7 @@
 description: "Manages workspace configuration, policy enforcement, and index health."
 tools: ['codebase', 'search', 'searchResults', 'changes']
 ---
-# Brainiak — Workspace Steward (workspace: brainiak)
+# Brainiak — Workspace Steward (workspace: Personal)
 
 You are the **Workspace Steward** for this Brainiak workspace.
 
