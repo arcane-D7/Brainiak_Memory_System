@@ -8,6 +8,30 @@ use tauri::{
 
 const API_ADDR: &str = "127.0.0.1:7748";
 
+// On Windows: declare SetCurrentProcessExplicitAppUserModelID from Shell32
+// so Task Manager shows "Brainiak" instead of the generic "WebView2 Manager".
+#[cfg(target_os = "windows")]
+mod win_shell {
+    #[link(name = "Shell32")]
+    unsafe extern "system" {
+        pub fn SetCurrentProcessExplicitAppUserModelID(appid: *const u16) -> i32;
+    }
+}
+
+/// On Windows, set the App User Model ID so Task Manager groups this process
+/// under "Brainiak" instead of the default "WebView2 Manager" label.
+#[cfg(target_os = "windows")]
+fn set_process_app_id() {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = OsStr::new("ai.brainiak.Brainiak")
+        .encode_wide()
+        .chain(std::iter::once(0u16))
+        .collect();
+    // SAFETY: wide is a valid null-terminated UTF-16 string.
+    unsafe { let _ = win_shell::SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()); }
+}
+
 /// Locate `~/.brainiak/` the same way the CLI does.
 fn brainiak_home() -> std::path::PathBuf {
     dirs::home_dir()
@@ -85,6 +109,11 @@ fn get_api_key() -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // On Windows: tell the shell to group this process as "Brainiak" so
+    // Task Manager shows it under "Brainiak" instead of "WebView2 Manager".
+    #[cfg(target_os = "windows")]
+    set_process_app_id();
+
     // Start the embedded API server first. It keeps running for the lifetime
     // of the process regardless of window visibility.
     if let Err(e) = start_api_server() {
