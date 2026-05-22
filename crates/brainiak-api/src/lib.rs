@@ -1317,9 +1317,10 @@ pub fn build_router(state: SharedState) -> Router {
             "http://127.0.0.1:5173".parse::<HeaderValue>().unwrap(),
             "http://127.0.0.1:4173".parse::<HeaderValue>().unwrap(),
             "http://127.0.0.1:3000".parse::<HeaderValue>().unwrap(),
-            // Tauri v2 WebView origin (asset protocol)
+            // Tauri v2 WebView origins (Windows uses http://tauri.localhost, macOS/Linux tauri://localhost)
             "tauri://localhost".parse::<HeaderValue>().unwrap(),
             "https://tauri.localhost".parse::<HeaderValue>().unwrap(),
+            "http://tauri.localhost".parse::<HeaderValue>().unwrap(),
         ])
         .allow_methods([
             Method::GET,
