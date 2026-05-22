@@ -1,14 +1,17 @@
 /**
  * Graph3D — Obsidian-style 3D force graph using vasturiano/3d-force-graph
- * Highlight example: https://vasturiano.github.io/3d-force-graph/example/highlight/
  *
- * Features:
- *  • Hover highlights: selected node + direct neighbours glow, rest dim
- *  • Animated directional particles on edges
- *  • Click node → opens detail modal with humanised context + connected nodes
- *  • Color-coded by node_type (file/function/class/module/type/…)
- *  • Node labels (visible on hover / high zoom)
- *  • Filter by type / label
+ * Performance optimizations:
+ *  1. antialias:false         — eliminates MSAA; biggest single GPU win
+ *  2. No nodeThreeObject      — library reuses ONE shared SphereGeometry
+ *                               instead of creating new Mesh+Geometry per node
+ *  3. pauseAnimation()        — render loop stops when graph is static → 0% GPU
+ *  4. resumeAnimation()       — wakes on interaction only
+ *  5. nodeResolution LOD      — 10 / 6 / 4 based on node count
+ *  6. cooldownTicks(150)      — physics settles and stops quickly
+ *  7. Particles only ≤500     — disabled for large graphs
+ *  8. RAF-throttled hover     — no stacked frame callbacks
+ *  9. linksRef                — fixes stale-closure in hover highlight
  */
 import { useRef, useEffect, useCallback, useState } from 'react'
 import ForceGraph3D from '3d-force-graph'
@@ -270,9 +273,23 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
 
   const [selectedNode, setSelectedNode] = useState<G3Node | null>(null)
 
-  // Build adjacency for highlight
+  // Animation lifecycle
+  const engineRunning = useRef(false)
+  const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoverRafRef  = useRef<number | null>(null)
+
+  // Stable ref to current links — fixes stale-closure in onNodeHover after
+  // data updates (mount effect captures links at t=0 via empty dep array).
+  const linksRef = useRef<Array<{ source: unknown; target: unknown; _key: string }>>([])
+
+  // Adjacency map for highlight
   const adjMap = useRef<Map<string, Set<string>>>(new Map())
-  const edgeKeyMap = useRef<Set<string>>(new Set())
+
+  // LOD thresholds
+  const nodeCount  = nodes.length
+  const isLarge    = nodeCount > 500
+  const resolution = nodeCount > 2000 ? 4 : nodeCount > 500 ? 6 : 10
+  const useParticles = nodeCount <= 500
 
   // Filter
   const lf = filter?.toLowerCase() ?? ''
@@ -290,18 +307,17 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
   const graphData = {
     nodes: visibleNodes.map(n => ({ ...n })),
     links: visibleEdges.map(e => ({
-      source: e.source_id ?? e.source,
-      target: e.target_id ?? e.target,
+      source:    e.source_id ?? e.source,
+      target:    e.target_id ?? e.target,
       edge_type: e.edge_type,
-      weight: e.weight ?? 1,
-      _key: `${e.source_id ?? e.source}→${e.target_id ?? e.target}`,
+      weight:    e.weight ?? 1,
+      _key:      `${e.source_id ?? e.source}→${e.target_id ?? e.target}`,
     })),
   }
 
-  // Rebuild adjacency
+  // Rebuild adjacency map + update linksRef whenever data changes
   useEffect(() => {
     const m = new Map<string, Set<string>>()
-    const k = new Set<string>()
     for (const e of graphData.links) {
       const s = String(e.source)
       const t = String(e.target)
@@ -309,47 +325,65 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
       if (!m.has(t)) m.set(t, new Set())
       m.get(s)!.add(t)
       m.get(t)!.add(s)
-      k.add(e._key)
     }
-    adjMap.current = m
-    edgeKeyMap.current = k
+    adjMap.current   = m
+    linksRef.current = graphData.links  // keep ref in sync for hover closure
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, filter])
 
-  const updateHighlight = useCallback(() => {
-    if (!graphRef.current) return
-    const g = graphRef.current
+  // Wake the render loop; cancel any pending idle timer
+  const wakeGraph = useCallback(() => {
+    if (graphRef.current && !engineRunning.current) {
+      graphRef.current.resumeAnimation()
+      engineRunning.current = true
+    }
+    if (pauseTimerRef.current) {
+      clearTimeout(pauseTimerRef.current)
+      pauseTimerRef.current = null
+    }
+  }, [])
 
-    // Refresh node appearances
+  // Schedule a render-loop pause after `delay` ms of inactivity
+  const scheduleIdle = useCallback((delay: number) => {
+    if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current)
+    pauseTimerRef.current = setTimeout(() => {
+      if (graphRef.current && engineRunning.current) {
+        graphRef.current.pauseAnimation()
+        engineRunning.current = false
+      }
+    }, delay)
+  }, [])
+
+  // Apply highlight state (safe to call even while paused — triggers 1 frame)
+  const updateHighlight = useCallback(() => {
+    const g = graphRef.current
+    if (!g) return
     g.nodeColor((node: object) => {
       const n = node as G3Node & { id: string }
       const base = nodeColor(n.node_type)
       if (highlightNodes.current.size === 0) return base
       return highlightNodes.current.has(n.id) ? base : dimColor(base)
     })
-
-    // Node size
     g.nodeVal((node: object) => {
       const n = node as G3Node & { id: string }
       if (highlightNodes.current.size === 0) return 4
       if (n.id === hoverNode.current) return 14
       return highlightNodes.current.has(n.id) ? 7 : 2
     })
-
-    // Link color
     g.linkColor((link: object) => {
       const l = link as { _key?: string }
-      if (highlightLinks.current.size === 0) return 'rgba(100,116,139,0.3)'
-      return highlightLinks.current.has(l._key ?? '') ? 'rgba(255,255,255,0.85)' : 'rgba(50,60,75,0.15)'
+      if (highlightLinks.current.size === 0) return 'rgba(100,116,139,0.25)'
+      return highlightLinks.current.has(l._key ?? '') ? 'rgba(255,255,255,0.85)' : 'rgba(50,60,75,0.1)'
     })
+    if (useParticles) {
+      g.linkDirectionalParticles((link: object) => {
+        const l = link as { _key?: string }
+        return highlightLinks.current.has(l._key ?? '') ? 2 : 0
+      })
+    }
+  }, [useParticles])
 
-    // Particle on highlighted links
-    g.linkDirectionalParticles((link: object) => {
-      const l = link as { _key?: string }
-      return highlightLinks.current.has(l._key ?? '') ? 4 : 0
-    })
-  }, [])
-
-  // Mount graph
+  // Mount graph (runs once)
   useEffect(() => {
     if (!containerRef.current) return
 
@@ -357,70 +391,71 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
     const h = height
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const graph = (ForceGraph3D as any)({ antialias: true, alpha: true })(containerRef.current)
+    const graph = (ForceGraph3D as any)({ antialias: false, alpha: true })(containerRef.current)
       .width(w)
       .height(h)
       .backgroundColor('rgba(0,0,0,0)')
       .showNavInfo(false)
-      // Node appearance
+      // Node appearance — NO nodeThreeObject: lib reuses shared SphereGeometry
       .nodeLabel((node: object) => (node as G3Node).label)
       .nodeColor((node: object) => nodeColor((node as G3Node).node_type))
       .nodeVal(4)
-      .nodeOpacity(0.9)
-      .nodeResolution(16)
-      // Three.js custom node: glowing sphere
-      .nodeThreeObject((node: object) => {
-        const n = node as G3Node
-        const color = nodeColor(n.node_type)
-        const col = new THREE.Color(color)
-        const sphere = new THREE.Mesh(
-          new THREE.SphereGeometry(4, 16, 16),
-          new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: 0.9 })
-        )
-        // Glow halo
-        const glow = new THREE.Mesh(
-          new THREE.SphereGeometry(5.5, 16, 16),
-          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, side: THREE.BackSide })
-        )
-        sphere.add(glow)
-        return sphere
-      })
-      .nodeThreeObjectExtend(false)
+      .nodeOpacity(0.92)
+      .nodeResolution(resolution)
       // Link appearance
-      .linkColor(() => 'rgba(100,116,139,0.3)')
-      .linkWidth(0.8)
-      .linkOpacity(0.5)
+      .linkColor(() => 'rgba(100,116,139,0.25)')
+      .linkWidth(isLarge ? 0.5 : 0.8)
+      .linkOpacity(0.4)
       .linkDirectionalParticles(0)
-      .linkDirectionalParticleWidth(2)
-      .linkDirectionalParticleColor(() => 'rgba(255,255,255,0.8)')
-      .linkDirectionalParticleSpeed(0.006)
+      .linkDirectionalParticleWidth(useParticles ? 1.5 : 0)
+      .linkDirectionalParticleSpeed(0.008)
       .linkLabel((link: object) => (link as { edge_type: string }).edge_type)
-      // Hover
-      .onNodeHover((node: object | null) => {
-        const n = node as (G3Node & { id: string }) | null
-        highlightNodes.current.clear()
-        highlightLinks.current.clear()
-        if (n) {
-          hoverNode.current = n.id
-          highlightNodes.current.add(n.id)
-          const nbrs = adjMap.current.get(n.id) ?? new Set()
-          for (const nbr of nbrs) highlightNodes.current.add(nbr)
-          for (const l of graphData.links) {
-            const s = String(l.source)
-            const t = String(l.target)
-            if (s === n.id || t === n.id) highlightLinks.current.add(l._key)
-          }
-        } else {
-          hoverNode.current = null
-        }
-        updateHighlight()
-        // Cursor
-        containerRef.current!.style.cursor = n ? 'pointer' : 'default'
+      // Physics — settle quickly then stop
+      .d3AlphaDecay(0.025)
+      .d3VelocityDecay(0.3)
+      .warmupTicks(isLarge ? 80 : 20)
+      .cooldownTicks(150)
+      .onEngineStop(() => {
+        // Physics settled → pause render loop → 0% CPU/GPU
+        graph.pauseAnimation()
+        engineRunning.current = false
       })
-      // Click → modal
+      // Hover — RAF-throttled to prevent stacked frame callbacks
+      .onNodeHover((node: object | null) => {
+        if (hoverRafRef.current !== null) cancelAnimationFrame(hoverRafRef.current)
+        hoverRafRef.current = requestAnimationFrame(() => {
+          hoverRafRef.current = null
+          const n = node as (G3Node & { id: string }) | null
+
+          wakeGraph()
+
+          highlightNodes.current.clear()
+          highlightLinks.current.clear()
+          if (n) {
+            hoverNode.current = n.id
+            highlightNodes.current.add(n.id)
+            const nbrs = adjMap.current.get(n.id) ?? new Set()
+            for (const nbr of nbrs) highlightNodes.current.add(nbr)
+            // Use linksRef (always current) instead of stale closure
+            for (const l of linksRef.current) {
+              const s = String(l.source)
+              const t = String(l.target)
+              if (s === n.id || t === n.id) highlightLinks.current.add(l._key)
+            }
+          } else {
+            hoverNode.current = null
+            // Short idle for large graphs (no particles to finish); longer for small
+            scheduleIdle(isLarge ? 150 : 800)
+          }
+
+          containerRef.current!.style.cursor = n ? 'pointer' : 'default'
+          updateHighlight()
+        })
+      })
+      // Click → camera zoom + modal
       .onNodeClick((node: object) => {
         const n = node as G3Node
-        // Center camera on node
+        wakeGraph()
         const dist = 80
         const distRatio = 1 + dist / Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0)
         graph.cameraPosition(
@@ -429,25 +464,31 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
           800
         )
         setSelectedNode(n)
+        scheduleIdle(1200)  // pause after camera animation completes
       })
       .graphData(graphData)
 
-    // Ambient + directional lighting for the 3D scene
+    // Directional + ambient lighting for 3D sphere shading
     const scene = graph.scene()
-    scene.add(new THREE.AmbientLight(0xffffff, 0.6))
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8)
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7))
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.6)
     dirLight.position.set(50, 80, 60)
     scene.add(dirLight)
 
     graphRef.current = graph
 
-    // Resize observer
+    // Resize observer — wake briefly then re-idle
     const ro = new ResizeObserver(() => {
-      if (containerRef.current) graph.width(containerRef.current.clientWidth)
+      if (!containerRef.current) return
+      wakeGraph()
+      graph.width(containerRef.current.clientWidth)
+      scheduleIdle(500)
     })
     ro.observe(containerRef.current)
 
     return () => {
+      if (hoverRafRef.current !== null)  cancelAnimationFrame(hoverRafRef.current)
+      if (pauseTimerRef.current !== null) clearTimeout(pauseTimerRef.current)
       ro.disconnect()
       graph._destructor?.()
       graphRef.current = null
@@ -455,14 +496,17 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Update data when props change
+  // Update data when props change (engine re-runs → settles → pauses via onEngineStop)
   useEffect(() => {
-    if (!graphRef.current) return
-    graphRef.current.graphData(graphData)
+    const g = graphRef.current
+    if (!g) return
+    wakeGraph()
+    g.graphData(graphData)
     highlightNodes.current.clear()
     highlightLinks.current.clear()
     hoverNode.current = null
     updateHighlight()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, filter])
 
   // Navigate from modal to another node
@@ -492,6 +536,19 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
           Hover to highlight · Click to explore
         </div>
       </div>
+
+      {/* Performance-mode badge for large graphs */}
+      {isLarge && (
+        <div style={{
+          position: 'absolute', bottom: 12, left: 12, zIndex: 10,
+          background: 'oklch(12% 0.008 210 / 0.85)',
+          border: '1px solid var(--border)',
+          borderRadius: 5, padding: '3px 9px',
+          fontSize: '0.67rem', color: 'var(--t3)',
+        }}>
+          {nodeCount.toLocaleString()} nodes · {edges.length.toLocaleString()} edges · perf mode
+        </div>
+      )}
 
       {/* Canvas container */}
       <div
