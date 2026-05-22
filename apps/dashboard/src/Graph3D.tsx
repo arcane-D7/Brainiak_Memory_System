@@ -1,21 +1,26 @@
 /**
- * Graph3D — Obsidian-style 3D force graph using vasturiano/3d-force-graph
+ * Graph2D — Obsidian-style knowledge graph using force-graph (2D Canvas)
  *
- * Performance optimizations:
- *  1. antialias:false         — eliminates MSAA; biggest single GPU win
- *  2. No nodeThreeObject      — library reuses ONE shared SphereGeometry
- *                               instead of creating new Mesh+Geometry per node
- *  3. pauseAnimation()        — render loop stops when graph is static → 0% GPU
- *  4. resumeAnimation()       — wakes on interaction only
- *  5. nodeResolution LOD      — 10 / 6 / 4 based on node count
- *  6. cooldownTicks(150)      — physics settles and stops quickly
- *  7. Particles only ≤500     — disabled for large graphs
- *  8. RAF-throttled hover     — no stacked frame callbacks
- *  9. linksRef                — fixes stale-closure in hover highlight
+ * Replaced 3d-force-graph (WebGL) with force-graph (Canvas2D) for:
+ *  1. No WebGL GPU sub-process          — eliminates GPU RAM overhead
+ *  2. ~1.3 MB smaller bundle            — removed three.js + 3d-force-graph
+ *  3. Full interactivity always on      — zoom, pan, drag, hover, click work
+ *  4. autoPauseRedraw (default true)    — canvas redraw stops when physics
+ *                                         settles → ~0% CPU when static
+ *  5. graph.refresh()                   — single redraw on hover / data-change
+ *  6. Fake-3D sphere via radial gradient — visually richer than flat circles
+ *  7. nodePointerAreaPaint              — precise hit detection area
+ *
+ * Key API (force-graph):
+ *   .nodeCanvasObject(fn(node, ctx, scale))     custom node drawing
+ *   .nodePointerAreaPaint(fn(node, color, ctx)) hit-test area
+ *   .centerAt(x, y, ms) / .zoom(k, ms)         programmatic navigation
+ *   .zoomToFit(ms, padding)                     fit all nodes
+ *   .refresh()                                  force one redraw frame
+ *   autoPauseRedraw: true (default)             safe perf opt, NOT freezing
  */
 import { useRef, useEffect, useCallback, useState } from 'react'
-import ForceGraph3D from '3d-force-graph'
-import * as THREE from 'three'
+import ForceGraph from 'force-graph'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,9 +32,9 @@ export interface G3Node {
   summary?: string
   file_path?: string
   metadata?: Record<string, unknown>
-  // runtime fields injected by 3d-force-graph
-  x?: number; y?: number; z?: number
-  __threeObj?: THREE.Object3D
+  // injected by force-graph at runtime
+  x?: number
+  y?: number
 }
 
 export interface G3Edge {
@@ -63,15 +68,6 @@ const DEFAULT_COLOR = '#64748b'
 function nodeColor(type: string): string { return TYPE_COLOR[type] ?? DEFAULT_COLOR }
 
 // Dim colour for non-highlighted state
-function dimColor(hex: string): string {
-  // Parse hex and darken + desaturate
-  const num = parseInt(hex.slice(1), 16)
-  const r = ((num >> 16) & 0xff) >> 2
-  const g = ((num >>  8) & 0xff) >> 2
-  const b = ( num        & 0xff) >> 2
-  return `rgb(${r},${g},${b})`
-}
-
 // ---------------------------------------------------------------------------
 // Node detail modal
 // ---------------------------------------------------------------------------
@@ -254,7 +250,70 @@ function NodeModal({ node, allNodes, allEdges, onClose, onNavigate }: NodeModalP
 }
 
 // ---------------------------------------------------------------------------
-// Main Graph3D component
+// Fake-3D sphere drawing via Canvas2D radial gradient
+// ---------------------------------------------------------------------------
+function drawSphere(
+  x: number,
+  y: number,
+  r: number,
+  base: string,
+  ctx: CanvasRenderingContext2D,
+  hovered: boolean,
+  dimmed: boolean,
+  label: string,
+  globalScale: number,
+) {
+  ctx.save()
+
+  if (dimmed) ctx.globalAlpha = 0.12
+
+  // Outer glow ring — only on hovered node
+  if (hovered) {
+    const glow = ctx.createRadialGradient(x, y, r * 0.8, x, y, r + 9)
+    glow.addColorStop(0, base + 'bb')
+    glow.addColorStop(1, base + '00')
+    ctx.beginPath()
+    ctx.arc(x, y, r + 9, 0, Math.PI * 2)
+    ctx.fillStyle = glow
+    ctx.fill()
+  }
+
+  // Sphere body: top-left directional highlight → base color → dark shadow
+  const sphere = ctx.createRadialGradient(
+    x - r * 0.30, y - r * 0.35, r * 0.05,
+    x, y, r,
+  )
+  sphere.addColorStop(0,   'rgba(255,255,255,0.62)')
+  sphere.addColorStop(0.3, base)
+  sphere.addColorStop(1,   'rgba(0,0,0,0.52)')
+
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fillStyle = sphere
+  ctx.fill()
+
+  ctx.restore()
+
+  // Label: shown when hovered or sufficiently zoomed in
+  if (!dimmed && (hovered || globalScale > 2.5)) {
+    const maxLen = 24
+    const text = label.length > maxLen ? label.slice(0, maxLen - 1) + '\u2026' : label
+    const fs = Math.max(7, 11 / globalScale)
+
+    ctx.save()
+    ctx.font = `${fs}px 'JetBrains Mono', ui-monospace, monospace`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.shadowColor = 'rgba(0,0,0,0.95)'
+    ctx.shadowBlur = 4
+    ctx.fillStyle = hovered ? 'rgba(255,255,255,0.96)' : 'rgba(210,220,235,0.88)'
+    ctx.fillText(text, x, y + r + 3)
+    ctx.restore()
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main Graph3D component (name kept for backward compatibility)
 // ---------------------------------------------------------------------------
 interface Graph3DProps {
   nodes: G3Node[]
@@ -269,26 +328,18 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
   const graphRef = useRef<any>(null)
   const highlightNodes = useRef(new Set<string>())
   const highlightLinks = useRef(new Set<string>())
-  const hoverNode = useRef<string | null>(null)
+  const hoverNode     = useRef<string | null>(null)
+  const firstLoad     = useRef(true)
 
   const [selectedNode, setSelectedNode] = useState<G3Node | null>(null)
 
-  // Animation lifecycle
-  const engineRunning = useRef(false)
-  const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hoverRafRef  = useRef<number | null>(null)
-
-  // Stable ref to current links — fixes stale-closure in onNodeHover after
-  // data updates (mount effect captures links at t=0 via empty dep array).
+  // Stable link ref — fixes stale-closure in onNodeHover after data updates
   const linksRef = useRef<Array<{ source: unknown; target: unknown; _key: string }>>([])
+  // Adjacency map for fast neighbour lookup during hover highlight
+  const adjMap   = useRef<Map<string, Set<string>>>(new Map())
 
-  // Adjacency map for highlight
-  const adjMap = useRef<Map<string, Set<string>>>(new Map())
-
-  // LOD thresholds
-  const nodeCount  = nodes.length
-  const isLarge    = nodeCount > 500
-  const resolution = nodeCount > 2000 ? 4 : nodeCount > 500 ? 6 : 10
+  const nodeCount    = nodes.length
+  const isLarge      = nodeCount > 500
   const useParticles = nodeCount <= 500
 
   // Filter
@@ -303,7 +354,7 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
     return visibleNodeIds.has(sid as string) && visibleNodeIds.has(tid as string)
   })
 
-  // Graph data shaped for 3d-force-graph
+  // Graph data shaped for force-graph
   const graphData = {
     nodes: visibleNodes.map(n => ({ ...n })),
     links: visibleEdges.map(e => ({
@@ -331,59 +382,9 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, filter])
 
-  // Wake the render loop; cancel any pending idle timer
-  const wakeGraph = useCallback(() => {
-    if (graphRef.current && !engineRunning.current) {
-      graphRef.current.resumeAnimation()
-      engineRunning.current = true
-    }
-    if (pauseTimerRef.current) {
-      clearTimeout(pauseTimerRef.current)
-      pauseTimerRef.current = null
-    }
-  }, [])
-
-  // Schedule a render-loop pause after `delay` ms of inactivity
-  const scheduleIdle = useCallback((delay: number) => {
-    if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current)
-    pauseTimerRef.current = setTimeout(() => {
-      if (graphRef.current && engineRunning.current) {
-        graphRef.current.pauseAnimation()
-        engineRunning.current = false
-      }
-    }, delay)
-  }, [])
-
-  // Apply highlight state (safe to call even while paused — triggers 1 frame)
-  const updateHighlight = useCallback(() => {
-    const g = graphRef.current
-    if (!g) return
-    g.nodeColor((node: object) => {
-      const n = node as G3Node & { id: string }
-      const base = nodeColor(n.node_type)
-      if (highlightNodes.current.size === 0) return base
-      return highlightNodes.current.has(n.id) ? base : dimColor(base)
-    })
-    g.nodeVal((node: object) => {
-      const n = node as G3Node & { id: string }
-      if (highlightNodes.current.size === 0) return 4
-      if (n.id === hoverNode.current) return 14
-      return highlightNodes.current.has(n.id) ? 7 : 2
-    })
-    g.linkColor((link: object) => {
-      const l = link as { _key?: string }
-      if (highlightLinks.current.size === 0) return 'rgba(100,116,139,0.25)'
-      return highlightLinks.current.has(l._key ?? '') ? 'rgba(255,255,255,0.85)' : 'rgba(50,60,75,0.1)'
-    })
-    if (useParticles) {
-      g.linkDirectionalParticles((link: object) => {
-        const l = link as { _key?: string }
-        return highlightLinks.current.has(l._key ?? '') ? 2 : 0
-      })
-    }
-  }, [useParticles])
-
-  // Mount graph (runs once)
+  // ---------------------------------------------------------------------------
+  // Mount graph (once)
+  // ---------------------------------------------------------------------------
   useEffect(() => {
     if (!containerRef.current) return
 
@@ -391,130 +392,155 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
     const h = height
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const graph = (ForceGraph3D as any)({ antialias: false, alpha: true })(containerRef.current)
+    const graph = (ForceGraph as any)()(containerRef.current)
       .width(w)
       .height(h)
       .backgroundColor('rgba(0,0,0,0)')
-      .showNavInfo(false)
-      // Node appearance — NO nodeThreeObject: lib reuses shared SphereGeometry
-      .nodeLabel((node: object) => (node as G3Node).label)
-      .nodeColor((node: object) => nodeColor((node as G3Node).node_type))
-      .nodeVal(4)
-      .nodeOpacity(0.92)
-      .nodeResolution(resolution)
-      // Link appearance
-      .linkColor(() => 'rgba(100,116,139,0.25)')
-      .linkWidth(isLarge ? 0.5 : 0.8)
-      .linkOpacity(0.4)
-      .linkDirectionalParticles(0)
-      .linkDirectionalParticleWidth(useParticles ? 1.5 : 0)
+
+      // ---- Node rendering: fake-3D sphere --------------------------------
+      .nodeCanvasObject((node: object, ctx: CanvasRenderingContext2D, globalScale: number) => {
+        const n   = node as G3Node & { x: number; y: number; id: string }
+        const hov = hoverNode.current === n.id
+        const hasH = highlightNodes.current.size > 0
+        const dim  = hasH && !highlightNodes.current.has(n.id)
+        const r    = hov ? 9 : 5.5
+        drawSphere(n.x, n.y, r, nodeColor(n.node_type), ctx, hov, dim, n.label, globalScale)
+      })
+      .nodeCanvasObjectMode(() => 'replace')
+
+      // ---- Hit detection: slightly larger circle than visual radius -------
+      .nodePointerAreaPaint((node: object, color: string, ctx: CanvasRenderingContext2D) => {
+        const n = node as G3Node & { x: number; y: number }
+        ctx.beginPath()
+        ctx.arc(n.x, n.y, 9, 0, Math.PI * 2)
+        ctx.fillStyle = color
+        ctx.fill()
+      })
+
+      // ---- Link styling: reads refs → correct at every redraw ------------
+      .linkColor((link: object) => {
+        const l = link as { _key?: string }
+        if (highlightLinks.current.size === 0) return 'rgba(100,116,139,0.28)'
+        return highlightLinks.current.has(l._key ?? '')
+          ? 'rgba(255,255,255,0.88)'
+          : 'rgba(50,60,75,0.10)'
+      })
+      .linkWidth((link: object) => {
+        const l = link as { _key?: string }
+        if (highlightLinks.current.size === 0) return isLarge ? 0.5 : 0.8
+        return highlightLinks.current.has(l._key ?? '') ? 1.8 : 0.4
+      })
+      .linkDirectionalParticles((link: object) => {
+        if (!useParticles) return 0
+        const l = link as { _key?: string }
+        return highlightLinks.current.has(l._key ?? '') ? 2 : 0
+      })
       .linkDirectionalParticleSpeed(0.008)
+      .linkDirectionalParticleWidth(3)
       .linkLabel((link: object) => (link as { edge_type: string }).edge_type)
-      // Physics — settle quickly then stop
+
+      // ---- Physics --------------------------------------------------------
       .d3AlphaDecay(0.025)
       .d3VelocityDecay(0.3)
       .warmupTicks(isLarge ? 80 : 20)
-      .cooldownTicks(150)
+      .cooldownTicks(200)
+      // autoPauseRedraw: true (default) — stops canvas redraws when physics
+      // settles, BUT keeps zoom / pan / drag / hover / click fully interactive.
+      // This is NOT the same as pauseAnimation() which freezes everything.
+
       .onEngineStop(() => {
-        // Physics settled → pause render loop → 0% CPU/GPU
-        graph.pauseAnimation()
-        engineRunning.current = false
+        // First load: fit all nodes in viewport with a smooth transition
+        if (firstLoad.current && graphRef.current) {
+          graphRef.current.zoomToFit(400, 40)
+          firstLoad.current = false
+        }
       })
-      // Hover — RAF-throttled to prevent stacked frame callbacks
+
+      // ---- Hover ----------------------------------------------------------
+      // autoPauseRedraw pauses canvas drawing, not interaction tracking.
+      // Calling refresh() after updating refs triggers one redraw frame.
       .onNodeHover((node: object | null) => {
-        if (hoverRafRef.current !== null) cancelAnimationFrame(hoverRafRef.current)
-        hoverRafRef.current = requestAnimationFrame(() => {
-          hoverRafRef.current = null
-          const n = node as (G3Node & { id: string }) | null
+        const n = node as (G3Node & { id: string }) | null
 
-          wakeGraph()
+        highlightNodes.current.clear()
+        highlightLinks.current.clear()
 
-          highlightNodes.current.clear()
-          highlightLinks.current.clear()
-          if (n) {
-            hoverNode.current = n.id
-            highlightNodes.current.add(n.id)
-            const nbrs = adjMap.current.get(n.id) ?? new Set()
-            for (const nbr of nbrs) highlightNodes.current.add(nbr)
-            // Use linksRef (always current) instead of stale closure
-            for (const l of linksRef.current) {
-              const s = String(l.source)
-              const t = String(l.target)
-              if (s === n.id || t === n.id) highlightLinks.current.add(l._key)
-            }
-          } else {
-            hoverNode.current = null
-            // Short idle for large graphs (no particles to finish); longer for small
-            scheduleIdle(isLarge ? 150 : 800)
+        if (n) {
+          hoverNode.current = n.id
+          highlightNodes.current.add(n.id)
+          const nbrs = adjMap.current.get(n.id) ?? new Set<string>()
+          for (const nbr of nbrs) highlightNodes.current.add(nbr)
+          // Use linksRef to avoid stale closure after data updates
+          for (const l of linksRef.current) {
+            const s = String(l.source)
+            const t = String(l.target)
+            if (s === n.id || t === n.id) highlightLinks.current.add(l._key)
           }
+        } else {
+          hoverNode.current = null
+        }
 
-          containerRef.current!.style.cursor = n ? 'pointer' : 'default'
-          updateHighlight()
-        })
+        if (containerRef.current) {
+          containerRef.current.style.cursor = n ? 'pointer' : 'default'
+        }
+        // Single canvas redraw to reflect highlight state change
+        graphRef.current?.refresh()
       })
-      // Click → camera zoom + modal
+
+      // ---- Click: center + zoom + open modal ------------------------------
       .onNodeClick((node: object) => {
-        const n = node as G3Node
-        wakeGraph()
-        const dist = 80
-        const distRatio = 1 + dist / Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0)
-        graph.cameraPosition(
-          { x: (n.x ?? 0) * distRatio, y: (n.y ?? 0) * distRatio, z: (n.z ?? 0) * distRatio },
-          n as unknown as Parameters<typeof graph.cameraPosition>[1],
-          800
-        )
-        setSelectedNode(n)
-        scheduleIdle(1200)  // pause after camera animation completes
+        const n = node as G3Node & { x: number; y: number }
+        graph.centerAt(n.x, n.y, 600)
+        graph.zoom(4, 600)
+        setSelectedNode(n as G3Node)
       })
-      .graphData(graphData)
 
-    // Directional + ambient lighting for 3D sphere shading
-    const scene = graph.scene()
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7))
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.6)
-    dirLight.position.set(50, 80, 60)
-    scene.add(dirLight)
+      .graphData(graphData)
 
     graphRef.current = graph
 
-    // Resize observer — wake briefly then re-idle
+    // Resize observer — update canvas width when container resizes
     const ro = new ResizeObserver(() => {
-      if (!containerRef.current) return
-      wakeGraph()
-      graph.width(containerRef.current.clientWidth)
-      scheduleIdle(500)
+      if (containerRef.current && graphRef.current) {
+        graphRef.current.width(containerRef.current.clientWidth)
+      }
     })
     ro.observe(containerRef.current)
 
     return () => {
-      if (hoverRafRef.current !== null)  cancelAnimationFrame(hoverRafRef.current)
-      if (pauseTimerRef.current !== null) clearTimeout(pauseTimerRef.current)
       ro.disconnect()
-      graph._destructor?.()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(graph as any)._destructor?.()
       graphRef.current = null
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Update data when props change (engine re-runs → settles → pauses via onEngineStop)
+  // ---------------------------------------------------------------------------
+  // Update data when props change
+  // ---------------------------------------------------------------------------
   useEffect(() => {
     const g = graphRef.current
     if (!g) return
-    wakeGraph()
     g.graphData(graphData)
     highlightNodes.current.clear()
     highlightLinks.current.clear()
     hoverNode.current = null
-    updateHighlight()
+    g.refresh()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, filter])
 
+  // ---------------------------------------------------------------------------
   // Navigate from modal to another node
+  // ---------------------------------------------------------------------------
   const handleNavigate = useCallback((id: string) => {
     const n = nodes.find(x => x.id === id)
     if (n) setSelectedNode(n)
   }, [nodes])
 
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
   return (
     <div style={{ position: 'relative' }}>
       {/* Legend */}

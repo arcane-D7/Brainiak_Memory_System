@@ -12,10 +12,9 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "3d-force-graph": "^1.80.0",
+    "force-graph": "^1.51.4",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "three": "^0.184.0"
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.2",
