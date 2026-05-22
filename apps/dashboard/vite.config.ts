@@ -15,8 +15,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'vendor-three': ['three'],
-          'vendor-graph': ['3d-force-graph'],
+          'vendor-graph': ['force-graph'],
           'vendor-react': ['react', 'react-dom'],
         },
       },
