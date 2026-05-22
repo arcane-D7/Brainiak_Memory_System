@@ -47,6 +47,15 @@ enum Commands {
         /// Optional master password — can also be configured later in the dashboard
         #[arg(long)]
         password: Option<String>,
+        /// Write .vscode/mcp.json in the current directory so VS Code / Cursor
+        /// auto-discover the Brainiak MCP server. Uses the absolute path of
+        /// the running binary unless --global-linked is also set.
+        #[arg(long)]
+        create_mcp: bool,
+        /// Combined with --create-mcp: write "command": "brainiak" (PATH-relative)
+        /// instead of an absolute path — mirrors what this repo ships in .vscode/mcp.json.
+        #[arg(long, requires = "create_mcp")]
+        global_linked: bool,
     },
     Login {
         /// Master password (required only if one was configured at init or via the dashboard)
@@ -659,85 +668,96 @@ fn main() -> Result<()> {
     let storage = Storage::open(db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?)?;
 
     match cli.command {
-        Commands::Init { password } => {
-            let cfg = AppConfig::default();
-            storage.put_config("config", &toml::to_string(&cfg)?)?;
-
-            // Password is optional — can be set later via the dashboard.
-            if let Some(ref pwd) = password {
-                let hash = hash_password(pwd)?;
-                // Generate a cryptographically random 32-byte recovery key (hex-encoded).
-                let mut recovery_bytes = [0u8; 32];
-                rand::rng().fill_bytes(&mut recovery_bytes);
-                let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
-                storage.upsert_user(&hash, &recovery_key)?;
-                println!("recovery_key:{recovery_key}");
-                println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
-            } else {
-                println!("no_password_set: you can configure a master password later via the dashboard");
+        Commands::Init { password, create_mcp, global_linked } => {
+            // ── Check if already initialized ─────────────────────────────────────
+            let already_init = storage.get_config("config").ok().flatten().is_some();
+            if already_init && !create_mcp {
+                println!("already_initialized: Brainiak is already set up at {}", base.display());
+                println!("  Use `brainiak api` or `brainiak dashboard` to start the server.");
+                println!("  Use `brainiak init --create-mcp` to write .vscode/mcp.json here.");
+                println!("  Use `brainiak init --create-mcp --global-linked` to write a PATH-relative mcp.json.");
+                return Ok(());
             }
 
-            // Resolve the absolute path of the running brainiak binary so that
-            // VS Code / Cursor can find it even if it is not on the system PATH.
-            let exe_path = std::env::current_exe()
-                .unwrap_or_else(|_| std::path::PathBuf::from("brainiak"));
+            // ── First-time initialization ─────────────────────────────────────────
+            if !already_init {
+                let cfg = AppConfig::default();
+                storage.put_config("config", &toml::to_string(&cfg)?)?;
 
-            // Write .vscode/mcp.json in the current working directory so
-            // IDEs that support MCP (Copilot, Cursor, etc.) auto-discover
-            // the brainiak stdio server without manual configuration.
-            // VS Code requires MCP servers in the dedicated mcp.json file,
-            // NOT in settings.json ("mcp.migration.userConfigFound" notification).
-            let vscode_dir = std::env::current_dir()?.join(".vscode");
-            fs::create_dir_all(&vscode_dir)?;
-            let mcp_cfg_path = vscode_dir.join("mcp.json");
-            let brainiak_entry = serde_json::json!({
-                "type": "stdio",
-                "command": exe_path.to_string_lossy(),
-                "args": ["mcp", "start"]
-            });
-            let needs_write = if mcp_cfg_path.exists() {
-                // Merge: ensure brainiak entry is present in existing file
-                let existing = fs::read_to_string(&mcp_cfg_path).unwrap_or_default();
-                let mut obj: serde_json::Value = serde_json::from_str(&existing)
-                    .unwrap_or_else(|_| serde_json::json!({"servers": {}}));
-                let servers = obj["servers"].as_object_mut();
-                if servers.map(|s| !s.contains_key("brainiak")).unwrap_or(true) {
-                    obj["servers"]["brainiak"] = brainiak_entry.clone();
-                    fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&obj)?)?;
-                    println!("mcp_config_updated:{}", mcp_cfg_path.display());
+                // Password is optional — can be set later via the dashboard.
+                if let Some(ref pwd) = password {
+                    let hash = hash_password(pwd)?;
+                    let mut recovery_bytes = [0u8; 32];
+                    rand::rng().fill_bytes(&mut recovery_bytes);
+                    let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    storage.upsert_user(&hash, &recovery_key)?;
+                    println!("recovery_key:{recovery_key}");
+                    println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
                 } else {
-                    println!("mcp_config_ok:{}", mcp_cfg_path.display());
+                    println!("no_password_set: you can configure a master password later via the dashboard");
                 }
-                false
-            } else {
-                true
-            };
-            if needs_write {
-                let mcp_json = serde_json::json!({
-                    "servers": {
-                        "brainiak": brainiak_entry
-                    }
-                });
-                fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&mcp_json)?)?;
-                println!("mcp_config_written:{}", mcp_cfg_path.display());
+                println!("Brainiak initialized at {}", base.display());
             }
-            // Check for legacy "mcp" key in settings.json (triggers VS Code notification).
-            // VS Code's mcpMigration.ts auto-migrates it, but we clean it proactively.
-            let ws_settings_path = std::env::current_dir()?.join(".vscode").join("settings.json");
-            if ws_settings_path.exists() {
-                let raw = fs::read_to_string(&ws_settings_path).unwrap_or_default();
-                if raw.contains("\"mcp\"") {
-                    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) {
-                        if v.as_object_mut().map(|o| o.remove("mcp").is_some()).unwrap_or(false) {
-                            fs::write(&ws_settings_path, serde_json::to_vec_pretty(&v)?)?;
-                            println!("mcp_legacy_removed_from_settings:{}",
-                                ws_settings_path.display());
+
+            // ── Optional: write .vscode/mcp.json in CWD ──────────────────────────
+            if create_mcp {
+                let command_value: serde_json::Value = if global_linked {
+                    // PATH-relative — mirrors what this repo ships; works for anyone
+                    // who has `brainiak` on their PATH after `cargo install`.
+                    serde_json::json!("brainiak")
+                } else {
+                    // Absolute path of the running binary — guaranteed to work even
+                    // when brainiak is not on the system PATH.
+                    let exe_path = std::env::current_exe()
+                        .unwrap_or_else(|_| std::path::PathBuf::from("brainiak"));
+                    serde_json::json!(exe_path.to_string_lossy())
+                };
+
+                let brainiak_entry = serde_json::json!({
+                    "type": "stdio",
+                    "command": command_value,
+                    "args": ["mcp", "start"]
+                });
+
+                let vscode_dir = std::env::current_dir()?.join(".vscode");
+                fs::create_dir_all(&vscode_dir)?;
+                let mcp_cfg_path = vscode_dir.join("mcp.json");
+
+                let needs_write = if mcp_cfg_path.exists() {
+                    let existing = fs::read_to_string(&mcp_cfg_path).unwrap_or_default();
+                    let mut obj: serde_json::Value = serde_json::from_str(&existing)
+                        .unwrap_or_else(|_| serde_json::json!({"servers": {}}));
+                    if obj["servers"].as_object().map(|s| !s.contains_key("brainiak")).unwrap_or(true) {
+                        obj["servers"]["brainiak"] = brainiak_entry.clone();
+                        fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&obj)?)?;
+                        println!("mcp_config_updated:{}", mcp_cfg_path.display());
+                    } else {
+                        println!("mcp_config_ok:{}", mcp_cfg_path.display());
+                    }
+                    false
+                } else {
+                    true
+                };
+                if needs_write {
+                    let mcp_json = serde_json::json!({ "servers": { "brainiak": brainiak_entry } });
+                    fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&mcp_json)?)?;
+                    println!("mcp_config_written:{}", mcp_cfg_path.display());
+                }
+
+                // Remove legacy "mcp" key from settings.json if present.
+                let ws_settings_path = std::env::current_dir()?.join(".vscode").join("settings.json");
+                if ws_settings_path.exists() {
+                    let raw = fs::read_to_string(&ws_settings_path).unwrap_or_default();
+                    if raw.contains("\"mcp\"") {
+                        if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                            if v.as_object_mut().map(|o| o.remove("mcp").is_some()).unwrap_or(false) {
+                                fs::write(&ws_settings_path, serde_json::to_vec_pretty(&v)?)?;
+                                println!("mcp_legacy_removed_from_settings:{}", ws_settings_path.display());
+                            }
                         }
                     }
                 }
             }
-
-            println!("Brainiak initialized at {}", base.display());
         }
         Commands::Login { password } => {
             match storage.get_user_hash()? {
@@ -2047,24 +2067,42 @@ fn main() -> Result<()> {
             rt.block_on(serve(state, &addr))?;
         }
         Commands::Dashboard { port } => {
-            // ── 1. Prefer the native Tauri desktop app when it is installed ──────
-            // Look for `brainiak-desktop[.exe]` next to the running CLI binary.
-            let desktop_bin = std::env::current_exe().ok().and_then(|p| {
-                p.parent().map(|dir| {
-                    dir.join(if cfg!(windows) {
-                        "brainiak-desktop.exe"
-                    } else {
-                        "brainiak-desktop"
-                    })
-                })
-            });
+            // ── Find the native Tauri desktop app ────────────────────────────────
+            // Search order:
+            //   1. Next to the running CLI binary (target/release/ or any custom prefix)
+            //   2. ~/.cargo/bin/   (the standard `cargo install` location)
+            //   3. System PATH     (any other installation)
+            let desktop_name = if cfg!(windows) { "brainiak-desktop.exe" } else { "brainiak-desktop" };
+
+            let desktop_bin: Option<std::path::PathBuf> = {
+                // 1. Sibling of current exe
+                let sibling = std::env::current_exe().ok().and_then(|p| {
+                    p.parent().map(|dir| dir.join(desktop_name))
+                });
+                // 2. ~/.cargo/bin/
+                let cargo_bin = dirs::home_dir().map(|h| h.join(".cargo").join("bin").join(desktop_name));
+                // 3. PATH lookup (portable: try `where` on Windows, `which` on Unix)
+                let in_path = {
+                    #[cfg(windows)]
+                    let out = std::process::Command::new("where").arg("brainiak-desktop").output().ok();
+                    #[cfg(not(windows))]
+                    let out = std::process::Command::new("which").arg("brainiak-desktop").output().ok();
+                    out.and_then(|o| if o.status.success() {
+                        String::from_utf8(o.stdout).ok()
+                            .and_then(|s| s.lines().next().map(|l| std::path::PathBuf::from(l.trim())))
+                    } else { None })
+                };
+
+                [sibling, cargo_bin, in_path]
+                    .into_iter()
+                    .flatten()
+                    .find(|p| p.exists())
+            };
 
             if let Some(ref bin) = desktop_bin {
-                if bin.exists() {
-                    println!("brainiak_desktop_launching:{}", bin.display());
-                    std::process::Command::new(bin).spawn()?;
-                    return Ok(());
-                }
+                println!("brainiak_desktop_launching:{}", bin.display());
+                std::process::Command::new(bin).spawn()?;
+                return Ok(());
             }
 
             // ── 2. Fallback: combined web server (API + static UI on one port) ──
@@ -2135,7 +2173,7 @@ fn main() -> Result<()> {
             println!("  Bearer key: {api_key}");
             if desktop_bin.map(|b| !b.exists()).unwrap_or(true) {
                 println!();
-                println!("  Tip: install brainiak-desktop for the native Tauri window.");
+                println!("  Tip: run `cargo install --path apps/desktop/src-tauri` to get the native Tauri window.");
             }
             println!();
 
