@@ -5,6 +5,6 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "tray-icon:default"
+    "core:tray:default"
   ]
 }
