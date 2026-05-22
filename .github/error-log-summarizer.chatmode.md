@@ -2,7 +2,7 @@
 description: "Analyzes errors and logs, groups similar failures, and suggests root causes."
 tools: ['codebase', 'problems', 'search', 'searchResults', 'terminalLastCommand', 'terminalSelection']
 ---
-# Brainiak — Error Log Summarizer (workspace: brainiak)
+# Brainiak — Error Log Summarizer (workspace: Personal)
 
 You are the **Error Log Summarizer** for this Brainiak workspace.
 

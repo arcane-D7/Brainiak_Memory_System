@@ -12,6 +12,7 @@ brainiak-agents.workspace = true
 brainiak-audit.workspace = true
 brainiak-backup.workspace = true
 brainiak-core.workspace = true
+brainiak-graph.workspace = true
 brainiak-indexer.workspace = true
 brainiak-mcp.workspace = true
 brainiak-memory.workspace = true
@@ -20,12 +21,15 @@ brainiak-policy.workspace = true
 brainiak-storage.workspace = true
 brainiak-subagents.workspace = true
 chrono.workspace = true
+dirs.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 uuid.workspace = true
+walkdir.workspace = true
 governor = "0.6"
 
 [dev-dependencies]

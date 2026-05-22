@@ -1,5 +1,23 @@
-import { StrictMode, useState, useEffect, useCallback } from 'react'
+import { StrictMode, useState, useEffect, useCallback, useRef, Dispatch, SetStateAction } from 'react'
 import { createRoot } from 'react-dom/client'
+
+// ---------------------------------------------------------------------------
+// Persistent state — reads from localStorage on mount, writes on every change
+// ---------------------------------------------------------------------------
+function usePersistedState<T>(key: string, defaultValue: T): [T, Dispatch<SetStateAction<T>>] {
+  const [state, setState] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key)
+      return raw !== null ? (JSON.parse(raw) as T) : defaultValue
+    } catch { return defaultValue }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(state)) } catch {}
+  }, [key, state])
+  return [state, setState]
+}
+import { Graph3D } from './Graph3D'
+import type { G3Node, G3Edge } from './Graph3D'
 
 // ---------------------------------------------------------------------------
 // Design-system CSS injection
@@ -180,6 +198,12 @@ pre code { background: transparent; padding: 0; color: inherit; }
 
 .msg-err { color: var(--danger); font-size: 0.8rem; padding: 6px 0; }
 .msg-ok  { color: var(--accent); font-size: 0.8rem; padding: 6px 0; }
+.sub-label { font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--t3); margin-bottom: 6px; font-weight: 600; }
+
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
 
 .fg2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .fg1 { display: grid; grid-template-columns: 1fr; gap: 9px; }
@@ -224,7 +248,7 @@ pre code { background: transparent; padding: 0; color: inherit; }
 const isTauri =
   typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== 'undefined'
 
-const API_BASE = isTauri ? 'http://127.0.0.1:7747/api/v1' : '/api/v1'
+const API_BASE = isTauri ? 'http://127.0.0.1:7748/api/v1' : '/api/v1'
 let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
 
 export function setApiKey(key: string): void {
@@ -232,21 +256,26 @@ export function setApiKey(key: string): void {
   localStorage.setItem('brainiak_api_key', key)
 }
 
-// In Tauri mode, fetch the bearer key from the Rust backend automatically so
-// the user never has to copy-paste it.
-if (isTauri && !_apiKey) {
-  ;(async () => {
-    try {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const key: string = await invoke('get_api_key')
-      if (key) setApiKey(key)
-    } catch {
-      // tauri-apps/api not bundled or invoke failed — key must be set manually
-    }
-  })()
-}
+// Bootstrap the API key automatically so the user never has to copy-paste it.
+// • Tauri mode  → invoke the Rust command `get_api_key` exposed by the shell.
+// • Browser mode → hit the unauthenticated /api/v1/local-key endpoint (only
+//   reachable from localhost, so it's safe to return the key there).
+const _keyInit: Promise<void> = (() => {
+  if (_apiKey) return Promise.resolve()
+  if (isTauri) {
+    return import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<string>('get_api_key'))
+      .then(key => { if (key) setApiKey(key) })
+      .catch(() => {})
+  }
+  return fetch('/api/v1/local-key')
+    .then(r => r.ok ? r.json() as Promise<{ key?: string }> : null)
+    .then(d => { if (d?.key) setApiKey(d.key) })
+    .catch(() => {})
+})()
 
 async function apiFetch(path: string, opts?: RequestInit) {
+  await _keyInit
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...(_apiKey ? { 'Authorization': `Bearer ${_apiKey}` } : {}),
@@ -364,12 +393,58 @@ function PageHead({ prefix, title }: { prefix: string; title: string }) {
 // ---------------------------------------------------------------------------
 
 function OverviewPage() {
-  const [health, setHealth] = useState<{ status: string } | null>(null)
-  const [wsCount, setWsCount] = useState<number | null>(null)
+  const [health, setHealth] = useState<{ status: string; version?: string } | null>(null)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [selWs, setSelWs] = useState('')
+  const [cmdResult, setCmdResult] = useState<Record<string, string>>({})
+  const [cmdBusy, setCmdBusy] = useState<Record<string, boolean>>({})
+
   useEffect(() => {
     apiFetch('/health').then(setHealth).catch(() => setHealth({ status: 'unreachable' }))
-    apiFetch('/workspaces').then((d: unknown) => setWsCount((d as Workspace[]).length)).catch(() => setWsCount(0))
+    apiFetch('/workspaces').then((d: unknown) => {
+      const ws = d as Workspace[]
+      setWorkspaces(ws)
+      if (ws.length > 0) setSelWs(ws[0].id)
+    }).catch(() => {})
   }, [])
+
+  const termPush = (line: string) => {
+    const fn = (window as unknown as Record<string, unknown>).__termPush
+    if (typeof fn === 'function') fn(line)
+  }
+  const runCmd = async (cmd: 'index' | 'graph' | 'doctor') => {
+    setCmdBusy(b => ({ ...b, [cmd]: true }))
+    setCmdResult(r => ({ ...r, [cmd]: '' }))
+    try {
+      if (cmd === 'doctor') {
+        const r = await apiFetch('/ops/doctor') as { status: string; checks: Array<{ check: string; ok: boolean; detail: string }>; workspace_count: number }
+        const lines = r.checks.map(c => `${c.ok ? '✓' : '✗'} ${c.check}: ${c.detail}`).join('\n')
+        const result = `Status: ${r.status}\n${lines}`
+        setCmdResult(x => ({ ...x, doctor: result }))
+        termPush(`[doctor] ${r.status}`)
+        r.checks.forEach(c => termPush(`  ${c.ok ? '✓' : '✗'} ${c.check}: ${c.detail}`))
+      } else if (cmd === 'index') {
+        if (!selWs) { setCmdResult(x => ({ ...x, index: 'Select a workspace first.' })); return }
+        const r = await apiFetch(`/ops/index/${selWs}`, { method: 'POST' }) as { ok: boolean; files: number; symbols: number }
+        const msg = `✓ Indexed ${r.files} files, ${r.symbols} symbols`
+        setCmdResult(x => ({ ...x, index: msg }))
+        termPush(`[index:${selWs}] ${msg}`)
+      } else {
+        if (!selWs) { setCmdResult(x => ({ ...x, graph: 'Select a workspace first.' })); return }
+        const r = await apiFetch(`/ops/graph/${selWs}`, { method: 'POST' }) as { ok: boolean; nodes: number; edges: number }
+        const msg = `✓ Graph built: ${r.nodes} nodes, ${r.edges} edges`
+        setCmdResult(x => ({ ...x, graph: msg }))
+        termPush(`[graph:${selWs}] ${msg}`)
+      }
+    } catch (e) {
+      const msg = `✗ ${String(e)}`
+      setCmdResult(x => ({ ...x, [cmd]: msg }))
+      termPush(`[${cmd}] ${msg}`)
+    } finally {
+      setCmdBusy(b => ({ ...b, [cmd]: false }))
+    }
+  }
+
   const ok = health?.status === 'ok'
   return (
     <div className="page">
@@ -384,17 +459,53 @@ function OverviewPage() {
         </div>
         <div className="stat-cell">
           <div className="stat-label">Workspaces</div>
-          <div className="stat-value">{wsCount ?? '—'}</div>
+          <div className="stat-value">{workspaces.length}</div>
         </div>
         <div className="stat-cell">
-          <div className="stat-label">Runtime</div>
-          <div className="stat-value" style={{ color: 'var(--t3)' }}>—</div>
+          <div className="stat-label">Version</div>
+          <div className="stat-value" style={{ color: 'var(--t3)', fontSize: '0.8rem' }}>{health?.version ?? '—'}</div>
         </div>
         <div className="stat-cell">
-          <div className="stat-label">Index</div>
-          <div className="stat-value" style={{ color: 'var(--t3)' }}>—</div>
+          <div className="stat-label">Mode</div>
+          <div className="stat-value" style={{ color: 'var(--t3)', fontSize: '0.8rem' }}>local</div>
         </div>
       </div>
+
+      {/* Quick Actions */}
+      <div className="card">
+        <div className="card-title">Quick Actions</div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+          <select
+            className="field"
+            style={{ width: 'auto', minWidth: 160 }}
+            value={selWs}
+            onChange={e => setSelWs(e.target.value)}
+          >
+            {workspaces.length === 0 && <option value="">— no workspaces —</option>}
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
+          <button className="btn" disabled={cmdBusy.index || !selWs} onClick={() => runCmd('index')}>
+            {cmdBusy.index ? '⟳ Indexing…' : '⚡ Rebuild Index'}
+          </button>
+          <button className="btn-ghost" disabled={cmdBusy.graph || !selWs} onClick={() => runCmd('graph')}>
+            {cmdBusy.graph ? '⟳ Building…' : '⬡ Build Graph'}
+          </button>
+          <button className="btn-ghost" disabled={cmdBusy.doctor} onClick={() => runCmd('doctor')}>
+            {cmdBusy.doctor ? '⟳ Running…' : '🩺 Doctor'}
+          </button>
+        </div>
+        {(cmdResult.index || cmdResult.graph || cmdResult.doctor) && (
+          <pre style={{
+            fontFamily: "'JetBrains Mono', monospace", fontSize: '0.76rem',
+            color: 'var(--t2)', background: 'oklch(10% 0.007 210)',
+            border: '1px solid var(--border)', borderRadius: 6,
+            padding: '10px 14px', whiteSpace: 'pre-wrap', margin: 0,
+          }}>
+            {[cmdResult.index, cmdResult.graph, cmdResult.doctor].filter(Boolean).join('\n\n')}
+          </pre>
+        )}
+      </div>
+
       <div className="card">
         <div className="card-title">Initialization Sequence</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
@@ -579,63 +690,224 @@ function ProvidersPage() {
   )
 }
 
+interface IdeAgentFile { path: string; name: string; dir: string; size: number; ide: string }
+
 function SubagentsPage() {
+  const [tab, setTab] = useState<'brainiak' | 'ide'>('brainiak')
+  // -- Brainiak agents --
   const [agents, setAgents] = useState<SubagentProfile[]>([])
   const [error, setError] = useState('')
   const [form, setForm] = useState({ profile: 'context-librarian', provider: 'copilot', workspace: '', install: false })
+  // -- IDE agents --
+  const [ideFiles, setIdeFiles] = useState<IdeAgentFile[]>([])
+  const [ideLoading, setIdeLoading] = useState(false)
+  const [ideFilter, setIdeFilter] = useState('')
+  const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null)
+  const [fileContent, setFileContent] = useState('')
+  const [fileSaving, setFileSaving] = useState(false)
+  const [fileSaveMsg, setFileSaveMsg] = useState('')
 
-  const load = useCallback(() => {
+  const loadAgents = useCallback(() => {
     apiFetch('/subagents').then((d: unknown) => setAgents(d as SubagentProfile[])).catch(e => setError(String(e)))
   }, [])
-  useEffect(() => { load() }, [load])
+
+  const loadIdeFiles = useCallback(() => {
+    setIdeLoading(true)
+    apiFetch('/subagents/ide-files')
+      .then((d: unknown) => setIdeFiles((d as { files: IdeAgentFile[] }).files ?? []))
+      .catch(e => setError(String(e)))
+      .finally(() => setIdeLoading(false))
+  }, [])
+
+  useEffect(() => { loadAgents() }, [loadAgents])
 
   const create = async () => {
     try {
       await apiFetch('/subagents', { method: 'POST', body: JSON.stringify(form) })
       setForm({ profile: 'context-librarian', provider: 'copilot', workspace: '', install: false })
-      load()
+      loadAgents()
     } catch (e) { setError(String(e)) }
   }
+
+  const openFile = async (path: string) => {
+    try {
+      const r = await apiFetch(`/subagents/ide-file?path=${encodeURIComponent(path)}`) as { path: string; content: string }
+      setSelectedFile(r)
+      setFileContent(r.content)
+      setFileSaveMsg('')
+    } catch (e) { setError(String(e)) }
+  }
+
+  const saveFile = async () => {
+    if (!selectedFile) return
+    setFileSaving(true)
+    try {
+      await apiFetch('/subagents/ide-file', { method: 'PUT', body: JSON.stringify({ path: selectedFile.path, content: fileContent }) })
+      setFileSaveMsg('Saved ✓')
+      setTimeout(() => setFileSaveMsg(''), 2500)
+    } catch (e) { setFileSaveMsg(`Error: ${e}`) }
+    finally { setFileSaving(false) }
+  }
+
+  // Group IDE files by ide field
+  const byIde: Record<string, IdeAgentFile[]> = {}
+  for (const f of ideFiles) {
+    if (ideFilter && !f.name.toLowerCase().includes(ideFilter.toLowerCase()) && !f.ide.toLowerCase().includes(ideFilter.toLowerCase())) continue
+    ;(byIde[f.ide] ??= []).push(f)
+  }
+
+  const IDE_COLOR: Record<string, BdgColor> = {
+    'vscode-insiders': 'b', 'vscode': 'g', 'cursor': 'p', 'windsurf': 'a', 'local': 'm',
+  }
+
+  const Tab = ({ id, label }: { id: 'brainiak' | 'ide'; label: string }) => (
+    <button
+      type="button"
+      onClick={() => { setTab(id); if (id === 'ide' && ideFiles.length === 0) loadIdeFiles() }}
+      style={{
+        padding: '6px 18px', background: 'transparent', border: 'none',
+        borderBottom: `2px solid ${tab === id ? 'var(--gold)' : 'transparent'}`,
+        color: tab === id ? 'var(--t1)' : 'var(--t3)',
+        cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600,
+        letterSpacing: '0.05em', textTransform: 'uppercase', fontFamily: 'inherit',
+        transition: 'color 0.15s',
+      }}
+    >{label}</button>
+  )
 
   return (
     <div className="page">
       <PageHead prefix="sys.04" title="Subagents" />
       {error && <div className="msg-err">{error}</div>}
-      <div className="card">
-        <div className="card-title">New Subagent Profile</div>
-        <div className="fg2" style={{ marginBottom: 10 }}>
-          <select className="field" value={form.profile} onChange={e => setForm({ ...form, profile: e.target.value })}>
-            <option value="context-librarian">Context Librarian</option>
-            <option value="safe-coder">Safe Coder</option>
-          </select>
-          <select className="field" value={form.provider} onChange={e => setForm({ ...form, provider: e.target.value })}>
-            {['copilot', 'claude-code', 'cursor', 'cline', 'opencode', 'codex-cli'].map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <input className="field" placeholder="Workspace ID" value={form.workspace} onChange={e => setForm({ ...form, workspace: e.target.value })} />
-          <label className="check-row">
-            <input type="checkbox" checked={form.install} onChange={e => setForm({ ...form, install: e.target.checked })} />
-            Install config files now
-          </label>
-        </div>
-        <button type="button" className="btn" onClick={create}>Create</button>
+
+      {/* Tab bar */}
+      <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
+        <Tab id="brainiak" label="Brainiak Agents" />
+        <Tab id="ide" label="IDE Agents" />
       </div>
-      {agents.length > 0 && (
-        <table className="tbl">
-          <thead>
-            <tr><th>ID</th><th>Profile</th><th>Provider</th><th>Workspace</th><th>Kind</th></tr>
-          </thead>
-          <tbody>
-            {agents.map(a => (
-              <tr key={a.id}>
-                <td><code style={{ fontSize: '0.74rem' }}>{a.id.slice(0, 8)}…</code></td>
-                <td>{a.profile}</td>
-                <td><Bdg c="b">{a.provider}</Bdg></td>
-                <td style={{ color: 'var(--t3)' }}>{a.workspace}</td>
-                <td><Bdg c="p">{String(a.provider_kind ?? '')}</Bdg></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+      {tab === 'brainiak' && (
+        <>
+          <div className="card">
+            <div className="card-title">New Subagent Profile</div>
+            <div className="fg2" style={{ marginBottom: 10 }}>
+              <select className="field" value={form.profile} onChange={e => setForm({ ...form, profile: e.target.value })}>
+                <option value="context-librarian">Context Librarian</option>
+                <option value="safe-coder">Safe Coder</option>
+              </select>
+              <select className="field" value={form.provider} onChange={e => setForm({ ...form, provider: e.target.value })}>
+                {['copilot', 'claude-code', 'cursor', 'cline', 'opencode', 'codex-cli'].map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <input className="field" placeholder="Workspace ID" value={form.workspace} onChange={e => setForm({ ...form, workspace: e.target.value })} />
+              <label className="check-row">
+                <input type="checkbox" checked={form.install} onChange={e => setForm({ ...form, install: e.target.checked })} />
+                Install config files now
+              </label>
+            </div>
+            <button type="button" className="btn" onClick={create}>Create</button>
+          </div>
+          {agents.length > 0 && (
+            <table className="tbl">
+              <thead><tr><th>ID</th><th>Profile</th><th>Provider</th><th>Workspace</th><th>Kind</th></tr></thead>
+              <tbody>
+                {agents.map(a => (
+                  <tr key={a.id}>
+                    <td><code style={{ fontSize: '0.74rem' }}>{a.id.slice(0, 8)}…</code></td>
+                    <td>{a.profile}</td>
+                    <td><Bdg c="b">{a.provider}</Bdg></td>
+                    <td style={{ color: 'var(--t3)' }}>{a.workspace}</td>
+                    <td><Bdg c="p">{String(a.provider_kind ?? '')}</Bdg></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+
+      {tab === 'ide' && (
+        <div style={{ display: 'flex', gap: 14, height: 600 }}>
+          {/* File list panel */}
+          <div style={{ width: 280, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="frow" style={{ gap: 6 }}>
+              <input
+                className="field"
+                style={{ flex: 1 }}
+                placeholder="Filter files…"
+                value={ideFilter}
+                onChange={e => setIdeFilter(e.target.value)}
+              />
+              <button className="btn-ghost" onClick={loadIdeFiles} disabled={ideLoading} style={{ padding: '6px 10px' }}>
+                {ideLoading ? '⟳' : '↻'}
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {Object.entries(byIde).map(([ide, files]) => (
+                <div key={ide}>
+                  <div style={{ fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--t3)', marginBottom: 5, paddingLeft: 4 }}>
+                    <Bdg c={IDE_COLOR[ide] ?? 'm'}>{ide}</Bdg>
+                    <span style={{ marginLeft: 6 }}>{files.length} files</span>
+                  </div>
+                  {files.map(f => (
+                    <div
+                      key={f.path}
+                      onClick={() => openFile(f.path)}
+                      style={{
+                        padding: '7px 10px', borderRadius: 5, cursor: 'pointer',
+                        background: selectedFile?.path === f.path ? 'oklch(20% 0.01 210)' : 'transparent',
+                        border: `1px solid ${selectedFile?.path === f.path ? 'var(--accent-dim)' : 'transparent'}`,
+                        transition: 'background 0.12s, border-color 0.12s',
+                      }}
+                      onMouseEnter={e => { if (selectedFile?.path !== f.path) (e.currentTarget as HTMLElement).style.background = 'var(--surface-hi)' }}
+                      onMouseLeave={e => { if (selectedFile?.path !== f.path) (e.currentTarget as HTMLElement).style.background = 'transparent' }}
+                    >
+                      <div style={{ fontSize: '0.78rem', color: 'var(--t1)', fontFamily: "'JetBrains Mono', monospace", overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                      <div style={{ fontSize: '0.66rem', color: 'var(--t3)', marginTop: 2 }}>{(f.size / 1024).toFixed(1)} KB</div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {Object.keys(byIde).length === 0 && !ideLoading && (
+                <div style={{ color: 'var(--t3)', fontSize: '0.81rem', padding: '12px 4px' }}>
+                  No agent files found. Check that VS Code / Cursor is installed.
+                </div>
+              )}
+              {ideLoading && <div style={{ color: 'var(--t3)', fontSize: '0.81rem', padding: '12px 4px' }}>Loading…</div>}
+            </div>
+          </div>
+
+          {/* File editor panel */}
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+            {selectedFile ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <code style={{ fontSize: '0.72rem', color: 'var(--t2)', wordBreak: 'break-all' }}>{selectedFile.path}</code>
+                  <div className="frow" style={{ gap: 6 }}>
+                    {fileSaveMsg && <span style={{ fontSize: '0.75rem', color: fileSaveMsg.startsWith('Error') ? 'var(--danger)' : 'var(--accent)' }}>{fileSaveMsg}</span>}
+                    <button className="btn" onClick={saveFile} disabled={fileSaving}>{fileSaving ? 'Saving…' : 'Save'}</button>
+                  </div>
+                </div>
+                <textarea
+                  value={fileContent}
+                  onChange={e => setFileContent(e.target.value)}
+                  spellCheck={false}
+                  style={{
+                    flex: 1, width: '100%', resize: 'none',
+                    background: 'oklch(10% 0.007 210)',
+                    border: '1px solid var(--border)', borderRadius: 6,
+                    color: 'var(--t1)', fontFamily: "'JetBrains Mono', monospace",
+                    fontSize: '0.78rem', lineHeight: 1.7, padding: '12px 14px',
+                    outline: 'none',
+                  }}
+                />
+              </>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--t3)', fontSize: '0.83rem' }}>
+                Select a file to view or edit
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   )
@@ -643,14 +915,62 @@ function SubagentsPage() {
 
 function AuditPage() {
   const [events, setEvents] = useState<AuditEvent[]>([])
+  const [doctor, setDoctor] = useState<{ status: string; checks: Array<{ check: string; ok: boolean; detail: string }>; workspace_count: number } | null>(null)
+  const [doctorBusy, setDoctorBusy] = useState(false)
   const [error, setError] = useState('')
+
   useEffect(() => {
     apiFetch('/audit').then((d: { events: AuditEvent[] }) => setEvents(d.events ?? [])).catch(e => setError(String(e)))
   }, [])
+
+  const runDoctor = async () => {
+    setDoctorBusy(true)
+    try {
+      setDoctor(await apiFetch('/ops/doctor') as typeof doctor)
+    } catch (e) { setError(String(e)) }
+    finally { setDoctorBusy(false) }
+  }
+
   return (
     <div className="page">
-      <PageHead prefix="sys.09" title="Audit Log" />
+      <PageHead prefix="sys.09" title="Audit & Diagnostics" />
       {error && <div className="msg-err">{error}</div>}
+
+      {/* Doctor */}
+      <div className="card">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: doctor ? 14 : 0 }}>
+          <div className="card-title" style={{ marginBottom: 0 }}>System Doctor</div>
+          <button className="btn-ghost" onClick={runDoctor} disabled={doctorBusy}>
+            {doctorBusy ? '⟳ Running…' : '🩺 Run Diagnostics'}
+          </button>
+        </div>
+        {doctor && (
+          <>
+            <div style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Bdg c={doctor.status === 'ok' ? 'g' : 'r'}>{doctor.status}</Bdg>
+              <span style={{ color: 'var(--t3)', fontSize: '0.78rem' }}>{doctor.workspace_count} workspace{doctor.workspace_count !== 1 ? 's' : ''}</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {doctor.checks.map((c, i) => (
+                <div key={i} style={{
+                  display: 'flex', alignItems: 'flex-start', gap: 10,
+                  padding: '7px 12px', borderRadius: 5,
+                  background: c.ok ? 'oklch(68% 0.11 152 / 0.05)' : 'oklch(58% 0.16 22 / 0.07)',
+                  border: `1px solid ${c.ok ? 'oklch(68% 0.11 152 / 0.2)' : 'oklch(58% 0.16 22 / 0.2)'}`,
+                }}>
+                  <span style={{ color: c.ok ? 'var(--accent)' : 'var(--danger)', fontWeight: 700, fontSize: '0.9rem', flexShrink: 0 }}>{c.ok ? '✓' : '✗'}</span>
+                  <div>
+                    <div style={{ fontSize: '0.79rem', color: 'var(--t1)', fontWeight: 600 }}>{c.check}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--t3)', marginTop: 2 }}>{c.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Audit log */}
       {events.length === 0
         ? <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>No audit events recorded.</div>
         : (
@@ -676,10 +996,19 @@ function AuditPage() {
 }
 
 function BackupPage() {
-  const [workspaceId, setWorkspaceId] = useState('')
+  const [workspaceId, setWorkspaceId] = usePersistedState('brainiak:bk:wsId', '')
   const [result, setResult] = useState('')
   const [error, setError] = useState('')
   const [backups, setBackups] = useState<{ id: string; created_at?: string }[]>([])
+  const [schedule, setSchedule] = useState('none')
+  const [schedSaved, setSchedSaved] = useState(false)
+
+  const saveSchedule = async () => {
+    try {
+      await apiFetch('/settings', { method: 'PUT', body: JSON.stringify({ backup_schedule: schedule }) })
+      setSchedSaved(true); setTimeout(() => setSchedSaved(false), 2000)
+    } catch (e) { setError(String(e)) }
+  }
 
   const runBackup = async () => {
     setError(''); setResult('')
@@ -750,14 +1079,63 @@ function BackupPage() {
           Restore Latest
         </button>
       </div>
+      <div className="card">
+        <div className="card-title">Automatic Schedule</div>
+        <div className="frow">
+          <select className="field" style={{ width: 'auto', minWidth: 180 }} value={schedule} onChange={e => setSchedule(e.target.value)}>
+            <option value="none">Disabled</option>
+            <option value="hourly">Every Hour</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+          <button className="btn-ghost" onClick={saveSchedule}>Save Schedule</button>
+          {schedSaved && <span style={{ color: 'var(--accent)', fontSize: '0.78rem' }}>Saved ✓</span>}
+        </div>
+        <p style={{ color: 'var(--t3)', fontSize: '0.76rem', marginTop: 8 }}>
+          Scheduled backups run via the API server daemon.
+        </p>
+      </div>
     </div>
   )
 }
 
 function SecurityPage() {
+  const [curPwd, setCurPwd] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [pwdMsg, setPwdMsg] = useState('')
+  const [pwdSet, setPwdSet] = useState(false)
+
+  useEffect(() => {
+    apiFetch('/settings').then((d: unknown) => {
+      const s = d as { password_set?: boolean }
+      setPwdSet(s.password_set ?? false)
+    }).catch(() => {})
+  }, [])
+
+  const savePassword = async () => {
+    if (!newPwd) { setPwdMsg('New password cannot be empty.'); return }
+    try {
+      await apiFetch('/settings', { method: 'PUT', body: JSON.stringify({ new_password: newPwd, current_password: curPwd }) })
+      setPwdMsg('Password updated ✓'); setCurPwd(''); setNewPwd(''); setPwdSet(true)
+      setTimeout(() => setPwdMsg(''), 3000)
+    } catch (e) { setPwdMsg(`Error: ${e}`) }
+  }
+
   return (
     <div className="page">
       <PageHead prefix="sys.10" title="Security" />
+      <div className="card">
+        <div className="card-title">API Password {pwdSet && <Bdg c="g">Set</Bdg>}</div>
+        <p style={{ color: 'var(--t3)', fontSize: '0.82rem', marginBottom: 12 }}>
+          Protects the API server with a password. Required on startup when set.
+        </p>
+        <div className="fg2" style={{ marginBottom: 10 }}>
+          {pwdSet && <input className="field" type="password" placeholder="Current password" value={curPwd} onChange={e => setCurPwd(e.target.value)} />}
+          <input className="field" type="password" placeholder="New password" value={newPwd} onChange={e => setNewPwd(e.target.value)} />
+        </div>
+        <button className="btn" onClick={savePassword}>{pwdSet ? 'Change Password' : 'Set Password'}</button>
+        {pwdMsg && <div className={`msg-${pwdMsg.startsWith('Error') ? 'err' : 'ok'}`} style={{ marginTop: 8 }}>{pwdMsg}</div>}
+      </div>
       <div className="card">
         <div className="card-title">Policy Levels</div>
         <table className="tbl">
@@ -794,18 +1172,57 @@ function SecurityPage() {
 
 function SettingsPage({ onSaved }: { onSaved?: () => void }) {
   const [key, setKey] = useState(_apiKey)
-  const [saved, setSaved] = useState(false)
+  const [keySaved, setKeySaved] = useState(false)
+  const [settings, setSettings] = useState({
+    startup_mode: 'manual',
+    terminal_app: '',
+    tray_enabled: false,
+    backup_schedule: 'none',
+    theme: 'dark',
+  })
+  const [settingsSaved, setSettingsSaved] = useState(false)
+  const [settingsErr, setSettingsErr] = useState('')
 
-  const save = () => {
+  useEffect(() => {
+    apiFetch('/settings').then((d: unknown) => {
+      const s = d as Record<string, unknown>
+      setSettings(prev => ({
+        ...prev,
+        startup_mode: String(s.startup_mode ?? prev.startup_mode),
+        terminal_app: String(s.terminal_app ?? ''),
+        tray_enabled: String(s.tray_enabled) === 'true',
+        backup_schedule: String(s.backup_schedule ?? 'none'),
+        theme: String(s.theme ?? 'dark'),
+      }))
+    }).catch(() => {})
+  }, [])
+
+  const saveKey = () => {
     setApiKey(key.trim())
-    setSaved(true)
+    setKeySaved(true)
     onSaved?.()
-    setTimeout(() => setSaved(false), 2000)
+    setTimeout(() => setKeySaved(false), 2000)
+  }
+
+  const saveSettings = async () => {
+    setSettingsErr('')
+    try {
+      await apiFetch('/settings', { method: 'PUT', body: JSON.stringify({
+        startup_mode: settings.startup_mode,
+        terminal_app: settings.terminal_app,
+        tray_enabled: settings.tray_enabled,
+        backup_schedule: settings.backup_schedule,
+      })})
+      setSettingsSaved(true)
+      setTimeout(() => setSettingsSaved(false), 2500)
+    } catch (e) { setSettingsErr(String(e)) }
   }
 
   return (
     <div className="page">
       <PageHead prefix="sys.11" title="Settings" />
+
+      {/* API Key */}
       <div className="card">
         <div className="card-title">API Authentication</div>
         <p style={{ color: 'var(--t3)', fontSize: '0.82rem', marginBottom: 12 }}>
@@ -819,18 +1236,68 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
             placeholder="Bearer token…"
             value={key}
             onChange={e => setKey(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && save()}
+            onKeyDown={e => e.key === 'Enter' && saveKey()}
           />
-          <button type="button" className="btn" onClick={save}>Save</button>
+          <button type="button" className="btn" onClick={saveKey}>Save</button>
         </div>
-        {saved && <div className="msg-ok">Saved — key active.</div>}
+        {keySaved && <div className="msg-ok">Saved — key active.</div>}
       </div>
+
+      {/* App settings */}
+      <div className="card">
+        <div className="card-title">Application</div>
+        <div className="fg2" style={{ marginBottom: 14 }}>
+          <div>
+            <div className="sub-label">Startup Mode</div>
+            <select className="field" value={settings.startup_mode} onChange={e => setSettings(s => ({ ...s, startup_mode: e.target.value }))}>
+              <option value="manual">Manual (start from CLI)</option>
+              <option value="os_startup">OS Startup (auto-launch)</option>
+              <option value="vscode_startup">VS Code Extension</option>
+            </select>
+          </div>
+          <div>
+            <div className="sub-label">Terminal App</div>
+            <input
+              className="field"
+              placeholder="e.g. wt, cmd, bash, iterm"
+              value={settings.terminal_app}
+              onChange={e => setSettings(s => ({ ...s, terminal_app: e.target.value }))}
+            />
+          </div>
+          <div>
+            <div className="sub-label">Backup Schedule</div>
+            <select className="field" value={settings.backup_schedule} onChange={e => setSettings(s => ({ ...s, backup_schedule: e.target.value }))}>
+              <option value="none">Disabled</option>
+              <option value="hourly">Every Hour</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+            </select>
+          </div>
+          <div>
+            <div className="sub-label" style={{ marginBottom: 10 }}>System Tray</div>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={settings.tray_enabled}
+                onChange={e => setSettings(s => ({ ...s, tray_enabled: e.target.checked }))}
+              />
+              Enable system tray icon
+            </label>
+          </div>
+        </div>
+        {settingsErr && <div className="msg-err" style={{ marginBottom: 8 }}>{settingsErr}</div>}
+        <div className="frow">
+          <button className="btn" onClick={saveSettings}>Save Settings</button>
+          {settingsSaved && <span style={{ color: 'var(--accent)', fontSize: '0.78rem' }}>Saved ✓</span>}
+        </div>
+      </div>
+
       <div className="card">
         <div className="card-title">CLI Reference</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {([
             ['Initialize',       'brainiak init --password <pass>'],
-            ['Start API server', 'brainiak api --addr 127.0.0.1:7747'],
+            ['Start API server', 'brainiak api --addr 127.0.0.1:7748'],
             ['Set storage mode', 'brainiak workspace set-mode --mode local_only'],
           ] as [string, string][]).map(([label, cmd]) => (
             <div key={label} style={{ display: 'flex', gap: 14, alignItems: 'baseline' }}>
@@ -859,8 +1326,8 @@ interface ContextPack {
 
 function ContextPackPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [wsId, setWsId] = useState('')
-  const [task, setTask] = useState('')
+  const [wsId, setWsId] = usePersistedState('brainiak:cp:wsId', '')
+  const [task, setTask] = usePersistedState('brainiak:cp:task', '')
   const [result, setResult] = useState<ContextPack | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -869,7 +1336,7 @@ function ContextPackPage() {
     apiFetch('/workspaces').then((d: unknown) => {
       const ws = d as Workspace[]
       setWorkspaces(ws)
-      if (ws.length > 0) setWsId(ws[0].id)
+      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
     }).catch(() => {})
   }, [])
 
@@ -984,17 +1451,22 @@ interface MemoryEpisode { id?: string; kind?: string; content: string; created_a
 
 function MemoryBrowserPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [wsId, setWsId] = useState('')
+  const [wsId, setWsId] = usePersistedState('brainiak:mb:wsId', '')
   const [episodes, setEpisodes] = useState<MemoryEpisode[]>([])
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = usePersistedState('brainiak:mb:query', '')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Record form
+  const [recContent, setRecContent] = useState('')
+  const [recType, setRecType] = useState('manual.entry')
+  const [recBusy, setRecBusy] = useState(false)
+  const [recMsg, setRecMsg] = useState('')
 
   useEffect(() => {
     apiFetch('/workspaces').then((d: unknown) => {
       const ws = d as Workspace[]
       setWorkspaces(ws)
-      if (ws.length > 0) setWsId(ws[0].id)
+      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
     }).catch(() => {})
   }, [])
 
@@ -1005,36 +1477,75 @@ function MemoryBrowserPage() {
       const r = await apiFetch(`/memory/${wsId}/episodes?q=${encodeURIComponent(query)}`) as { episodes?: MemoryEpisode[] }
       const fetched: MemoryEpisode[] = (r.episodes ?? []).map(ep => ({
         ...ep,
-        content: (ep as unknown as { summary?: string }).summary ?? (ep as unknown as { title?: string }).title ?? ep.content ?? '',
+        content: (ep as unknown as { summary?: string }).summary ?? ep.content ?? '',
       }))
       setEpisodes(fetched.length > 0 ? fetched : [{ content: 'No memory episodes found for this workspace.', kind: 'empty' }])
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
   }
 
+  const recordMemory = async () => {
+    if (!wsId || !recContent.trim()) { setRecMsg('Select workspace and enter content.'); return }
+    setRecBusy(true); setRecMsg('')
+    try {
+      await apiFetch(`/memory/${wsId}/record`, { method: 'POST', body: JSON.stringify({ content: recContent, event_type: recType }) })
+      setRecMsg('Recorded ✓'); setRecContent('')
+      setTimeout(() => setRecMsg(''), 2500)
+    } catch (e) { setRecMsg(`Error: ${e}`) }
+    finally { setRecBusy(false) }
+  }
+
   return (
     <div className="page">
       <PageHead prefix="sys.06" title="Memory Browser" />
+
+      {/* Record new memory */}
       <div className="card">
-        <div className="frow">
+        <div className="card-title">Record Memory Event</div>
+        <div className="frow" style={{ marginBottom: 8 }}>
           <select className="field" style={{ width: 'auto', minWidth: 160 }} value={wsId} onChange={e => setWsId(e.target.value)}>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
           </select>
+          <select className="field" style={{ width: 'auto', minWidth: 160 }} value={recType} onChange={e => setRecType(e.target.value)}>
+            <option value="manual.entry">Manual Entry</option>
+            <option value="decision.made">Decision Made</option>
+            <option value="lesson.learned">Lesson Learned</option>
+            <option value="issue.encountered">Issue Encountered</option>
+            <option value="context.note">Context Note</option>
+          </select>
+        </div>
+        <textarea
+          className="field"
+          style={{ minHeight: 80, resize: 'vertical', fontFamily: 'inherit', marginBottom: 8 }}
+          placeholder="Describe what you want to remember…"
+          value={recContent}
+          onChange={e => setRecContent(e.target.value)}
+        />
+        <div className="frow">
+          <button className="btn" onClick={recordMemory} disabled={recBusy}>{recBusy ? 'Recording…' : '+ Record'}</button>
+          {recMsg && <span style={{ color: recMsg.startsWith('Error') ? 'var(--danger)' : 'var(--accent)', fontSize: '0.78rem' }}>{recMsg}</span>}
+        </div>
+      </div>
+
+      {/* Search */}
+      <div className="card">
+        <div className="frow">
           <input
             className="field" style={{ flex: 1, minWidth: 180 }}
             placeholder="Search memory — leave empty for all"
             value={query} onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && search()}
           />
-          <button type="button" className="btn" onClick={search} disabled={loading}>
+          <button type="button" className="btn-ghost" onClick={search} disabled={loading}>
             {loading ? 'Searching…' : 'Search'}
           </button>
         </div>
         {error && <div className="msg-err" style={{ marginTop: 8 }}>{error}</div>}
       </div>
+
       {episodes.length > 0 && (
         <div>
           {episodes.map((ep, i) => (
-            <div key={i} className="card">
+            <div key={i} className="card" style={{ borderLeft: `3px solid ${ep.kind === 'empty' ? 'var(--border)' : 'var(--accent)'}` }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <Bdg c="g">{ep.kind ?? 'episode'}</Bdg>
                 {ep.created_at && (
@@ -1070,19 +1581,35 @@ const KIND_COLOR: Record<string, BdgColor> = { file: 'b', function: 'g', class: 
 
 function GraphPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [wsId, setWsId] = useState('')
+  const [wsId, setWsId] = usePersistedState('brainiak:graph:wsId', '')
   const [graph, setGraph] = useState<GraphData | null>(null)
-  const [filter, setFilter] = useState('')
+  const [filter, setFilter] = usePersistedState('brainiak:graph:filter', '')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [viewTab, setViewTab] = usePersistedState<'table' | '3d'>('brainiak:graph:viewTab', '3d')
+  const autoLoadedRef = useRef(false)
 
   useEffect(() => {
     apiFetch('/workspaces').then((d: unknown) => {
       const ws = d as Workspace[]
       setWorkspaces(ws)
-      if (ws.length > 0) setWsId(ws[0].id)
+      // Keep persisted wsId if it's still a valid workspace; otherwise fall back to first
+      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
     }).catch(() => {})
   }, [])
+
+  // Auto-load the graph on first mount when a persisted wsId is available
+  useEffect(() => {
+    if (wsId && !autoLoadedRef.current) {
+      autoLoadedRef.current = true
+      setLoading(true)
+      setError('')
+      apiFetch(`/graph/${wsId}`)
+        .then(d => setGraph(d as GraphData))
+        .catch(e => setError(String(e)))
+        .finally(() => setLoading(false))
+    }
+  }, [wsId])
 
   const load = async () => {
     if (!wsId) { setError('Select a workspace first.'); return }
@@ -1095,6 +1622,36 @@ function GraphPage() {
   const filtered = graph?.nodes?.filter(n =>
     !filter || n.label.toLowerCase().includes(filter.toLowerCase()) || n.kind.toLowerCase().includes(filter.toLowerCase())
   ) ?? []
+
+  // Convert to G3 format
+  const g3nodes: G3Node[] = (graph?.nodes ?? []).map(n => ({
+    id: n.id,
+    label: n.label,
+    node_type: n.kind,
+    file_path: n.path,
+    metadata: { edge_count: n.edge_count },
+  }))
+  const g3edges: G3Edge[] = (graph?.edges ?? []).map(e => ({
+    source_id: e.from,
+    target_id: e.to,
+    edge_type: e.kind,
+    weight: 1,
+  }))
+
+  const GTab = ({ id, label }: { id: 'table' | '3d'; label: string }) => (
+    <button
+      type="button"
+      onClick={() => setViewTab(id)}
+      style={{
+        padding: '6px 18px', background: 'transparent', border: 'none',
+        borderBottom: `2px solid ${viewTab === id ? 'var(--gold)' : 'transparent'}`,
+        color: viewTab === id ? 'var(--t1)' : 'var(--t3)',
+        cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600,
+        letterSpacing: '0.05em', textTransform: 'uppercase', fontFamily: 'inherit',
+        transition: 'color 0.15s',
+      }}
+    >{label}</button>
+  )
 
   return (
     <div className="page">
@@ -1122,51 +1679,78 @@ function GraphPage() {
               <div className="stat-value">{graph.edges?.length ?? 0}</div>
             </div>
           </div>
-          <div className="card">
-            <input className="field" style={{ marginBottom: 14 }} placeholder="Filter by label or kind…" value={filter} onChange={e => setFilter(e.target.value)} />
-            {filtered.length === 0
-              ? <div style={{ color: 'var(--t3)', fontSize: '0.82rem' }}>
-                  No nodes. Run <code>brainiak index rebuild --workspace {wsId}</code> first.
+
+          {/* View tabs */}
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
+            <GTab id="3d" label="3D Force Graph" />
+            <GTab id="table" label="Table" />
+          </div>
+
+          {viewTab === '3d' && (
+            <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: 8 }}>
+              <Graph3D nodes={g3nodes} edges={g3edges} filter={filter} height={580} />
+            </div>
+          )}
+
+          {viewTab === 'table' && (
+            <div className="card">
+              <input className="field" style={{ marginBottom: 14 }} placeholder="Filter by label or kind…" value={filter} onChange={e => setFilter(e.target.value)} />
+              {filtered.length === 0
+                ? <div style={{ color: 'var(--t3)', fontSize: '0.82rem' }}>
+                    No nodes. Run <code>brainiak index rebuild --workspace {wsId}</code> first.
+                  </div>
+                : (
+                  <table className="tbl">
+                    <thead><tr><th>Kind</th><th>Label</th><th>Path</th><th>Edges</th></tr></thead>
+                    <tbody>
+                      {filtered.slice(0, 200).map((n, i) => (
+                        <tr key={n.id || i}>
+                          <td><Bdg c={KIND_COLOR[n.kind] ?? 'm'}>{n.kind}</Bdg></td>
+                          <td>{n.label}</td>
+                          <td style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.74rem', color: 'var(--t3)' }}>{n.path ?? '—'}</td>
+                          <td style={{ color: 'var(--t3)' }}>{n.edge_count ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              }
+              {filtered.length > 200 && (
+                <div style={{ color: 'var(--t3)', fontSize: '0.78rem', marginTop: 8 }}>
+                  Showing 200 of {filtered.length} nodes.
                 </div>
-              : (
+              )}
+            </div>
+          )}
+
+          {viewTab === 'table' && (graph.edges ?? []).length > 0 && (() => {
+            const nodeById = Object.fromEntries((graph.nodes ?? []).map(n => [n.id, n]))
+            const resolveLabel = (id: string) => nodeById[id]?.label ?? id
+            const resolveKind  = (id: string) => nodeById[id]?.kind
+            return (
+              <div className="card">
+                <div className="card-title">Edges (first 100)</div>
                 <table className="tbl">
-                  <thead><tr><th>Kind</th><th>Label</th><th>Path</th><th>Edges</th></tr></thead>
+                  <thead><tr><th>From</th><th>Relation</th><th>To</th></tr></thead>
                   <tbody>
-                    {filtered.slice(0, 200).map((n, i) => (
-                      <tr key={n.id || i}>
-                        <td><Bdg c={KIND_COLOR[n.kind] ?? 'm'}>{n.kind}</Bdg></td>
-                        <td>{n.label}</td>
-                        <td style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.74rem', color: 'var(--t3)' }}>{n.path ?? '—'}</td>
-                        <td style={{ color: 'var(--t3)' }}>{n.edge_count ?? '—'}</td>
+                    {(graph.edges ?? []).slice(0, 100).map((e, i) => (
+                      <tr key={i}>
+                        <td>
+                          {resolveKind(e.from) && <Bdg c={KIND_COLOR[resolveKind(e.from)!] ?? 'm'}>{resolveKind(e.from)}</Bdg>}
+                          <span style={{ marginLeft: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: 'var(--blue)' }}>{resolveLabel(e.from)}</span>
+                        </td>
+                        <td><Bdg c="a">{e.kind}</Bdg></td>
+                        <td>
+                          {resolveKind(e.to) && <Bdg c={KIND_COLOR[resolveKind(e.to)!] ?? 'm'}>{resolveKind(e.to)}</Bdg>}
+                          <span style={{ marginLeft: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: 'var(--purple)' }}>{resolveLabel(e.to)}</span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              )
-            }
-            {filtered.length > 200 && (
-              <div style={{ color: 'var(--t3)', fontSize: '0.78rem', marginTop: 8 }}>
-                Showing 200 of {filtered.length} nodes.
               </div>
-            )}
-          </div>
-          {(graph.edges ?? []).length > 0 && (
-            <div className="card">
-              <div className="card-title">Edges (first 100)</div>
-              <table className="tbl">
-                <thead><tr><th>From</th><th>Relation</th><th>To</th></tr></thead>
-                <tbody>
-                  {(graph.edges ?? []).slice(0, 100).map((e, i) => (
-                    <tr key={i}>
-                      <td style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: 'var(--blue)' }}>{e.from}</td>
-                      <td><Bdg c="a">{e.kind}</Bdg></td>
-                      <td style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: 'var(--purple)' }}>{e.to}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+            )
+          })()}
         </>
       )}
     </div>
@@ -1186,20 +1770,125 @@ const NAV_SECTIONS = [
 type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Backup' | 'Audit' | 'Security' | 'Settings'
 
 function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: () => void }) {
-  switch (page) {
-    case 'Overview':        return <OverviewPage />
-    case 'Workspaces':      return <WorkspacesPage />
-    case 'Model Providers': return <ProvidersPage />
-    case 'Subagents':       return <SubagentsPage />
-    case 'Context Pack':    return <ContextPackPage />
-    case 'Memory Browser':  return <MemoryBrowserPage />
-    case 'Graph':           return <GraphPage />
-    case 'Backup':          return <BackupPage />
-    case 'Audit':           return <AuditPage />
-    case 'Security':        return <SecurityPage />
-    case 'Settings':        return <SettingsPage onSaved={onApiKeySaved} />
-    default:                return <div style={{ color: 'var(--t3)' }}>Page not found</div>
-  }
+  // All pages stay mounted; CSS controls visibility so in-session state is never lost.
+  const show = (p: NavPage) => ({ display: page === p ? 'contents' : 'none' } as const)
+  return (
+    <>
+      <div style={show('Overview')}><OverviewPage /></div>
+      <div style={show('Workspaces')}><WorkspacesPage /></div>
+      <div style={show('Model Providers')}><ProvidersPage /></div>
+      <div style={show('Subagents')}><SubagentsPage /></div>
+      <div style={show('Context Pack')}><ContextPackPage /></div>
+      <div style={show('Memory Browser')}><MemoryBrowserPage /></div>
+      <div style={show('Graph')}><GraphPage /></div>
+      <div style={show('Backup')}><BackupPage /></div>
+      <div style={show('Audit')}><AuditPage /></div>
+      <div style={show('Security')}><SecurityPage /></div>
+      <div style={show('Settings')}><SettingsPage onSaved={onApiKeySaved} /></div>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Terminal Panel
+// ---------------------------------------------------------------------------
+
+function TerminalPanel() {
+  const [expanded, setExpanded] = useState(false)
+  const [logs, setLogs] = useState<string[]>([])
+  const logRef = useRef<HTMLDivElement>(null)
+
+  // Expose a global push function so command buttons can feed output here
+  useEffect(() => {
+    ;(window as unknown as Record<string, unknown>).__termPush = (line: string) => {
+      setLogs(prev => [...prev.slice(-499), line])
+    }
+    return () => { delete (window as unknown as Record<string, unknown>).__termPush }
+  }, [])
+
+  useEffect(() => {
+    if (expanded && logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight
+    }
+  }, [logs, expanded])
+
+  const pill = (
+    <div
+      onClick={() => setExpanded(e => !e)}
+      style={{
+        position: 'fixed', bottom: 20, right: 24, zIndex: 9999,
+        display: 'flex', alignItems: 'center', gap: 8,
+        background: 'oklch(13% 0.015 220 / 0.96)',
+        border: '1px solid var(--border)',
+        borderRadius: 999, padding: '6px 14px',
+        cursor: 'pointer', userSelect: 'none',
+        boxShadow: '0 4px 18px oklch(0% 0 0 / 0.5)',
+        backdropFilter: 'blur(12px)',
+        transition: 'transform 0.12s, box-shadow 0.12s',
+      }}
+      onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'scale(1.04)' }}
+      onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)' }}
+    >
+      <span style={{ fontSize: '0.82rem' }}>⌨</span>
+      <span style={{ fontSize: '0.75rem', color: 'var(--t2)', fontWeight: 600 }}>Terminal</span>
+      {logs.length > 0 && (
+        <span style={{
+          background: 'var(--accent)', color: 'oklch(10% 0.01 210)',
+          borderRadius: 999, fontSize: '0.62rem', fontWeight: 700,
+          padding: '1px 6px', minWidth: 18, textAlign: 'center',
+        }}>{logs.length}</span>
+      )}
+      <span style={{ fontSize: '0.72rem', color: 'var(--t3)' }}>{expanded ? '▼' : '▲'}</span>
+    </div>
+  )
+
+  const panel = expanded && (
+    <div style={{
+      position: 'fixed', bottom: 60, right: 24, zIndex: 9998,
+      width: 580, height: 360,
+      background: 'oklch(9% 0.012 215)',
+      border: '1px solid oklch(28% 0.04 220)',
+      borderRadius: 10,
+      boxShadow: '0 12px 50px oklch(0% 0 0 / 0.7)',
+      display: 'flex', flexDirection: 'column',
+      overflow: 'hidden',
+      backdropFilter: 'blur(14px)',
+      animation: 'fadeSlideUp 0.15s ease',
+    }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: '8px 14px',
+        borderBottom: '1px solid var(--border)',
+        background: 'oklch(11% 0.012 215)',
+      }}>
+        <span style={{ fontSize: '0.76rem', fontWeight: 700, letterSpacing: '0.1em', color: 'var(--t2)' }}>OPERATIONS LOG</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn-ghost" onClick={() => setLogs([])} style={{ padding: '3px 8px', fontSize: '0.72rem' }}>Clear</button>
+          <button className="btn-ghost" onClick={() => setExpanded(false)} style={{ padding: '3px 8px', fontSize: '0.72rem' }}>✕</button>
+        </div>
+      </div>
+      <div
+        ref={logRef}
+        style={{
+          flex: 1, overflowY: 'auto', padding: '10px 14px',
+          fontFamily: "'JetBrains Mono', monospace", fontSize: '0.76rem',
+          lineHeight: 1.8, color: 'var(--t2)',
+          display: 'flex', flexDirection: 'column', gap: 0,
+        }}
+      >
+        {logs.length === 0
+          ? <span style={{ color: 'var(--t3)' }}>No output yet. Run Rebuild Index, Build Graph, or Doctor.</span>
+          : logs.map((l, i) => (
+            <span key={i} style={{ color: l.startsWith('✗') || l.startsWith('Error') ? 'var(--danger)' : l.startsWith('✓') ? 'var(--accent)' : 'var(--t2)' }}>
+              {l}
+            </span>
+          ))
+        }
+      </div>
+    </div>
+  )
+
+  return <>{panel}{pill}</>
 }
 
 // ---------------------------------------------------------------------------
@@ -1207,8 +1896,11 @@ function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: ()
 // ---------------------------------------------------------------------------
 
 function App() {
-  const [page, setPage] = useState<NavPage>('Overview')
+  const [page, setPage] = usePersistedState<NavPage>('brainiak:page', 'Overview')
   const [hasKey, setHasKey] = useState(!!_apiKey)
+
+  // Sync the hasKey indicator once the key bootstrap promise settles.
+  useEffect(() => { _keyInit.then(() => setHasKey(!!_apiKey)) }, [])
 
   return (
     <div style={s.root}>
@@ -1263,8 +1955,9 @@ function App() {
       </nav>
 
       <main style={s.main}>
-        <PageContent key={page} page={page} onApiKeySaved={() => setHasKey(!!_apiKey)} />
+        <PageContent page={page} onApiKeySaved={() => setHasKey(!!_apiKey)} />
       </main>
+      <TerminalPanel />
     </div>
   )
 }

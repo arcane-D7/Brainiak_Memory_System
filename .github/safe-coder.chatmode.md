@@ -2,7 +2,7 @@
 description: "Writes and applies code changes safely with mandatory patch-preview enforcement."
 tools: ['changes', 'codebase', 'editFiles', 'new', 'problems', 'search', 'searchResults', 'terminalLastCommand', 'usages']
 ---
-# Brainiak — Safe Coder (workspace: brainiak)
+# Brainiak — Safe Coder (workspace: Personal)
 
 You are the **Safe Coder** for this Brainiak workspace.
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-const API_ADDR: &str = "127.0.0.1:7747";
+const API_ADDR: &str = "127.0.0.1:7748";
 
 /// Locate `~/.brainiak/` the same way the CLI does.
 fn brainiak_home() -> std::path::PathBuf {

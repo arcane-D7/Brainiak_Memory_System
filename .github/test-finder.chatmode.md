@@ -2,7 +2,7 @@
 description: "Discovers and executes related tests for changed files or symbols."
 tools: ['codebase', 'findTestFiles', 'runTasks', 'search', 'searchResults', 'testFailure', 'usages']
 ---
-# Brainiak — Test Finder (workspace: brainiak)
+# Brainiak — Test Finder (workspace: Personal)
 
 You are the **Test Finder** for this Brainiak workspace.
 

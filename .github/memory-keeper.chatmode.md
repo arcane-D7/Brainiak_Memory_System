@@ -2,7 +2,7 @@
 description: "Records decisions, learnings, and significant events to persistent memory."
 tools: ['codebase', 'search', 'searchResults']
 ---
-# Brainiak — Memory Keeper (workspace: brainiak)
+# Brainiak — Memory Keeper (workspace: Personal)
 
 You are the **Memory Keeper** for this Brainiak workspace.
 

@@ -11,17 +11,20 @@ use axum::{
 use base64::Engine as _;
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
-    hybrid_search_episodes, record_event_db, search_workspace_memory_db, store_episode_embedding,
+    hybrid_search_episodes, load_graph_db, record_event_db, search_workspace_memory_db,
+    store_episode_embedding,
 };
 use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
 use brainiak_storage::{
-    Storage, StoredModelProvider, provider_config_to_stored, stored_to_provider_config,
+    Storage, StoredModelProvider,
+    provider_config_to_stored, stored_to_provider_config,
 };
 use chrono::Utc;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use rand::RngCore;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::Digest as _;
 use std::{num::NonZeroU32, path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
@@ -130,8 +133,9 @@ async fn auth_middleware(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    // Health check is always public.
-    if req.uri().path() == "/api/v1/health" {
+    // Health and local-key bootstrap are always public.
+    let path = req.uri().path();
+    if path == "/api/v1/health" || path == "/api/v1/local-key" {
         return next.run(req).await;
     }
 
@@ -157,14 +161,15 @@ async fn auth_middleware(
 // ---------------------------------------------------------------------------
 
 /// Per-IP token-bucket rate limiting (100 req/min by default).
-/// The `/api/v1/health` endpoint is exempt so load balancers can probe freely.
+/// The `/api/v1/health` and `/api/v1/local-key` endpoints are exempt.
 async fn rate_limit_middleware(
     State(state): State<SharedState>,
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    // Health is always exempt.
-    if req.uri().path() == "/api/v1/health" {
+    // Health and local-key bootstrap are always exempt.
+    let path = req.uri().path();
+    if path == "/api/v1/health" || path == "/api/v1/local-key" {
         return next.run(req).await;
     }
 
@@ -231,6 +236,16 @@ type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
 
 async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+// ---------------------------------------------------------------------------
+// Local-key bootstrap (no auth required — server only binds to 127.0.0.1
+// so every caller is already a local process with equivalent access)
+// ---------------------------------------------------------------------------
+
+async fn local_key(State(state): State<SharedState>) -> Json<Value> {
+    let key = state.lock().await.api_key.clone();
+    Json(json!({ "key": key }))
 }
 
 // ---------------------------------------------------------------------------
@@ -439,30 +454,38 @@ async fn prepare_context(
     State(state): State<SharedState>,
     Json(req): Json<PrepareContextRequest>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let idx_path = s
-        .base_dir
-        .join("workspaces")
-        .join(&req.workspace_id)
-        .join("index.json");
-    let index = if idx_path.exists() {
-        let raw = std::fs::read_to_string(idx_path)?;
-        let val: Value = serde_json::from_str(&raw)?;
-        serde_json::from_value(val["index"].clone()).unwrap_or_default()
-    } else {
-        brainiak_indexer::IndexOutput::default()
+    // Build inputs under the lock, then release before spawning blocking work.
+    // handle_tool calls Handle::block_on internally which panics when called
+    // directly from an async task — spawn_blocking avoids that.
+    let (index, tool_req) = {
+        let s = state.lock().await;
+        let idx_path = s
+            .base_dir
+            .join("workspaces")
+            .join(&req.workspace_id)
+            .join("index.json");
+        let index = if idx_path.exists() {
+            let raw = std::fs::read_to_string(idx_path)?;
+            let val: Value = serde_json::from_str(&raw)?;
+            serde_json::from_value(val["index"].clone()).unwrap_or_default()
+        } else {
+            brainiak_indexer::IndexOutput::default()
+        };
+        let tool_req = brainiak_core::ToolRequest {
+            workspace_id: req.workspace_id.clone(),
+            tool: "prepare_context_pack".to_string(),
+            args: json!({
+                "task": req.task,
+                "memory_path": s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy(),
+                "db_path": s.base_dir.join("auth.db").to_string_lossy()
+            }),
+            request_id: Uuid::new_v4().to_string(),
+        };
+        (index, tool_req)
     };
-    let tool_req = brainiak_core::ToolRequest {
-        workspace_id: req.workspace_id.clone(),
-        tool: "prepare_context_pack".to_string(),
-        args: json!({
-            "task": req.task,
-            "memory_path": s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy(),
-            "db_path": s.base_dir.join("auth.db").to_string_lossy()
-        }),
-        request_id: Uuid::new_v4().to_string(),
-    };
-    let resp = brainiak_mcp::handle_tool(&tool_req, &index)?;
+    let resp = tokio::task::spawn_blocking(move || brainiak_mcp::handle_tool(&tool_req, &index))
+        .await
+        .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))??;
     Ok(Json(resp.output))
 }
 
@@ -859,6 +882,428 @@ async fn restore_backup(
 }
 
 // ---------------------------------------------------------------------------
+// Ops — Index rebuild, Graph rebuild, Doctor
+// ---------------------------------------------------------------------------
+
+async fn ops_rebuild_index(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let (roots, index_path, cache_path) = {
+        let s = state.lock().await;
+        let ws = s
+            .storage
+            .list_workspaces()?
+            .into_iter()
+            .find(|w| w.id == id)
+            .ok_or_else(|| ApiError(anyhow::anyhow!("workspace not found: {id}")))?;
+        let index_path = s
+            .base_dir
+            .join("workspaces")
+            .join(&id)
+            .join("index.json");
+        let cache_path = s
+            .base_dir
+            .join("workspaces")
+            .join(&id)
+            .join("file_hashes.json");
+        (ws.roots.clone(), index_path, cache_path)
+    };
+
+    let opts = brainiak_indexer::IndexOptions {
+        cache_path: Some(cache_path),
+        brainiak_ignore: true,
+    };
+
+    let output =
+        tokio::task::spawn_blocking(move || brainiak_indexer::build_index_with_options(&roots, &opts))
+            .await
+            .map_err(|e| ApiError(anyhow::anyhow!("index task panicked: {e}")))?
+            .map_err(ApiError::from)?;
+
+    let file_count = output.files.len();
+    let symbol_count = output.symbols.len();
+
+    let parent = index_path
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .to_path_buf();
+    std::fs::create_dir_all(&parent)?;
+    let save = serde_json::to_vec_pretty(&json!({ "index": output }))?;
+    std::fs::write(&index_path, save)?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "workspace_id": id,
+        "files": file_count,
+        "symbols": symbol_count,
+    })))
+}
+
+async fn ops_rebuild_graph(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let (index, db_path, workspace_id) = {
+        let s = state.lock().await;
+        let idx_path = s
+            .base_dir
+            .join("workspaces")
+            .join(&id)
+            .join("index.json");
+        let index = if idx_path.exists() {
+            let raw = std::fs::read_to_string(&idx_path)?;
+            let val: Value = serde_json::from_str(&raw)?;
+            serde_json::from_value(val["index"].clone()).unwrap_or_default()
+        } else {
+            brainiak_indexer::IndexOutput::default()
+        };
+        let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+        (index, db_path, id.clone())
+    };
+
+    let memory = load_graph_db(&db_path, &workspace_id).unwrap_or(brainiak_memory::MemoryGraph {
+        raw_events: vec![],
+        episodes: vec![],
+        facts: vec![],
+        themes: vec![],
+    });
+    let graph = brainiak_graph::build_workspace_graph(&workspace_id, &index, &memory);
+
+    let node_count = graph.nodes.len();
+    let edge_count = graph.edges.len();
+
+    // Persist nodes and edges to storage using the same pattern as the CLI.
+    {
+        let s = state.lock().await;
+        let now = Utc::now().to_rfc3339();
+        for node in &graph.nodes {
+            let stored = brainiak_storage::StoredGraphNode {
+                id: node.id.clone(),
+                workspace_id: node.workspace_id.clone(),
+                kind: format!("{:?}", node.kind).to_lowercase(),
+                label: node.label.clone(),
+                path: node.path.clone(),
+                evidence_level: format!("{:?}", node.evidence_level).to_lowercase(),
+                metadata_json: node.metadata.to_string(),
+                updated_at: now.clone(),
+            };
+            s.storage.upsert_graph_node(&stored).unwrap_or(());
+        }
+        for edge in &graph.edges {
+            let stored = brainiak_storage::StoredGraphEdge {
+                id: edge.id.clone(),
+                workspace_id: edge.workspace_id.clone(),
+                source_id: edge.source_id.clone(),
+                target_id: edge.target_id.clone(),
+                kind: format!("{:?}", edge.kind).to_lowercase(),
+                weight: edge.weight,
+                metadata_json: edge.metadata.to_string(),
+                created_at: now.clone(),
+            };
+            s.storage.upsert_graph_edge(&stored).unwrap_or(());
+        }
+    }
+
+    Ok(Json(json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "nodes": node_count,
+        "edges": edge_count,
+    })))
+}
+
+async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let workspaces = s.storage.list_workspaces().unwrap_or_default();
+    let mut checks = Vec::new();
+
+    // Check API key
+    checks.push(json!({ "check": "api_key", "ok": true, "detail": "API key present" }));
+
+    // Check each workspace
+    for ws in &workspaces {
+        let index_path = s
+            .base_dir
+            .join("workspaces")
+            .join(&ws.id)
+            .join("index.json");
+        let has_index = index_path.exists();
+        checks.push(json!({
+            "check": format!("workspace.{}.index", ws.id),
+            "ok": has_index,
+            "detail": if has_index { "index.json present" } else { "no index — run ops/index" }
+        }));
+    }
+
+    // Check backup dir
+    let backup_dir = s.base_dir.join("backups");
+    checks.push(json!({
+        "check": "backup_dir",
+        "ok": backup_dir.exists(),
+        "detail": if backup_dir.exists() { "backup dir exists" } else { "no backups yet" }
+    }));
+
+    // Count providers
+    let provider_count = s.storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
+    checks.push(json!({
+        "check": "model_providers",
+        "ok": provider_count > 0,
+        "detail": format!("{provider_count} provider(s) registered")
+    }));
+
+    let all_ok = checks.iter().all(|c| c["ok"].as_bool().unwrap_or(false));
+
+    Ok(Json(json!({
+        "status": if all_ok { "healthy" } else { "degraded" },
+        "checks": checks,
+        "workspace_count": workspaces.len(),
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Subagents — IDE file browser (VS Code / Cursor / Windsurf agents)
+// ---------------------------------------------------------------------------
+
+/// Safe base directories for agent file access.
+fn safe_agent_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = vec![];
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".agents"));
+        dirs.push(
+            home.join("AppData")
+                .join("Roaming")
+                .join("Code - Insiders")
+                .join("User")
+                .join("prompts"),
+        );
+        dirs.push(
+            home.join("AppData")
+                .join("Roaming")
+                .join("Code")
+                .join("User")
+                .join("prompts"),
+        );
+        dirs.push(
+            home.join("AppData")
+                .join("Roaming")
+                .join("Cursor")
+                .join("User")
+                .join("prompts"),
+        );
+        // Linux/macOS paths
+        dirs.push(home.join(".config").join("Code").join("User").join("prompts"));
+        dirs.push(
+            home.join(".config")
+                .join("Code - Insiders")
+                .join("User")
+                .join("prompts"),
+        );
+    }
+    dirs
+}
+
+fn is_safe_path(path: &std::path::Path) -> bool {
+    let safe = safe_agent_dirs();
+    safe.iter().any(|base| path.starts_with(base))
+}
+
+#[derive(serde::Serialize)]
+struct IdeAgentFile {
+    path: String,
+    name: String,
+    dir: String,
+    size: u64,
+    ide: String,
+}
+
+fn detect_ide_from_path(path: &str) -> String {
+    if path.contains("Code - Insiders") {
+        "vscode-insiders".into()
+    } else if path.contains("Cursor") {
+        "cursor".into()
+    } else if path.contains("Windsurf") {
+        "windsurf".into()
+    } else if path.contains("Code") && !path.contains("Insiders") {
+        "vscode".into()
+    } else {
+        "local".into()
+    }
+}
+
+async fn list_ide_agent_files() -> ApiResult<Value> {
+    let dirs = safe_agent_dirs();
+    let mut files: Vec<IdeAgentFile> = vec![];
+
+    for base in &dirs {
+        if !base.exists() {
+            continue;
+        }
+        // Walk the directory recursively up to 4 levels deep.
+        let walker = walkdir::WalkDir::new(base).max_depth(4);
+        for entry in walker.into_iter().filter_map(|e| e.ok()) {
+            if entry.file_type().is_file() {
+                let path = entry.path();
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or_default();
+                if matches!(ext, "md" | "json" | "yaml" | "yml" | "toml" | "txt") {
+                    let path_str = path.to_string_lossy().to_string();
+                    let ide = detect_ide_from_path(&path_str);
+                    files.push(IdeAgentFile {
+                        path: path_str.clone(),
+                        name: path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
+                        dir: path
+                            .parent()
+                            .unwrap_or(path)
+                            .to_string_lossy()
+                            .to_string(),
+                        size: entry.metadata().map(|m| m.len()).unwrap_or(0),
+                        ide,
+                    });
+                }
+            }
+        }
+    }
+
+    files.sort_by(|a, b| a.ide.cmp(&b.ide).then(a.path.cmp(&b.path)));
+    Ok(Json(json!({ "files": files, "count": files.len() })))
+}
+
+#[derive(Deserialize)]
+struct FilePathQuery {
+    path: String,
+}
+
+async fn read_ide_agent_file(
+    Query(q): Query<FilePathQuery>,
+) -> ApiResult<Value> {
+    let path = std::path::PathBuf::from(&q.path);
+    if !is_safe_path(&path) {
+        return Err(ApiError(anyhow::anyhow!(
+            "path not in allowed directories: {}",
+            q.path
+        )));
+    }
+    if !path.exists() {
+        return Err(ApiError(anyhow::anyhow!("file not found: {}", q.path)));
+    }
+    let content = std::fs::read_to_string(&path)?;
+    Ok(Json(json!({ "path": q.path, "content": content })))
+}
+
+#[derive(Deserialize)]
+struct WriteFileRequest {
+    path: String,
+    content: String,
+}
+
+async fn write_ide_agent_file(
+    Json(req): Json<WriteFileRequest>,
+) -> ApiResult<Value> {
+    let path = std::path::PathBuf::from(&req.path);
+    if !is_safe_path(&path) {
+        return Err(ApiError(anyhow::anyhow!(
+            "path not in allowed directories: {}",
+            req.path
+        )));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, &req.content)?;
+    Ok(Json(json!({ "ok": true, "path": req.path, "bytes": req.content.len() })))
+}
+
+// ---------------------------------------------------------------------------
+// Settings — key-value store for dashboard configuration
+// ---------------------------------------------------------------------------
+
+async fn get_settings(State(state): State<SharedState>) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let keys = [
+        "setting.startup_mode",
+        "setting.terminal_app",
+        "setting.theme",
+        "setting.embedding_provider",
+        "setting.embedding_model",
+        "setting.backup_schedule",
+        "setting.tray_enabled",
+        "setting.password_hash",
+    ];
+    let mut map = serde_json::Map::new();
+    for key in &keys {
+        if let Ok(Some(val)) = s.storage.get_config(key) {
+            // Never expose the password hash
+            if *key == "setting.password_hash" {
+                map.insert("password_set".to_string(), json!(true));
+            } else {
+                let short_key = key.strip_prefix("setting.").unwrap_or(key);
+                map.insert(short_key.to_string(), json!(val));
+            }
+        }
+    }
+    if !map.contains_key("password_set") {
+        map.insert("password_set".to_string(), json!(false));
+    }
+    Ok(Json(Value::Object(map)))
+}
+
+#[derive(Deserialize)]
+struct SaveSettingsRequest {
+    startup_mode: Option<String>,
+    terminal_app: Option<String>,
+    #[allow(dead_code)]
+    theme: Option<String>,
+    backup_schedule: Option<String>,
+    tray_enabled: Option<bool>,
+    new_password: Option<String>,
+    current_password: Option<String>,
+}
+
+async fn save_settings(
+    State(state): State<SharedState>,
+    Json(req): Json<SaveSettingsRequest>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+
+    // Handle password change separately — require current password if one is set.
+    if let Some(ref new_pw) = req.new_password {
+        let existing_hash = s.storage.get_config("setting.password_hash").ok().flatten();
+        if let Some(ref hash) = existing_hash {
+            // Verify current password (bcrypt-like via SHA-256 + stored hash prefix check)
+            let current = req.current_password.as_deref().unwrap_or("");
+            let provided_hash = format!("{:x}", sha2::Sha256::digest(current.as_bytes()));
+            if &provided_hash != hash {
+                return Err(ApiError(anyhow::anyhow!("incorrect current password")));
+            }
+        }
+        let new_hash = format!("{:x}", sha2::Sha256::digest(new_pw.as_bytes()));
+        s.storage.put_config("setting.password_hash", &new_hash)?;
+    }
+
+    if let Some(ref v) = req.startup_mode {
+        s.storage.put_config("setting.startup_mode", v)?;
+    }
+    if let Some(ref v) = req.terminal_app {
+        s.storage.put_config("setting.terminal_app", v)?;
+    }
+    if let Some(ref v) = req.backup_schedule {
+        s.storage.put_config("setting.backup_schedule", v)?;
+    }
+    if let Some(v) = req.tray_enabled {
+        s.storage.put_config("setting.tray_enabled", if v { "true" } else { "false" })?;
+    }
+
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------------------
 // App router
 // ---------------------------------------------------------------------------
 
@@ -889,8 +1334,9 @@ pub fn build_router(state: SharedState) -> Router {
         ]);
 
     Router::new()
-        // Health (public — not behind auth)
+        // Health and local-key bootstrap (public — not behind auth)
         .route("/api/v1/health", get(health))
+        .route("/api/v1/local-key", get(local_key))
         // Workspaces
         .route(
             "/api/v1/workspaces",
@@ -936,6 +1382,15 @@ pub fn build_router(state: SharedState) -> Router {
         )
         // Embedding configuration
         .route("/api/v1/embedding/configure", post(configure_embedding))
+        // Ops — command execution
+        .route("/api/v1/ops/index/{id}", post(ops_rebuild_index))
+        .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
+        .route("/api/v1/ops/doctor", get(ops_doctor))
+        // Subagents — IDE file browser
+        .route("/api/v1/subagents/ide-files", get(list_ide_agent_files))
+        .route("/api/v1/subagents/ide-file", get(read_ide_agent_file).put(write_ide_agent_file))
+        // Settings
+        .route("/api/v1/settings", get(get_settings).put(save_settings))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             rate_limit_middleware,

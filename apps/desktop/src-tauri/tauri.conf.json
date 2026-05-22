@@ -9,7 +9,12 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": []
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon_32.png",
+      "icons/icon_128.png",
+      "icons/icon_256.png"
+    ]
   },
   "app": {
     "windows": [
@@ -26,7 +31,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' tauri: https://tauri.localhost; connect-src http://127.0.0.1:7747; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; script-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self' tauri: https://tauri.localhost; connect-src http://127.0.0.1:7748; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; script-src 'self' 'unsafe-inline'"
     }
   }
 }
