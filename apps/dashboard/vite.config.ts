@@ -4,8 +4,9 @@ export default defineConfig({
   server: {
     port: 4173,
     proxy: {
+      // Proxy API requests to the Brainiak REST API. The default API port is 7747.
       '/api': {
-        target: 'http://127.0.0.1:7748',
+        target: 'http://127.0.0.1:7747',
         changeOrigin: true,
       },
     },

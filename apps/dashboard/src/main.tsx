@@ -249,7 +249,8 @@ const isTauri =
   typeof (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined' ||
   typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== 'undefined'
 
-const API_BASE = isTauri ? 'http://127.0.0.1:7748/api/v1' : '/api/v1'
+// Align with Brainiak default API port (7747)
+const API_BASE = isTauri ? 'http://127.0.0.1:7747/api/v1' : '/api/v1'
 let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
 
 export function setApiKey(key: string): void {
@@ -257,32 +258,39 @@ export function setApiKey(key: string): void {
   localStorage.setItem('brainiak_api_key', key)
 }
 
+async function refreshApiKey(): Promise<void> {
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const key = await invoke<string>('get_api_key')
+    if (key) setApiKey(key)
+    return
+  }
+  const res = await fetch('/api/v1/local-key')
+  if (!res.ok) return
+  const body = await res.json() as { key?: string }
+  if (body.key) setApiKey(body.key)
+}
+
 // Bootstrap the API key automatically so the user never has to copy-paste it.
 // • Tauri mode  → invoke the Rust command `get_api_key` exposed by the shell.
 // • Browser mode → hit the unauthenticated /api/v1/local-key endpoint (only
 //   reachable from localhost, so it's safe to return the key there).
-const _keyInit: Promise<void> = (() => {
-  if (_apiKey) return Promise.resolve()
-  if (isTauri) {
-    return import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke<string>('get_api_key'))
-      .then(key => { if (key) setApiKey(key) })
-      .catch(() => {})
-  }
-  return fetch('/api/v1/local-key')
-    .then(r => r.ok ? r.json() as Promise<{ key?: string }> : null)
-    .then(d => { if (d?.key) setApiKey(d.key) })
-    .catch(() => {})
-})()
+const _keyInit: Promise<void> = refreshApiKey().catch(() => {})
 
 async function apiFetch(path: string, opts?: RequestInit) {
   await _keyInit
-  const headers: HeadersInit = {
+  const makeHeaders = (): HeadersInit => ({
     'Content-Type': 'application/json',
     ...(_apiKey ? { 'Authorization': `Bearer ${_apiKey}` } : {}),
     ...opts?.headers,
+  })
+
+  let res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
+  if (res.status === 401) {
+    await refreshApiKey().catch(() => {})
+    res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...opts, headers })
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error((err as { error?: string }).error ?? res.statusText)
@@ -1298,7 +1306,7 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {([
             ['Initialize',       'brainiak init --password <pass>'],
-            ['Start API server', 'brainiak api --addr 127.0.0.1:7748'],
+            ['Start API server', 'brainiak api --addr 127.0.0.1:7747'],
             ['Set storage mode', 'brainiak workspace set-mode --mode local_only'],
           ] as [string, string][]).map(([label, cmd]) => (
             <div key={label} style={{ display: 'flex', gap: 14, alignItems: 'baseline' }}>

@@ -135,7 +135,8 @@ enum Commands {
     /// Serve the built-in web dashboard (also starts the REST API)
     Dashboard {
         /// Port for the combined dashboard + API server
-        #[arg(long, default_value_t = 7748)]
+        // The Brainiak REST API default port is 7747. Align CLI flag with that.
+        #[arg(long, default_value_t = 7747)]
         port: u16,
     },
     /// Print the API Bearer key (same key the server expects)

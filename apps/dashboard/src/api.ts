@@ -5,7 +5,8 @@
 const isTauri =
   typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== 'undefined'
 
-export const API_BASE = isTauri ? 'http://127.0.0.1:7748/api/v1' : '/api/v1'
+// The Brainiak REST API runs on port 7747 by default. Align the frontend base URL.
+export const API_BASE = isTauri ? 'http://127.0.0.1:7747/api/v1' : '/api/v1'
 let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
 
 export function getApiKey(): string { return _apiKey }
@@ -15,28 +16,35 @@ export function setApiKey(key: string): void {
   localStorage.setItem('brainiak_api_key', key)
 }
 
-export const _keyInit: Promise<void> = (() => {
-  if (_apiKey) return Promise.resolve()
+async function refreshApiKey(): Promise<void> {
   if (isTauri) {
-    return import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke<string>('get_api_key'))
-      .then(key => { if (key) setApiKey(key) })
-      .catch(() => {})
+    const { invoke } = await import('@tauri-apps/api/core')
+    const key = await invoke<string>('get_api_key')
+    if (key) setApiKey(key)
+    return
   }
-  return fetch('/api/v1/local-key')
-    .then(r => r.ok ? r.json() as Promise<{ key?: string }> : null)
-    .then(d => { if (d?.key) setApiKey(d.key) })
-    .catch(() => {})
-})()
+  const res = await fetch('/api/v1/local-key')
+  if (!res.ok) return
+  const body = await res.json() as { key?: string }
+  if (body.key) setApiKey(body.key)
+}
+
+export const _keyInit: Promise<void> = refreshApiKey().catch(() => {})
 
 export async function apiFetch(path: string, opts?: RequestInit): Promise<unknown> {
   await _keyInit
-  const headers: HeadersInit = {
+  const makeHeaders = (): HeadersInit => ({
     'Content-Type': 'application/json',
     ...(_apiKey ? { 'Authorization': `Bearer ${_apiKey}` } : {}),
     ...opts?.headers,
+  })
+
+  let res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
+  if (res.status === 401) {
+    await refreshApiKey().catch(() => {})
+    res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...opts, headers })
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error((err as { error?: string }).error ?? res.statusText)
