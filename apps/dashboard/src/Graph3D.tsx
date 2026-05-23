@@ -7,7 +7,7 @@
  *  3. Full interactivity always on      — zoom, pan, drag, hover, click work
  *  4. autoPauseRedraw (default true)    — canvas redraw stops when physics
  *                                         settles → ~0% CPU when static
- *  5. graph.refresh()                   — single redraw on hover / data-change
+ *  5. graph.resumeAnimation()           — safe redraw trigger in force-graph
  *  6. Fake-3D sphere via radial gradient — visually richer than flat circles
  *  7. nodePointerAreaPaint              — precise hit detection area
  *
@@ -16,7 +16,7 @@
  *   .nodePointerAreaPaint(fn(node, color, ctx)) hit-test area
  *   .centerAt(x, y, ms) / .zoom(k, ms)         programmatic navigation
  *   .zoomToFit(ms, padding)                     fit all nodes
- *   .refresh()                                  force one redraw frame
+ *   .resumeAnimation()                          re-enable redraw loop
  *   autoPauseRedraw: true (default)             safe perf opt, NOT freezing
  */
 import { useRef, useEffect, useCallback, useState } from 'react'
@@ -333,6 +333,13 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
 
   const [selectedNode, setSelectedNode] = useState<G3Node | null>(null)
 
+  const requestRedraw = useCallback(() => {
+    const g = graphRef.current
+    if (g && typeof g.resumeAnimation === 'function') {
+      g.resumeAnimation()
+    }
+  }, [])
+
   // Stable link ref — fixes stale-closure in onNodeHover after data updates
   const linksRef = useRef<Array<{ source: unknown; target: unknown; _key: string }>>([])
   // Adjacency map for fast neighbour lookup during hover highlight
@@ -458,7 +465,7 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
 
       // ---- Hover ----------------------------------------------------------
       // autoPauseRedraw pauses canvas drawing, not interaction tracking.
-      // Calling refresh() after updating refs triggers one redraw frame.
+      // Resume animation to ensure hover highlight paints immediately.
       .onNodeHover((node: object | null) => {
         const n = node as (G3Node & { id: string }) | null
 
@@ -483,8 +490,8 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
         if (containerRef.current) {
           containerRef.current.style.cursor = n ? 'pointer' : 'default'
         }
-        // Single canvas redraw to reflect highlight state change
-        graphRef.current?.refresh()
+        // Trigger redraw safely for the installed force-graph version.
+        requestRedraw()
       })
 
       // ---- Click: center + zoom + open modal ------------------------------
@@ -526,7 +533,7 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
     highlightNodes.current.clear()
     highlightLinks.current.clear()
     hoverNode.current = null
-    g.refresh()
+    requestRedraw()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, filter])
 

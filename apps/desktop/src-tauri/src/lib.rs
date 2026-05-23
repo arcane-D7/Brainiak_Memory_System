@@ -6,7 +6,8 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-const API_ADDR: &str = "127.0.0.1:7748";
+// Default Brainiak API port (aligned with CLI and dashboard).
+const API_ADDR: &str = "127.0.0.1:7747";
 
 // On Windows: declare SetCurrentProcessExplicitAppUserModelID from Shell32
 // so Task Manager shows "Brainiak" instead of the generic "WebView2 Manager".
