@@ -263,6 +263,10 @@ function drawSphere(
   label: string,
   globalScale: number,
 ) {
+  // force-graph can briefly yield non-finite coordinates during simulation
+  // transitions; skip this frame to avoid Canvas gradient crashes.
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r <= 0) return
+
   ctx.save()
 
   if (dimmed) ctx.globalAlpha = 0.12
@@ -295,10 +299,11 @@ function drawSphere(
   ctx.restore()
 
   // Label: shown when hovered or sufficiently zoomed in
-  if (!dimmed && (hovered || globalScale > 2.5)) {
+  const safeScale = Number.isFinite(globalScale) && globalScale > 0 ? globalScale : 1
+  if (!dimmed && (hovered || safeScale > 2.5)) {
     const maxLen = 24
     const text = label.length > maxLen ? label.slice(0, maxLen - 1) + '\u2026' : label
-    const fs = Math.max(7, 11 / globalScale)
+    const fs = Math.max(7, 11 / safeScale)
 
     ctx.save()
     ctx.font = `${fs}px 'JetBrains Mono', ui-monospace, monospace`
@@ -407,17 +412,19 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
       // ---- Node rendering: fake-3D sphere --------------------------------
       .nodeCanvasObject((node: object, ctx: CanvasRenderingContext2D, globalScale: number) => {
         const n   = node as G3Node & { x: number; y: number; id: string }
+        if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return
         const hov = hoverNode.current === n.id
         const hasH = highlightNodes.current.size > 0
         const dim  = hasH && !highlightNodes.current.has(n.id)
         const r    = hov ? 9 : 5.5
-        drawSphere(n.x, n.y, r, nodeColor(n.node_type), ctx, hov, dim, n.label, globalScale)
+        drawSphere(n.x, n.y, r, nodeColor(n.node_type), ctx, hov, dim, String(n.label ?? n.id), globalScale)
       })
       .nodeCanvasObjectMode(() => 'replace')
 
       // ---- Hit detection: slightly larger circle than visual radius -------
       .nodePointerAreaPaint((node: object, color: string, ctx: CanvasRenderingContext2D) => {
         const n = node as G3Node & { x: number; y: number }
+        if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return
         ctx.beginPath()
         ctx.arc(n.x, n.y, 9, 0, Math.PI * 2)
         ctx.fillStyle = color
@@ -497,6 +504,7 @@ export function Graph3D({ nodes, edges, filter, height = 520 }: Graph3DProps) {
       // ---- Click: center + zoom + open modal ------------------------------
       .onNodeClick((node: object) => {
         const n = node as G3Node & { x: number; y: number }
+        if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return
         graph.centerAt(n.x, n.y, 600)
         graph.zoom(4, 600)
         setSelectedNode(n as G3Node)

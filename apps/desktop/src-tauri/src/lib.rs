@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::io::Write;
 use tokio::sync::Mutex;
 use tauri::{
     Manager,
@@ -8,6 +9,30 @@ use tauri::{
 
 // Default Brainiak API port (aligned with CLI and dashboard).
 const API_ADDR: &str = "127.0.0.1:7747";
+
+// ---------------------------------------------------------------------------
+// Single-instance guard
+// ---------------------------------------------------------------------------
+/// Returns `true` if another instance of brainiak-desktop is already running
+/// (port 7747 is accepting connections).  If so, sends an HTTP request to
+/// that instance asking it to show its window, and prints a message.
+fn check_existing_instance() -> bool {
+    match std::net::TcpStream::connect_timeout(
+        &"127.0.0.1:7747".parse().unwrap(),
+        std::time::Duration::from_millis(500),
+    ) {
+        Ok(mut stream) => {
+            // Ask the existing instance to show its window
+            let _ = stream.write_all(
+                b"GET /api/v1/ping?action=show HTTP/1.0\r\nHost: 127.0.0.1:7747\r\n\r\n",
+            );
+            let _ = stream.flush();
+            eprintln!("brainiak-desktop: another instance is already running — showing its window instead.");
+            true
+        }
+        Err(_) => false,
+    }
+}
 
 // On Windows: declare SetCurrentProcessExplicitAppUserModelID from Shell32
 // so Task Manager shows "Brainiak" instead of the generic "WebView2 Manager".
@@ -110,6 +135,15 @@ fn get_api_key() -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // ── Single-instance guard ────────────────────────────────────────────────
+    // If another brainiak-desktop is already running (port 7747 has a listener),
+    // just ask it to show its window and exit.  This prevents duplicate tray
+    // icons and the black-screen bug caused by a second instance failing to
+    // bind the API port.
+    if check_existing_instance() {
+        return;
+    }
+
     // On Windows: tell the shell to group this process as "Brainiak" so
     // Task Manager shows it under "Brainiak" instead of "WebView2 Manager".
     #[cfg(target_os = "windows")]
