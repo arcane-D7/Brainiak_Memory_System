@@ -237,6 +237,34 @@ pre code { background: transparent; padding: 0; color: inherit; }
 })()
 
 // ---------------------------------------------------------------------------
+// Global unhandled-rejection / error catch — prevents the black screen
+// when an async API call rejects inside a `useEffect`.
+// ---------------------------------------------------------------------------
+window.addEventListener('unhandledrejection', (event) => {
+  event.preventDefault()
+  const msg = event.reason instanceof Error
+    ? event.reason.message
+    : String(event.reason ?? 'unknown')
+  // Log to the terminal panel if it's active, otherwise to console.
+  const push = (window as unknown as Record<string, unknown>).__termPush
+  if (typeof push === 'function') {
+    push(`[unhandled] ${msg}`)
+  } else {
+    console.error('[Brainiak] unhandled rejection:', msg)
+  }
+})
+
+window.addEventListener('error', (event) => {
+  const msg = event.error instanceof Error
+    ? event.error.message
+    : (event.message ?? 'unknown error')
+  const push = (window as unknown as Record<string, unknown>).__termPush
+  if (typeof push === 'function') {
+    push(`[error] ${msg}`)
+  }
+})
+
+// ---------------------------------------------------------------------------
 // API
 // ---------------------------------------------------------------------------
 

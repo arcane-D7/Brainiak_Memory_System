@@ -2101,6 +2101,28 @@ fn main() -> Result<()> {
             };
 
             if let Some(ref bin) = desktop_bin {
+                // ── Single-instance guard: if the API is already listening on the
+                // expected port, just open the dashboard URL in the browser instead
+                // of spawning a duplicate desktop process (which would cause a
+                // second tray icon and a port-conflict black-screen).
+                let api_port: u16 = port;
+                if std::net::TcpStream::connect_timeout(
+                    &format!("127.0.0.1:{api_port}").parse().unwrap(),
+                    std::time::Duration::from_millis(400),
+                ).is_ok()
+                {
+                    // API already running — open the browser to the existing dashboard.
+                    println!("brainiak: API already running on port {api_port} — opening browser.");
+                    let url = format!("http://127.0.0.1:{api_port}");
+                    #[cfg(target_os = "windows")]
+                    let _ = std::process::Command::new("cmd").args(["/c", "start", &url]).spawn();
+                    #[cfg(target_os = "macos")]
+                    let _ = std::process::Command::new("open").arg(&url).spawn();
+                    #[cfg(target_os = "linux")]
+                    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                    return Ok(());
+                }
+
                 println!("brainiak_desktop_launching:{}", bin.display());
                 std::process::Command::new(bin).spawn()?;
                 return Ok(());
