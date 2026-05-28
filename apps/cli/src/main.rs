@@ -118,6 +118,11 @@ enum Commands {
         #[command(subcommand)]
         command: AuditCommands,
     },
+    /// Multi-project workspace management
+    Project {
+        #[command(subcommand)]
+        command: ProjectCommands,
+    },
     /// Hybrid BM25 search across workspace memory
     Search {
         #[arg(long)]
@@ -195,6 +200,9 @@ enum IndexCommands {
     Rebuild {
         #[arg(long)]
         workspace: String,
+        /// Scope to a single project
+        #[arg(long)]
+        project: Option<String>,
         /// Force a full re-index ignoring the incremental cache
         #[arg(long)]
         full: bool,
@@ -202,6 +210,9 @@ enum IndexCommands {
     Status {
         #[arg(long)]
         workspace: String,
+        /// Scope to a single project
+        #[arg(long)]
+        project: Option<String>,
     },
 }
 
@@ -341,6 +352,97 @@ enum AuditCommands {
     Export {
         #[arg(long)]
         workspace: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProjectCommands {
+    /// Add a project to a workspace
+    Add {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        repo_url: Option<String>,
+        #[arg(long)]
+        package_manager: Option<String>,
+        #[arg(long)]
+        framework: Option<String>,
+    },
+    /// List all projects in a workspace
+    List {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Show project details
+    Show {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        id: String,
+    },
+    /// Remove a project from a workspace
+    Remove {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        id: String,
+    },
+    /// Update project metadata
+    Update {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        repo_url: Option<String>,
+        #[arg(long)]
+        package_manager: Option<String>,
+    },
+    /// Manage project relations
+    Relation {
+        #[command(subcommand)]
+        command: ProjectRelationCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProjectRelationCommands {
+    /// Declare a relationship between two projects
+    Add {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        r#type: String,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// List project relationships in a workspace
+    List {
+        #[arg(long)]
+        workspace: String,
+    },
+    /// Show explanation of project relationships
+    Explain {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        project: String,
     },
 }
 
@@ -2751,7 +2853,7 @@ fn main() -> Result<()> {
             }
         }
         Commands::Index { command } => match command {
-            IndexCommands::Rebuild { workspace, full } => {
+            IndexCommands::Rebuild { workspace, full, project: _ } => {
                 let all = storage.list_workspaces()?;
                 let ws = all
                     .into_iter()
@@ -2785,7 +2887,7 @@ fn main() -> Result<()> {
                     if full { "full" } else { "incremental" }
                 );
             }
-            IndexCommands::Status { workspace } => {
+            IndexCommands::Status { workspace, project: _ } => {
                 let out_path = base.join("workspaces").join(&workspace).join("index.json");
                 if !out_path.exists() {
                     println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
@@ -2813,6 +2915,144 @@ fn main() -> Result<()> {
                 println!("symbols:    {symbols}");
                 println!("tests:      {tests}");
                 println!("index_size: {}KB", size / 1024);
+            }
+        },
+        Commands::Project { command } => {
+            let db_path = base.join("auth.db");
+            let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
+
+            match command {
+                ProjectCommands::Add { workspace: ws, id, path, name, role, repo_url, package_manager, framework } => {
+                    let label = name.clone().unwrap_or_else(|| id.clone());
+                    let role_val: brainiak_core::ProjectRole = match role.unwrap_or_default().as_str() {
+                        "frontend" => brainiak_core::ProjectRole::Frontend,
+                        "backend" => brainiak_core::ProjectRole::Backend,
+                        "mobile" => brainiak_core::ProjectRole::Mobile,
+                        "shared_library" => brainiak_core::ProjectRole::SharedLibrary,
+                        "design_system" => brainiak_core::ProjectRole::DesignSystem,
+                        "database" => brainiak_core::ProjectRole::Database,
+                        "infra" => brainiak_core::ProjectRole::Infra,
+                        "docs" => brainiak_core::ProjectRole::Docs,
+                        "e2e_tests" => brainiak_core::ProjectRole::E2eTests,
+                        _ => brainiak_core::ProjectRole::Unknown,
+                    };
+                    let frameworks = framework.map(|f| serde_json::to_string(&vec![f]).unwrap_or_default());
+                    let now = Utc::now();
+                    let project = brainiak_core::Project {
+                        id,
+                        workspace_id: ws.clone(),
+                        name: label.clone(),
+                        root_path: path,
+                        relative_label: label,
+                        repo_url,
+                        git_remote: None,
+                        git_branch: None,
+                        git_commit: None,
+                        role: role_val,
+                        language_stack_json: None,
+                        frameworks_json: frameworks,
+                        package_manager,
+                        created_at: now,
+                        updated_at: now,
+                    };
+                    storage.create_project(&project)?;
+                    println!("project_created: id={} workspace={ws}", project.id);
+                }
+                ProjectCommands::List { workspace: ws } => {
+                    let projects = storage.list_projects(&ws)?;
+                    if projects.is_empty() {
+                        println!("No projects in workspace '{ws}'.");
+                    } else {
+                        for p in &projects {
+                            let role_str = format!("{:?}", p.role);
+                            println!("{:<20} {:<20} {}  role={role_str}", p.id, p.name, p.root_path);
+                        }
+                    }
+                }
+                ProjectCommands::Show { workspace: _ws, id } => {
+                    if let Some(p) = storage.get_project(&id)? {
+                        println!("{:#?}", p);
+                    } else {
+                        println!("Project '{id}' not found.");
+                    }
+                }
+                ProjectCommands::Remove { workspace: _ws, id } => {
+                    storage.delete_project(&id)?;
+                    println!("project_deleted: id={id}");
+                }
+                ProjectCommands::Update { workspace: _ws, id, name, role, repo_url, package_manager } => {
+                    if let Some(mut p) = storage.get_project(&id)? {
+                        if let Some(n) = name { p.name = n.clone(); p.relative_label = n; }
+                        if let Some(r) = role {
+                            p.role = match r.as_str() {
+                                "frontend" => brainiak_core::ProjectRole::Frontend,
+                                "backend" => brainiak_core::ProjectRole::Backend,
+                                "mobile" => brainiak_core::ProjectRole::Mobile,
+                                "shared_library" => brainiak_core::ProjectRole::SharedLibrary,
+                                "design_system" => brainiak_core::ProjectRole::DesignSystem,
+                                "database" => brainiak_core::ProjectRole::Database,
+                                "infra" => brainiak_core::ProjectRole::Infra,
+                                "docs" => brainiak_core::ProjectRole::Docs,
+                                "e2e_tests" => brainiak_core::ProjectRole::E2eTests,
+                                _ => brainiak_core::ProjectRole::Unknown,
+                            };
+                        }
+                        if let Some(u) = repo_url { p.repo_url = Some(u); }
+                        if let Some(pm) = package_manager { p.package_manager = Some(pm); }
+                        p.updated_at = Utc::now();
+                        storage.create_project(&p)?;
+                        println!("project_updated: id={}", p.id);
+                    } else {
+                        println!("Project '{id}' not found.");
+                    }
+                }
+                ProjectCommands::Relation { command } => match command {
+                    ProjectRelationCommands::Add { workspace: ws, from, to, r#type, reason } => {
+                        let rel = brainiak_core::ProjectRelation {
+                            id: uuid::Uuid::new_v4().to_string(),
+                            workspace_id: ws.clone(),
+                            from_project_id: from,
+                            to_project_id: to,
+                            relation_type: r#type,
+                            reason,
+                            source: "user_declared".to_string(),
+                            confidence: 1.0,
+                            evidence_json: None,
+                            created_at: Utc::now(),
+                            updated_at: Utc::now(),
+                        };
+                        storage.save_project_relation(&rel)?;
+                        println!("project_relation_created: id={}", rel.id);
+                    }
+                    ProjectRelationCommands::List { workspace: ws } => {
+                        let rels = storage.list_project_relations(&ws)?;
+                        if rels.is_empty() {
+                            println!("No project relations in workspace '{ws}'.");
+                        } else {
+                            for r in &rels {
+                                println!("{}  {} → {}  type={}  confidence={:.2}  source={}",
+                                    r.id, r.from_project_id, r.to_project_id,
+                                    r.relation_type, r.confidence, r.source);
+                            }
+                        }
+                    }
+                    ProjectRelationCommands::Explain { workspace: ws, project } => {
+                        let rels = storage.list_project_relations(&ws)?;
+                        let related: Vec<_> = rels.iter()
+                            .filter(|r| r.from_project_id == project || r.to_project_id == project)
+                            .collect();
+                        if related.is_empty() {
+                            println!("No relations found for project '{project}'.");
+                        } else {
+                            for r in &related {
+                                let dir = if r.from_project_id == project { "→" } else { "←" };
+                                println!("{dir} {}  type={}  reason={}  confidence={:.2}",
+                                    if r.from_project_id == project { &r.to_project_id } else { &r.from_project_id },
+                                    r.relation_type, r.reason, r.confidence);
+                            }
+                        }
+                    }
+                },
             }
         },
     }

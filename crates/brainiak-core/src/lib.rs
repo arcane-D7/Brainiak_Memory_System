@@ -4,6 +4,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub type WorkspaceId = String;
+pub type ProjectId = String;
 pub type RepoId = String;
 pub type ClientId = String;
 pub type SessionId = String;
@@ -162,6 +163,85 @@ pub struct Workspace {
     pub storage_mode: StorageMode,
     pub runtime_mode: RuntimeMode,
     pub created_at: DateTime<Utc>,
+}
+
+// ---------------------------------------------------------------------------
+// Project types (multi-project workspace support)
+// ---------------------------------------------------------------------------
+
+/// A project inside a workspace — a concrete codebase, repo, or subdirectory.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectRole {
+    Frontend,
+    Backend,
+    Mobile,
+    SharedLibrary,
+    DesignSystem,
+    Database,
+    Infra,
+    Docs,
+    E2eTests,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Project {
+    pub id: ProjectId,
+    pub workspace_id: WorkspaceId,
+    pub name: String,
+    pub root_path: String,
+    pub relative_label: String,
+    pub repo_url: Option<String>,
+    pub git_remote: Option<String>,
+    pub git_branch: Option<String>,
+    pub git_commit: Option<String>,
+    pub role: ProjectRole,
+    pub language_stack_json: Option<String>,
+    pub frameworks_json: Option<String>,
+    pub package_manager: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// The user-facing display path: `project_id:relative_path`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DisplayPath {
+    pub project_id: ProjectId,
+    pub relative_path: String,
+    pub display_path: String,
+}
+
+/// A relationship between two projects in the same workspace.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectRelation {
+    pub id: String,
+    pub workspace_id: WorkspaceId,
+    pub from_project_id: ProjectId,
+    pub to_project_id: ProjectId,
+    pub relation_type: String,
+    pub reason: String,
+    pub source: String,
+    pub confidence: f32,
+    pub evidence_json: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Index status per project.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectIndexStatus {
+    pub workspace_id: WorkspaceId,
+    pub project_id: ProjectId,
+    pub last_indexed_at: Option<DateTime<Utc>>,
+    pub file_count: u64,
+    pub symbol_count: u64,
+    pub dependency_count: u64,
+    pub git_branch: Option<String>,
+    pub git_commit: Option<String>,
+    pub dirty_state: bool,
+    pub index_version: u16,
+    pub index_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
