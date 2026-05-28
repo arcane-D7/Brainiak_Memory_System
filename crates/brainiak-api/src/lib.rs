@@ -565,6 +565,82 @@ async fn list_audit_events(
 }
 
 // ---------------------------------------------------------------------------
+// Projects API (Phase 8)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct ProjectQuery {
+    workspace: Option<String>,
+}
+
+async fn list_projects_api(
+    State(state): State<SharedState>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let ws = q.workspace.as_deref().unwrap_or("");
+    let projects = s.storage.list_projects(ws)?;
+    Ok(Json(json!({ "projects": projects, "count": projects.len() })))
+}
+
+// ---------------------------------------------------------------------------
+// Conversations API (Phase 8)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct ConversationQuery {
+    workspace: Option<String>,
+}
+
+async fn list_conversations_api(
+    State(state): State<SharedState>,
+    Query(q): Query<ConversationQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let ws = q.workspace.as_deref().unwrap_or("");
+    let conversations = s.storage.list_conversations(ws)?;
+    Ok(Json(json!({ "conversations": conversations, "count": conversations.len() })))
+}
+
+#[derive(Deserialize)]
+struct ConversationSearchQuery {
+    workspace: String,
+    query: String,
+    #[serde(default = "default_limit")]
+    limit: u32,
+}
+
+fn default_limit() -> u32 { 10 }
+
+async fn search_conversations_api(
+    State(state): State<SharedState>,
+    Query(q): Query<ConversationSearchQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let results = s.storage.search_conversation_messages(&q.workspace, &q.query, q.limit)?;
+    Ok(Json(json!({ "results": results, "count": results.len() })))
+}
+
+// ---------------------------------------------------------------------------
+// Skills API (Phase 8)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct SkillQuery {
+    status: Option<String>,
+}
+
+async fn list_skills_api(
+    State(state): State<SharedState>,
+    Path(workspace_id): Path<String>,
+    Query(q): Query<SkillQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let skills = s.storage.list_workflow_skills(&workspace_id, q.status.as_deref())?;
+    Ok(Json(json!({ "skills": skills, "count": skills.len() })))
+}
+
+// ---------------------------------------------------------------------------
 // Memory
 // ---------------------------------------------------------------------------
 
@@ -1389,6 +1465,13 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/index/{id}", post(ops_rebuild_index))
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
+        // Projects (Phase 8)
+        .route("/api/v1/projects", get(list_projects_api))
+        // Conversations (Phase 8)
+        .route("/api/v1/conversations", get(list_conversations_api))
+        .route("/api/v1/conversations/search", get(search_conversations_api))
+        // Skills (Phase 8)
+        .route("/api/v1/skills/{workspace_id}", get(list_skills_api))
         // Subagents — IDE file browser
         .route("/api/v1/subagents/ide-files", get(list_ide_agent_files))
         .route("/api/v1/subagents/ide-file", get(read_ide_agent_file).put(write_ide_agent_file))

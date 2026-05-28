@@ -1795,16 +1795,146 @@ function GraphPage() {
 }
 
 // ---------------------------------------------------------------------------
+// Projects page (Phase 8)
+// ---------------------------------------------------------------------------
+function ProjectsPage() {
+  const [projects, setProjects] = useState<any[]>([])
+  const [ws, setWs] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!ws) return
+    setLoading(true)
+    try {
+      const res = await apiGet(`projects?workspace=${encodeURIComponent(ws)}`)
+      setProjects(res.projects ?? [])
+    } catch (e: any) { window.__termPush?.(`[projects] ${e.message ?? e}`) }
+    finally { setLoading(false) }
+  }, [ws])
+
+  return (
+    <div>
+      <h2 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ color: 'var(--cyan)' }}>⊞</span> Projects
+      </h2>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+        <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
+        <button className="btn" onClick={load} disabled={loading}>{loading ? '...' : 'Load'}</button>
+      </div>
+      <div className="card">
+        <div className="card-title">Projects in workspace</div>
+        {projects.length === 0 ? (
+          <p style={{ color: 'var(--t3)' }}>No projects found. Enter a workspace ID above.</p>
+        ) : (
+          <table className="tbl">
+            <thead><tr><th>ID</th><th>Name</th><th>Root</th><th>Role</th></tr></thead>
+            <tbody>
+              {projects.map((p: any) => (
+                <tr key={p.id}>
+                  <td><code>{p.id}</code></td>
+                  <td>{p.name}</td>
+                  <td><code style={{ fontSize: '0.72rem' }}>{p.root_path}</code></td>
+                  <td><Bdg c="m">{p.role}</Bdg></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Conversations page (Phase 8)
+// ---------------------------------------------------------------------------
+function ConversationsPage() {
+  const [convs, setConvs] = useState<any[]>([])
+  const [ws, setWs] = useState('')
+  const [query, setQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<any[]>([])
+  const [loading, setLoading] = useState(false)
+
+  const loadList = useCallback(async () => {
+    if (!ws) return
+    setLoading(true)
+    try {
+      const res = await apiGet(`conversations?workspace=${encodeURIComponent(ws)}`)
+      setConvs(res.conversations ?? [])
+    } catch (e: any) { window.__termPush?.(`[convs] ${e.message ?? e}`) }
+    finally { setLoading(false) }
+  }, [ws])
+
+  const doSearch = useCallback(async () => {
+    if (!ws || !query) return
+    setLoading(true)
+    try {
+      const res = await apiGet(`conversations/search?workspace=${encodeURIComponent(ws)}&query=${encodeURIComponent(query)}`)
+      setSearchResults(res.results ?? [])
+    } catch (e: any) { window.__termPush?.(`[search] ${e.message ?? e}`) }
+    finally { setLoading(false) }
+  }, [ws, query])
+
+  return (
+    <div>
+      <h2 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ color: 'var(--amber)' }}>💬</span> Conversations
+      </h2>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+        <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
+        <button className="btn" onClick={loadList} disabled={loading}>{loading ? '...' : 'List'}</button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+        <input className="field" style={{ flex: 1 }} placeholder="Search messages..." value={query} onChange={e => setQuery(e.target.value)} />
+        <button className="btn-ghost" onClick={doSearch} disabled={loading || !query}>Search</button>
+      </div>
+
+      {searchResults.length > 0 && (
+        <div className="card">
+          <div className="card-title">Search results ({searchResults.length})</div>
+          {searchResults.map((m: any, i: number) => (
+            <div key={i} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '0.81rem' }}>
+              <Bdg c="c">{m.role}</Bdg>
+              <span style={{ marginLeft: 8, color: 'var(--t2)' }}>{m.content?.slice(0, 300)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {convs.length > 0 && (
+        <div className="card">
+          <div className="card-title">Imported conversations ({convs.length})</div>
+          <table className="tbl">
+            <thead><tr><th>ID</th><th>Title</th><th>Msgs</th><th>Source</th><th>Imported</th></tr></thead>
+            <tbody>
+              {convs.map((c: any) => (
+                <tr key={c.id}>
+                  <td><code>{c.id?.slice(0, 12)}...</code></td>
+                  <td>{c.title ?? <span style={{ color: 'var(--t3)' }}>untitled</span>}</td>
+                  <td>{c.message_count}</td>
+                  <td><Bdg c="v">{c.source}</Bdg></td>
+                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{c.imported_at?.slice(0, 16)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
 
 const NAV_SECTIONS = [
   { heading: 'Core',         pages: ['Overview', 'Workspaces', 'Model Providers', 'Subagents'] },
-  { heading: 'Intelligence', pages: ['Context Pack', 'Memory Browser', 'Graph'] },
+  { heading: 'Intelligence', pages: ['Context Pack', 'Memory Browser', 'Graph', 'Projects', 'Conversations'] },
   { heading: 'Operations',   pages: ['Backup', 'Audit', 'Security', 'Settings'] },
 ] as const
 
-type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Backup' | 'Audit' | 'Security' | 'Settings'
+type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Projects' | 'Conversations' | 'Backup' | 'Audit' | 'Security' | 'Settings'
 
 function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: () => void }) {
   // All pages stay mounted; CSS controls visibility so in-session state is never lost.
@@ -1818,6 +1948,8 @@ function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: ()
       <div style={show('Context Pack')}><ContextPackPage /></div>
       <div style={show('Memory Browser')}><MemoryBrowserPage /></div>
       <div style={show('Graph')}><GraphPage /></div>
+      <div style={show('Projects')}><ProjectsPage /></div>
+      <div style={show('Conversations')}><ConversationsPage /></div>
       <div style={show('Backup')}><BackupPage /></div>
       <div style={show('Audit')}><AuditPage /></div>
       <div style={show('Security')}><SecurityPage /></div>
