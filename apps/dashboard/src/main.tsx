@@ -1,4 +1,4 @@
-import { StrictMode, useState, useEffect, useCallback, useRef, Dispatch, SetStateAction } from 'react'
+import { StrictMode, useState, useEffect, useCallback, useRef, Dispatch, SetStateAction, createContext, useContext } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   _keyInit, _apiKey, setApiKey, getApiKey,
@@ -13,6 +13,88 @@ import type {
   ContextPack,
   Project, Conversation, ConversationMessage, WorkflowSkill,
 } from './types'
+
+// =========================================================================
+// WorkspaceContext — global workspace selection shared across all pages
+// =========================================================================
+interface WsCtx {
+  workspaces: Workspace[]
+  current: string
+  setCurrent: (id: string) => void
+  projects: Project[]
+  refreshProjects: () => void
+}
+const WorkspaceContext = createContext<WsCtx>({
+  workspaces: [], current: '', setCurrent: () => {}, projects: [], refreshProjects: () => {},
+})
+function useWorkspace() { return useContext(WorkspaceContext) }
+
+// =========================================================================
+// Global Search Bar — symbol, file, and workspace search
+// =========================================================================
+function GlobalSearch() {
+  const { current } = useWorkspace()
+  const [q, setQ] = useState('')
+  const [mode, setMode] = useState<'all' | 'symbol' | 'file'>('all')
+  const [results, setResults] = useState<Array<{ kind: string; path?: string; name?: string; file?: string; line?: number; symbol_kind?: string }>>([])
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
+
+  const doSearch = useCallback(async () => {
+    if (!q.trim() || !current) return
+    setBusy(true); setOpen(true)
+    try {
+      if (mode === 'symbol') {
+        const r = await (api as any).searchSymbol?.(current, q) ?? null
+        if (r) setResults(r.matches ?? [])
+      } else if (mode === 'file') {
+        const r = await (api as any).searchFile?.(current, q) ?? null
+        if (r) setResults(r.files?.map((f: string) => ({ kind: 'file', path: f })) ?? [])
+      } else {
+        setResults([{ kind: 'hint', path: 'Use symbol/file mode for targeted search' }])
+      }
+    } catch { setResults([]) } finally { setBusy(false) }
+  }, [q, mode, current])
+
+  useEffect(() => { const t = setTimeout(doSearch, 300); return () => clearTimeout(t) }, [q, mode, doSearch])
+
+  return (
+    <div style={{ position: 'relative', marginRight: 16 }}>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input className="field" style={{ width: 220, fontSize: '0.76rem', padding: '4px 10px' }}
+          placeholder="Search symbols, files…" value={q}
+          onChange={e => setQ(e.target.value)}
+          onFocus={() => { if (results.length > 0) setOpen(true) }}
+          onBlur={() => setTimeout(() => setOpen(false), 200)}
+        />
+        <select className="field" style={{ width: 'auto', fontSize: '0.7rem', padding: '3px 6px' }}
+          value={mode} onChange={e => setMode(e.target.value as any)}>
+          <option value="all">All</option>
+          <option value="symbol">Symbol</option>
+          <option value="file">File</option>
+        </select>
+        {busy && <span style={{ fontSize: '0.7rem', color: 'var(--t3)' }}>⟳</span>}
+      </div>
+      {open && results.length > 0 && (
+        <div style={{
+          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 999,
+          background: 'oklch(13% 0.012 215)', border: '1px solid var(--border)',
+          borderRadius: 6, maxHeight: 240, overflowY: 'auto', boxShadow: '0 8px 30px oklch(0% 0 0 / 0.6)',
+        }}>
+          {results.slice(0, 12).map((r, i) => (
+            <div key={i} style={{ padding: '5px 10px', fontSize: '0.73rem', fontFamily: "'JetBrains Mono', monospace",
+              color: 'var(--t2)', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
+              <span style={{ color: 'var(--accent)', marginRight: 6 }}>{r.kind === 'symbol' ? '◆' : '📄'}</span>
+              {r.name && <span style={{ fontWeight: 600 }}>{r.name}</span>}
+              {r.symbol_kind && <span style={{ color: 'var(--t3)', marginLeft: 4 }}>({r.symbol_kind})</span>}
+              {(r.file || r.path) && <span style={{ marginLeft: 8, color: 'var(--t3)' }}>{r.file || r.path}{r.line ? `:${r.line}` : ''}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ---------------------------------------------------------------------------
 // Persistent state — reads from localStorage on mount, writes on every change
@@ -383,18 +465,13 @@ function PageHead({ prefix, title }: { prefix: string; title: string }) {
 // ---------------------------------------------------------------------------
 
 function OverviewPage() {
+  const { workspaces, current, setCurrent } = useWorkspace()
   const [health, setHealth] = useState<{ status: string; version?: string } | null>(null)
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [selWs, setSelWs] = useState('')
   const [cmdResult, setCmdResult] = useState<Record<string, string>>({})
   const [cmdBusy, setCmdBusy] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth({ status: 'unreachable' }))
-    api.workspaces.list().then((ws) => {
-      setWorkspaces(ws)
-      if (ws.length > 0) setSelWs(ws[0].id)
-    }).catch(() => {})
   }, [])
 
   const termPush = (line: string) => {
@@ -413,17 +490,17 @@ function OverviewPage() {
         termPush(`[doctor] ${r.status}`)
         r.checks.forEach(c => termPush(`  ${c.ok ? '✓' : '✗'} ${c.check}: ${c.detail}`))
       } else if (cmd === 'index') {
-        if (!selWs) { setCmdResult(x => ({ ...x, index: 'Select a workspace first.' })); return }
-        const r = await api.ops.indexRebuild(selWs)
+        if (!current) { setCmdResult(x => ({ ...x, index: 'Select a workspace first.' })); return }
+        const r = await api.ops.indexRebuild(current)
         const msg = `✓ Indexed ${r.files} files, ${r.symbols} symbols`
         setCmdResult(x => ({ ...x, index: msg }))
-        termPush(`[index:${selWs}] ${msg}`)
+        termPush(`[index:${current}] ${msg}`)
       } else {
-        if (!selWs) { setCmdResult(x => ({ ...x, graph: 'Select a workspace first.' })); return }
-        const r = await api.ops.graphRebuild(selWs)
+        if (!current) { setCmdResult(x => ({ ...x, graph: 'Select a workspace first.' })); return }
+        const r = await api.ops.graphRebuild(current)
         const msg = `✓ Graph built: ${r.nodes} nodes, ${r.edges} edges`
         setCmdResult(x => ({ ...x, graph: msg }))
-        termPush(`[graph:${selWs}] ${msg}`)
+        termPush(`[graph:${current}] ${msg}`)
       }
     } catch (e) {
       const msg = `✗ ${String(e)}`
@@ -467,16 +544,16 @@ function OverviewPage() {
           <select
             className="field"
             style={{ width: 'auto', minWidth: 160 }}
-            value={selWs}
-            onChange={e => setSelWs(e.target.value)}
+            value={current}
+            onChange={e => setCurrent(e.target.value)}
           >
             {workspaces.length === 0 && <option value="">— no workspaces —</option>}
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
           </select>
-          <button className="btn" disabled={cmdBusy.index || !selWs} onClick={() => runCmd('index')}>
+          <button className="btn" disabled={cmdBusy.index || !current} onClick={() => runCmd('index')}>
             {cmdBusy.index ? '⟳ Indexing…' : '⚡ Rebuild Index'}
           </button>
-          <button className="btn-ghost" disabled={cmdBusy.graph || !selWs} onClick={() => runCmd('graph')}>
+          <button className="btn-ghost" disabled={cmdBusy.graph || !current} onClick={() => runCmd('graph')}>
             {cmdBusy.graph ? '⟳ Building…' : '⬡ Build Graph'}
           </button>
           <button className="btn-ghost" disabled={cmdBusy.doctor} onClick={() => runCmd('doctor')}>
@@ -518,25 +595,24 @@ function OverviewPage() {
 }
 
 function WorkspacesPage() {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const { workspaces, refreshProjects } = useWorkspace()
   const [error, setError] = useState('')
   const [form, setForm] = useState({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
 
-  const load = useCallback(() => {
-    api.workspaces.list().then(setWorkspaces).catch(e => setError(String(e)))
-  }, [])
-  useEffect(() => { load() }, [load])
+  const reload = useCallback(() => {
+    refreshProjects()
+  }, [refreshProjects])
 
   const create = async () => {
     try {
       await api.workspaces.create({ id: form.id, name: form.name, roots: [form.root], storage_mode: form.storage_mode, runtime_mode: form.runtime_mode, created_at: new Date().toISOString() })
       setForm({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
-      load()
+      refreshProjects()
     } catch (e) { setError(String(e)) }
   }
 
   const remove = async (id: string) => {
-    try { await api.workspaces.delete(id); load() }
+    try { await api.workspaces.delete(id); refreshProjects() }
     catch (e) { setError(String(e)) }
   }
 
@@ -1724,32 +1800,18 @@ function GraphPage() {
 // Projects page (Phase 3)
 // ---------------------------------------------------------------------------
 function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>([])
-  const [ws, setWs] = useState('')
-  const [loading, setLoading] = useState(false)
-
-  const load = useCallback(async () => {
-    if (!ws) return
-    setLoading(true)
-    try {
-      const res = await api.projects.list(ws)
-      setProjects(res.projects ?? [])
-    } catch (e: any) { window.__termPush?.(`[projects] ${e.message ?? e}`) }
-    finally { setLoading(false) }
-  }, [ws])
+  const { current, projects } = useWorkspace()
+  const loading = false
 
   return (
     <div className="page">
       <PageHead prefix="sys.12" title="Projects" />
-      <div className="card">
-        <div className="frow">
-          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
-          <button className="btn" onClick={load} disabled={loading}>{loading ? '⟳ Loading…' : 'Load Projects'}</button>
-        </div>
-      </div>
-      {projects.length > 0 ? (
+      {!current && <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
+        Select a workspace in the sidebar to view projects.
+      </div>}
+      {current && projects.length > 0 ? (
         <div className="card">
-          <div className="card-title">Projects in workspace ({projects.length})</div>
+          <div className="card-title">Projects in {current} ({projects.length})</div>
           <table className="tbl">
             <thead><tr><th>ID</th><th>Name</th><th>Root</th><th>Role</th></tr></thead>
             <tbody>
@@ -1765,9 +1827,9 @@ function ProjectsPage() {
           </table>
         </div>
       ) : (
-        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
-          No projects found. Enter a workspace ID and click Load.
-        </div>
+        current ? <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
+          No projects found for workspace {current}.
+        </div> : null
       )}
     </div>
   )
@@ -1777,8 +1839,9 @@ function ProjectsPage() {
 // Conversations page (Phase 5)
 // ---------------------------------------------------------------------------
 function ConversationsPage() {
+  const { current } = useWorkspace()
+  const ws = current
   const [convs, setConvs] = useState<Conversation[]>([])
-  const [ws, setWs] = useState('')
   const [query, setQuery] = useState('')
   const [searchResults, setSearchResults] = useState<ConversationMessage[]>([])
   const [loading, setLoading] = useState(false)
@@ -1808,7 +1871,6 @@ function ConversationsPage() {
       <PageHead prefix="sys.13" title="Conversations" />
       <div className="card">
         <div className="frow">
-          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
           <button className="btn" onClick={loadList} disabled={loading}>{loading ? '⟳ Loading…' : 'List Imports'}</button>
         </div>
       </div>
@@ -1864,8 +1926,9 @@ const STATUS_COLOR: Record<string, BdgColor> = {
 }
 
 function SkillsPage() {
+  const { current } = useWorkspace()
+  const ws = current
   const [skills, setSkills] = useState<WorkflowSkill[]>([])
-  const [ws, setWs] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [loading, setLoading] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -1887,7 +1950,6 @@ function SkillsPage() {
       <PageHead prefix="sys.15" title="Workflow Skills" />
       <div className="card">
         <div className="frow">
-          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
           <select className="field" style={{ width: 'auto', minWidth: 140 }} value={statusFilter} onChange={e => { setStatusFilter(e.target.value) }}>
             <option value="">All Statuses</option>
             <option value="candidate">Candidate</option>
@@ -1954,8 +2016,9 @@ function SkillsPage() {
 // Event Memory page (Phase 6)
 // ---------------------------------------------------------------------------
 function EventMemoryPage() {
+  const { current } = useWorkspace()
+  const ws = current
   const [events, setEvents] = useState<import('./types').EventMemory[]>([])
-  const [ws, setWs] = useState('')
   const [eventType, setEventType] = useState('')
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
@@ -1975,7 +2038,6 @@ function EventMemoryPage() {
       <PageHead prefix="sys.14" title="Event Memory" />
       <div className="card">
         <div className="frow">
-          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
           <select className="field" style={{ width: 'auto', minWidth: 140 }} value={eventType} onChange={e => setEventType(e.target.value)}>
             <option value="">All Types</option>
             <option value="mcp_call">MCP Call</option>
@@ -2162,11 +2224,34 @@ function TerminalPanel() {
 function App() {
   const [page, setPage] = usePersistedState<NavPage>('brainiak:page', 'Overview')
   const [hasKey, setHasKey] = useState(!!_apiKey)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [current, setCurrent] = usePersistedState<string>('brainiak:currentWs', '')
+  const [projects, setProjects] = useState<Project[]>([])
+
+  const refreshProjects = useCallback(() => {
+    api.workspaces.list().then((ws) => {
+      setWorkspaces(ws)
+      if (!current || !ws.some(w => w.id === current)) {
+        if (ws.length > 0) setCurrent(ws[0].id)
+      }
+    }).catch(() => {})
+  }, [])
+
+  useEffect(() => { refreshProjects() }, [refreshProjects])
+
+  // Load projects when current workspace changes
+  useEffect(() => {
+    if (!current) return
+    api.projects.list(current).then((r: any) => setProjects(r.projects ?? [])).catch(() => setProjects([]))
+  }, [current])
 
   // Sync the hasKey indicator once the key bootstrap promise settles.
   useEffect(() => { _keyInit.then(() => setHasKey(!!_apiKey)) }, [])
 
+  const wsCtx: WsCtx = { workspaces, current, setCurrent, projects, refreshProjects }
+
   return (
+    <WorkspaceContext.Provider value={wsCtx}>
     <div style={s.root}>
       <nav style={s.sidebar}>
         <div style={s.sidebarHead}>
@@ -2179,6 +2264,15 @@ function App() {
           <div style={{ fontSize: '0.59rem', color: 'var(--t3)', letterSpacing: '0.15em', textTransform: 'uppercase' as const, fontWeight: 500, paddingLeft: 32 }}>
             Memory System
           </div>
+        </div>
+
+        {/* Workspace Selector */}
+        <div style={{ padding: '8px 12px' }}>
+          <select className="field" style={{ width: '100%', fontSize: '0.72rem', padding: '4px 8px' }}
+            value={current} onChange={e => setCurrent(e.target.value)}>
+            {workspaces.length === 0 && <option value="">— no workspaces —</option>}
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
         </div>
 
         <div style={s.navScroll}>
@@ -2219,10 +2313,17 @@ function App() {
       </nav>
 
       <main style={s.main}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 20px 6px 0', borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
+          <GlobalSearch />
+          <div style={{ fontSize: '0.68rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>
+            {current ? `ws: ${current}` : 'no workspace'}
+          </div>
+        </div>
         <PageContent page={page} onApiKeySaved={() => setHasKey(!!_apiKey)} />
       </main>
       <TerminalPanel />
     </div>
+    </WorkspaceContext.Provider>
   )
 }
 
