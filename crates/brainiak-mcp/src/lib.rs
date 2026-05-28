@@ -101,6 +101,108 @@ fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> Work
     .unwrap_or_else(|_| WorkspacePolicy::default())
 }
 
+/// Resolve the effective `project_id` for a tool call.
+///
+/// - If the caller supplied a `project_id`, use it directly.
+/// - If the workspace has exactly one project, default to that and return `None`
+///   for the ambiguity hint (no error).
+/// - If the workspace has multiple projects and no `project_id` was given,
+///   return an `AmbiguityError` with the list of available projects so the
+///   caller can retry with a specific `project_id`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AmbiguityError {
+    pub error: String,
+    pub available_projects: Vec<serde_json::Value>,
+}
+
+pub fn resolve_project_id(
+    db_path: &str,
+    workspace_id: &str,
+    requested_project: Option<&str>,
+) -> Result<Option<String>, AmbiguityError> {
+    if let Some(pid) = requested_project {
+        return Ok(Some(pid.to_string()));
+    }
+
+    let storage = brainiak_storage::Storage::open(db_path).map_err(|e| AmbiguityError {
+        error: format!("failed to open storage: {e}"),
+        available_projects: vec![],
+    })?;
+
+    let projects = storage
+        .list_projects(workspace_id)
+        .map_err(|e| AmbiguityError {
+            error: format!("failed to list projects: {e}"),
+            available_projects: vec![],
+        })?;
+
+    match projects.len() {
+        0 => Ok(None), // no projects — legacy single-directory workspace
+        1 => Ok(Some(projects[0].id.clone())),
+        _ => Err(AmbiguityError {
+            error: format!(
+                "Multiple projects ({}) found in workspace '{}'. Specify project_id.",
+                projects.len(),
+                workspace_id
+            ),
+            available_projects: projects
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "project_id": p.id,
+                        "name": p.name,
+                        "root_path": p.root_path,
+                        "role": p.role,
+                    })
+                })
+                .collect(),
+        }),
+    }
+}
+
+/// Convert absolute file paths to user-facing display paths (`project_id:rel`).
+fn make_display_paths(
+    db_path: &str,
+    project_id: Option<&str>,
+    files: &[String],
+) -> Vec<String> {
+    let storage = match brainiak_storage::Storage::open(db_path) {
+        Ok(s) => s,
+        Err(_) => return files.to_vec(),
+    };
+    let pid = match project_id {
+        Some(p) => p.to_string(),
+        None => return files.to_vec(),
+    };
+    let project = match storage.get_project(&pid) {
+        Ok(Some(p)) => p,
+        _ => return files.to_vec(),
+    };
+    let root = &project.root_path;
+    files
+        .iter()
+        .map(|f| {
+            // Normalize separators for reliable stripping.
+            let normalized = f.replace('\\', "/");
+            let root_normalized = root.replace('\\', "/");
+            let rel = normalized
+                .strip_prefix(&root_normalized)
+                .and_then(|r| r.strip_prefix('/'))
+                .unwrap_or(&normalized);
+            format!("{}:{}", pid, rel)
+        })
+        .collect()
+}
+
+/// Return the root path for a project so we can filter index results by
+/// file prefix. Returns `None` if the project doesn't exist or storage
+/// can't be opened (fallback: show everything).
+fn project_root_prefix(db_path: &str, project_id: &str) -> Option<String> {
+    let storage = brainiak_storage::Storage::open(db_path).ok()?;
+    let project = storage.get_project(project_id).ok()??;
+    Some(project.root_path)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct McpRegistry {
     pub clients: Vec<String>,
@@ -115,8 +217,37 @@ impl McpRegistry {
 }
 
 pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+    // Resolve project_id early so all tool handlers below can use it.
+    // If ambiguity is detected, return a structured error so callers know
+    // which projects are available.
+    let db_path = request
+        .args
+        .get("db_path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(default_db_path);
+
+    let resolved_project_id = match resolve_project_id(
+        &db_path,
+        &request.workspace_id,
+        request.project_id.as_deref(),
+    ) {
+        Ok(pid) => pid,
+        Err(amb) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "project_ambiguity",
+                    "message": amb.error,
+                    "available_projects": amb.available_projects,
+                    "hint": "Set project_id in the tool request to scope to a specific project."
+                }),
+            });
+        }
+    };
+
     match request.tool.as_str() {
-        "prepare_context_pack" => prepare_context_pack(request, index),
+        "prepare_context_pack" => prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path),
         "get_workspace_orientation" => get_workspace_orientation(request, index),
         "find_symbol" => {
             let symbol = request
@@ -124,9 +255,27 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("symbol")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing symbol"))?;
+            let matches = find_symbol(index, symbol);
+            // Filter by project scope when available.
+            let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
+                let root_prefix = project_root_prefix(&db_path, pid);
+                matches
+                    .into_iter()
+                    .filter(|m| {
+                        root_prefix
+                            .as_ref()
+                            .map_or(true, |rp| m.file.starts_with(rp))
+                    })
+                    .collect()
+            } else {
+                matches
+            };
             Ok(ToolResponse {
                 ok: true,
-                output: serde_json::json!({ "matches": find_symbol(index, symbol) }),
+                output: serde_json::json!({
+                    "matches": filtered,
+                    "project_id": resolved_project_id,
+                }),
             })
         }
         "find_file_by_intent" => {
@@ -136,9 +285,25 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing intent"))?;
             let files = find_files_by_intent(index, intent, 8);
+            let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
+                let root_prefix = project_root_prefix(&db_path, pid);
+                files
+                    .into_iter()
+                    .filter(|f| {
+                        root_prefix
+                            .as_ref()
+                            .map_or(true, |rp| f.starts_with(rp))
+                    })
+                    .collect()
+            } else {
+                files
+            };
             Ok(ToolResponse {
                 ok: true,
-                output: serde_json::json!({ "files": files }),
+                output: serde_json::json!({
+                    "files": filtered,
+                    "project_id": resolved_project_id,
+                }),
             })
         }
         "search_workspace" => {
@@ -148,11 +313,19 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_lowercase();
+            let root_prefix = resolved_project_id
+                .as_ref()
+                .and_then(|pid| project_root_prefix(&db_path, pid));
             // Search file paths
             let file_matches: Vec<_> = index
                 .files
                 .iter()
-                .filter(|f| f.to_lowercase().contains(&query))
+                .filter(|f| {
+                    f.to_lowercase().contains(&query)
+                        && root_prefix
+                            .as_ref()
+                            .map_or(true, |rp| f.starts_with(rp))
+                })
                 .take(10)
                 .map(|f| serde_json::json!({ "kind": "file", "path": f }))
                 .collect();
@@ -169,7 +342,11 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let total = results.len();
             Ok(ToolResponse {
                 ok: true,
-                output: serde_json::json!({ "results": results, "total": total }),
+                output: serde_json::json!({
+                    "results": results,
+                    "total": total,
+                    "project_id": resolved_project_id,
+                }),
             })
         }
         "get_related_tests" => {
@@ -181,7 +358,10 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let tests = related_tests(index, target);
             Ok(ToolResponse {
                 ok: true,
-                output: serde_json::json!({ "tests": tests }),
+                output: serde_json::json!({
+                    "tests": tests,
+                    "project_id": resolved_project_id,
+                }),
             })
         }
         "search_workspace_memory" => {
@@ -450,14 +630,23 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             )?;
             Ok(ToolResponse {
                 ok: true,
-                output: serde_json::json!({"event_id": id, "workspace_id": request.workspace_id}),
+                output: serde_json::json!({
+                    "event_id": id,
+                    "workspace_id": request.workspace_id,
+                    "project_id": resolved_project_id,
+                }),
             })
         }
         _ => Err(anyhow!("unknown tool")),
     }
 }
 
-fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+fn prepare_context_pack(
+    request: &ToolRequest,
+    index: &IndexOutput,
+    resolved_project_id: Option<&str>,
+    db_path: &str,
+) -> Result<ToolResponse> {
     let task = request
         .args
         .get("task")
@@ -492,6 +681,18 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
         .unwrap_or_default();
 
     let ranked = enforce_budget(hybrid_rank(index, task, &recent_changes), &budget);
+
+    // --- Project-scoped filtering: keep only files under project root ---
+    let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
+    let ranked: Vec<_> = ranked
+        .into_iter()
+        .filter(|r| {
+            root_prefix
+                .as_ref()
+                .map_or(true, |rp| r.path.starts_with(rp))
+        })
+        .collect();
+
     let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
     let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
 
@@ -641,11 +842,13 @@ fn prepare_context_pack(request: &ToolRequest, index: &IndexOutput) -> Result<To
     let pack = ContextPack {
         id: format!("ctx_{}", request.request_id),
         workspace_id: request.workspace_id.clone(),
+        project_id: resolved_project_id.map(|s| s.to_string()),
         task: task.to_string(),
         intent: classify_intent(task),
         confidence,
         estimated_tokens,
-        files,
+        files: files.clone(),
+        display_paths: make_display_paths(&db_path, resolved_project_id, &files),
         symbols,
         snippets,
         tests_to_run: tests,
@@ -890,6 +1093,7 @@ fn handle_jsonrpc_message(
 
             let req = brainiak_core::ToolRequest {
                 workspace_id: workspace_id.to_string(),
+                project_id: None,
                 tool: name.to_string(),
                 args: augmented_args,
                 request_id: id
@@ -1191,6 +1395,7 @@ mod tests {
     fn req(tool: &str, args: serde_json::Value) -> ToolRequest {
         ToolRequest {
             workspace_id: "ws-test".to_string(),
+            project_id: None,
             tool: tool.to_string(),
             args,
             request_id: "req-1".to_string(),
