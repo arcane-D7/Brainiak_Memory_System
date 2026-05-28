@@ -691,6 +691,7 @@ dependencies = [
  "brainiak-backup",
  "brainiak-bitnet",
  "brainiak-core",
+ "brainiak-git",
  "brainiak-indexer",
  "brainiak-memory",
  "brainiak-models",

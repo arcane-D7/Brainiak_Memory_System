@@ -140,3 +140,103 @@ fn run_git_args(repo_path: &str, args: &[&str]) -> Result<String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
+
+// ---------------------------------------------------------------------------
+// Git Watcher (Bloco H) — observe worktree events
+// ---------------------------------------------------------------------------
+
+/// Structured summary of the current git state for a repository.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitState {
+    pub repo_path: String,
+    pub branch: String,
+    pub remote_url: Option<String>,
+    pub ahead_by: usize,
+    pub behind_by: usize,
+    pub changed_files: Vec<String>,
+    pub recent_commits: Vec<GitLogEntry>,
+    pub has_uncommitted_changes: bool,
+    pub merge_in_progress: bool,
+}
+
+/// Get a comprehensive snapshot of the git state for a repository.
+pub fn git_state(repo_path: &str) -> Result<GitState> {
+    let branch = current_branch(repo_path).unwrap_or_else(|_| "unknown".to_string());
+    let remote_url = run_git_args(repo_path, &["remote", "get-url", "origin"]).ok();
+    let changed = changed_files(repo_path).unwrap_or_default();
+    let recent = git_log(repo_path, 5).unwrap_or_default();
+
+    let mut ahead_by = 0usize;
+    let mut behind_by = 0usize;
+    if let Ok(status) = run_git_args(repo_path, &["status", "--porcelain", "-b"]) {
+        if let Some(first_line) = status.lines().next() {
+            if let Some(bracket) = first_line.find('[') {
+                let info = &first_line[bracket..];
+                for part in info.split(',') {
+                    let part = part.trim_matches(|c: char| c == '[' || c == ']').trim();
+                    if let Some(n) = part.strip_prefix("ahead ") {
+                        ahead_by = n.parse().unwrap_or(0);
+                    }
+                    if let Some(n) = part.strip_prefix("behind ") {
+                        behind_by = n.parse().unwrap_or(0);
+                    }
+                }
+            }
+        }
+    }
+
+    let has_uncommitted = !changed.is_empty();
+    let merge_in_progress = std::path::Path::new(repo_path)
+        .join(".git")
+        .join("MERGE_HEAD")
+        .exists();
+
+    Ok(GitState {
+        repo_path: repo_path.to_string(),
+        branch,
+        remote_url,
+        ahead_by,
+        behind_by,
+        changed_files: changed,
+        recent_commits: recent,
+        has_uncommitted_changes: has_uncommitted,
+        merge_in_progress,
+    })
+}
+
+/// Check if a merge just completed (MERGE_HEAD no longer exists but HEAD moved).
+pub fn detect_merge_completed(repo_path: &str, previous_head: &str) -> Option<String> {
+    let merge_head_path = std::path::Path::new(repo_path).join(".git").join("MERGE_HEAD");
+    if merge_head_path.exists() {
+        return None;
+    }
+    let current_head = run_git_args(repo_path, &["rev-parse", "HEAD"]).ok()?;
+    if current_head != previous_head {
+        if let Ok(parents) = run_git_args(repo_path, &["rev-list", "--parents", "-n", "1", "HEAD"]) {
+            let count = parents.split_whitespace().count();
+            if count > 2 {
+                return Some(current_head);
+            }
+        }
+    }
+    None
+}
+
+/// Detect if a push happened by comparing local vs remote tracking branch.
+pub fn detect_push(repo_path: &str) -> Result<bool> {
+    let branch = current_branch(repo_path)?;
+    let local = run_git_args(repo_path, &["rev-parse", &branch])?;
+    let remote_ref = format!("origin/{branch}");
+    let remote = run_git_args(repo_path, &["rev-parse", &remote_ref]);
+    match remote {
+        Ok(remote_hash) => Ok(local == remote_hash),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Check if a branch was merged into main by looking at the merge-base.
+pub fn is_branch_merged(repo_path: &str, branch: &str, target: &str) -> Result<bool> {
+    let merge_base = run_git_args(repo_path, &["merge-base", target, branch])?;
+    let branch_tip = run_git_args(repo_path, &["rev-parse", branch])?;
+    Ok(merge_base == branch_tip)
+}

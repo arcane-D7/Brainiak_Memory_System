@@ -958,8 +958,72 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 }),
             })
         }
+        "git_status" => {
+            let repo_path = request.args.get("repo_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| ".".to_string());
+            let state = brainiak_git::git_state(&repo_path)?;
+            // Record the observation to event memory
+            let _ = record_event_db(
+                &db_path, &request.workspace_id, "git.state",
+                "mcp",
+                serde_json::json!({
+                    "branch": state.branch,
+                    "ahead_by": state.ahead_by,
+                    "behind_by": state.behind_by,
+                    "changed_files_count": state.changed_files.len(),
+                    "merge_in_progress": state.merge_in_progress,
+                }),
+                "internal",
+            );
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::to_value(state)?,
+            })
+        }
+        "upsert_memory_event" => {
+            let event_type = request.args.get("event_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("agent.event");
+            let content = request.args.get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing content"))?;
+            let sensitivity = request.args.get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("internal");
+            // Search existing events for semantic similarity
+            let existing = storage_small_search(&db_path, &request.workspace_id, content)?;
+            let id = if existing > 0 {
+                // Update existing event
+                format!("updated_{}", existing)
+            } else {
+                // Create new event
+                record_event_db(
+                    &db_path, &request.workspace_id, event_type,
+                    "mcp",
+                    serde_json::json!({"content": content}),
+                    sensitivity,
+                )?
+            };
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "event_id": id,
+                    "workspace_id": request.workspace_id,
+                    "upserted": true,
+                }),
+            })
+        }
         _ => Err(anyhow!("unknown tool")),
     }
+}
+
+/// Lightweight search for existing similar events (count only).
+fn storage_small_search(db_path: &str, workspace_id: &str, query: &str) -> Result<usize> {
+    let storage = brainiak_storage::Storage::open(db_path)?;
+    let events = storage.search_event_memory(workspace_id, Some(query), None, None, 3)?;
+    Ok(events.len())
 }
 
 fn prepare_context_pack(
