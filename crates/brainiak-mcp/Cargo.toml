@@ -11,6 +11,7 @@ brainiak-audit = { path = "../brainiak-audit" }
 brainiak-backup = { path = "../brainiak-backup" }
 brainiak-bitnet = { path = "../brainiak-bitnet" }
 brainiak-core = { path = "../brainiak-core" }
+brainiak-git = { path = "../brainiak-git" }
 brainiak-indexer = { path = "../brainiak-indexer" }
 brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models = { path = "../brainiak-models" }
