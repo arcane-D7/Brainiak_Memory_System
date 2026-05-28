@@ -408,6 +408,23 @@ pub struct ConversationImportRun {
     pub errors_json: Option<String>,
 }
 
+/// A unified event memory entry linking operational actions to entities.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventMemory {
+    pub id: String,
+    pub workspace_id: WorkspaceId,
+    pub event_type: String,
+    pub source: String,
+    pub project_id: Option<ProjectId>,
+    pub file_path: Option<String>,
+    pub conversation_id: Option<String>,
+    pub symbol: Option<String>,
+    pub context_pack_id: Option<String>,
+    pub payload_json: String,
+    pub sensitivity: String,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Error)]
 pub enum BrainiakError {
     #[error("not found: {0}")]

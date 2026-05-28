@@ -1851,11 +1851,13 @@ install targets
 - [x] Add MCP tool: search_conversations.
 - **Commit**: `feat: conversation import with VS Code/Copilot detection and auto compaction markers`
 
-### Phase 6 — Event Memory
+### Phase 6 — Event Memory ✅ DONE
 
-- Add `event_memory`.
-- Wire existing MCP calls and context pack generation into events.
-- Link events to projects/files/conversations.
+- [x] Add `EventMemory` type to core with links to project, file, conversation, symbol, context_pack.
+- [x] Add `event_memory` table to storage with rich entity linking.
+- [x] Add `save_event_memory()` and `search_event_memory()` with filter by project, event_type, and query.
+- [x] Add MCP tool: `search_event_memory`.
+- **Commit**: `feat: event memory with entity linking and search`
 
 ### Phase 7 — Workflow Skills
 
