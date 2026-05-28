@@ -425,6 +425,34 @@ pub struct EventMemory {
     pub created_at: DateTime<Utc>,
 }
 
+/// Status of a workflow skill.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillStatus {
+    Candidate,
+    Approved,
+    Installed,
+    Rejected,
+}
+
+/// A workflow skill extracted from conversation patterns and event memory.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkflowSkill {
+    pub id: String,
+    pub workspace_id: WorkspaceId,
+    pub name: String,
+    pub description: String,
+    pub trigger_conditions: Vec<String>,
+    pub recommended_tools: Vec<String>,
+    pub instructions: String,
+    pub source_conversations: Vec<String>,
+    pub source_events: Vec<String>,
+    pub confidence: f32,
+    pub status: SkillStatus,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Error)]
 pub enum BrainiakError {
     #[error("not found: {0}")]
