@@ -1840,12 +1840,16 @@ install targets
 - [x] Add user-declared relation API/MCP/CLI.
 - **Commit**: `feat: add project relations, run_task project-root binding, CLI relation commands`
 
-### Phase 5 — Conversation Import
+### Phase 5 — Conversation Import ✅ DONE
 
-- Add conversation tables.
-- Implement read-only VS Code/Copilot import.
-- Add compaction marker detection.
-- Add conversation search.
+- [x] Add conversation types to core: Conversation, ConversationMessage, CompactionMarker, ConversationImportRun, ConversationSource.
+- [x] Add storage tables: conversations, conversation_messages, compaction_markers, conversation_import_runs.
+- [x] Add CRUD methods to storage: save_conversation, list_conversations, save_conversation_message, search_conversation_messages, save_compaction_marker, save_import_run.
+- [x] Create brainiak-conversations crate with detect_sources(), import_jsonl_transcript(), import_all_sources().
+- [x] Implement compaction marker auto-detection (compaction, checkpoint, handoff, context_pack, decision).
+- [x] Add CLI: conversations detect, import, import-all, list, search, mark-compaction.
+- [x] Add MCP tool: search_conversations.
+- **Commit**: `feat: conversation import with VS Code/Copilot detection and auto compaction markers`
 
 ### Phase 6 — Event Memory
 
