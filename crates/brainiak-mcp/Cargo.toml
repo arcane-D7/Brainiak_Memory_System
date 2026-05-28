@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 brainiak-audit = { path = "../brainiak-audit" }
+brainiak-backup = { path = "../brainiak-backup" }
 brainiak-bitnet = { path = "../brainiak-bitnet" }
 brainiak-core = { path = "../brainiak-core" }
 brainiak-indexer = { path = "../brainiak-indexer" }
@@ -17,6 +18,8 @@ brainiak-policy = { path = "../brainiak-policy" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
 brainiak-storage = { path = "../brainiak-storage" }
+brainiak-subagents = { path = "../brainiak-subagents" }
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
