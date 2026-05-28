@@ -1,5 +1,8 @@
 use anyhow::Result;
-use brainiak_core::{RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace};
+use brainiak_core::{
+    Project, ProjectIndexStatus, ProjectRelation, RemoteModelProviderConfig, RuntimeMode,
+    StorageMode, Workspace,
+};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -246,6 +249,49 @@ impl Storage {
               error TEXT,
               started_at TEXT NOT NULL,
               finished_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS projects (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              name TEXT NOT NULL,
+              root_path TEXT NOT NULL,
+              relative_label TEXT NOT NULL,
+              repo_url TEXT,
+              git_remote TEXT,
+              git_branch TEXT,
+              git_commit TEXT,
+              role TEXT NOT NULL DEFAULT 'unknown',
+              language_stack_json TEXT,
+              frameworks_json TEXT,
+              package_manager TEXT,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS project_index_status (
+              workspace_id TEXT NOT NULL,
+              project_id TEXT PRIMARY KEY,
+              last_indexed_at TEXT,
+              file_count INTEGER NOT NULL DEFAULT 0,
+              symbol_count INTEGER NOT NULL DEFAULT 0,
+              dependency_count INTEGER NOT NULL DEFAULT 0,
+              git_branch TEXT,
+              git_commit TEXT,
+              dirty_state INTEGER NOT NULL DEFAULT 0,
+              index_version INTEGER NOT NULL DEFAULT 1,
+              index_hash TEXT
+            );
+            CREATE TABLE IF NOT EXISTS project_relations (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              from_project_id TEXT NOT NULL,
+              to_project_id TEXT NOT NULL,
+              relation_type TEXT NOT NULL,
+              reason TEXT NOT NULL DEFAULT '',
+              source TEXT NOT NULL DEFAULT 'user_declared',
+              confidence REAL NOT NULL DEFAULT 1.0,
+              evidence_json TEXT,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
             );
             "
         )?;
@@ -866,6 +912,237 @@ impl Storage {
         } else {
             Ok(None)
         }
+    }
+
+    // --- projects (multi-project workspace support) ---
+
+    pub fn create_project(&self, project: &Project) -> Result<()> {
+        let role_str = serde_json::to_string(&project.role).unwrap_or_default();
+        self.conn.execute(
+            "INSERT OR REPLACE INTO projects(id,workspace_id,name,root_path,relative_label,
+               repo_url,git_remote,git_branch,git_commit,role,
+               language_stack_json,frameworks_json,package_manager,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![
+                project.id, project.workspace_id, project.name, project.root_path,
+                project.relative_label, project.repo_url, project.git_remote,
+                project.git_branch, project.git_commit, role_str,
+                project.language_stack_json, project.frameworks_json,
+                project.package_manager,
+                project.created_at.to_rfc3339(), project.updated_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_projects(&self, workspace_id: &str) -> Result<Vec<Project>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,name,root_path,relative_label,
+               repo_url,git_remote,git_branch,git_commit,role,
+               language_stack_json,frameworks_json,package_manager,created_at,updated_at
+             FROM projects WHERE workspace_id=?1 ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map(params![workspace_id], |row| {
+            let created_at: String = row.get(13)?;
+            let updated_at: String = row.get(14)?;
+            let role_str: String = row.get(9)?;
+            Ok(Project {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                name: row.get(2)?,
+                root_path: row.get(3)?,
+                relative_label: row.get(4)?,
+                repo_url: row.get(5)?,
+                git_remote: row.get(6)?,
+                git_branch: row.get(7)?,
+                git_commit: row.get(8)?,
+                role: serde_json::from_str(&role_str).unwrap_or(brainiak_core::ProjectRole::Unknown),
+                language_stack_json: row.get(10)?,
+                frameworks_json: row.get(11)?,
+                package_manager: row.get(12)?,
+                created_at: DateTime::parse_from_rfc3339(&created_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+                updated_at: DateTime::parse_from_rfc3339(&updated_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn get_project(&self, project_id: &str) -> Result<Option<Project>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,name,root_path,relative_label,
+               repo_url,git_remote,git_branch,git_commit,role,
+               language_stack_json,frameworks_json,package_manager,created_at,updated_at
+             FROM projects WHERE id=?1",
+        )?;
+        let mut rows = stmt.query(params![project_id])?;
+        if let Some(row) = rows.next()? {
+            let created_at: String = row.get(13)?;
+            let updated_at: String = row.get(14)?;
+            let role_str: String = row.get(9)?;
+            Ok(Some(Project {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                name: row.get(2)?,
+                root_path: row.get(3)?,
+                relative_label: row.get(4)?,
+                repo_url: row.get(5)?,
+                git_remote: row.get(6)?,
+                git_branch: row.get(7)?,
+                git_commit: row.get(8)?,
+                role: serde_json::from_str(&role_str).unwrap_or(brainiak_core::ProjectRole::Unknown),
+                language_stack_json: row.get(10)?,
+                frameworks_json: row.get(11)?,
+                package_manager: row.get(12)?,
+                created_at: DateTime::parse_from_rfc3339(&created_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+                updated_at: DateTime::parse_from_rfc3339(&updated_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn delete_project(&self, project_id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM projects WHERE id=?1", params![project_id])?;
+        Ok(())
+    }
+
+    pub fn update_project_index_status(&self, status: &ProjectIndexStatus) -> Result<()> {
+        let last_indexed = status
+            .last_indexed_at
+            .as_ref()
+            .map(|d| d.to_rfc3339())
+            .unwrap_or_default();
+        self.conn.execute(
+            "INSERT INTO project_index_status(workspace_id,project_id,last_indexed_at,
+               file_count,symbol_count,dependency_count,git_branch,git_commit,
+               dirty_state,index_version,index_hash)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+             ON CONFLICT(project_id) DO UPDATE SET
+               last_indexed_at=excluded.last_indexed_at,
+               file_count=excluded.file_count,
+               symbol_count=excluded.symbol_count,
+               dependency_count=excluded.dependency_count,
+               git_branch=excluded.git_branch,
+               git_commit=excluded.git_commit,
+               dirty_state=excluded.dirty_state,
+               index_version=excluded.index_version,
+               index_hash=excluded.index_hash",
+            params![
+                status.workspace_id, status.project_id, last_indexed,
+                status.file_count as i64, status.symbol_count as i64,
+                status.dependency_count as i64,
+                status.git_branch, status.git_commit,
+                status.dirty_state as i32, status.index_version as i32,
+                status.index_hash,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_project_index_status(
+        &self,
+        project_id: &str,
+    ) -> Result<Option<ProjectIndexStatus>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT workspace_id,project_id,last_indexed_at,file_count,symbol_count,
+               dependency_count,git_branch,git_commit,dirty_state,index_version,index_hash
+             FROM project_index_status WHERE project_id=?1",
+        )?;
+        let mut rows = stmt.query(params![project_id])?;
+        if let Some(row) = rows.next()? {
+            let last_indexed: Option<String> = row.get(2)?;
+            Ok(Some(ProjectIndexStatus {
+                workspace_id: row.get(0)?,
+                project_id: row.get(1)?,
+                last_indexed_at: last_indexed.and_then(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .map(|d| d.with_timezone(&Utc))
+                        .ok()
+                }),
+                file_count: row.get::<_, i64>(3)? as u64,
+                symbol_count: row.get::<_, i64>(4)? as u64,
+                dependency_count: row.get::<_, i64>(5)? as u64,
+                git_branch: row.get(6)?,
+                git_commit: row.get(7)?,
+                dirty_state: row.get::<_, i32>(8)? != 0,
+                index_version: row.get::<_, i32>(9)? as u16,
+                index_hash: row.get(10)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    // --- project_relations ---
+
+    pub fn save_project_relation(&self, rel: &ProjectRelation) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO project_relations(id,workspace_id,from_project_id,to_project_id,
+               relation_type,reason,source,confidence,evidence_json,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+             ON CONFLICT(id) DO UPDATE SET
+               relation_type=excluded.relation_type,
+               reason=excluded.reason,
+               source=excluded.source,
+               confidence=excluded.confidence,
+               evidence_json=excluded.evidence_json,
+               updated_at=excluded.updated_at",
+            params![
+                rel.id, rel.workspace_id, rel.from_project_id, rel.to_project_id,
+                rel.relation_type, rel.reason, rel.source,
+                rel.confidence, rel.evidence_json,
+                rel.created_at.to_rfc3339(), now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_project_relations(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Vec<ProjectRelation>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,from_project_id,to_project_id,
+               relation_type,reason,source,confidence,evidence_json,created_at,updated_at
+             FROM project_relations WHERE workspace_id=?1 ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map(params![workspace_id], |row| {
+            let created_at: String = row.get(9)?;
+            let updated_at: String = row.get(10)?;
+            Ok(ProjectRelation {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                from_project_id: row.get(2)?,
+                to_project_id: row.get(3)?,
+                relation_type: row.get(4)?,
+                reason: row.get(5)?,
+                source: row.get(6)?,
+                confidence: row.get(7)?,
+                evidence_json: row.get(8)?,
+                created_at: DateTime::parse_from_rfc3339(&created_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+                updated_at: DateTime::parse_from_rfc3339(&updated_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn delete_project_relation(&self, relation_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM project_relations WHERE id=?1", params![relation_id])?;
+        Ok(())
     }
 }
 
