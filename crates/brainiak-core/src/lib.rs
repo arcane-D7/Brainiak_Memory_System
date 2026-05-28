@@ -331,6 +331,83 @@ impl Default for AppConfig {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Conversation / chat import types
+// ---------------------------------------------------------------------------
+
+/// Source of an imported conversation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationSource {
+    VSCodeCopilot,
+    ClaudeCode,
+    Cursor,
+    Cline,
+    CodexCli,
+    OpenCode,
+    GenericChat,
+}
+
+/// A single message in an imported conversation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConversationMessage {
+    pub id: String,
+    pub conversation_id: String,
+    pub message_index: u32,
+    pub role: String,
+    pub content: String,
+    pub tool_calls_json: Option<String>,
+    pub timestamp: Option<DateTime<Utc>>,
+    pub metadata_json: Option<String>,
+}
+
+/// A compaction/continuation marker detected in a conversation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionMarker {
+    pub id: String,
+    pub conversation_id: String,
+    pub message_index: u32,
+    pub marker_type: String, // compaction, checkpoint, handoff, decision
+    pub label: Option<String>,
+    pub summary: Option<String>,
+    pub detected_automatically: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+/// An imported conversation (chat session).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Conversation {
+    pub id: String,
+    pub workspace_id: WorkspaceId,
+    pub project_id: Option<ProjectId>,
+    pub source: ConversationSource,
+    pub source_external_id: Option<String>,
+    pub source_path: Option<String>,
+    pub title: Option<String>,
+    pub message_count: u32,
+    pub content_hash: String,
+    pub started_at: Option<DateTime<Utc>>,
+    pub last_message_at: Option<DateTime<Utc>>,
+    pub imported_at: DateTime<Utc>,
+    pub last_imported_at: Option<DateTime<Utc>>,
+}
+
+/// A record of an import run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConversationImportRun {
+    pub id: String,
+    pub source_id: String,
+    pub workspace_id: WorkspaceId,
+    pub project_id: Option<ProjectId>,
+    pub source_path: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub status: String, // running, completed, failed
+    pub messages_imported: u32,
+    pub messages_skipped: u32,
+    pub errors_json: Option<String>,
+}
+
 #[derive(Debug, Error)]
 pub enum BrainiakError {
     #[error("not found: {0}")]

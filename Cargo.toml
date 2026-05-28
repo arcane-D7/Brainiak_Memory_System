@@ -25,7 +25,7 @@ members = [
   "crates/brainiak-agents",
   "crates/brainiak-search"
   ,"apps/desktop/src-tauri"
-]
+, "crates/brainiak-conversations"]
 
 [workspace.package]
 edition = "2024"
@@ -86,3 +86,4 @@ brainiak-subagents = { path = "crates/brainiak-subagents" }
 brainiak-telemetry = { path = "crates/brainiak-telemetry" }
 brainiak-tools = { path = "crates/brainiak-tools" }
 brainiak-search = { path = "crates/brainiak-search" }
+brainiak-conversations = { path = "crates/brainiak-conversations" }

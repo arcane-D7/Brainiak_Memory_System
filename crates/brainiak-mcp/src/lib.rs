@@ -637,6 +637,45 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 }),
             })
         }
+        "search_conversations" => {
+            let query = request
+                .args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing query"))?;
+            let limit = request
+                .args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(10) as u32;
+            let storage = brainiak_storage::Storage::open(&db_path)?;
+            let msgs = storage.search_conversation_messages(
+                &request.workspace_id,
+                query,
+                limit,
+            )?;
+            let results: Vec<_> = msgs
+                .into_iter()
+                .map(|m| {
+                    serde_json::json!({
+                        "id": m.id,
+                        "conversation_id": m.conversation_id,
+                        "message_index": m.message_index,
+                        "role": m.role,
+                        "content": m.content.chars().take(500).collect::<String>(),
+                        "timestamp": m.timestamp.map(|t| t.to_rfc3339()),
+                    })
+                })
+                .collect();
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "results": results,
+                    "count": results.len(),
+                    "project_id": resolved_project_id,
+                }),
+            })
+        }
         _ => Err(anyhow!("unknown tool")),
     }
 }

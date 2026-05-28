@@ -576,6 +576,7 @@ dependencies = [
  "brainiak-audit",
  "brainiak-auth",
  "brainiak-backup",
+ "brainiak-conversations",
  "brainiak-core",
  "brainiak-git",
  "brainiak-graph",
@@ -597,6 +598,23 @@ dependencies = [
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "uuid",
+]
+
+[[package]]
+name = "brainiak-conversations"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "brainiak-core",
+ "brainiak-storage",
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
+ "uuid",
+ "walkdir",
 ]
 
 [[package]]
