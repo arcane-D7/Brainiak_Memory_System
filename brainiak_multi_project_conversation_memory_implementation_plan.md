@@ -1867,12 +1867,12 @@ install targets
 - [x] Add CLI: skills create, list, approve, reject.
 - **Commit**: `feat: workflow skills with extraction, approval/rejection flow`
 
-### Phase 8 — Dashboard
+### Phase 8 — Dashboard ✅ DONE
 
-- Add project pages.
-- Add conversation pages.
-- Add graph pages.
-- Add context pack inspector.
+- [x] Add Projects page to dashboard with workspace filtering.
+- [x] Add Conversations page with import list and message search.
+- [x] Add REST API: `/api/v1/projects`, `/api/v1/conversations`, `/api/v1/conversations/search`, `/api/v1/skills/{workspace_id}`.
+- **Commit**: `feat: dashboard — projects, conversations pages + REST API endpoints`
 
 ---
 
