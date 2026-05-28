@@ -621,6 +621,45 @@ async fn search_conversations_api(
     Ok(Json(json!({ "results": results, "count": results.len() })))
 }
 
+// ----- Conversation Import (Bloco D) -----
+
+#[derive(Deserialize)]
+struct ImportQuery {
+    workspace: String,
+    project_id: Option<String>,
+}
+
+/// POST /api/v1/conversations/import
+/// Detects & imports all chat history sources for the given workspace.
+async fn import_conversations_api(
+    State(state): State<SharedState>,
+    Query(q): Query<ImportQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let results = brainiak_conversations::import_all_sources(
+        &s.storage, &q.workspace, q.project_id.as_deref(),
+    )?;
+    let total: u32 = results.iter().map(|r| r.messages_imported).sum();
+    Ok(Json(json!({
+        "imported": true,
+        "sources": results.len(),
+        "total_messages": total,
+        "results": results,
+    })))
+}
+
+/// GET /api/v1/conversations/sources
+/// Lists detected chat sources (VS Code, Copilot, etc.) without importing.
+async fn list_conversation_sources_api(
+    State(_state): State<SharedState>,
+) -> ApiResult<Value> {
+    let sources = brainiak_conversations::detect_sources();
+    Ok(Json(json!({
+        "sources": sources,
+        "count": sources.len(),
+    })))
+}
+
 // ---------------------------------------------------------------------------
 // Skills API (Phase 8)
 // ---------------------------------------------------------------------------
@@ -1470,6 +1509,8 @@ pub fn build_router(state: SharedState) -> Router {
         // Conversations (Phase 8)
         .route("/api/v1/conversations", get(list_conversations_api))
         .route("/api/v1/conversations/search", get(search_conversations_api))
+        .route("/api/v1/conversations/import", post(import_conversations_api))
+        .route("/api/v1/conversations/sources", get(list_conversation_sources_api))
         // Skills (Phase 8)
         .route("/api/v1/skills/{workspace_id}", get(list_skills_api))
         // Subagents — IDE file browser

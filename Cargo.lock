@@ -491,6 +491,7 @@ dependencies = [
  "brainiak-agents",
  "brainiak-audit",
  "brainiak-backup",
+ "brainiak-conversations",
  "brainiak-core",
  "brainiak-graph",
  "brainiak-indexer",

@@ -12,6 +12,7 @@ brainiak-agents.workspace = true
 brainiak-audit.workspace = true
 brainiak-backup.workspace = true
 brainiak-core.workspace = true
+brainiak-conversations.workspace = true
 brainiak-graph.workspace = true
 brainiak-indexer.workspace = true
 brainiak-mcp.workspace = true
