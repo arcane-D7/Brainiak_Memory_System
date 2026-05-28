@@ -1,8 +1,8 @@
 use anyhow::Result;
 use brainiak_core::{
     CompactionMarker, Conversation, ConversationImportRun, ConversationMessage,
-    ConversationSource, Project, ProjectIndexStatus, ProjectRelation, RemoteModelProviderConfig,
-    RuntimeMode, StorageMode, Workspace,
+    ConversationSource, EventMemory, Project, ProjectIndexStatus, ProjectRelation,
+    RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
@@ -342,6 +342,21 @@ impl Storage {
               messages_imported INTEGER NOT NULL DEFAULT 0,
               messages_skipped INTEGER NOT NULL DEFAULT 0,
               errors_json TEXT
+            );
+            -- Event Memory (Phase 6) — links events to entities
+            CREATE TABLE IF NOT EXISTS event_memory (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              event_type TEXT NOT NULL,
+              source TEXT NOT NULL DEFAULT 'mcp',
+              project_id TEXT,
+              file_path TEXT,
+              conversation_id TEXT,
+              symbol TEXT,
+              context_pack_id TEXT,
+              payload_json TEXT NOT NULL DEFAULT '{}',
+              sensitivity TEXT NOT NULL DEFAULT 'internal',
+              created_at TEXT NOT NULL
             );
             "
         )?;
@@ -1404,6 +1419,95 @@ impl Storage {
             ],
         )?;
         Ok(())
+    }
+
+    // --- event_memory (Phase 6) ---
+
+    pub fn save_event_memory(&self, event: &EventMemory) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO event_memory(id,workspace_id,event_type,source,project_id,
+               file_path,conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                event.id,
+                event.workspace_id,
+                event.event_type,
+                event.source,
+                event.project_id,
+                event.file_path,
+                event.conversation_id,
+                event.symbol,
+                event.context_pack_id,
+                event.payload_json,
+                event.sensitivity,
+                event.created_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn search_event_memory(
+        &self,
+        workspace_id: &str,
+        query: Option<&str>,
+        project_id: Option<&str>,
+        event_type: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<EventMemory>> {
+        let mut sql = String::from(
+            "SELECT id,workspace_id,event_type,source,project_id,file_path,
+               conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at
+             FROM event_memory WHERE workspace_id=?1",
+        );
+        let mut param_idx = 2;
+        if query.is_some() {
+            sql.push_str(&format!(" AND payload_json LIKE ?{param_idx}"));
+            param_idx += 1;
+        }
+        if project_id.is_some() {
+            sql.push_str(&format!(" AND project_id=?{param_idx}"));
+            param_idx += 1;
+        }
+        if event_type.is_some() {
+            sql.push_str(&format!(" AND event_type=?{param_idx}"));
+        }
+        sql.push_str(" ORDER BY created_at DESC LIMIT ?");
+        // We cannot use dynamic params easily with rusqlite, so let's use a
+        // simpler approach: always bind all optional params with COALESCE.
+        let pattern = query.map(|q| format!("%{q}%")).unwrap_or_default();
+        let pid = project_id.unwrap_or("");
+        let etype = event_type.unwrap_or("");
+
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,event_type,source,project_id,file_path,
+               conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at
+             FROM event_memory
+             WHERE workspace_id=?1
+               AND (?2='' OR payload_json LIKE ?2)
+               AND (?3='' OR project_id=?3)
+               AND (?4='' OR event_type=?4)
+             ORDER BY created_at DESC LIMIT ?5",
+        )?;
+        let rows = stmt.query_map(
+            params![workspace_id, pattern, pid, etype, limit as i64],
+            |row| {
+                Ok(EventMemory {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    event_type: row.get(2)?,
+                    source: row.get(3)?,
+                    project_id: row.get(4)?,
+                    file_path: row.get(5)?,
+                    conversation_id: row.get(6)?,
+                    symbol: row.get(7)?,
+                    context_pack_id: row.get(8)?,
+                    payload_json: row.get(9)?,
+                    sensitivity: row.get(10)?,
+                    created_at: row.get::<_, String>(11)?.parse().ok().unwrap_or_else(Utc::now),
+                })
+            },
+        )?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 }
 

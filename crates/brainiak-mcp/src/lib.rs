@@ -676,6 +676,52 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 }),
             })
         }
+        "search_event_memory" => {
+            let query = request.args.get("query").and_then(|v| v.as_str());
+            let event_type = request.args.get("event_type").and_then(|v| v.as_str());
+            let project_id = request
+                .args
+                .get("project_id")
+                .and_then(|v| v.as_str())
+                .or(resolved_project_id.as_deref());
+            let limit = request
+                .args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(20) as u32;
+            let storage = brainiak_storage::Storage::open(&db_path)?;
+            let events = storage.search_event_memory(
+                &request.workspace_id,
+                query,
+                project_id,
+                event_type,
+                limit,
+            )?;
+            let results: Vec<_> = events
+                .into_iter()
+                .map(|e| {
+                    serde_json::json!({
+                        "id": e.id,
+                        "event_type": e.event_type,
+                        "source": e.source,
+                        "project_id": e.project_id,
+                        "file_path": e.file_path,
+                        "conversation_id": e.conversation_id,
+                        "symbol": e.symbol,
+                        "payload": serde_json::from_str::<serde_json::Value>(&e.payload_json).unwrap_or_default(),
+                        "sensitivity": e.sensitivity,
+                        "created_at": e.created_at.to_rfc3339(),
+                    })
+                })
+                .collect();
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "results": results,
+                    "count": results.len(),
+                }),
+            })
+        }
         _ => Err(anyhow!("unknown tool")),
     }
 }
