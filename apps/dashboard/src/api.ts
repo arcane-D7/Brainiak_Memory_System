@@ -7,7 +7,7 @@ const isTauri =
 
 // The Brainiak REST API runs on port 7747 by default. Align the frontend base URL.
 export const API_BASE = isTauri ? 'http://127.0.0.1:7747/api/v1' : '/api/v1'
-let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
+export let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
 
 export function getApiKey(): string { return _apiKey }
 
@@ -64,15 +64,15 @@ export const api = {
   },
 
   providers: {
-    list: () => apiFetch('/providers'),
+    list: () => apiFetch('/providers') as Promise<unknown[]>,
     add: (p: unknown) => apiFetch('/providers', { method: 'POST', body: JSON.stringify(p) }),
     delete: (id: string) => apiFetch(`/providers/${id}`, { method: 'DELETE' }),
-    test: (id: string) => apiFetch(`/providers/${id}/test`, { method: 'POST' }),
+    test: (id: string) => apiFetch(`/providers/${id}/test`, { method: 'POST' }) as Promise<{ ok?: boolean; message?: string }>,
     models: (id: string) => apiFetch(`/providers/${id}/models`),
   },
 
   subagents: {
-    list: () => apiFetch('/subagents'),
+    list: () => apiFetch('/subagents') as Promise<import('./types').SubagentProfile[]>,
     create: (s: unknown) => apiFetch('/subagents', { method: 'POST', body: JSON.stringify(s) }),
     ideFiles: () => apiFetch('/subagents/ide-files') as Promise<{ files: import('./types').IdeAgentFile[] }>,
     readFile: (path: string) => apiFetch(`/subagents/ide-file?path=${encodeURIComponent(path)}`) as Promise<{ path: string; content: string }>,
@@ -109,6 +109,32 @@ export const api = {
     list: (wsId: string, q?: string) => apiFetch(`/memory/${wsId}/episodes${q ? `?q=${encodeURIComponent(q)}` : ''}`) as Promise<{ episodes: import('./types').MemoryEpisode[] }>,
     record: (wsId: string, content: string, eventType?: string) =>
       apiFetch(`/memory/${wsId}/record`, { method: 'POST', body: JSON.stringify({ content, event_type: eventType ?? 'manual.entry' }) }),
+  },
+
+  // Phase 3 — Project awareness
+  projects: {
+    list: (workspace?: string) =>
+      apiFetch(`/projects${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`) as Promise<{ projects: import('./types').Project[]; count: number }>,
+  },
+
+  // Phase 5 — Conversation import
+  conversations: {
+    list: (workspace?: string) =>
+      apiFetch(`/conversations${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`) as Promise<{ conversations: import('./types').Conversation[]; count: number }>,
+    search: (workspace: string, query: string, limit?: number) =>
+      apiFetch(`/conversations/search?workspace=${encodeURIComponent(workspace)}&query=${encodeURIComponent(query)}${limit ? `&limit=${limit}` : ''}`) as Promise<{ results: import('./types').ConversationMessage[]; count: number }>,
+  },
+
+  // Phase 6 — Event memory
+  events: {
+    search: (workspaceId: string, eventType?: string, query?: string) =>
+      apiFetch(`/memory/${workspaceId}/episodes${query || eventType ? `?q=${encodeURIComponent(query ?? '')}&event_type=${encodeURIComponent(eventType ?? '')}` : ''}`) as Promise<{ episodes: import('./types').EventMemory[] }>,
+  },
+
+  // Phase 7 — Workflow skills
+  skills: {
+    list: (workspaceId: string, status?: string) =>
+      apiFetch(`/skills/${workspaceId}${status ? `?status=${encodeURIComponent(status)}` : ''}`) as Promise<{ skills: import('./types').WorkflowSkill[]; count: number }>,
   },
 
   settings: {
