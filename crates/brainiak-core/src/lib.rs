@@ -247,6 +247,11 @@ pub struct ProjectIndexStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolRequest {
     pub workspace_id: WorkspaceId,
+    /// Optional project scope. When absent in a multi-project workspace,
+    /// the MCP layer will return an ambiguity error asking the caller to
+    /// pick a specific project.
+    #[serde(default)]
+    pub project_id: Option<ProjectId>,
     pub tool: String,
     pub args: serde_json::Value,
     pub request_id: String,
@@ -262,11 +267,19 @@ pub struct ToolResponse {
 pub struct ContextPack {
     pub id: String,
     pub workspace_id: WorkspaceId,
+    /// The resolved project scope (None for legacy single-project workspaces
+    /// or when the caller didn't specify one).
+    #[serde(default)]
+    pub project_id: Option<ProjectId>,
     pub task: String,
     pub intent: String,
     pub confidence: f32,
     pub estimated_tokens: usize,
+    /// Absolute file paths (internal, for MCP tool execution).
     pub files: Vec<String>,
+    /// User-facing display paths: `project_id:relative/path`.
+    #[serde(default)]
+    pub display_paths: Vec<String>,
     pub symbols: Vec<String>,
     pub snippets: Vec<Snippet>,
     pub tests_to_run: Vec<String>,

@@ -473,6 +473,7 @@ async fn prepare_context(
         };
         let tool_req = brainiak_core::ToolRequest {
             workspace_id: req.workspace_id.clone(),
+            project_id: None,
             tool: "prepare_context_pack".to_string(),
             args: json!({
                 "task": req.task,
@@ -786,6 +787,7 @@ async fn get_orientation(
     };
     let tool_req = brainiak_core::ToolRequest {
         workspace_id: id.clone(),
+        project_id: None,
         tool: "get_workspace_orientation".to_string(),
         args: json!({}),
         request_id: Uuid::new_v4().to_string(),

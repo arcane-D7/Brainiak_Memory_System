@@ -1021,6 +1021,7 @@ fn main() -> Result<()> {
                 let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
                 let request = brainiak_core::ToolRequest {
                     workspace_id: workspace,
+                    project_id: None,
                     tool: "prepare_context_pack".to_string(),
                     args: serde_json::json!({"task": task, "memory_path": memory_path}),
                     request_id: "cli".to_string(),
@@ -1036,6 +1037,7 @@ fn main() -> Result<()> {
                 let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
                 let request = brainiak_core::ToolRequest {
                     workspace_id: workspace,
+                    project_id: None,
                     tool: "search_workspace_memory".to_string(),
                     args: serde_json::json!({"query": query, "memory_path": memory_path}),
                     request_id: "cli".to_string(),
@@ -1048,6 +1050,7 @@ fn main() -> Result<()> {
                 let global_memory = base.join("global").join("memory.json");
                 let request = brainiak_core::ToolRequest {
                     workspace_id: "global".to_string(),
+                    project_id: None,
                     tool: "search_global_knowledge".to_string(),
                     args: serde_json::json!({"query": query, "global_memory_path": global_memory.to_string_lossy()}),
                     request_id: "cli".to_string(),
@@ -1059,6 +1062,7 @@ fn main() -> Result<()> {
                 let index = brainiak_indexer::IndexOutput::default();
                 let request = brainiak_core::ToolRequest {
                     workspace_id: workspace,
+                    project_id: None,
                     tool: "preview_patch".to_string(),
                     args: serde_json::json!({"patch": patch}),
                     request_id: "cli".to_string(),
@@ -2601,6 +2605,7 @@ fn main() -> Result<()> {
                 let index = brainiak_indexer::IndexOutput::default();
                 let req = brainiak_core::ToolRequest {
                     workspace_id: "smoke_test_ws".to_string(),
+                    project_id: None,
                     tool: "record_memory_event".to_string(),
                     args: serde_json::json!({
                         "content": "smoke test ping",
@@ -2618,6 +2623,7 @@ fn main() -> Result<()> {
                 let index = brainiak_indexer::IndexOutput::default();
                 let req = brainiak_core::ToolRequest {
                     workspace_id: "smoke_test_ws".to_string(),
+                    project_id: None,
                     tool: "search_workspace_memory".to_string(),
                     args: serde_json::json!({
                         "query": "smoke",
@@ -2633,6 +2639,7 @@ fn main() -> Result<()> {
                 let index = brainiak_indexer::IndexOutput::default();
                 let req = brainiak_core::ToolRequest {
                     workspace_id: "smoke_test_ws".to_string(),
+                    project_id: None,
                     tool: "prepare_context_pack".to_string(),
                     args: serde_json::json!({"task": "smoke test"}),
                     request_id: "smoke".to_string(),
@@ -2645,6 +2652,7 @@ fn main() -> Result<()> {
                 let index = brainiak_indexer::IndexOutput::default();
                 let req = brainiak_core::ToolRequest {
                     workspace_id: "smoke_test_ws".to_string(),
+                    project_id: None,
                     tool: "get_workspace_orientation".to_string(),
                     args: serde_json::json!({}),
                     request_id: "smoke".to_string(),
@@ -2657,6 +2665,7 @@ fn main() -> Result<()> {
                 let index = brainiak_indexer::IndexOutput::default();
                 let req = brainiak_core::ToolRequest {
                     workspace_id: "smoke_test_ws".to_string(),
+                    project_id: None,
                     tool: "prepare_context_pack".to_string(),
                     args: serde_json::json!({"task": "smoke test shape check"}),
                     request_id: "smoke-shape".to_string(),

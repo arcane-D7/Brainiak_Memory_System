@@ -1821,12 +1821,16 @@ install targets
 - [x] Ensure external outputs use relative paths only.
 - **Commit**: `feat: add project-scoped indexing with --project flag in CLI and indexer`
 
-### Phase 3 — MCP Project Awareness
+### Phase 3 — MCP Project Awareness ✅ DONE
 
-- [ ] Add `project_id` to schemas.
-- [ ] Add ambiguity errors.
-- [ ] Keep backward compatibility for single-project workspaces.
-- [ ] Update `prepare_context_pack`.
+- [x] Add `project_id` to ToolRequest struct.
+- [x] Add `project_id` and `display_paths` to ContextPack.
+- [x] Add `resolve_project_id()` with ambiguity error for multi-project workspaces.
+- [x] Add `project_root_prefix()` and `make_display_paths()` helpers.
+- [x] Update all MCP tools (prepare_context_pack, find_symbol, find_file_by_intent, search_workspace, get_related_tests, record_memory_event) to filter by project scope.
+- [x] Keep backward compatibility — single-project workspaces auto-resolve project_id.
+- [x] Update all ToolRequest constructors across CLI, API, and MCP crates.
+- **Commit**: `feat: add MCP project awareness — project_id scope, display paths, ambiguity resolution`
 
 ### Phase 4 — Relations ✅ DONE
 
