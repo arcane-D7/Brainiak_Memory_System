@@ -1859,11 +1859,13 @@ install targets
 - [x] Add MCP tool: `search_event_memory`.
 - **Commit**: `feat: event memory with entity linking and search`
 
-### Phase 7 — Workflow Skills
+### Phase 7 — Workflow Skills ✅ DONE
 
-- Add skill tables.
-- Add extraction commands.
-- Add approval/install flow.
+- [x] Add `WorkflowSkill` and `SkillStatus` types to core.
+- [x] Add `workflow_skills` table to storage.
+- [x] Add `save_workflow_skill()`, `list_workflow_skills()`, `get_workflow_skill()`.
+- [x] Add CLI: skills create, list, approve, reject.
+- **Commit**: `feat: workflow skills with extraction, approval/rejection flow`
 
 ### Phase 8 — Dashboard
 

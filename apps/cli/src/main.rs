@@ -128,6 +128,11 @@ enum Commands {
         #[command(subcommand)]
         command: ConversationCommands,
     },
+    /// Extracted workflow skills from conversation and event patterns
+    Skills {
+        #[command(subcommand)]
+        command: SkillCommands,
+    },
     /// Hybrid BM25 search across workspace memory
     Search {
         #[arg(long)]
@@ -493,6 +498,45 @@ enum ConversationCommands {
         message_index: u32,
         #[arg(long)]
         label: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillCommands {
+    /// Create a new workflow skill candidate
+    Create {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        description: String,
+        #[arg(long)]
+        instructions: String,
+        #[arg(long, default_value = "")]
+        trigger_conditions: String,
+        #[arg(long, default_value = "")]
+        recommended_tools: String,
+        #[arg(long, default_value_t = 0.5)]
+        confidence: f32,
+    },
+    /// List workflow skills for a workspace
+    List {
+        #[arg(long)]
+        workspace: String,
+        /// Filter by status: candidate, approved, installed, rejected
+        #[arg(long)]
+        status: Option<String>,
+    },
+    /// Approve a workflow skill (promote from candidate to approved)
+    Approve {
+        #[arg(long)]
+        id: String,
+    },
+    /// Reject a workflow skill
+    Reject {
+        #[arg(long)]
+        id: String,
     },
 }
 
@@ -3196,7 +3240,89 @@ fn main() -> Result<()> {
                 }
             }
         },
+        Commands::Skills { command } => {
+            let db_path = base.join("auth.db");
+            let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
+
+            match command {
+                SkillCommands::Create {
+                    workspace,
+                    name,
+                    description,
+                    instructions,
+                    trigger_conditions,
+                    recommended_tools,
+                    confidence,
+                } => {
+                    let triggers: Vec<String> = if trigger_conditions.is_empty() {
+                        vec![]
+                    } else {
+                        trigger_conditions.split(',').map(|s| s.trim().to_string()).collect()
+                    };
+                    let tools: Vec<String> = if recommended_tools.is_empty() {
+                        vec![]
+                    } else {
+                        recommended_tools.split(',').map(|s| s.trim().to_string()).collect()
+                    };
+                    let now = Utc::now();
+                    let skill = brainiak_core::WorkflowSkill {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        workspace_id: workspace.clone(),
+                        name,
+                        description,
+                        trigger_conditions: triggers,
+                        recommended_tools: tools,
+                        instructions,
+                        source_conversations: vec![],
+                        source_events: vec![],
+                        confidence,
+                        status: brainiak_core::SkillStatus::Candidate,
+                        created_at: now,
+                        updated_at: now,
+                    };
+                    storage.save_workflow_skill(&skill)?;
+                    println!("skill_created: id={} name={} confidence={:.2}", skill.id, skill.name, confidence);
+                }
+                SkillCommands::List { workspace, status } => {
+                    let skills = storage.list_workflow_skills(&workspace, status.as_deref())?;
+                    if skills.is_empty() {
+                        println!("No workflow skills found.");
+                    } else {
+                        for s in &skills {
+                            println!("{:<36} {:<30} status={:?} confidence={:.2} triggers={:?}",
+                                s.id, s.name, s.status, s.confidence, s.trigger_conditions);
+                        }
+                    }
+                }
+                SkillCommands::Approve { id } => {
+                    if let Some(skills) = find_skill(&storage, &id) {
+                        let mut s = skills;
+                        s.status = brainiak_core::SkillStatus::Approved;
+                        s.updated_at = Utc::now();
+                        storage.save_workflow_skill(&s)?;
+                        println!("skill_approved: id={id} name={}", s.name);
+                    } else {
+                        println!("Skill '{id}' not found.");
+                    }
+                }
+                SkillCommands::Reject { id } => {
+                    if let Some(skills) = find_skill(&storage, &id) {
+                        let mut s = skills;
+                        s.status = brainiak_core::SkillStatus::Rejected;
+                        s.updated_at = Utc::now();
+                        storage.save_workflow_skill(&s)?;
+                        println!("skill_rejected: id={id} name={}", s.name);
+                    } else {
+                        println!("Skill '{id}' not found.");
+                    }
+                }
+            }
+        },
     }
 
     Ok(())
+}
+
+fn find_skill(storage: &brainiak_storage::Storage, id: &str) -> Option<brainiak_core::WorkflowSkill> {
+    storage.get_workflow_skill(id).ok().flatten()
 }
