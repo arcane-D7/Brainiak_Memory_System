@@ -1,5 +1,18 @@
 import { StrictMode, useState, useEffect, useCallback, useRef, Dispatch, SetStateAction } from 'react'
 import { createRoot } from 'react-dom/client'
+import {
+  _keyInit, _apiKey, setApiKey, getApiKey,
+  api,
+} from './api'
+
+// Augment window with Brainiak dashboard helpers
+declare global { interface Window { __termPush?: (msg: string) => void } }
+import type {
+  Workspace, Provider, SubagentProfile, AuditEvent, MemoryEpisode,
+  Settings as SettingsType, IdeAgentFile, GraphData, GraphNode, GraphEdge,
+  ContextPack,
+  Project, Conversation, ConversationMessage, WorkflowSkill,
+} from './types'
 
 // ---------------------------------------------------------------------------
 // Persistent state — reads from localStorage on mount, writes on every change
@@ -268,72 +281,6 @@ window.addEventListener('error', (event) => {
 // API
 // ---------------------------------------------------------------------------
 
-// In the Tauri desktop app the WebView is served from the Tauri asset protocol
-// (tauri://localhost), so relative URLs don't reach the brainiak REST API.
-// Detect Tauri using __TAURI_INTERNALS__ which is always injected by the
-// Tauri 2 runtime (no extra config required), with __TAURI__ as fallback for
-// builds that still set withGlobalTauri:true.
-const isTauri =
-  typeof (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined' ||
-  typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== 'undefined'
-
-// Align with Brainiak default API port (7747)
-const API_BASE = isTauri ? 'http://127.0.0.1:7747/api/v1' : '/api/v1'
-let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
-
-export function setApiKey(key: string): void {
-  _apiKey = key
-  localStorage.setItem('brainiak_api_key', key)
-}
-
-async function refreshApiKey(): Promise<void> {
-  if (isTauri) {
-    const { invoke } = await import('@tauri-apps/api/core')
-    const key = await invoke<string>('get_api_key')
-    if (key) setApiKey(key)
-    return
-  }
-  const res = await fetch('/api/v1/local-key')
-  if (!res.ok) return
-  const body = await res.json() as { key?: string }
-  if (body.key) setApiKey(body.key)
-}
-
-// Bootstrap the API key automatically so the user never has to copy-paste it.
-// • Tauri mode  → invoke the Rust command `get_api_key` exposed by the shell.
-// • Browser mode → hit the unauthenticated /api/v1/local-key endpoint (only
-//   reachable from localhost, so it's safe to return the key there).
-const _keyInit: Promise<void> = refreshApiKey().catch(() => {})
-
-async function apiFetch(path: string, opts?: RequestInit) {
-  await _keyInit
-  const makeHeaders = (): HeadersInit => ({
-    'Content-Type': 'application/json',
-    ...(_apiKey ? { 'Authorization': `Bearer ${_apiKey}` } : {}),
-    ...opts?.headers,
-  })
-
-  let res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
-  if (res.status === 401) {
-    await refreshApiKey().catch(() => {})
-    res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
-  }
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error((err as { error?: string }).error ?? res.statusText)
-  }
-  return res.json()
-}
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-interface Workspace { id: string; name: string; roots: string[]; storage_mode: string; runtime_mode: string }
-interface Provider { id: string; kind: string; base_url: string; default_model?: string }
-interface SubagentProfile { id: string; profile: string; provider: string; workspace: string; provider_kind: string }
-interface AuditEvent { id?: string; workspace_id: string; event_type: string; detail: string; created_at?: string }
-
 // ---------------------------------------------------------------------------
 // Layout tokens (static inline styles — no pseudo-class needed)
 // ---------------------------------------------------------------------------
@@ -373,6 +320,10 @@ const Icons: Record<string, Ico> = {
   'Graph':           mkIco('<circle cx="8" cy="8" r="1.8"/><circle cx="2.5" cy="8" r="1.5"/><circle cx="13.5" cy="8" r="1.5"/><circle cx="5.5" cy="2.5" r="1.5"/><circle cx="10.5" cy="13.5" r="1.5"/><line x1="4" y1="8" x2="6.2" y2="8"/><line x1="9.8" y1="8" x2="12" y2="8"/><line x1="6.4" y1="3.1" x2="7.2" y2="6.3"/><line x1="8.8" y1="9.7" x2="9.6" y2="12.9"/>'),
   'Backup':          mkIco('<rect x="1" y="3" width="14" height="3"/><path d="M2 6v7h12V6"/><line x1="6" y1="9.5" x2="10" y2="9.5"/>'),
   'Audit':           mkIco('<rect x="3" y="1" width="10" height="14"/><line x1="5.5" y1="5" x2="10.5" y2="5"/><line x1="5.5" y1="8" x2="10.5" y2="8"/><line x1="5.5" y1="11" x2="8.5" y2="11"/>'),
+  'Projects':        mkIco('<rect x="1" y="2" width="6" height="5" rx="1"/><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="1" y="9" width="6" height="5" rx="1"/><rect x="9" y="9" width="6" height="5" rx="1"/>'),
+  'Conversations':   mkIco('<path d="M2 3h12a1 1 0 011 1v6a1 1 0 01-1 1H6l-3 3V4a1 1 0 011-1z"/><line x1="5" y1="7" x2="9" y2="7"/><line x1="5" y1="10" x2="11" y2="10"/>'),
+  'Skills':          mkIco('<path d="M8 1L15 4.5V11.5L8 15L1 11.5V4.5L8 1z"/><circle cx="8" cy="8" r="2" fill="none"/><line x1="8" y1="6" x2="8" y2="10"/><line x1="6" y1="8" x2="10" y2="8"/>'),
+  'Event Memory':    mkIco('<circle cx="8" cy="8" r="6"/><line x1="8" y1="3" x2="8" y2="8"/><line x1="8" y1="8" x2="11" y2="10"/><circle cx="8" cy="8" r="1.2"/>'),
   'Security':        mkIco('<path d="M8 1L14 4v5c0 3.5-6 6-6 6S2 12.5 2 9V4L8 1z"/>'),
   'Settings':        mkIco('<circle cx="8" cy="8" r="2.5"/><path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>'),
 }
@@ -401,7 +352,7 @@ function BrainakMark() {
 // Shared UI primitives
 // ---------------------------------------------------------------------------
 
-type BdgColor = 'g' | 'b' | 'p' | 'a' | 'r' | 'm'
+type BdgColor = 'g' | 'b' | 'p' | 'a' | 'r' | 'm' | 'c' | 'v'
 const BDG: Record<BdgColor, React.CSSProperties> = {
   g: { background: 'oklch(68% 0.11 152 / 0.13)', color: 'oklch(68% 0.10 152)' },  // sage-mineral
   b: { background: 'oklch(72% 0.12 198 / 0.12)', color: 'oklch(70% 0.10 198)' },  // Brainiac crystal
@@ -409,6 +360,8 @@ const BDG: Record<BdgColor, React.CSSProperties> = {
   a: { background: 'oklch(74% 0.14 80  / 0.13)', color: 'oklch(72% 0.12  80)' },  // Iron Man gold
   r: { background: 'oklch(63% 0.12 15  / 0.12)', color: 'oklch(61% 0.11  15)' },  // rose-red
   m: { background: 'oklch(22% 0.008 210)',        color: 'var(--t3)' },             // muted
+  c: { background: 'oklch(65% 0.10 210 / 0.13)',  color: 'oklch(68% 0.10 210)' },  // cyan
+  v: { background: 'oklch(63% 0.12 282 / 0.12)',  color: 'oklch(62% 0.10 282)' },  // violet
 }
 function Bdg({ c, children }: { c: BdgColor; children: React.ReactNode }) {
   return <span className="bdg" style={BDG[c]}>{children}</span>
@@ -437,9 +390,8 @@ function OverviewPage() {
   const [cmdBusy, setCmdBusy] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
-    apiFetch('/health').then(setHealth).catch(() => setHealth({ status: 'unreachable' }))
-    apiFetch('/workspaces').then((d: unknown) => {
-      const ws = d as Workspace[]
+    api.health().then(setHealth).catch(() => setHealth({ status: 'unreachable' }))
+    api.workspaces.list().then((ws) => {
       setWorkspaces(ws)
       if (ws.length > 0) setSelWs(ws[0].id)
     }).catch(() => {})
@@ -454,7 +406,7 @@ function OverviewPage() {
     setCmdResult(r => ({ ...r, [cmd]: '' }))
     try {
       if (cmd === 'doctor') {
-        const r = await apiFetch('/ops/doctor') as { status: string; checks: Array<{ check: string; ok: boolean; detail: string }>; workspace_count: number }
+        const r = await api.ops.doctor()
         const lines = r.checks.map(c => `${c.ok ? '✓' : '✗'} ${c.check}: ${c.detail}`).join('\n')
         const result = `Status: ${r.status}\n${lines}`
         setCmdResult(x => ({ ...x, doctor: result }))
@@ -462,13 +414,13 @@ function OverviewPage() {
         r.checks.forEach(c => termPush(`  ${c.ok ? '✓' : '✗'} ${c.check}: ${c.detail}`))
       } else if (cmd === 'index') {
         if (!selWs) { setCmdResult(x => ({ ...x, index: 'Select a workspace first.' })); return }
-        const r = await apiFetch(`/ops/index/${selWs}`, { method: 'POST' }) as { ok: boolean; files: number; symbols: number }
+        const r = await api.ops.indexRebuild(selWs)
         const msg = `✓ Indexed ${r.files} files, ${r.symbols} symbols`
         setCmdResult(x => ({ ...x, index: msg }))
         termPush(`[index:${selWs}] ${msg}`)
       } else {
         if (!selWs) { setCmdResult(x => ({ ...x, graph: 'Select a workspace first.' })); return }
-        const r = await apiFetch(`/ops/graph/${selWs}`, { method: 'POST' }) as { ok: boolean; nodes: number; edges: number }
+        const r = await api.ops.graphRebuild(selWs)
         const msg = `✓ Graph built: ${r.nodes} nodes, ${r.edges} edges`
         setCmdResult(x => ({ ...x, graph: msg }))
         termPush(`[graph:${selWs}] ${msg}`)
@@ -571,23 +523,20 @@ function WorkspacesPage() {
   const [form, setForm] = useState({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
 
   const load = useCallback(() => {
-    apiFetch('/workspaces').then((d: unknown) => setWorkspaces(d as Workspace[])).catch(e => setError(String(e)))
+    api.workspaces.list().then(setWorkspaces).catch(e => setError(String(e)))
   }, [])
   useEffect(() => { load() }, [load])
 
   const create = async () => {
     try {
-      await apiFetch('/workspaces', {
-        method: 'POST',
-        body: JSON.stringify({ id: form.id, name: form.name, roots: [form.root], storage_mode: form.storage_mode, runtime_mode: form.runtime_mode, created_at: new Date().toISOString() }),
-      })
+      await api.workspaces.create({ id: form.id, name: form.name, roots: [form.root], storage_mode: form.storage_mode, runtime_mode: form.runtime_mode, created_at: new Date().toISOString() })
       setForm({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
       load()
     } catch (e) { setError(String(e)) }
   }
 
   const remove = async (id: string) => {
-    try { await apiFetch(`/workspaces/${id}`, { method: 'DELETE' }); load() }
+    try { await api.workspaces.delete(id); load() }
     catch (e) { setError(String(e)) }
   }
 
@@ -640,7 +589,7 @@ function ProvidersPage() {
   const [testing, setTesting] = useState<Record<string, string>>({})
 
   const load = useCallback(() => {
-    apiFetch('/providers').then((d: unknown) => setProviders(d as Provider[])).catch(e => setError(String(e)))
+    api.providers.list().then((d: unknown) => setProviders(d as Provider[])).catch(e => setError(String(e)))
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -653,7 +602,7 @@ function ProvidersPage() {
       }
       if (form.api_key_env) body.api_key_secret_ref = `env:${form.api_key_env}`
       if (form.default_model) body.default_model = form.default_model
-      await apiFetch('/providers', { method: 'POST', body: JSON.stringify(body) })
+      await api.providers.add(body)
       setForm({ id: '', kind: 'open_ai_compatible', base_url: '', api_key_env: '', default_model: '' })
       load()
     } catch (e) { setError(String(e)) }
@@ -662,13 +611,13 @@ function ProvidersPage() {
   const test = async (id: string) => {
     setTesting(t => ({ ...t, [id]: 'testing...' }))
     try {
-      const result = await apiFetch(`/providers/${id}/test`, { method: 'POST' })
+      const result = await api.providers.test(id)
       setTesting(t => ({ ...t, [id]: result.ok ? 'online' : `${result.message}` }))
     } catch (e) { setTesting(t => ({ ...t, [id]: `error: ${e}` })) }
   }
 
   const remove = async (id: string) => {
-    try { await apiFetch(`/providers/${id}`, { method: 'DELETE' }); load() }
+    try { await api.providers.delete(id); load() }
     catch (e) { setError(String(e)) }
   }
 
@@ -727,8 +676,6 @@ function ProvidersPage() {
   )
 }
 
-interface IdeAgentFile { path: string; name: string; dir: string; size: number; ide: string }
-
 function SubagentsPage() {
   const [tab, setTab] = useState<'brainiak' | 'ide'>('brainiak')
   // -- Brainiak agents --
@@ -745,13 +692,13 @@ function SubagentsPage() {
   const [fileSaveMsg, setFileSaveMsg] = useState('')
 
   const loadAgents = useCallback(() => {
-    apiFetch('/subagents').then((d: unknown) => setAgents(d as SubagentProfile[])).catch(e => setError(String(e)))
+    api.subagents.list().then(setAgents).catch(e => setError(String(e)))
   }, [])
 
   const loadIdeFiles = useCallback(() => {
     setIdeLoading(true)
-    apiFetch('/subagents/ide-files')
-      .then((d: unknown) => setIdeFiles((d as { files: IdeAgentFile[] }).files ?? []))
+    api.subagents.ideFiles()
+      .then((d) => setIdeFiles(d.files ?? []))
       .catch(e => setError(String(e)))
       .finally(() => setIdeLoading(false))
   }, [])
@@ -760,7 +707,7 @@ function SubagentsPage() {
 
   const create = async () => {
     try {
-      await apiFetch('/subagents', { method: 'POST', body: JSON.stringify(form) })
+      await api.subagents.create(form)
       setForm({ profile: 'context-librarian', provider: 'copilot', workspace: '', install: false })
       loadAgents()
     } catch (e) { setError(String(e)) }
@@ -768,7 +715,7 @@ function SubagentsPage() {
 
   const openFile = async (path: string) => {
     try {
-      const r = await apiFetch(`/subagents/ide-file?path=${encodeURIComponent(path)}`) as { path: string; content: string }
+      const r = await api.subagents.readFile(path)
       setSelectedFile(r)
       setFileContent(r.content)
       setFileSaveMsg('')
@@ -779,7 +726,7 @@ function SubagentsPage() {
     if (!selectedFile) return
     setFileSaving(true)
     try {
-      await apiFetch('/subagents/ide-file', { method: 'PUT', body: JSON.stringify({ path: selectedFile.path, content: fileContent }) })
+      await api.subagents.writeFile(selectedFile.path, fileContent)
       setFileSaveMsg('Saved ✓')
       setTimeout(() => setFileSaveMsg(''), 2500)
     } catch (e) { setFileSaveMsg(`Error: ${e}`) }
@@ -957,13 +904,13 @@ function AuditPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    apiFetch('/audit').then((d: { events: AuditEvent[] }) => setEvents(d.events ?? [])).catch(e => setError(String(e)))
+    api.audit.list().then((d) => setEvents(d.events ?? [])).catch(e => setError(String(e)))
   }, [])
 
   const runDoctor = async () => {
     setDoctorBusy(true)
     try {
-      setDoctor(await apiFetch('/ops/doctor') as typeof doctor)
+      setDoctor(await api.ops.doctor())
     } catch (e) { setError(String(e)) }
     finally { setDoctorBusy(false) }
   }
@@ -1042,7 +989,7 @@ function BackupPage() {
 
   const saveSchedule = async () => {
     try {
-      await apiFetch('/settings', { method: 'PUT', body: JSON.stringify({ backup_schedule: schedule }) })
+      await api.settings.save({ backup_schedule: schedule })
       setSchedSaved(true); setTimeout(() => setSchedSaved(false), 2000)
     } catch (e) { setError(String(e)) }
   }
@@ -1050,7 +997,7 @@ function BackupPage() {
   const runBackup = async () => {
     setError(''); setResult('')
     try {
-      const res = await apiFetch('/backup/run', { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) })
+      const res = await api.backup.run(workspaceId) as { backup_id?: string }
       setResult(`Backup created: ${res.backup_id}`)
       listBackups()
     } catch (e) { setError(String(e)) }
@@ -1059,7 +1006,7 @@ function BackupPage() {
   const listBackups = async () => {
     if (!workspaceId) return
     try {
-      const res = await apiFetch(`/backup/${workspaceId}/list`) as { backups?: { id: string; created_at?: string }[] }
+      const res = await api.backup.list(workspaceId) as { backups?: { id: string; created_at?: string }[] }
       setBackups(res.backups ?? [])
     } catch (_) { /* ignore */ }
   }
@@ -1067,10 +1014,7 @@ function BackupPage() {
   const restoreBackup = async (backupId?: string) => {
     setError(''); setResult('')
     try {
-      const res = await apiFetch(`/backup/${workspaceId}/restore`, {
-        method: 'POST',
-        body: JSON.stringify({ backup_id: backupId }),
-      })
+      const res = await api.backup.restore(workspaceId, backupId) as { bytes?: number; backup_id?: string }
       setResult(`Restored ${res.bytes} bytes from backup ${res.backup_id}`)
     } catch (e) { setError(String(e)) }
   }
@@ -1143,16 +1087,15 @@ function SecurityPage() {
   const [pwdSet, setPwdSet] = useState(false)
 
   useEffect(() => {
-    apiFetch('/settings').then((d: unknown) => {
-      const s = d as { password_set?: boolean }
-      setPwdSet(s.password_set ?? false)
+    api.settings.get().then((s) => {
+      setPwdSet((s as { password_set?: boolean }).password_set ?? false)
     }).catch(() => {})
   }, [])
 
   const savePassword = async () => {
     if (!newPwd) { setPwdMsg('New password cannot be empty.'); return }
     try {
-      await apiFetch('/settings', { method: 'PUT', body: JSON.stringify({ new_password: newPwd, current_password: curPwd }) })
+      await api.settings.save({ new_password: newPwd, current_password: curPwd })
       setPwdMsg('Password updated ✓'); setCurPwd(''); setNewPwd(''); setPwdSet(true)
       setTimeout(() => setPwdMsg(''), 3000)
     } catch (e) { setPwdMsg(`Error: ${e}`) }
@@ -1221,11 +1164,10 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
   const [settingsErr, setSettingsErr] = useState('')
 
   useEffect(() => {
-    apiFetch('/settings').then((d: unknown) => {
-      const s = d as Record<string, unknown>
+    api.settings.get().then((s) => {
       setSettings(prev => ({
         ...prev,
-        startup_mode: String(s.startup_mode ?? prev.startup_mode),
+        startup_mode: String((s as Record<string, unknown>).startup_mode ?? prev.startup_mode),
         terminal_app: String(s.terminal_app ?? ''),
         tray_enabled: String(s.tray_enabled) === 'true',
         backup_schedule: String(s.backup_schedule ?? 'none'),
@@ -1244,12 +1186,12 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
   const saveSettings = async () => {
     setSettingsErr('')
     try {
-      await apiFetch('/settings', { method: 'PUT', body: JSON.stringify({
+      await api.settings.save({
         startup_mode: settings.startup_mode,
         terminal_app: settings.terminal_app,
         tray_enabled: settings.tray_enabled,
         backup_schedule: settings.backup_schedule,
-      })})
+      })
       setSettingsSaved(true)
       setTimeout(() => setSettingsSaved(false), 2500)
     } catch (e) { setSettingsErr(String(e)) }
@@ -1351,15 +1293,6 @@ function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 // ---------------------------------------------------------------------------
 // Context Pack Explorer
 // ---------------------------------------------------------------------------
-interface ContextSnippet { file: string; reason: string; content: string }
-interface ExcludedItem { path: string; reason: string }
-interface ContextPack {
-  id: string; workspace_id: string; task: string; intent: string; confidence: number;
-  estimated_tokens: number; files: string[]; symbols: string[]; snippets: ContextSnippet[];
-  tests_to_run: string[]; prior_decisions: string[]; risks: string[]; excluded: ExcludedItem[];
-  themes: string[]; related_graph_nodes: string[]; policy_notes: string[];
-  provider_constraints: string[]; redacted: boolean;
-}
 
 function ContextPackPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -1370,8 +1303,7 @@ function ContextPackPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    apiFetch('/workspaces').then((d: unknown) => {
-      const ws = d as Workspace[]
+    api.workspaces.list().then((ws) => {
       setWorkspaces(ws)
       setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
     }).catch(() => {})
@@ -1381,7 +1313,7 @@ function ContextPackPage() {
     if (!wsId || !task.trim()) { setError('Select a workspace and enter a task.'); return }
     setLoading(true); setError(''); setResult(null)
     try {
-      setResult(await apiFetch('/context/prepare', { method: 'POST', body: JSON.stringify({ workspace_id: wsId, task }) }) as ContextPack)
+      setResult(await api.context.prepare(wsId, task) as ContextPack)
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
   }
 
@@ -1484,7 +1416,6 @@ function ContextPackPage() {
 // ---------------------------------------------------------------------------
 // Memory Browser
 // ---------------------------------------------------------------------------
-interface MemoryEpisode { id?: string; kind?: string; content: string; created_at?: string; workspace_id?: string; tags?: string[] }
 
 function MemoryBrowserPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -1500,8 +1431,7 @@ function MemoryBrowserPage() {
   const [recMsg, setRecMsg] = useState('')
 
   useEffect(() => {
-    apiFetch('/workspaces').then((d: unknown) => {
-      const ws = d as Workspace[]
+    api.workspaces.list().then((ws) => {
       setWorkspaces(ws)
       setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
     }).catch(() => {})
@@ -1511,12 +1441,12 @@ function MemoryBrowserPage() {
     if (!wsId) { setError('Select a workspace first.'); return }
     setLoading(true); setError('')
     try {
-      const r = await apiFetch(`/memory/${wsId}/episodes?q=${encodeURIComponent(query)}`) as { episodes?: MemoryEpisode[] }
+      const r = await api.memory.list(wsId, query) as { episodes?: MemoryEpisode[] }
       const fetched: MemoryEpisode[] = (r.episodes ?? []).map(ep => ({
         ...ep,
         content: (ep as unknown as { summary?: string }).summary ?? ep.content ?? '',
       }))
-      setEpisodes(fetched.length > 0 ? fetched : [{ content: 'No memory episodes found for this workspace.', kind: 'empty' }])
+      setEpisodes(fetched.length > 0 ? fetched : [{ id: '', content: 'No memory episodes found for this workspace.', kind: 'empty' }])
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
   }
 
@@ -1524,7 +1454,7 @@ function MemoryBrowserPage() {
     if (!wsId || !recContent.trim()) { setRecMsg('Select workspace and enter content.'); return }
     setRecBusy(true); setRecMsg('')
     try {
-      await apiFetch(`/memory/${wsId}/record`, { method: 'POST', body: JSON.stringify({ content: recContent, event_type: recType }) })
+      await api.memory.record(wsId, recContent, recType)
       setRecMsg('Recorded ✓'); setRecContent('')
       setTimeout(() => setRecMsg(''), 2500)
     } catch (e) { setRecMsg(`Error: ${e}`) }
@@ -1610,9 +1540,6 @@ function MemoryBrowserPage() {
 // ---------------------------------------------------------------------------
 // Knowledge Graph
 // ---------------------------------------------------------------------------
-interface GraphNode { id: string; label: string; kind: string; path?: string; edge_count?: number }
-interface GraphEdge { from: string; to: string; kind: string }
-interface GraphData { nodes?: GraphNode[]; edges?: GraphEdge[]; workspace_id?: string }
 
 const KIND_COLOR: Record<string, BdgColor> = { file: 'b', function: 'g', class: 'p', module: 'a', type: 'r' }
 
@@ -1627,8 +1554,7 @@ function GraphPage() {
   const autoLoadedRef = useRef(false)
 
   useEffect(() => {
-    apiFetch('/workspaces').then((d: unknown) => {
-      const ws = d as Workspace[]
+    api.workspaces.list().then((ws) => {
       setWorkspaces(ws)
       // Keep persisted wsId if it's still a valid workspace; otherwise fall back to first
       setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
@@ -1641,8 +1567,8 @@ function GraphPage() {
       autoLoadedRef.current = true
       setLoading(true)
       setError('')
-      apiFetch(`/graph/${wsId}`)
-        .then(d => setGraph(d as GraphData))
+      api.graph.get(wsId)
+        .then(d => setGraph(d))
         .catch(e => setError(String(e)))
         .finally(() => setLoading(false))
     }
@@ -1652,7 +1578,7 @@ function GraphPage() {
     if (!wsId) { setError('Select a workspace first.'); return }
     setLoading(true); setError('')
     try {
-      setGraph(await apiFetch(`/graph/${wsId}`) as GraphData)
+      setGraph(await api.graph.get(wsId) as GraphData)
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
   }
 
@@ -1795,10 +1721,10 @@ function GraphPage() {
 }
 
 // ---------------------------------------------------------------------------
-// Projects page (Phase 8)
+// Projects page (Phase 3)
 // ---------------------------------------------------------------------------
 function ProjectsPage() {
-  const [projects, setProjects] = useState<any[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
   const [ws, setWs] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -1806,30 +1732,28 @@ function ProjectsPage() {
     if (!ws) return
     setLoading(true)
     try {
-      const res = await apiGet(`projects?workspace=${encodeURIComponent(ws)}`)
+      const res = await api.projects.list(ws)
       setProjects(res.projects ?? [])
     } catch (e: any) { window.__termPush?.(`[projects] ${e.message ?? e}`) }
     finally { setLoading(false) }
   }, [ws])
 
   return (
-    <div>
-      <h2 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ color: 'var(--cyan)' }}>⊞</span> Projects
-      </h2>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
-        <button className="btn" onClick={load} disabled={loading}>{loading ? '...' : 'Load'}</button>
-      </div>
+    <div className="page">
+      <PageHead prefix="sys.12" title="Projects" />
       <div className="card">
-        <div className="card-title">Projects in workspace</div>
-        {projects.length === 0 ? (
-          <p style={{ color: 'var(--t3)' }}>No projects found. Enter a workspace ID above.</p>
-        ) : (
+        <div className="frow">
+          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
+          <button className="btn" onClick={load} disabled={loading}>{loading ? '⟳ Loading…' : 'Load Projects'}</button>
+        </div>
+      </div>
+      {projects.length > 0 ? (
+        <div className="card">
+          <div className="card-title">Projects in workspace ({projects.length})</div>
           <table className="tbl">
             <thead><tr><th>ID</th><th>Name</th><th>Root</th><th>Role</th></tr></thead>
             <tbody>
-              {projects.map((p: any) => (
+              {projects.map(p => (
                 <tr key={p.id}>
                   <td><code>{p.id}</code></td>
                   <td>{p.name}</td>
@@ -1839,27 +1763,31 @@ function ProjectsPage() {
               ))}
             </tbody>
           </table>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
+          No projects found. Enter a workspace ID and click Load.
+        </div>
+      )}
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// Conversations page (Phase 8)
+// Conversations page (Phase 5)
 // ---------------------------------------------------------------------------
 function ConversationsPage() {
-  const [convs, setConvs] = useState<any[]>([])
+  const [convs, setConvs] = useState<Conversation[]>([])
   const [ws, setWs] = useState('')
   const [query, setQuery] = useState('')
-  const [searchResults, setSearchResults] = useState<any[]>([])
+  const [searchResults, setSearchResults] = useState<ConversationMessage[]>([])
   const [loading, setLoading] = useState(false)
 
   const loadList = useCallback(async () => {
     if (!ws) return
     setLoading(true)
     try {
-      const res = await apiGet(`conversations?workspace=${encodeURIComponent(ws)}`)
+      const res = await api.conversations.list(ws)
       setConvs(res.conversations ?? [])
     } catch (e: any) { window.__termPush?.(`[convs] ${e.message ?? e}`) }
     finally { setLoading(false) }
@@ -1869,30 +1797,34 @@ function ConversationsPage() {
     if (!ws || !query) return
     setLoading(true)
     try {
-      const res = await apiGet(`conversations/search?workspace=${encodeURIComponent(ws)}&query=${encodeURIComponent(query)}`)
+      const res = await api.conversations.search(ws, query)
       setSearchResults(res.results ?? [])
     } catch (e: any) { window.__termPush?.(`[search] ${e.message ?? e}`) }
     finally { setLoading(false) }
   }, [ws, query])
 
   return (
-    <div>
-      <h2 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ color: 'var(--amber)' }}>💬</span> Conversations
-      </h2>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
-        <button className="btn" onClick={loadList} disabled={loading}>{loading ? '...' : 'List'}</button>
+    <div className="page">
+      <PageHead prefix="sys.13" title="Conversations" />
+      <div className="card">
+        <div className="frow">
+          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
+          <button className="btn" onClick={loadList} disabled={loading}>{loading ? '⟳ Loading…' : 'List Imports'}</button>
+        </div>
       </div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        <input className="field" style={{ flex: 1 }} placeholder="Search messages..." value={query} onChange={e => setQuery(e.target.value)} />
-        <button className="btn-ghost" onClick={doSearch} disabled={loading || !query}>Search</button>
+      <div className="card">
+        <div className="card-title">Search Messages</div>
+        <div className="frow">
+          <input className="field" style={{ flex: 1 }} placeholder="Search messages..." value={query} onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && doSearch()} />
+          <button className="btn-ghost" onClick={doSearch} disabled={loading || !query}>Search</button>
+        </div>
       </div>
 
       {searchResults.length > 0 && (
         <div className="card">
           <div className="card-title">Search results ({searchResults.length})</div>
-          {searchResults.map((m: any, i: number) => (
+          {searchResults.map((m, i) => (
             <div key={i} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '0.81rem' }}>
               <Bdg c="c">{m.role}</Bdg>
               <span style={{ marginLeft: 8, color: 'var(--t2)' }}>{m.content?.slice(0, 300)}</span>
@@ -1907,7 +1839,7 @@ function ConversationsPage() {
           <table className="tbl">
             <thead><tr><th>ID</th><th>Title</th><th>Msgs</th><th>Source</th><th>Imported</th></tr></thead>
             <tbody>
-              {convs.map((c: any) => (
+              {convs.map(c => (
                 <tr key={c.id}>
                   <td><code>{c.id?.slice(0, 12)}...</code></td>
                   <td>{c.title ?? <span style={{ color: 'var(--t3)' }}>untitled</span>}</td>
@@ -1925,16 +1857,177 @@ function ConversationsPage() {
 }
 
 // ---------------------------------------------------------------------------
+// Skills page (Phase 7)
+// ---------------------------------------------------------------------------
+const STATUS_COLOR: Record<string, BdgColor> = {
+  candidate: 'a', approved: 'b', installed: 'g', rejected: 'r',
+}
+
+function SkillsPage() {
+  const [skills, setSkills] = useState<WorkflowSkill[]>([])
+  const [ws, setWs] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+
+  const load = useCallback(async () => {
+    if (!ws) return
+    setLoading(true)
+    try {
+      const res = await api.skills.list(ws, statusFilter || undefined)
+      setSkills(res.skills ?? [])
+    } catch (e: any) { window.__termPush?.(`[skills] ${e.message ?? e}`) }
+    finally { setLoading(false) }
+  }, [ws, statusFilter])
+
+  const toggle = (id: string) => setExpanded(prev => ({ ...prev, [id]: !prev[id] }))
+
+  return (
+    <div className="page">
+      <PageHead prefix="sys.15" title="Workflow Skills" />
+      <div className="card">
+        <div className="frow">
+          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
+          <select className="field" style={{ width: 'auto', minWidth: 140 }} value={statusFilter} onChange={e => { setStatusFilter(e.target.value) }}>
+            <option value="">All Statuses</option>
+            <option value="candidate">Candidate</option>
+            <option value="approved">Approved</option>
+            <option value="installed">Installed</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <button className="btn" onClick={load} disabled={loading}>{loading ? '⟳ Loading…' : 'Load Skills'}</button>
+        </div>
+      </div>
+      {skills.length > 0 ? (
+        skills.map(s => (
+          <div key={s.id} className="card" style={{ borderLeft: `3px solid ${STATUS_COLOR[s.status] ? 'var(--accent)' : 'var(--border)'}` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+              onClick={() => toggle(s.id)}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <Bdg c={STATUS_COLOR[s.status] ?? 'm'}>{s.status}</Bdg>
+                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{s.name}</span>
+                <span style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>
+                  confidence {Math.round(s.confidence * 100)}%
+                </span>
+              </div>
+              <span style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{expanded[s.id] ? '▲' : '▼'}</span>
+            </div>
+            {expanded[s.id] && (
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <p style={{ color: 'var(--t2)', fontSize: '0.83rem', marginBottom: 10 }}>{s.description}</p>
+                {s.instructions && (
+                  <pre className="snippet">{s.instructions}</pre>
+                )}
+                {s.trigger_conditions.length > 0 && (
+                  <div style={{ marginTop: 10 }}>
+                    <div className="sub-label">Triggers</div>
+                    <div className="tag-row">
+                      {s.trigger_conditions.map((t, i) => <Bdg key={i} c="b">{t}</Bdg>)}
+                    </div>
+                  </div>
+                )}
+                {s.recommended_tools.length > 0 && (
+                  <div style={{ marginTop: 10 }}>
+                    <div className="sub-label">Tools</div>
+                    <div className="tag-row">
+                      {s.recommended_tools.map((t, i) => <code key={i}>{t}</code>)}
+                    </div>
+                  </div>
+                )}
+                <div style={{ marginTop: 10, color: 'var(--t3)', fontSize: '0.72rem' }}>
+                  updated: {s.updated_at?.slice(0, 16)}
+                </div>
+              </div>
+            )}
+          </div>
+        ))
+      ) : (
+        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
+          No skills found. Enter a workspace ID and click Load.
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Event Memory page (Phase 6)
+// ---------------------------------------------------------------------------
+function EventMemoryPage() {
+  const [events, setEvents] = useState<import('./types').EventMemory[]>([])
+  const [ws, setWs] = useState('')
+  const [eventType, setEventType] = useState('')
+  const [query, setQuery] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!ws) return
+    setLoading(true)
+    try {
+      const res = await api.events.search(ws, eventType || undefined, query || undefined)
+      setEvents(res.episodes ?? [])
+    } catch (e: any) { window.__termPush?.(`[events] ${e.message ?? e}`) }
+    finally { setLoading(false) }
+  }, [ws, eventType, query])
+
+  return (
+    <div className="page">
+      <PageHead prefix="sys.14" title="Event Memory" />
+      <div className="card">
+        <div className="frow">
+          <input className="field" style={{ flex: 1 }} placeholder="Workspace ID" value={ws} onChange={e => setWs(e.target.value)} />
+          <select className="field" style={{ width: 'auto', minWidth: 140 }} value={eventType} onChange={e => setEventType(e.target.value)}>
+            <option value="">All Types</option>
+            <option value="mcp_call">MCP Call</option>
+            <option value="import">Import</option>
+            <option value="decision">Decision</option>
+            <option value="agent">Agent</option>
+          </select>
+          <input className="field" style={{ width: 'auto', minWidth: 140 }} placeholder="Search payload..." value={query} onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && load()} />
+          <button className="btn" onClick={load} disabled={loading}>{loading ? '⟳ Loading…' : 'Search'}</button>
+        </div>
+      </div>
+      {events.length > 0 ? (
+        <div className="card">
+          <div className="card-title">Events ({events.length})</div>
+          <table className="tbl">
+            <thead><tr><th>Type</th><th>Source</th><th>Sensitivity</th><th>Payload</th><th>Created</th></tr></thead>
+            <tbody>
+              {events.map(e => (
+                <tr key={e.id}>
+                  <td><Bdg c="a">{e.event_type}</Bdg></td>
+                  <td style={{ color: 'var(--t3)' }}>{e.source}</td>
+                  <td><Bdg c={e.sensitivity === 'sensitive' ? 'r' : 'm'}>{e.sensitivity}</Bdg></td>
+                  <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <code style={{ fontSize: '0.72rem' }}>{e.payload_json?.slice(0, 80)}</code>
+                  </td>
+                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{e.created_at?.slice(0, 16)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
+          No events found. Enter a workspace ID and click Search.
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
 
 const NAV_SECTIONS = [
   { heading: 'Core',         pages: ['Overview', 'Workspaces', 'Model Providers', 'Subagents'] },
-  { heading: 'Intelligence', pages: ['Context Pack', 'Memory Browser', 'Graph', 'Projects', 'Conversations'] },
+  { heading: 'Intelligence', pages: ['Context Pack', 'Memory Browser', 'Graph', 'Projects', 'Conversations', 'Skills', 'Event Memory'] },
   { heading: 'Operations',   pages: ['Backup', 'Audit', 'Security', 'Settings'] },
 ] as const
 
-type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Projects' | 'Conversations' | 'Backup' | 'Audit' | 'Security' | 'Settings'
+type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Projects' | 'Conversations' | 'Skills' | 'Event Memory' | 'Backup' | 'Audit' | 'Security' | 'Settings'
 
 function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: () => void }) {
   // All pages stay mounted; CSS controls visibility so in-session state is never lost.
@@ -1950,6 +2043,8 @@ function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: ()
       <div style={show('Graph')}><GraphPage /></div>
       <div style={show('Projects')}><ProjectsPage /></div>
       <div style={show('Conversations')}><ConversationsPage /></div>
+      <div style={show('Skills')}><SkillsPage /></div>
+      <div style={show('Event Memory')}><EventMemoryPage /></div>
       <div style={show('Backup')}><BackupPage /></div>
       <div style={show('Audit')}><AuditPage /></div>
       <div style={show('Security')}><SecurityPage /></div>

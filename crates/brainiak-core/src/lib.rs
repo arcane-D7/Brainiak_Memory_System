@@ -204,14 +204,6 @@ pub struct Project {
     pub updated_at: DateTime<Utc>,
 }
 
-/// The user-facing display path: `project_id:relative_path`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DisplayPath {
-    pub project_id: ProjectId,
-    pub relative_path: String,
-    pub display_path: String,
-}
-
 /// A relationship between two projects in the same workspace.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectRelation {
@@ -349,76 +341,97 @@ pub enum ConversationSource {
 }
 
 /// A single message in an imported conversation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConversationMessage {
     pub id: String,
     pub conversation_id: String,
     pub message_index: u32,
     pub role: String,
     pub content: String,
+    #[serde(default)]
     pub tool_calls_json: Option<String>,
+    #[serde(default)]
     pub timestamp: Option<DateTime<Utc>>,
+    #[serde(default)]
     pub metadata_json: Option<String>,
 }
 
 /// A compaction/continuation marker detected in a conversation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CompactionMarker {
     pub id: String,
     pub conversation_id: String,
     pub message_index: u32,
     pub marker_type: String, // compaction, checkpoint, handoff, decision
+    #[serde(default)]
     pub label: Option<String>,
+    #[serde(default)]
     pub summary: Option<String>,
     pub detected_automatically: bool,
     pub created_at: DateTime<Utc>,
 }
 
 /// An imported conversation (chat session).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Conversation {
     pub id: String,
     pub workspace_id: WorkspaceId,
+    #[serde(default)]
     pub project_id: Option<ProjectId>,
     pub source: ConversationSource,
+    #[serde(default)]
     pub source_external_id: Option<String>,
+    #[serde(default)]
     pub source_path: Option<String>,
+    #[serde(default)]
     pub title: Option<String>,
     pub message_count: u32,
     pub content_hash: String,
+    #[serde(default)]
     pub started_at: Option<DateTime<Utc>>,
+    #[serde(default)]
     pub last_message_at: Option<DateTime<Utc>>,
     pub imported_at: DateTime<Utc>,
+    #[serde(default)]
     pub last_imported_at: Option<DateTime<Utc>>,
 }
 
 /// A record of an import run.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConversationImportRun {
     pub id: String,
     pub source_id: String,
     pub workspace_id: WorkspaceId,
+    #[serde(default)]
     pub project_id: Option<ProjectId>,
+    #[serde(default)]
     pub source_path: Option<String>,
     pub started_at: DateTime<Utc>,
+    #[serde(default)]
     pub finished_at: Option<DateTime<Utc>>,
     pub status: String, // running, completed, failed
     pub messages_imported: u32,
     pub messages_skipped: u32,
+    #[serde(default)]
     pub errors_json: Option<String>,
 }
 
 /// A unified event memory entry linking operational actions to entities.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EventMemory {
     pub id: String,
     pub workspace_id: WorkspaceId,
     pub event_type: String,
     pub source: String,
+    #[serde(default)]
     pub project_id: Option<ProjectId>,
+    #[serde(default)]
     pub file_path: Option<String>,
+    #[serde(default)]
     pub conversation_id: Option<String>,
+    #[serde(default)]
     pub symbol: Option<String>,
+    #[serde(default)]
     pub context_pack_id: Option<String>,
     pub payload_json: String,
     pub sensitivity: String,
@@ -436,16 +449,20 @@ pub enum SkillStatus {
 }
 
 /// A workflow skill extracted from conversation patterns and event memory.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorkflowSkill {
     pub id: String,
     pub workspace_id: WorkspaceId,
     pub name: String,
     pub description: String,
+    #[serde(default)]
     pub trigger_conditions: Vec<String>,
+    #[serde(default)]
     pub recommended_tools: Vec<String>,
     pub instructions: String,
+    #[serde(default)]
     pub source_conversations: Vec<String>,
+    #[serde(default)]
     pub source_events: Vec<String>,
     pub confidence: f32,
     pub status: SkillStatus,
