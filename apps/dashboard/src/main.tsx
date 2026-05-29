@@ -2255,16 +2255,216 @@ function EventMemoryPage() {
 }
 
 // ---------------------------------------------------------------------------
+// Knowledge Page — Global knowledge base browser ("mini-Confluence")
+// ---------------------------------------------------------------------------
+
+type Fact = { id: string; workspace_id: string; fact: string; themes: string[]; confidence: number; sensitivity: string; created_at: string }
+
+function KnowledgePage() {
+  const [facts, setFacts] = useState<Fact[]>([])
+  const [total, setTotal] = useState(0)
+  const [query, setQuery] = useState('')
+  const [theme, setTheme] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [page, setPage] = useState(0)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [availableThemes, setAvailableThemes] = useState<string[]>([])
+  const pageSize = 25
+
+  const load = useCallback(async (pageNum: number) => {
+    setBusy(true); setError('')
+    try {
+      const r = await (api as any).knowledge?.list?.(
+        query || undefined,
+        theme || undefined,
+        pageSize,
+        pageNum * pageSize
+      )
+      if (r) {
+        const f = r.facts ?? []
+        setFacts(f)
+        setTotal(r.total ?? 0)
+        // Build unique themes list
+        const tm = new Set<string>()
+        f.forEach((x: Fact) => (x.themes ?? []).forEach((t: string) => tm.add(t)))
+        // Also count across all loaded or use incremental
+        setAvailableThemes(prev => {
+          const next = new Set(prev)
+          tm.forEach(t => next.add(t))
+          return [...next].sort()
+        })
+      }
+    } catch (e: any) { setError(e.message ?? 'Failed to load facts') }
+    finally { setBusy(false) }
+  }, [query, theme])
+
+  useEffect(() => { load(0); setPage(0) }, [load])
+
+  const goPage = (n: number) => { setPage(n); load(n) }
+
+  const totalPages = Math.ceil(total / pageSize)
+  const pages: number[] = []
+  const start = Math.max(0, page - 3)
+  const end = Math.min(totalPages, page + 4)
+  for (let i = start; i < end; i++) pages.push(i)
+  if (start > 0) pages.unshift(-1)
+  if (end < totalPages) pages.push(-1)
+
+  const trunc = (s: string, n: number) => s.length > n ? s.slice(0, n) + '…' : s
+  const ts = (ts: string) => {
+    try { return new Date(ts).toLocaleString() } catch { return ts.slice(0, 19) }
+  }
+
+  const themeBadge = (t: string) => {
+    const cols: Record<string, string> = {
+      language: 'oklch(72% 0.12 198)', framework: 'oklch(63% 0.12 282)', project: 'oklch(73% 0.13 72)',
+      dependency: 'oklch(68% 0.11 152)', build_tool: 'oklch(74% 0.14 80)', testing: 'oklch(58% 0.16 22)',
+      techstack: 'oklch(72% 0.08 198)',
+    }
+    return (
+      <span key={t} style={{
+        display: 'inline-flex', padding: '1px 7px', borderRadius: 4, fontSize: '0.64rem',
+        fontWeight: 600, letterSpacing: '0.04em', background: (cols[t] ?? 'var(--border-hi)') + '20',
+        color: cols[t] ?? 'var(--t2)', border: `1px solid ${(cols[t] ?? 'var(--border-hi)')}40`,
+        fontFamily: "'JetBrains Mono', monospace",
+      }}>
+        {t.replace(/_/g, ' ')}
+      </span>
+    )
+  }
+
+  const renderFact = (f: Fact) => {
+    const isExpanded = expandedId === f.id
+    return (
+      <div key={f.id} style={{
+        background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '14px 18px',
+        marginBottom: 8, cursor: 'pointer', transition: 'border-color 0.18s, background 0.18s',
+        ...(isExpanded ? { borderColor: 'var(--accent-dim)', background: 'var(--surface-hi)' } : {}),
+      }}
+        onClick={() => setExpandedId(isExpanded ? null : f.id)}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+          <span style={{ fontSize: '1.05rem', flexShrink: 0, marginTop: 1 }}>
+            {(f.themes ?? [])[0] === 'language' ? '🔤' :
+             (f.themes ?? [])[0] === 'framework' ? '🧩' :
+             (f.themes ?? [])[0] === 'project' ? '📦' :
+             (f.themes ?? [])[0] === 'dependency' ? '🔗' :
+             (f.themes ?? [])[0] === 'build_tool' ? '🔨' :
+             (f.themes ?? [])[0] === 'testing' ? '🧪' : '💡'}
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--t1)', lineHeight: 1.5, wordBreak: 'break-word' }}>
+              {isExpanded ? f.fact : trunc(f.fact, 160)}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' as const }}>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' as const, flex: 1 }}>
+                {(f.themes ?? []).map(themeBadge)}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.67rem', color: 'var(--t3)', whiteSpace: 'nowrap' }}>
+                <span title="Confidence">
+                  <span className="dot" style={{ background: f.confidence > 0.7 ? 'var(--accent)' : 'var(--amber)', width: 6, height: 6, borderRadius: '50%', display: 'inline-block', marginRight: 3, verticalAlign: 'middle' }} />
+                  {Math.round(f.confidence * 100)}%
+                </span>
+                <span>{ts(f.created_at)}</span>
+              </div>
+            </div>
+            {isExpanded && (
+              <div style={{ marginTop: 12, padding: '10px 14px', background: 'oklch(11% 0.008 210)', borderRadius: 6, fontSize: '0.72rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>
+                <div><b>ID:</b> {f.id}</div>
+                <div><b>Sensitivity:</b> {f.sensitivity}</div>
+                <div><b>Workspace:</b> {f.workspace_id}</div>
+                <div><b>Raw:</b> {f.fact}</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="page">
+      <PageHead prefix="sys.08" title="Global Knowledge" />
+
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div className="sub-label">Search Facts</div>
+          <input className="field" style={{ width: '100%' }} placeholder="Search the global knowledge base…"
+            value={query} onChange={e => setQuery(e.target.value)}
+          />
+        </div>
+        <div style={{ width: 200 }}>
+          <div className="sub-label">Filter Theme</div>
+          <select className="field" style={{ width: '100%', padding: '7px 8px' }}
+            value={theme} onChange={e => setTheme(e.target.value)}>
+            <option value="">All Themes</option>
+            {availableThemes.map(t => (
+              <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
+            ))}
+          </select>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+          <button className="btn" style={{ height: 36 }} onClick={() => { setExpandedId(null); load(0) }} disabled={busy}>
+            {busy ? '⟳ Searching…' : '🔍 Search'}
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="msg-err">{error}</div>}
+
+      <div style={{ marginTop: 10, fontSize: '0.72rem', color: 'var(--t3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>{total} facts {query || theme ? '· filtered' : ''}</span>
+        {totalPages > 1 && (
+          <span>Page {page + 1} of {totalPages}</span>
+        )}
+      </div>
+
+      <div style={{ marginTop: 10 }}>
+        {facts.length === 0 && !busy && (
+          <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--t3)' }}>
+            <div style={{ fontSize: '2.5rem', marginBottom: 12 }}>📚</div>
+            <div style={{ fontSize: '0.9rem', marginBottom: 6 }}>No facts yet</div>
+            <div style={{ fontSize: '0.72rem' }}>
+              Run <code>brainiak api</code> then <code>POST /api/v1/ops/knowledge/populate/projects</code>
+            </div>
+          </div>
+        )}
+        {facts.map(renderFact)}
+      </div>
+
+      {totalPages > 1 && (
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 20, marginBottom: 10 }}>
+          <button className="btn-ghost" style={{ width: 32, justifyContent: 'center', padding: '4px 0' }}
+            disabled={page === 0} onClick={() => goPage(page - 1)}>◀</button>
+          {pages.map((pg, i) => pg === -1 ? (
+            <span key={`el-${i}`} style={{ width: 32, textAlign: 'center', color: 'var(--t3)', paddingTop: 4 }}>…</span>
+          ) : (
+            <button key={pg}
+              className={pg === page ? 'btn' : 'btn-ghost'}
+              style={{ width: 32, justifyContent: 'center', padding: '4px 0' }}
+              onClick={() => goPage(pg)}
+            >{pg + 1}</button>
+          ))}
+          <button className="btn-ghost" style={{ width: 32, justifyContent: 'center', padding: '4px 0' }}
+            disabled={page >= totalPages - 1} onClick={() => goPage(page + 1)}>▶</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
 
 const NAV_SECTIONS = [
   { heading: 'Core',         pages: ['Overview', 'Workspaces', 'Model Providers', 'Subagents'] },
-  { heading: 'Intelligence', pages: ['Context Pack', 'Memory Browser', 'Graph', 'Projects', 'Conversations', 'Skills', 'Event Memory'] },
+  { heading: 'Intelligence', pages: ['Context Pack', 'Memory Browser', 'Graph', 'Projects', 'Conversations', 'Skills', 'Event Memory', 'Knowledge'] },
   { heading: 'Operations',   pages: ['Backup', 'Audit', 'Security', 'Settings'] },
 ] as const
 
-type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Projects' | 'Conversations' | 'Skills' | 'Event Memory' | 'Backup' | 'Audit' | 'Security' | 'Settings'
+type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Projects' | 'Conversations' | 'Skills' | 'Event Memory' | 'Knowledge' | 'Backup' | 'Audit' | 'Security' | 'Settings'
 
 function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: () => void }) {
   // Only the active page is rendered — inactive pages are unmounted to free memory and stop effects.
@@ -2280,6 +2480,7 @@ function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: ()
     case 'Conversations':   return <ConversationsPage />
     case 'Skills':         return <SkillsPage />
     case 'Event Memory':    return <EventMemoryPage />
+    case 'Knowledge':      return <KnowledgePage />
     case 'Backup':         return <BackupPage />
     case 'Audit':          return <AuditPage />
     case 'Security':       return <SecurityPage />

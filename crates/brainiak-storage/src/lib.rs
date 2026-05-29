@@ -106,6 +106,17 @@ pub struct StoredMcpClient {
     pub last_seen_at: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredFact {
+    pub id: String,
+    pub workspace_id: String,
+    pub fact: String,
+    pub themes: Vec<String>,
+    pub confidence: f64,
+    pub sensitivity: String,
+    pub created_at: String,
+}
+
 impl Storage {
     pub fn open(path: &str) -> Result<Self> {
         let conn = Connection::open(path)?;
@@ -990,6 +1001,95 @@ impl Storage {
             params![id, workspace_id, fact, themes_json, confidence, sensitivity, now],
         )?;
         Ok(())
+    }
+
+    /// List facts for a workspace, ordered by most recent first.
+    pub fn list_facts(
+        &self,
+        workspace_id: &str,
+        query: Option<&str>,
+        theme: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<StoredFact>> {
+        let mut sql = String::from(
+            "SELECT id,workspace_id,fact,themes,confidence,sensitivity,created_at
+             FROM memory_facts WHERE workspace_id=?1"
+        );
+        let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(workspace_id.to_string())];
+
+        if let Some(q) = query
+            && !q.is_empty()
+        {
+            sql.push_str(" AND (LOWER(fact) LIKE ?2 OR LOWER(themes) LIKE ?2)");
+            params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
+        }
+
+        if let Some(t) = theme
+            && !t.is_empty()
+        {
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND LOWER(themes) LIKE ?{idx}"));
+            params_vec.push(Box::new(format!("%{}%", t.to_lowercase())));
+        }
+
+        sql.push_str(" ORDER BY created_at DESC LIMIT ?");
+        let limit_idx = params_vec.len() + 1;
+        sql.push_str(&limit_idx.to_string());
+        params_vec.push(Box::new(limit as i64));
+
+        sql.push_str(" OFFSET ?");
+        let offset_idx = params_vec.len() + 1;
+        sql.push_str(&offset_idx.to_string());
+        params_vec.push(Box::new(offset as i64));
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let param_refs: Vec<&dyn rusqlite::types::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
+        let rows = stmt.query_map(param_refs.as_slice(), |row| {
+            let themes_raw: String = row.get(3)?;
+            Ok(StoredFact {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                fact: row.get(2)?,
+                themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                confidence: row.get(4)?,
+                sensitivity: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Count facts matching optional filters.
+    pub fn count_facts(
+        &self,
+        workspace_id: &str,
+        query: Option<&str>,
+        theme: Option<&str>,
+    ) -> Result<usize> {
+        let mut sql = String::from(
+            "SELECT COUNT(*) FROM memory_facts WHERE workspace_id=?1"
+        );
+        let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(workspace_id.to_string())];
+
+        if let Some(q) = query
+            && !q.is_empty()
+        {
+            sql.push_str(" AND (LOWER(fact) LIKE ?2 OR LOWER(themes) LIKE ?2)");
+            params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
+        }
+
+        if let Some(t) = theme
+            && !t.is_empty()
+        {
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND LOWER(themes) LIKE ?{idx}"));
+            params_vec.push(Box::new(format!("%{}%", t.to_lowercase())));
+        }
+
+        let param_refs: Vec<&dyn rusqlite::types::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
+        let count: i64 = self.conn.query_row(&sql, param_refs.as_slice(), |row| row.get(0))?;
+        Ok(count as usize)
     }
 
     // --- agent_runs ---
