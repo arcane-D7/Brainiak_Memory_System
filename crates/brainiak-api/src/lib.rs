@@ -12,7 +12,7 @@ use base64::Engine as _;
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
     hybrid_search_episodes, load_graph_db, record_event_db, search_workspace_memory_db,
-    store_episode_embedding,
+    store_episode_embedding, add_fact_db,
 };
 use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
 use brainiak_storage::{
@@ -1077,6 +1077,125 @@ async fn restore_backup(
 }
 
 // ---------------------------------------------------------------------------
+// Ops — Populate Global Knowledge from project tech stacks
+// ---------------------------------------------------------------------------
+
+/// Analyze all projects in the workspace, extract tech stack information,
+/// and populate the global knowledge base (`memory_facts` with `workspace_id="global"`).
+/// This makes project documentation discoverable via `search_global_knowledge`.
+async fn ops_populate_global_knowledge(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let (projects, db_path, base_dir) = {
+        let s = state.lock().await;
+        let projects = s.storage.list_projects(&id)?;
+        let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+        let base_dir = s.base_dir.clone();
+        (projects, db_path, base_dir)
+    };
+
+    if projects.is_empty() {
+        return Err(anyhow::anyhow!("no projects found in workspace '{}'. Run POST /api/v1/projects/discover first.", id).into());
+    }
+
+    // 1. Run tech stack analysis
+    let tech_stack = brainiak_techstack::analyze_workspace(&projects, &id)?;
+
+    // 2. Store tech stack JSON for later reference
+    brainiak_techstack::store_tech_stack(&base_dir, &tech_stack)?;
+
+    // 3. Populate global knowledge facts
+    let mut facts_inserted = 0usize;
+    let db_path_str = db_path;
+
+    // Workspace-level facts
+    for lang in &tech_stack.detected_languages {
+        add_fact_db(
+            &db_path_str, "global",
+            &format!("Workspace '{}' uses {} as a programming language.", id, lang),
+            vec!["language".to_string(), "techstack".to_string()],
+            1.0, "public",
+        ).ok();
+        facts_inserted += 1;
+    }
+
+    for bt in &tech_stack.build_tools {
+        add_fact_db(
+            &db_path_str, "global",
+            &format!("Workspace '{}' uses {} as a build tool.", id, bt),
+            vec!["build_tool".to_string(), "techstack".to_string()],
+            1.0, "public",
+        ).ok();
+        facts_inserted += 1;
+    }
+
+    // Project-level facts
+    for proj in &tech_stack.projects {
+        if !proj.language.is_empty() {
+            add_fact_db(
+                &db_path_str, "global",
+                &format!("Project '{}' is written in {}.", proj.project_name, proj.language),
+                vec!["language".to_string(), "project".to_string(), proj.project_name.clone()],
+                1.0, "public",
+            ).ok();
+            facts_inserted += 1;
+        }
+
+        if let Some(ref fw) = proj.framework {
+            add_fact_db(
+                &db_path_str, "global",
+                &format!("Project '{}' uses the {} framework.", proj.project_name, fw),
+                vec!["framework".to_string(), "project".to_string(), proj.project_name.clone()],
+                1.0, "public",
+            ).ok();
+            facts_inserted += 1;
+        }
+
+        if let Some(ref bt) = proj.build_tool {
+            add_fact_db(
+                &db_path_str, "global",
+                &format!("Project '{}' builds with {}.", proj.project_name, bt),
+                vec!["build_tool".to_string(), "project".to_string(), proj.project_name.clone()],
+                1.0, "public",
+            ).ok();
+            facts_inserted += 1;
+        }
+
+        if let Some(ref tf) = proj.test_framework {
+            add_fact_db(
+                &db_path_str, "global",
+                &format!("Project '{}' uses {} for testing.", proj.project_name, tf),
+                vec!["testing".to_string(), "project".to_string(), proj.project_name.clone()],
+                1.0, "public",
+            ).ok();
+            facts_inserted += 1;
+        }
+
+        // Top dependencies as facts (max 10 per project)
+        for dep in proj.dependencies.iter().take(10) {
+            add_fact_db(
+                &db_path_str, "global",
+                &format!("Project '{}' depends on {} v{} (source: {}).", proj.project_name, dep.name, dep.version, dep.source),
+                vec!["dependency".to_string(), "project".to_string(), proj.project_name.clone(), dep.source.clone()],
+                0.9, "public",
+            ).ok();
+            facts_inserted += 1;
+        }
+    }
+
+    Ok(Json(json!({
+        "ok": true,
+        "workspace_id": id,
+        "projects_analyzed": tech_stack.projects.len(),
+        "languages_detected": tech_stack.detected_languages,
+        "build_tools": tech_stack.build_tools,
+        "facts_inserted": facts_inserted,
+        "techstack_saved": true,
+    })))
+}
+
+// ---------------------------------------------------------------------------
 // Ops — Index rebuild, Graph rebuild, Doctor
 // ---------------------------------------------------------------------------
 
@@ -1582,6 +1701,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/index/{id}", post(ops_rebuild_index))
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
+        .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
         // Projects (Phase 8)
         .route("/api/v1/projects", get(list_projects_api))
         .route("/api/v1/projects/discover", get(discover_candidates_api))

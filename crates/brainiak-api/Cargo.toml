@@ -21,6 +21,7 @@ brainiak-models.workspace = true
 brainiak-policy.workspace = true
 brainiak-storage.workspace = true
 brainiak-subagents.workspace = true
+brainiak-techstack.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 rand.workspace = true

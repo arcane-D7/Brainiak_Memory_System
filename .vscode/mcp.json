@@ -1,12 +1,4 @@
 {
   "servers": {
-    "brainiak": {
-      "args": [
-        "mcp",
-        "start"
-      ],
-      "command": "C:\\Users\\mafsc\\.cargo\\bin\\brainiak.exe",
-      "type": "stdio"
-    }
   }
 }

@@ -168,19 +168,18 @@ pub fn git_state(repo_path: &str) -> Result<GitState> {
 
     let mut ahead_by = 0usize;
     let mut behind_by = 0usize;
-    if let Ok(status) = run_git_args(repo_path, &["status", "--porcelain", "-b"]) {
-        if let Some(first_line) = status.lines().next() {
-            if let Some(bracket) = first_line.find('[') {
-                let info = &first_line[bracket..];
-                for part in info.split(',') {
-                    let part = part.trim_matches(|c: char| c == '[' || c == ']').trim();
-                    if let Some(n) = part.strip_prefix("ahead ") {
-                        ahead_by = n.parse().unwrap_or(0);
-                    }
-                    if let Some(n) = part.strip_prefix("behind ") {
-                        behind_by = n.parse().unwrap_or(0);
-                    }
-                }
+    if let Ok(status) = run_git_args(repo_path, &["status", "--porcelain", "-b"])
+        && let Some(first_line) = status.lines().next()
+        && let Some(bracket) = first_line.find('[')
+    {
+        let info = &first_line[bracket..];
+        for part in info.split(',') {
+            let part = part.trim_matches(|c: char| c == '[' || c == ']').trim();
+            if let Some(n) = part.strip_prefix("ahead ") {
+                ahead_by = n.parse().unwrap_or(0);
+            }
+            if let Some(n) = part.strip_prefix("behind ") {
+                behind_by = n.parse().unwrap_or(0);
             }
         }
     }
@@ -211,12 +210,12 @@ pub fn detect_merge_completed(repo_path: &str, previous_head: &str) -> Option<St
         return None;
     }
     let current_head = run_git_args(repo_path, &["rev-parse", "HEAD"]).ok()?;
-    if current_head != previous_head {
-        if let Ok(parents) = run_git_args(repo_path, &["rev-list", "--parents", "-n", "1", "HEAD"]) {
-            let count = parents.split_whitespace().count();
-            if count > 2 {
-                return Some(current_head);
-            }
+    if current_head != previous_head
+        && let Ok(parents) = run_git_args(repo_path, &["rev-list", "--parents", "-n", "1", "HEAD"])
+    {
+        let count = parents.split_whitespace().count();
+        if count > 2 {
+            return Some(current_head);
         }
     }
     None

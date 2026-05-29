@@ -436,15 +436,14 @@ impl SyncProvider for TursoSync {
                 &mut payload.events,
             ];
             for (i, dest) in tables.into_iter().enumerate() {
-                if let Some(set) = results.get(i) {
-                    if let Some(rows) = set
+                if let Some(set) = results.get(i)
+                    && let Some(rows) = set
                         .get("response")
                         .and_then(|r| r.get("result"))
                         .and_then(|r| r.get("rows"))
                         .and_then(|v| v.as_array())
-                    {
-                        *dest = rows.iter().map(|r| r.clone()).collect();
-                    }
+                {
+                    *dest = rows.to_vec();
                 }
             }
         }
@@ -490,9 +489,8 @@ impl NeonSync {
         let auth_header = if let Some(rest) = api_key.strip_prefix("postgres://") {
             // format: user:password@host/db — grab token between ':' and '@'
             let token = rest
-                .splitn(2, ':')
-                .nth(1)
-                .and_then(|s| s.splitn(2, '@').next())
+                .split_once(':')
+                .and_then(|(_, after_colon)| after_colon.split('@').next())
                 .unwrap_or(&api_key);
             format!("Bearer {token}")
         } else {
@@ -604,10 +602,10 @@ impl SyncProvider for NeonSync {
             (format!("SELECT row_to_json(t) FROM brainiak_facts t WHERE workspace_id=$1{since_clause}"), &mut payload.facts),
             (format!("SELECT row_to_json(t) FROM brainiak_events t WHERE workspace_id=$1{since_clause}"), &mut payload.events),
         ] {
-            if let Ok(result) = self.sql(&sql, vec![serde_json::json!(workspace_id)]).await {
-                if let Some(rows) = result.get("rows").and_then(|v| v.as_array()) {
-                    *dest = rows.iter().filter_map(|r| r.get(0).cloned()).collect();
-                }
+            if let Ok(result) = self.sql(&sql, vec![serde_json::json!(workspace_id)]).await
+                && let Some(rows) = result.get("rows").and_then(|v| v.as_array())
+            {
+                *dest = rows.iter().filter_map(|r| r.get(0).cloned()).collect();
             }
         }
         Ok(payload)
@@ -724,20 +722,20 @@ impl SyncProvider for MongoAtlasSync {
             ..Default::default()
         };
         let mut filter = serde_json::json!({"workspace_id": workspace_id});
-        if let Some(ts) = since {
-            if let Some(obj) = filter.as_object_mut() {
-                obj.insert("created_at".to_string(), serde_json::json!({"$gt": ts}));
-            }
+        if let Some(ts) = since
+            && let Some(obj) = filter.as_object_mut()
+        {
+            obj.insert("created_at".to_string(), serde_json::json!({"$gt": ts}));
         }
         for (collection, dest) in [
             ("brainiak_episodes", &mut payload.episodes),
             ("brainiak_facts", &mut payload.facts),
             ("brainiak_events", &mut payload.events),
         ] {
-            if let Ok(result) = self.action("find", collection, serde_json::json!({"filter": filter, "limit": 1000})).await {
-                if let Some(docs) = result.get("documents").and_then(|v| v.as_array()) {
-                    *dest = docs.clone();
-                }
+            if let Ok(result) = self.action("find", collection, serde_json::json!({"filter": filter, "limit": 1000})).await
+                && let Some(docs) = result.get("documents").and_then(|v| v.as_array())
+            {
+                *dest = docs.clone();
             }
         }
         Ok(payload)

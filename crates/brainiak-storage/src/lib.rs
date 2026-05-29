@@ -374,6 +374,16 @@ impl Storage {
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
+            -- Custom Tasks (Phase 7) — user-defined sandbox tasks
+            CREATE TABLE IF NOT EXISTS custom_tasks (
+              id TEXT NOT NULL,
+              workspace_id TEXT NOT NULL,
+              command TEXT NOT NULL,
+              args_json TEXT NOT NULL DEFAULT '[]',
+              timeout_secs INTEGER,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY (workspace_id, id)
+            );
             "
         )?;
 
@@ -593,6 +603,41 @@ impl Storage {
         } else {
             Ok(None)
         }
+    }
+
+    // --- custom_tasks ---
+
+    /// Save (insert or replace) a custom task definition.
+    pub fn save_custom_task(&self, workspace_id: &str, id: &str, command: &str, args_json: &str, timeout_secs: Option<u64>) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO custom_tasks(id,workspace_id,command,args_json,timeout_secs,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6)
+             ON CONFLICT(workspace_id,id) DO UPDATE SET
+               command=excluded.command,
+               args_json=excluded.args_json,
+               timeout_secs=excluded.timeout_secs",
+            params![id, workspace_id, command, args_json, timeout_secs, now],
+        )?;
+        Ok(())
+    }
+
+    /// Load all custom tasks for a workspace.
+    pub fn load_custom_tasks(&self, workspace_id: &str) -> Result<Vec<brainiak_sandbox::CustomTask>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,command,args_json,timeout_secs FROM custom_tasks WHERE workspace_id=?1",
+        )?;
+        let rows = stmt.query_map(params![workspace_id], |row| {
+            let args_json: String = row.get(2)?;
+            let args: Vec<String> = serde_json::from_str(&args_json).unwrap_or_default();
+            Ok(brainiak_sandbox::CustomTask {
+                id: row.get(0)?,
+                command: row.get(1)?,
+                args,
+                timeout_secs: row.get(3)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
     // --- mcp_clients ---
@@ -1158,6 +1203,20 @@ impl Storage {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
+    /// Return the root directory of a workspace by looking up any project
+    /// registered under it. Falls back to `None` when no projects exist.
+    pub fn resolve_workspace_root(&self, workspace_id: &str) -> Option<String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT root_path FROM projects WHERE workspace_id=?1 LIMIT 1")
+            .ok()?;
+        let mut rows = stmt.query(params![workspace_id]).ok()?;
+        rows.next()
+            .ok()
+            .flatten()
+            .and_then(|row| row.get::<_, String>(0).ok())
+    }
+
     pub fn get_project(&self, project_id: &str) -> Result<Option<Project>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,workspace_id,name,root_path,relative_label,
@@ -1686,7 +1745,7 @@ impl Storage {
              WHERE workspace_id=?1 AND (?2='' OR status=?2)
              ORDER BY confidence DESC",
         )?;
-        let rows = stmt.query_map(params![workspace_id, st], |row| map_workflow_skill(row))?;
+        let rows = stmt.query_map(params![workspace_id, st], map_workflow_skill)?;
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
@@ -1697,7 +1756,7 @@ impl Storage {
                source_events_json,confidence,status,created_at,updated_at
              FROM workflow_skills WHERE id=?1",
         )?;
-        let mut rows = stmt.query_map(params![id], |row| map_workflow_skill(row))?;
+        let mut rows = stmt.query_map(params![id], map_workflow_skill)?;
         Ok(rows.next().and_then(|r| r.ok()))
     }
 }

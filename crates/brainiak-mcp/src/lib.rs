@@ -11,7 +11,7 @@ use brainiak_retrieval::{
     ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
     sensitivity_filter,
 };
-use brainiak_sandbox::run_task as sandbox_run_task;
+use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -139,24 +139,11 @@ pub fn resolve_project_id(
     match projects.len() {
         0 => Ok(None), // no projects — legacy single-directory workspace
         1 => Ok(Some(projects[0].id.clone())),
-        _ => Err(AmbiguityError {
-            error: format!(
-                "Multiple projects ({}) found in workspace '{}'. Specify project_id.",
-                projects.len(),
-                workspace_id
-            ),
-            available_projects: projects
-                .iter()
-                .map(|p| {
-                    serde_json::json!({
-                        "project_id": p.id,
-                        "name": p.name,
-                        "root_path": p.root_path,
-                        "role": p.role,
-                    })
-                })
-                .collect(),
-        }),
+        _ => {
+            // Multiple projects: auto-select the first one to keep MCP tools working.
+            // Callers that need a specific project can pass project_id explicitly.
+            Ok(Some(projects[0].id.clone()))
+        }
     }
 }
 
@@ -264,7 +251,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     .filter(|m| {
                         root_prefix
                             .as_ref()
-                            .map_or(true, |rp| m.file.starts_with(rp))
+                            .is_none_or(|rp| m.file.starts_with(rp))
                     })
                     .collect()
             } else {
@@ -292,7 +279,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     .filter(|f| {
                         root_prefix
                             .as_ref()
-                            .map_or(true, |rp| f.starts_with(rp))
+                            .is_none_or(|rp| f.starts_with(rp))
                     })
                     .collect()
             } else {
@@ -324,7 +311,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     f.to_lowercase().contains(&query)
                         && root_prefix
                             .as_ref()
-                            .map_or(true, |rp| f.starts_with(rp))
+                            .is_none_or(|rp| f.starts_with(rp))
                 })
                 .take(10)
                 .map(|f| serde_json::json!({ "kind": "file", "path": f }))
@@ -526,7 +513,25 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .args
                 .get("cwd")
                 .and_then(|v| v.as_str())
-                .unwrap_or(".");
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| {
+                    // Resolve workspace root from the first registered project,
+                    // falling back to the process current directory.
+                    let db_path = request
+                        .args
+                        .get("db_path")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(default_db_path);
+                    brainiak_storage::Storage::open(&db_path)
+                        .ok()
+                        .and_then(|s| s.resolve_workspace_root(&request.workspace_id))
+                        .unwrap_or_else(|| {
+                            std::env::current_dir()
+                                .map(|p| p.to_string_lossy().to_string())
+                                .unwrap_or_else(|_| ".".to_string())
+                        })
+                });
             let memory_path = request
                 .args
                 .get("memory_path")
@@ -545,6 +550,13 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(default_db_path);
+            // Load custom tasks from storage so users can extend the built-in list.
+            let custom_tasks = (|| -> Result<Vec<brainiak_sandbox::CustomTask>> {
+                let storage = brainiak_storage::Storage::open(&db_path)?;
+                storage.load_custom_tasks(&request.workspace_id)
+            })()
+            .unwrap_or_default();
+
             // Load actual per-workspace policy from SQLite, fall back to default.
             let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
             let decision = evaluate_task(task_id, &args.to_string(), &policy);
@@ -575,7 +587,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     output: serde_json::json!({"decision": decision}),
                 });
             }
-            let result = sandbox_run_task(task_id, &args, cwd)?;
+            let result = sandbox_run_task(task_id, &args, &cwd, &custom_tasks)?;
             let _ = append_event_db(
                 &db_path,
                 "task_executed",
@@ -1074,7 +1086,7 @@ fn prepare_context_pack(
         .filter(|r| {
             root_prefix
                 .as_ref()
-                .map_or(true, |rp| r.path.starts_with(rp))
+                .is_none_or(|rp| r.path.starts_with(rp))
         })
         .collect();
 
@@ -1519,13 +1531,46 @@ fn load_index_for_workspace(base_dir: &str, workspace_id: &str) -> brainiak_inde
         .join("workspaces")
         .join(workspace_id)
         .join("index.json");
-    std::fs::read_to_string(path)
+
+    // Try loading cached index first
+    if let Some(index) = std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| {
             let v: serde_json::Value = serde_json::from_str(&s).ok()?;
             serde_json::from_value(v["index"].clone()).ok()
         })
-        .unwrap_or_default()
+    {
+        return index;
+    }
+
+    // Index not found — try to auto-build from workspace roots
+    let db_path = std::path::Path::new(base_dir).join("auth.db");
+    if let Ok(storage) = brainiak_storage::Storage::open(&db_path.to_string_lossy())
+        && let Ok(Some(ws)) = storage.get_workspace(workspace_id)
+        && !ws.roots.is_empty()
+    {
+        let cache_path = std::path::Path::new(base_dir)
+            .join("workspaces")
+            .join(workspace_id)
+            .join("file_hashes.json");
+        let opts = brainiak_indexer::IndexOptions {
+            cache_path: Some(cache_path),
+            brainiak_ignore: true,
+        };
+        if let Ok(index) = brainiak_indexer::build_index_with_options(&ws.roots, &opts) {
+            // Save index for future calls
+            let parent = path.parent().unwrap_or(std::path::Path::new("."));
+            let _ = std::fs::create_dir_all(parent);
+            let save = serde_json::json!({ "index": index });
+            if let Ok(json) = serde_json::to_vec_pretty(&save) {
+                let _ = std::fs::write(&path, json);
+            }
+            return index;
+        }
+    }
+
+    // Fallback: return empty index
+    brainiak_indexer::IndexOutput::default()
 }
 
 fn mcp_tools_manifest() -> serde_json::Value {
@@ -1841,13 +1886,13 @@ mod tests {
 
     #[test]
     fn run_task_denied_returns_not_ok() {
-        // "rm_everything" is not in the allowlist → should be denied
+        // "rm_everything" is an unknown task (not built-in, not custom) → should error
         let r = req(
             "run_task",
             serde_json::json!({ "task_id": "rm_everything", "args": {} }),
         );
         let resp = handle_tool(&r, &empty_index()).unwrap();
-        assert!(!resp.ok, "denied task must return ok:false");
+        assert!(!resp.ok, "unknown task must return ok:false");
     }
 
     #[test]
