@@ -769,44 +769,56 @@ fn copilot_instructions_content(workspace: &str) -> String {
 }
 
 /// VS Code built-in tool IDs that each subagent category is allowed to use.
+/// Uses the current `#category/toolName` format (e.g. `search/codebase`, `edit/editFiles`).
 fn chatmode_tools_for_profile(profile: &str) -> Vec<&'static str> {
     match profile {
         "context-librarian" => vec![
-            "codebase", "search", "searchResults", "usages", "findTestFiles", "changes",
+            "search/codebase", "search/textSearch", "search/fileSearch",
+            "search/usages", "search/changes",
         ],
         "memory-keeper" => vec![
-            "codebase", "search", "searchResults",
+            "search/codebase", "search/textSearch", "search/fileSearch",
         ],
         "safe-coder" => vec![
-            "changes", "codebase", "editFiles", "new", "problems",
-            "search", "searchResults", "terminalLastCommand", "usages",
+            "search/changes", "search/codebase", "edit/editFiles",
+            "newWorkspace", "read/problems",
+            "search/textSearch", "search/fileSearch",
+            "read/terminalLastCommand", "search/usages",
         ],
         "test-finder" => vec![
-            "codebase", "findTestFiles", "runTasks", "search",
-            "searchResults", "testFailure", "usages",
+            "search/codebase", "search/fileSearch",
+            "execute/createAndRunTask", "search/textSearch",
+            "execute/testFailure", "search/usages",
         ],
         "patch-reviewer" => vec![
-            "changes", "codebase", "problems", "search", "searchResults", "usages",
+            "search/changes", "search/codebase", "read/problems",
+            "search/textSearch", "search/fileSearch", "search/usages",
         ],
         "error-log-summarizer" => vec![
-            "codebase", "problems", "search", "searchResults",
-            "terminalLastCommand", "terminalSelection",
+            "search/codebase", "read/problems", "search/textSearch",
+            "search/fileSearch",
+            "read/terminalLastCommand", "read/terminalSelection",
         ],
         "workspace-steward" => vec![
-            "codebase", "search", "searchResults", "changes",
-            "extensions", "terminalLastCommand",
+            "search/codebase", "search/textSearch", "search/fileSearch",
+            "search/changes",
+            "vscode/extensions", "read/terminalLastCommand",
         ],
         "subagent-doctor" => vec![
-            "changes", "codebase", "editFiles", "extensions", "fetch",
-            "findTestFiles", "new", "problems", "runCommands", "search",
-            "searchResults", "terminalLastCommand", "usages", "vscodeAPI",
+            "search/changes", "search/codebase", "edit/editFiles",
+            "vscode/extensions", "web/fetch",
+            "search/fileSearch", "newWorkspace", "read/problems",
+            "vscode/runCommand", "search/textSearch",
+            "read/terminalLastCommand", "search/usages", "vscode/VSCodeAPI",
         ],
-        _ => vec!["codebase", "search", "searchResults"],
+        _ => vec!["search/codebase", "search/textSearch", "search/fileSearch"],
     }
 }
 
-/// VS Code .github/{profile}.chatmode.md content.
-fn copilot_chatmode_content(profile: &str, workspace: &str) -> String {
+/// VS Code `.agent.md` content for Copilot custom agents.
+/// Uses the new `name` frontmatter field (the file name becomes the agent name by default).
+/// Includes a commented `model` field as a placeholder for the user to configure.
+fn copilot_agent_content(profile: &str, workspace: &str) -> String {
     let bp = blueprint_for_profile(profile);
     let tools = chatmode_tools_for_profile(profile);
     let tools_yaml = tools.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ");
@@ -820,10 +832,22 @@ fn copilot_chatmode_content(profile: &str, workspace: &str) -> String {
     } else {
         format!("\n\n**MCP tools NEVER use:** {}\n", bp.tools_denied.join(", "))
     };
+    // Pick a sensible model placeholder per agent category
+    let model_hint = match bp.category {
+        SubAgentCategory::SubAgentDoctor
+        | SubAgentCategory::WorkspaceSteward
+        | SubAgentCategory::PatchReviewer => "Claude Sonnet 4.5 (copilot)",
+        SubAgentCategory::SafeCoder
+        | SubAgentCategory::TestFinder
+        | SubAgentCategory::ErrorLogSummarizer => "GPT-5.2 (copilot)",
+        SubAgentCategory::ContextLibrarian
+        | SubAgentCategory::MemoryKeeper => "Claude Haiku 4.5 (copilot)",
+    };
     format!(
         "---\n\
          description: \"{desc}\"\n\
          tools: [{tools_yaml}]\n\
+         # model: \"{model_hint}\"  <!-- uncomment and replace with your preferred model -->\n\
          ---\n\
          # Brainiak — {name} (workspace: {workspace})\n\n\
          {prompt}\n\n\
@@ -833,6 +857,7 @@ fn copilot_chatmode_content(profile: &str, workspace: &str) -> String {
          {mcp_denied}",
         desc = bp.purpose,
         tools_yaml = tools_yaml,
+        model_hint = model_hint,
         name = bp.display_name,
         workspace = workspace,
         prompt = bp.system_prompt,
@@ -1002,37 +1027,16 @@ fn generate_config_files(profile: &str, workspace: &str, provider: &str) -> Vec<
                 source_section: "codex-cli".to_string(),
             },
         ],
-        // copilot and vscode-custom-mcp: copilot-instructions.md (routing) + per-profile chatmode
+        // copilot and vscode-custom-mcp: copilot-instructions.md (routing) + per-profile .agent.md
         "copilot" | "vscode-custom-mcp" => vec![
             header_file,
             GeneratedConfigFile {
-                path: format!(".github/{}.chatmode.md", bp.profile_name),
-                content: copilot_chatmode_content(profile, workspace),
-                source_section: "copilot-chatmode".to_string(),
+                path: format!(".github/agents/{}.agent.md", bp.profile_name),
+                content: copilot_agent_content(profile, workspace),
+                source_section: "copilot-agent".to_string(),
             },
         ],
         _ => vec![header_file, agents_file],
-    }
-}
-
-/// Generate config file paths for global (user home) installation.
-/// Returns workspace-relative paths rewritten as home-relative paths.
-fn global_paths_for_provider(provider: &str) -> Vec<(&'static str, &'static str)> {
-    // (relative_from_home, source_section)
-    match provider {
-        "copilot" | "vscode-custom-mcp" => {
-            vec![(".github/copilot-instructions.md", "copilot")]
-        }
-        "claude-code" => vec![
-            (".claude/CLAUDE.md", "claude-code"),
-        ],
-        "cursor" => vec![
-            (".cursor/rules/brainiak-global.mdc", "cursor"),
-        ],
-        "cline" => vec![(".clinerules", "cline")],
-        "opencode" => vec![(".opencode/AGENTS.md", "opencode")],
-        "codex-cli" => vec![(".codex/AGENTS.md", "codex-cli")],
-        _ => vec![(".github/copilot-instructions.md", "copilot")],
     }
 }
 
@@ -1140,6 +1144,7 @@ pub fn generate_profile(
 }
 
 /// Like `generate_profile` but marks the profile as global-scope (installs to home dir).
+/// For Copilot, rewrites `.github/agents/` → `.copilot/agents/` (user-level agent dir).
 pub fn generate_profile_global(
     profile: &str,
     provider: &str,
@@ -1149,15 +1154,30 @@ pub fn generate_profile_global(
     let mut p = generate_profile(profile, provider, workspace, strategy);
     p.scope = InstallScope::Global;
     // Rewrite paths to home-relative equivalents
-    let home_paths = global_paths_for_provider(provider);
     p.generated_files = p
         .generated_files
         .into_iter()
-        .enumerate()
-        .map(|(i, mut gf)| {
-            if let Some(&(path, section)) = home_paths.get(i) {
-                gf.path = path.to_string();
-                gf.source_section = section.to_string();
+        .map(|mut gf| {
+            match provider {
+                "copilot" | "vscode-custom-mcp" => {
+                    // `.github/agents/{name}.agent.md` → `.copilot/agents/{name}.agent.md`
+                    if gf.path.starts_with(".github/agents/") {
+                        gf.path = gf.path.replace(".github/agents/", ".copilot/agents/");
+                        gf.source_section = "copilot-agent".to_string();
+                    }
+                    // `.github/copilot-instructions.md` stays as-is
+                }
+                "claude-code" => {
+                    if gf.path.starts_with("CLAUDE.md") {
+                        gf.path = ".claude/CLAUDE.md".to_string();
+                    }
+                }
+                "cursor" => {
+                    if gf.path.starts_with(".cursor/") {
+                        // keep as-is
+                    }
+                }
+                _ => {}
             }
             gf
         })
