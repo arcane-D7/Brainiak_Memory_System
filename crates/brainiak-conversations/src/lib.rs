@@ -140,7 +140,7 @@ pub fn import_jsonl_transcript(
                     content,
                     timestamp,
                     tool_calls,
-                    metadata: if val.as_object().map_or(false, |o| {
+                    metadata: if val.as_object().is_some_and(|o| {
                         o.keys().any(|k| {
                             k != "role" && k != "content" && k != "timestamp" && k != "tool_calls"
                         })
@@ -180,11 +180,11 @@ pub fn import_jsonl_transcript(
     let first_ts = messages
         .first()
         .and_then(|m| m.timestamp.as_deref())
-        .and_then(|s| parse_iso(s));
+        .and_then(parse_iso);
     let last_ts = messages
         .last()
         .and_then(|m| m.timestamp.as_deref())
-        .and_then(|s| parse_iso(s));
+        .and_then(parse_iso);
 
     let conv = Conversation {
         id: conv_id.clone(),
@@ -213,7 +213,7 @@ pub fn import_jsonl_transcript(
             role: msg.role.clone(),
             content: msg.content.clone(),
             tool_calls_json: msg.tool_calls.clone(),
-            timestamp: msg.timestamp.as_deref().and_then(|s| parse_iso(s)),
+            timestamp: msg.timestamp.as_deref().and_then(parse_iso),
             metadata_json: msg.metadata.clone(),
         };
         storage.save_conversation_message(&cm)?;

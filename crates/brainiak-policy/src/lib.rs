@@ -40,6 +40,10 @@ pub enum TrustLevel {
 pub struct WorkspacePolicy {
     pub workspace_id: String,
     pub preset: PolicyPreset,
+    /// Tasks explicitly denied. When empty, ALL tasks are allowed by default.
+    pub denied_tasks: Vec<String>,
+    /// Deprecated: kept for backward compatibility. Use denied_tasks instead.
+    #[deprecated(note = "Use denied_tasks instead")]
     pub allowed_tasks: Vec<String>,
     pub protected_path_patterns: Vec<String>,
     pub denied_command_patterns: Vec<String>,
@@ -61,17 +65,9 @@ impl Default for WorkspacePolicy {
         Self {
             workspace_id: String::new(),
             preset: PolicyPreset::Personal,
-            allowed_tasks: vec![
-                "pnpm_test".to_string(),
-                "pnpm_lint".to_string(),
-                "pnpm_typecheck".to_string(),
-                "git_status".to_string(),
-                "git_diff".to_string(),
-                "cargo_check".to_string(),
-                "cargo_build".to_string(),
-                "cargo_test".to_string(),
-                "cargo_clippy".to_string(),
-            ],
+            denied_tasks: vec![],
+            #[allow(deprecated)]
+            allowed_tasks: vec![],
             protected_path_patterns: vec![
                 ".env".to_string(),
                 ".ssh".to_string(),
@@ -226,11 +222,15 @@ pub fn evaluate_task(task_id: &str, args_repr: &str, policy: &WorkspacePolicy) -
         return deny("Argument contains a denied command pattern.");
     }
 
-    if policy.allowed_tasks.iter().any(|t| t == task_id) {
-        allow("Task matches the workspace allowlist.")
-    } else {
-        deny("Task is not in the workspace allowlist.")
+    // Check denyList first — explicitly denied tasks are always blocked.
+    if policy.denied_tasks.iter().any(|t| t == task_id) {
+        return deny("Task is on the workspace deny list.");
     }
+
+    // Default-allow: any task not on the denyList is permitted.
+    // This is the user-driven security model — users add tasks to the
+    // denyList via the dashboard when they want to block something.
+    allow("Task allowed by default (not on deny list).")
 }
 
 // ---------------------------------------------------------------------------

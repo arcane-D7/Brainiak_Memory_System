@@ -944,13 +944,12 @@ fn main() -> Result<()> {
                 let ws_settings_path = std::env::current_dir()?.join(".vscode").join("settings.json");
                 if ws_settings_path.exists() {
                     let raw = fs::read_to_string(&ws_settings_path).unwrap_or_default();
-                    if raw.contains("\"mcp\"") {
-                        if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw) {
-                            if v.as_object_mut().map(|o| o.remove("mcp").is_some()).unwrap_or(false) {
-                                fs::write(&ws_settings_path, serde_json::to_vec_pretty(&v)?)?;
-                                println!("mcp_legacy_removed_from_settings:{}", ws_settings_path.display());
-                            }
-                        }
+                    if raw.contains("\"mcp\"")
+                        && let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw)
+                        && v.as_object_mut().map(|o| o.remove("mcp").is_some()).unwrap_or(false)
+                    {
+                        fs::write(&ws_settings_path, serde_json::to_vec_pretty(&v)?)?;
+                        println!("mcp_legacy_removed_from_settings:{}", ws_settings_path.display());
                     }
                 }
             }
@@ -1321,7 +1320,7 @@ fn main() -> Result<()> {
                         println!("no_backups");
                         return Ok(());
                     }
-                    println!("{:<36}  {:<20}  {:>8}  {}", "id", "created_at", "size", "workspace");
+                    println!("{:<36}  {:<20}  {:>8}  workspace", "id", "created_at", "size");
                     println!("{}", "-".repeat(80));
                     for entry in entries {
                         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -1822,8 +1821,8 @@ fn main() -> Result<()> {
                         println!("no_runs");
                     } else {
                         println!(
-                            "{:<36}  {:<36}  {:<7}  {:<19}  {}",
-                            "run_id", "agent_id", "success", "finished_at", "task"
+                            "{:<36}  {:<36}  {:<7}  {:<19}  task",
+                            "run_id", "agent_id", "success", "finished_at"
                         );
                         println!("{}", "-".repeat(100));
                         for r in &runs {
@@ -2022,7 +2021,7 @@ fn main() -> Result<()> {
                             *counts.entry(e.source_id.as_str()).or_insert(0) += 1;
                             *counts.entry(e.target_id.as_str()).or_insert(0) += 1;
                         }
-                        println!("{:<36}  {:>6}  {}", "id", "edges", "label");
+                        println!("{:<36}  {:>6}  label", "id", "edges");
                         println!("{}", "-".repeat(60));
                         for n in nodes {
                             let ec = counts.get(n.id.as_str()).copied().unwrap_or(0);
@@ -2182,8 +2181,8 @@ fn main() -> Result<()> {
                         println!("no_audit_events");
                     } else {
                         println!(
-                            "{:<36}  {:<20}  {:<16}  {:<16}  {}",
-                            "id", "created_at", "event_type", "actor", "detail"
+                            "{:<36}  {:<20}  {:<16}  {:<16}  detail",
+                            "id", "created_at", "event_type", "actor"
                         );
                         println!("{}", "-".repeat(100));
                         for ev in &events {
@@ -2253,7 +2252,7 @@ fn main() -> Result<()> {
             if top.is_empty() {
                 println!("no_results");
             } else {
-                println!("{:<6}  {:.4}  {}", "rank", "score", "id");
+                println!("{:<6}  {:.4}  id", "rank", "score");
                 println!("{}", "-".repeat(80));
                 for (i, (id, score)) in top.iter().enumerate() {
                     println!("{:<6}  {:.4}  {}", i + 1, score, id);

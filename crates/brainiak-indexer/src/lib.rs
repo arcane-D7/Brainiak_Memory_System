@@ -182,10 +182,10 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
                 if let Some(cached_syms) = cached.symbols.get(&path) {
                     output.symbols.extend(cached_syms.clone());
                 }
-                if let Some(cached_imports) = cached.imports.get(&path) {
-                    if !cached_imports.is_empty() {
-                        output.import_graph.insert(path, cached_imports.clone());
-                    }
+                if let Some(cached_imports) = cached.imports.get(&path)
+                    && !cached_imports.is_empty()
+                {
+                    output.import_graph.insert(path, cached_imports.clone());
                 }
             }
         }

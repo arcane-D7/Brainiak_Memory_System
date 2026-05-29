@@ -1,5 +1,7 @@
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -13,6 +15,7 @@ pub struct TaskResult {
     pub status: String,
     pub exit_code: i32,
     pub summary: String,
+    /// Combined stdout + stderr, redacted.
     pub redacted_output: String,
 }
 
@@ -51,6 +54,13 @@ pub fn run_task_with_custom(
         let timeout = ct.timeout_secs.unwrap_or(TASK_TIMEOUT_SECS);
         return spawn_task(task_id, &ct.command, &ct.args, cwd, timeout);
     }
+
+    // Resolve git root for git tasks: search up to 2 levels deep from cwd.
+    let effective_cwd = if task_id.starts_with("git_") {
+        find_git_root(cwd)
+    } else {
+        cwd.to_string()
+    };
 
     let (cmd, cmd_args): (&str, Vec<String>) = match task_id {
         "pnpm_test" => {
@@ -108,10 +118,64 @@ pub fn run_task_with_custom(
             v.push("warnings".to_string());
             ("cargo", v)
         }
-        _ => return Err(anyhow!("task_id '{}' not in allowlist", task_id)),
+        // General aliases — same behaviour, shorter names.
+        "lint" => {
+            let mut v = vec!["clippy".to_string(), "--workspace".to_string()];
+            v.push("--".to_string());
+            v.push("-D".to_string());
+            v.push("warnings".to_string());
+            ("cargo", v)
+        }
+        "build" => ("cargo", vec!["build".to_string(), "--workspace".to_string()]),
+        "test" => ("cargo", vec!["test".to_string(), "--workspace".to_string()]),
+        _ => return Err(anyhow!("unknown task_id '{}': no built-in or custom task matches", task_id)),
     };
 
-    spawn_task(task_id, cmd, &cmd_args, cwd, TASK_TIMEOUT_SECS)
+    spawn_task(task_id, cmd, &cmd_args, &effective_cwd, TASK_TIMEOUT_SECS)
+}
+
+/// Search up to 2 directory levels below `base` for a `.git` directory.
+/// Returns the path of the directory that contains `.git`, or `base` unchanged.
+///
+/// This handles repos nested inside project roots, e.g.
+/// `miPC/` (project root) → `miPC/miControl/.git` (1 level deep).
+pub fn find_git_root(base: &str) -> String {
+    let base_path = Path::new(base);
+
+    // Level 0: base itself
+    if base_path.join(".git").exists() {
+        return base.to_string();
+    }
+
+    // Level 1: base/*/  .git
+    if let Ok(entries) = fs::read_dir(base_path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() && p.join(".git").exists() {
+                return p.to_string_lossy().to_string();
+            }
+        }
+    }
+
+    // Level 2: base/*/*/.git
+    if let Ok(entries) = fs::read_dir(base_path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir()
+                && let Ok(sub_entries) = fs::read_dir(&p)
+            {
+                for sub in sub_entries.flatten() {
+                    let sp = sub.path();
+                    if sp.is_dir() && sp.join(".git").exists() {
+                        return sp.to_string_lossy().to_string();
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback: original cwd
+    base.to_string()
 }
 
 /// Reject commands that look like shell injection attempts.
@@ -162,8 +226,20 @@ fn spawn_task(
         }
     };
 
-    let raw = String::from_utf8_lossy(&output.stdout).to_string();
-    let redacted = redact_output(&raw);
+    let stdout_raw = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr_raw = String::from_utf8_lossy(&output.stderr).to_string();
+
+    // Build a complete report: stdout first, then stderr if non-empty.
+    let mut report = stdout_raw.trim().to_string();
+    let stderr_trimmed = stderr_raw.trim().to_string();
+    if !stderr_trimmed.is_empty() {
+        if !report.is_empty() {
+            report.push('\n');
+        }
+        report.push_str("[stderr]\n");
+        report.push_str(&stderr_trimmed);
+    }
+    let redacted = redact_output(&report);
     let exit_code = output.status.code().unwrap_or(1);
 
     Ok(TaskResult {

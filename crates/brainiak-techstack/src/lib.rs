@@ -9,7 +9,7 @@
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 // ---------------------------------------------------------------------------
@@ -158,10 +158,8 @@ pub fn analyze_workspace(
                     }
                     build_tool = Some("go".to_string());
                 }
-                "requirements.txt" => {
-                    if language.is_empty() {
-                        language = "Python".to_string();
-                    }
+                "requirements.txt" if language.is_empty() => {
+                    language = "Python".to_string();
                 }
                 _ => {}
             }
@@ -170,10 +168,10 @@ pub fn analyze_workspace(
         if !language.is_empty() && !detected_languages.contains(&language) {
             detected_languages.push(language.clone());
         }
-        if let Some(ref bt) = build_tool {
-            if !build_tools.contains(bt) {
-                build_tools.push(bt.clone());
-            }
+        if let Some(ref bt) = build_tool
+            && !build_tools.contains(bt)
+        {
+            build_tools.push(bt.clone());
         }
 
         project_stacks.push(ProjectStack {
@@ -219,25 +217,28 @@ fn parse_cargo_toml(path: &PathBuf) -> Result<Vec<Dependency>> {
             in_deps = false;
             continue;
         }
-        if in_deps && !trimmed.is_empty() && !trimmed.starts_with('#') {
-            if let Some(name) = trimmed.split('=').next() {
-                let name = name.trim().trim_matches('"');
-                if !name.is_empty() {
-                    deps.push(Dependency {
-                        name: name.to_string(),
-                        version: "latest".to_string(),
-                        source: "cargo".to_string(),
-                    });
-                }
+        if in_deps && !trimmed.is_empty() && !trimmed.starts_with('#')
+            && let Some(name) = trimmed.split('=').next()
+        {
+            let name = name.trim().trim_matches('"');
+            if !name.is_empty() {
+                deps.push(Dependency {
+                    name: name.to_string(),
+                    version: "latest".to_string(),
+                    source: "cargo".to_string(),
+                });
             }
         }
     }
     Ok(deps)
 }
 
+/// Return type for `parse_package_json`: (deps, dev_deps, framework, test_framework).
+type PackageJsonResult = (Vec<Dependency>, Vec<Dependency>, Option<String>, Option<String>);
+
 fn parse_package_json(
     path: &PathBuf,
-) -> Result<(Vec<Dependency>, Vec<Dependency>, Option<String>, Option<String>)> {
+) -> Result<PackageJsonResult> {
     let content = std::fs::read_to_string(path)?;
     let v: serde_json::Value = serde_json::from_str(&content)?;
 
@@ -246,7 +247,7 @@ fn parse_package_json(
 
     let framework = v["dependencies"]
         .as_object()
-        .map(|deps| {
+        .and_then(|deps| {
             if deps.contains_key("react") || deps.contains_key("next") {
                 Some("React".to_string())
             } else if deps.contains_key("vue") {
@@ -258,12 +259,11 @@ fn parse_package_json(
             } else {
                 None
             }
-        })
-        .flatten();
+        });
 
     let test_fw = v["devDependencies"]
         .as_object()
-        .map(|deps| {
+        .and_then(|deps| {
             if deps.contains_key("jest") {
                 Some("Jest".to_string())
             } else if deps.contains_key("vitest") {
@@ -273,8 +273,7 @@ fn parse_package_json(
             } else {
                 None
             }
-        })
-        .flatten();
+        });
 
     Ok((deps, dev_deps, framework, test_fw))
 }
@@ -328,7 +327,7 @@ fn extract_json_deps(v: &serde_json::Value, key: &str, source: &str) -> Vec<Depe
 // ---------------------------------------------------------------------------
 
 /// Persist the tech stack analysis to a JSON file in the brainiak home directory.
-pub fn store_tech_stack(home: &PathBuf, stack: &TechStack) -> Result<()> {
+pub fn store_tech_stack(home: &Path, stack: &TechStack) -> Result<()> {
     let dir = home.join("global");
     std::fs::create_dir_all(&dir)?;
     let path = dir.join("techstack.json");
@@ -338,7 +337,7 @@ pub fn store_tech_stack(home: &PathBuf, stack: &TechStack) -> Result<()> {
 }
 
 /// Retrieve a previously stored tech stack.
-pub fn load_tech_stack(home: &PathBuf) -> Result<Option<TechStack>> {
+pub fn load_tech_stack(home: &Path) -> Result<Option<TechStack>> {
     let path = home.join("global").join("techstack.json");
     if path.exists() {
         let json = std::fs::read_to_string(&path)?;
