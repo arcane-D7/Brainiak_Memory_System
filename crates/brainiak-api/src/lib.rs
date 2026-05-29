@@ -580,15 +580,85 @@ async fn list_projects_api(
     let s = state.lock().await;
     let ws_id = q.workspace.as_deref().unwrap_or("");
 
-    // Auto-discover projects from subdirectories before listing
-    if !ws_id.is_empty() {
-        if let Some(ws) = s.storage.get_workspace(ws_id)? {
-            let _ = s.storage.discover_projects(&ws);
+    let projects = s.storage.list_projects(ws_id)?;
+    Ok(Json(json!({ "projects": projects, "count": projects.len() })))
+}
+
+/// Discover candidate projects (subdirectories with project markers) WITHOUT
+/// registering them. The frontend shows a modal so the user can pick which
+/// ones to promote to real projects.
+async fn discover_candidates_api(
+    State(state): State<SharedState>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let ws_id = q.workspace.as_deref().unwrap_or("");
+
+    if ws_id.is_empty() {
+        return Ok(Json(json!({ "candidates": [], "count": 0 })));
+    }
+
+    let ws = s
+        .storage
+        .get_workspace(ws_id)?
+        .ok_or_else(|| anyhow::anyhow!("workspace not found: {ws_id}"))?;
+
+    // Get all candidates (not yet registered)
+    let all_candidates = s.storage.discover_candidates(&ws);
+
+    // Filter out already-registered projects by project_id
+    let existing_ids: std::collections::HashSet<String> = s
+        .storage
+        .list_projects(ws_id)?
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+
+    let new_candidates: Vec<&brainiak_core::Project> = all_candidates
+        .iter()
+        .filter(|c| !existing_ids.contains(&c.id))
+        .collect();
+
+    let count = new_candidates.len();
+    Ok(Json(json!({ "candidates": new_candidates, "count": count })))
+}
+
+/// Confirm (register) one or more candidate projects. The frontend sends the
+/// list of project IDs the user selected.
+#[derive(Deserialize)]
+struct ConfirmProjectsBody {
+    workspace: Option<String>,
+    /// Project IDs to register (e.g. "Personal/Brainiak_Memory_System")
+    project_ids: Vec<String>,
+}
+
+async fn confirm_projects_api(
+    State(state): State<SharedState>,
+    Json(body): Json<ConfirmProjectsBody>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let ws_id = body.workspace.as_deref().unwrap_or("");
+
+    if ws_id.is_empty() {
+        return Err(anyhow::anyhow!("workspace is required").into());
+    }
+
+    let ws = s
+        .storage
+        .get_workspace(ws_id)?
+        .ok_or_else(|| anyhow::anyhow!("workspace not found: {ws_id}"))?;
+
+    let candidates = s.storage.discover_candidates(&ws);
+    let mut registered = 0usize;
+
+    for pid in &body.project_ids {
+        if let Some(project) = candidates.iter().find(|c| &c.id == pid) {
+            s.storage.create_project(project)?;
+            registered += 1;
         }
     }
 
-    let projects = s.storage.list_projects(ws_id)?;
-    Ok(Json(json!({ "projects": projects, "count": projects.len() })))
+    Ok(Json(json!({ "registered": registered })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1514,6 +1584,8 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/doctor", get(ops_doctor))
         // Projects (Phase 8)
         .route("/api/v1/projects", get(list_projects_api))
+        .route("/api/v1/projects/discover", get(discover_candidates_api))
+        .route("/api/v1/projects/confirm", post(confirm_projects_api))
         // Conversations (Phase 8)
         .route("/api/v1/conversations", get(list_conversations_api))
         .route("/api/v1/conversations/search", get(search_conversations_api))
