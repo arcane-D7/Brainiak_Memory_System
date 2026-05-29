@@ -1417,8 +1417,11 @@ fn classify_intent(task: &str) -> String {
 /// The server runs until stdin is closed (EOF).
 ///
 /// # Singleton Lock
+/// Default port for the shared MCP HTTP server that proxy instances connect to.
+pub const MCP_HTTP_PORT: u16 = 7748;
+
 /// Only one MCP server can own the lock file at `base_dir/mcp.lock`.
-/// If another instance is already running, this one exits immediately.
+/// If another instance is already running, this one enters proxy mode.
 pub fn serve_stdio(base_dir: &str) -> Result<()> {
     use std::io::{BufRead, BufReader, Write};
 
@@ -1438,10 +1441,12 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
             let alive = pid_is_alive(existing_pid);
             if alive {
                 eprintln!(
-                    "brainiak-mcp: another MCP server is already running (PID {existing_pid}). Exiting."
+                    "brainiak-mcp: primary instance already running (PID {existing_pid})."
                 );
-                eprintln!("brainiak-mcp: lock={}", lock_path.display());
-                return Ok(()); // clean exit — VS Code will reuse the existing connection
+                eprintln!(
+                    "brainiak-mcp: entering proxy mode — forwarding to http://127.0.0.1:{MCP_HTTP_PORT}/mcp/rpc"
+                );
+                return serve_stdio_proxy(base_dir, existing_pid);
             }
             eprintln!("brainiak-mcp: stale lock found (PID {existing_pid} is dead). Taking over.");
         }
@@ -1455,7 +1460,18 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     // Clean up lock on exit
     let _guard = LockGuard { path: lock_path };
 
-    // ── End singleton lock ──────────────────────────────────────────────
+    // ── Start shared HTTP backend for proxy instances ───────────────────
+    let base_owned = base_dir.to_string();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime for MCP HTTP");
+        eprintln!("brainiak-mcp: starting shared HTTP backend on port {MCP_HTTP_PORT}");
+        if let Err(e) = rt.block_on(crate::serve_http(MCP_HTTP_PORT, None, base_owned)) {
+            eprintln!("brainiak-mcp: HTTP backend error: {e}");
+        }
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+
+    // ── Stdio loop ──────────────────────────────────────────────────────
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -1519,6 +1535,70 @@ struct LockGuard {
 impl Drop for LockGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Proxy mode: forward stdio JSON-RPC to the shared HTTP MCP backend.
+/// Reads one line from stdin, POSTs to the primary instance, writes the
+/// JSON response to stdout.  Keeps running until stdin is closed.
+fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
+    use std::io::{BufRead, BufReader, Write};
+
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut out = stdout.lock();
+    let url = format!("http://127.0.0.1:{MCP_HTTP_PORT}/mcp/rpc");
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| anyhow!("failed to build HTTP client: {e}"))?;
+
+    eprintln!("brainiak-mcp: proxy mode active (primary PID={primary_pid}, forwarding to {url})");
+
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            eprintln!("brainiak-mcp: proxy stdin closed, shutting down");
+            return Ok(());
+        }
+
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        match client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .body(trimmed.to_string())
+            .send()
+        {
+            Ok(resp) => {
+                let body = resp.text().unwrap_or_default();
+                // The HTTP handler returns the JSON-RPC response directly;
+                // write it back to stdout for the IDE.
+                writeln!(out, "{body}")?;
+                out.flush()?;
+            }
+            Err(e) => {
+                // Primary is down — synthesise an error so the IDE doesn't hang.
+                let msg: serde_json::Value =
+                    serde_json::from_str(trimmed).unwrap_or_default();
+                let id = msg.get("id").cloned();
+                let err = jsonrpc_error(
+                    id,
+                    -32603,
+                    &format!("brainiak-mcp proxy: primary unreachable: {e}"),
+                );
+                let bytes = serde_json::to_vec(&err)?;
+                out.write_all(&bytes)?;
+                out.write_all(b"\n")?;
+                out.flush()?;
+            }
+        }
     }
 }
 
