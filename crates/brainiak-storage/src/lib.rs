@@ -1047,7 +1047,25 @@ impl Storage {
     /// (Cargo.toml, package.json, .git, etc.) is registered as a project.
     /// Returns the number of new projects discovered.
     pub fn discover_projects(&self, workspace: &Workspace) -> Result<usize> {
+        let candidates = self.scan_project_candidates(workspace);
         let mut discovered = 0usize;
+        for project in candidates {
+            self.create_project(&project)?;
+            discovered += 1;
+        }
+        Ok(discovered)
+    }
+
+    /// Scan workspace roots and return candidate projects WITHOUT registering them.
+    /// The caller can present these to the user for confirmation before calling
+    /// `create_project` on each selected candidate.
+    pub fn discover_candidates(&self, workspace: &Workspace) -> Vec<Project> {
+        self.scan_project_candidates(workspace)
+    }
+
+    /// Internal: scan workspace roots for subdirectories with project markers.
+    fn scan_project_candidates(&self, workspace: &Workspace) -> Vec<Project> {
+        let mut candidates = Vec::new();
         let now = Utc::now();
 
         for root in &workspace.roots {
@@ -1078,29 +1096,10 @@ impl Storage {
                     continue;
                 }
 
-                let has_marker = [
-                    "Cargo.toml",
-                    "package.json",
-                    "pyproject.toml",
-                    "go.mod",
-                    "Makefile",
-                    "CMakeLists.txt",
-                    "pom.xml",
-                    "build.gradle",
-                    "Gemfile",
-                    ".git",
-                ]
-                .iter()
-                .any(|m| path.join(m).exists());
-
-                if !has_marker {
-                    continue;
-                }
-
                 let project_id = format!("{}/{}", workspace.id, dir_name);
                 let path_str = path.to_string_lossy().to_string();
 
-                let project = Project {
+                candidates.push(Project {
                     id: project_id,
                     workspace_id: workspace.id.clone(),
                     name: dir_name,
@@ -1116,14 +1115,11 @@ impl Storage {
                     package_manager: None,
                     created_at: now,
                     updated_at: now,
-                };
-
-                self.create_project(&project)?;
-                discovered += 1;
+                });
             }
         }
 
-        Ok(discovered)
+        candidates
     }
 
     pub fn list_projects(&self, workspace_id: &str) -> Result<Vec<Project>> {

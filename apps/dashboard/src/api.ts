@@ -115,6 +115,10 @@ export const api = {
   projects: {
     list: (workspace?: string) =>
       apiFetch(`/projects${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`) as Promise<{ projects: import('./types').Project[]; count: number }>,
+    discover: (workspace: string) =>
+      apiFetch(`/projects/discover?workspace=${encodeURIComponent(workspace)}`) as Promise<{ candidates: import('./types').Project[]; count: number }>,
+    confirm: (workspace: string, projectIds: string[]) =>
+      apiFetch('/projects/confirm', { method: 'POST', body: JSON.stringify({ workspace, project_ids: projectIds }) }) as Promise<{ registered: number }>,
   },
 
   // Phase 5 — Conversation import
