@@ -1760,6 +1760,45 @@ impl Storage {
 
     // --- event_memory (Phase 6) ---
 
+    /// Convenience: record an event to event_memory with auto-generated ID and timestamp.
+    pub fn record_event_memory(
+        &self,
+        workspace_id: &str,
+        event_type: &str,
+        source: &str,
+        project_id: Option<&str>,
+        file_path: Option<&str>,
+        conversation_id: Option<&str>,
+        symbol: Option<&str>,
+        context_pack_id: Option<&str>,
+        payload: serde_json::Value,
+        sensitivity: &str,
+    ) -> Result<String> {
+        let id = format!("evt_{}", uuid::Uuid::new_v4());
+        let now = Utc::now().to_rfc3339();
+        let payload_json = serde_json::to_string(&payload).unwrap_or_default();
+        self.conn.execute(
+            "INSERT INTO event_memory(id,workspace_id,event_type,source,project_id,
+               file_path,conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                id,
+                workspace_id,
+                event_type,
+                source,
+                project_id,
+                file_path,
+                conversation_id,
+                symbol,
+                context_pack_id,
+                payload_json,
+                sensitivity,
+                now,
+            ],
+        )?;
+        Ok(id)
+    }
+
     pub fn save_event_memory(&self, event: &EventMemory) -> Result<()> {
         self.conn.execute(
             "INSERT INTO event_memory(id,workspace_id,event_type,source,project_id,

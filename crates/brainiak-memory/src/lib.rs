@@ -281,26 +281,27 @@ pub fn search_global_knowledge_db(
     let conn = open_db(db_path)?;
     let q = format!("%{}%", query.to_lowercase());
     let mut stmt = conn.prepare(
-        "SELECT id,workspace_id,fact,evidence,themes,confidence,sensitivity
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity
          FROM memory_facts
          WHERE workspace_id=?1 AND LOWER(fact) LIKE ?2
          ORDER BY confidence DESC LIMIT ?3",
     )?;
     let rows = stmt.query_map(rusqlite::params![workspace_id, q, limit as i64], |row| {
-        let evidence_raw: String = row.get(3)?;
-        let themes_raw: String = row.get(4)?;
+        let evidence_raw: String = row.get(4)?;
+        let themes_raw: String = row.get(5)?;
+        let tags_raw: String = row.get(8)?;
         Ok(SemanticFact {
             id: row.get(0)?,
             workspace_id: row.get(1)?,
-            project_id: None,
-            fact: row.get(2)?,
+            project_id: row.get(2)?,
+            fact: row.get(3)?,
             evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
             themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-            category: "general".to_string(),
-            language: None,
-            tags: vec![],
-            confidence: row.get(5)?,
-            sensitivity: row.get(6)?,
+            category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+            language: row.get(7)?,
+            tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+            confidence: row.get(9)?,
+            sensitivity: row.get(10)?,
         })
     })?;
     Ok(rows.filter_map(|r| r.ok()).collect())
@@ -356,25 +357,25 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
 
     // Facts
     let mut stmt3 = conn.prepare(
-        "SELECT id,workspace_id,fact,evidence,themes,confidence,sensitivity
-         FROM memory_facts WHERE workspace_id=?1 ORDER BY confidence DESC",
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity FROM memory_facts WHERE workspace_id=?1 ORDER BY confidence DESC",
     )?;
     let facts: Vec<SemanticFact> = stmt3
         .query_map(rusqlite::params![workspace_id], |row| {
-            let evidence_raw: String = row.get(3)?;
-            let themes_raw: String = row.get(4)?;
+            let evidence_raw: String = row.get(4)?;
+            let themes_raw: String = row.get(5)?;
+            let tags_raw: String = row.get(8)?;
             Ok(SemanticFact {
                 id: row.get(0)?,
                 workspace_id: row.get(1)?,
-                project_id: None,
-                fact: row.get(2)?,
+                project_id: row.get(2)?,
+                fact: row.get(3)?,
                 evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                 themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-                category: "general".to_string(),
-                language: None,
-                tags: vec![],
-                confidence: row.get(5)?,
-                sensitivity: row.get(6)?,
+                category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+                language: row.get(7)?,
+                tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                confidence: row.get(9)?,
+                sensitivity: row.get(10)?,
             })
         })?
         .filter_map(|r| r.ok())
@@ -583,7 +584,8 @@ pub fn hybrid_search_facts(
     }
 
     let mut stmt = conn.prepare(
-        "SELECT id, workspace_id, fact, evidence, themes, confidence, sensitivity, embedding \
+        "SELECT id, workspace_id, project_id, fact, evidence, themes, \
+                category, language, tags, confidence, sensitivity, embedding \
          FROM memory_facts \
          WHERE workspace_id=?1 \
          ORDER BY confidence DESC LIMIT 500",
@@ -591,22 +593,23 @@ pub fn hybrid_search_facts(
 
     let rows: Vec<FactRow> = stmt
         .query_map(rusqlite::params![workspace_id], |row| {
-            let evidence_raw: String = row.get(3)?;
-            let themes_raw: String = row.get(4)?;
-            let blob: Option<Vec<u8>> = row.get(7)?;
+            let evidence_raw: String = row.get(4)?;
+            let themes_raw: String = row.get(5)?;
+            let tags_raw: String = row.get(8)?;
+            let blob: Option<Vec<u8>> = row.get(11)?;
             Ok(FactRow {
                 fact: SemanticFact {
                     id: row.get(0)?,
                     workspace_id: row.get(1)?,
-                    project_id: None,
-                    fact: row.get(2)?,
+                    project_id: row.get(2)?,
+                    fact: row.get(3)?,
                     evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                     themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-                    category: "general".to_string(),
-                    language: None,
-                    tags: vec![],
-                    confidence: row.get(5)?,
-                    sensitivity: row.get(6)?,
+                    category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+                    language: row.get(7)?,
+                    tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                    confidence: row.get(9)?,
+                    sensitivity: row.get(10)?,
                 },
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
