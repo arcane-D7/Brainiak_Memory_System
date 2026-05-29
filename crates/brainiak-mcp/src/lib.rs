@@ -113,6 +113,26 @@ fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
     None
 }
 
+/// Detect the project whose root path contains the current working directory.
+/// Returns `None` if no registered project root matches the CWD.
+fn detect_project_from_cwd(base_dir: &str, workspace_id: &str) -> Option<String> {
+    let cwd = std::env::current_dir().ok()?;
+    let cwd_str = cwd.to_string_lossy().replace('\\', "/");
+    
+    let db_path = std::path::Path::new(base_dir).join("auth.db");
+    let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
+    let projects = storage.list_projects(workspace_id).ok()?;
+    
+    for proj in &projects {
+        let root_norm = proj.root_path.replace('\\', "/");
+        if cwd_str.starts_with(&root_norm) {
+            eprintln!("brainiak-mcp: detected project_id={} from CWD", proj.id);
+            return Some(proj.id.clone());
+        }
+    }
+    None
+}
+
 /// Load the per-workspace policy from SQLite, falling back to the default policy
 /// if none has been saved or the database cannot be opened.
 fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> WorkspacePolicy {
@@ -166,9 +186,14 @@ pub fn resolve_project_id(
         0 => Ok(None), // no projects — legacy single-directory workspace
         1 => Ok(Some(projects[0].id.clone())),
         _ => {
-            // Multiple projects: auto-select the first one to keep MCP tools working.
+            // Multiple projects: try to match CWD against project root paths.
+            // If none matches, auto-select the first one (best-effort).
             // Callers that need a specific project can pass project_id explicitly.
-            Ok(Some(projects[0].id.clone()))
+            let from_cwd = detect_project_from_cwd(db_path, workspace_id);
+            if let Some(ref pid) = from_cwd {
+                eprintln!("brainiak-mcp: auto-selected project_id={pid} (CWD match among {} projects)", projects.len());
+            }
+            Ok(from_cwd.or_else(|| projects.first().map(|p| p.id.clone())))
         }
     }
 }
@@ -1295,7 +1320,7 @@ fn prepare_context_pack(
 }
 
 /// Returns a high-level workspace orientation: top files, test entrypoints,
-/// import graph summary, and recent git awareness.
+/// import graph summary, project context, and recent git awareness.
 fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
     let top_files: Vec<&String> = index.files.iter().take(20).collect();
     let test_entrypoints: Vec<&String> = index.tests.iter().take(10).collect();
@@ -1313,8 +1338,29 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
     import_counts.sort_by_key(|k| std::cmp::Reverse(k.0));
     let hub_files: Vec<&String> = import_counts.iter().take(5).map(|(_, f)| *f).collect();
 
+    // ── Project context: detect the current project from CWD ──
+    let db_path = request.args.get("db_path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(default_db_path);
+    let detected_project_id = detect_project_from_cwd(&db_path, &request.workspace_id);
+    let all_projects: Vec<serde_json::Value> = (|| -> Result<_> {
+        let s = brainiak_storage::Storage::open(&db_path)?;
+        Ok(s.list_projects(&request.workspace_id)?
+            .into_iter()
+            .map(|p| serde_json::json!({
+                "id": p.id,
+                "name": p.name,
+                "root_path": p.root_path,
+                "language": p.language_stack_json,
+            }))
+            .collect())
+    })().unwrap_or_default();
+
     let orientation = serde_json::json!({
         "workspace_id": request.workspace_id,
+        "project_id": detected_project_id,
+        "available_projects": all_projects,
         "total_files": index.files.len(),
         "total_symbols": index.symbols.len(),
         "total_tests": index.tests.len(),
@@ -1707,7 +1753,7 @@ fn mcp_tools_manifest() -> serde_json::Value {
         },
         {
             "name": "get_workspace_orientation",
-            "description": "Returns a high-level summary of the workspace: top files, entry points, exported symbols, and import hubs.",
+            "description": "Returns a high-level summary of the workspace: top files, entry points, exported symbols, import hubs, detected project_id (from CWD), and all available projects. Call this first in every session to learn which project you are in.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1815,16 +1861,17 @@ fn mcp_tools_manifest() -> serde_json::Value {
         },
         {
             "name": "record_memory_event",
-            "description": "Records an observation, decision, or event to workspace memory so future agents can retrieve it via search_workspace_memory.",
+            "description": "Records an observation, decision, or event to workspace memory so future agents can retrieve it via search_workspace_memory. Both workspace_id and project_id are auto-detected from the current working directory if not provided.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "workspace_id": { "type": "string" },
+                    "workspace_id": { "type": "string", "description": "Auto-detected from CWD if omitted." },
+                    "project_id": { "type": "string", "description": "Auto-detected from CWD if omitted. Pass explicitly to record under a different project." },
                     "content": { "type": "string", "description": "The content of the memory event to record" },
                     "event_type": { "type": "string", "description": "Tag for the event type, e.g. 'decision', 'observation', 'error', 'fix'" },
                     "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] }
                 },
-                "required": ["workspace_id", "content"]
+                "required": ["content"]
             }
         }
     ])
