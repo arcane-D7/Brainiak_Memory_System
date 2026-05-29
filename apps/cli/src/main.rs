@@ -1272,8 +1272,12 @@ fn main() -> Result<()> {
                         if brainiak_memory::add_fact_db(
                             db_path_str,
                             &workspace,
+                            None,
                             &fact.fact,
                             fact.themes.clone(),
+                            &fact.category,
+                            fact.language.as_deref(),
+                            fact.tags.clone(),
                             fact.confidence as f64,
                             &fact.sensitivity,
                         )
@@ -1286,6 +1290,7 @@ fn main() -> Result<()> {
                         if brainiak_memory::record_event_db(
                             db_path_str,
                             &workspace,
+                            None,
                             &ev.event_type,
                             &ev.source,
                             ev.payload.clone(),
@@ -1887,6 +1892,7 @@ fn main() -> Result<()> {
                     let id = record_event_db(
                         db_path_str,
                         &workspace,
+                        None,
                         &event_type,
                         "cli",
                         val,
@@ -1920,8 +1926,12 @@ fn main() -> Result<()> {
                     let id = add_fact_db(
                         db_path_str,
                         &workspace,
+                        None,
                         &fact,
                         themes,
+                        "general",
+                        None,
+                        vec![],
                         confidence,
                         "low",
                     )?;
@@ -2393,8 +2403,8 @@ fn main() -> Result<()> {
                                 .unwrap_or_default();
                             let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
                             let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            let _ = storage.save_fact(id, &workspace, f,
-                                &serde_json::to_string(&themes)?, confidence, sensitivity);
+                            let _ = storage.save_fact(id, &workspace, None, f,
+                                &serde_json::to_string(&themes)?, "general", None, "[]", confidence, sensitivity);
                             fa += 1;
                         }
                     }

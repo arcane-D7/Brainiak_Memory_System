@@ -152,14 +152,25 @@ export const api = {
   },
 
   knowledge: {
-    list: (query?: string, theme?: string, limit?: number, offset?: number) => {
-      const params = new URLSearchParams()
-      if (query) params.set('query', query)
-      if (theme) params.set('theme', theme)
-      if (limit) params.set('limit', String(limit))
-      if (offset) params.set('offset', String(offset))
-      const qs = params.toString()
-      return apiFetch(`/knowledge${qs ? `?${qs}` : ''}`) as Promise<{ facts: Array<{ id: string; workspace_id: string; fact: string; themes: string[]; confidence: number; sensitivity: string; created_at: string }>; total: number; limit: number; offset: number }>
+    list: (params?: { query?: string; theme?: string; workspace_id?: string; project_id?: string; category?: string; limit?: number; offset?: number }) => {
+      const p = new URLSearchParams()
+      if (params?.query) p.set('query', params.query)
+      if (params?.theme) p.set('theme', params.theme)
+      if (params?.workspace_id) p.set('workspace_id', params.workspace_id)
+      if (params?.project_id) p.set('project_id', params.project_id)
+      if (params?.category) p.set('category', params.category)
+      if (params?.limit) p.set('limit', String(params.limit))
+      if (params?.offset) p.set('offset', String(params.offset))
+      const qs = p.toString()
+      return apiFetch(`/knowledge${qs ? `?${qs}` : ''}`) as Promise<{
+        facts: Array<{
+          id: string; workspace_id: string; project_id?: string | null; fact: string;
+          themes: string[]; category: string; language?: string | null;
+          tags: string[]; confidence: number; sensitivity: string; created_at: string
+        }>; total: number; limit: number; offset: number
+      }>
     },
+    create: (body: { fact: string; themes?: string[]; category?: string; project_id?: string; workspace_id?: string; language?: string; tags?: string[]; confidence?: number; sensitivity?: string }) =>
+      apiFetch('/knowledge', { method: 'POST', body: JSON.stringify(body) }) as Promise<{ ok: boolean; id: string }>,
   },
 }
