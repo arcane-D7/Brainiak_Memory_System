@@ -527,6 +527,32 @@ impl Storage {
         Ok(out)
     }
 
+    pub fn get_workspace(&self, workspace_id: &str) -> Result<Option<Workspace>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,name,roots,storage_mode,runtime_mode,created_at FROM workspaces WHERE id=?1",
+        )?;
+        let mut rows = stmt.query(params![workspace_id])?;
+        if let Some(row) = rows.next()? {
+            let created_at: String = row.get(5)?;
+            let dt = DateTime::parse_from_rfc3339(&created_at)
+                .map(|d| d.with_timezone(&Utc))
+                .unwrap_or_else(|_| Utc::now());
+            Ok(Some(Workspace {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                roots: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(2)?)
+                    .unwrap_or_default(),
+                storage_mode: serde_json::from_str::<StorageMode>(&row.get::<_, String>(3)?)
+                    .unwrap_or(StorageMode::LocalOnly),
+                runtime_mode: serde_json::from_str::<RuntimeMode>(&row.get::<_, String>(4)?)
+                    .unwrap_or(RuntimeMode::ExternalIdeSubagent),
+                created_at: dt,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub fn set_workspace_mode(&self, workspace_id: &str, storage_mode: StorageMode) -> Result<()> {
         self.conn.execute(
             "UPDATE workspaces SET storage_mode=?1 WHERE id=?2",
@@ -1014,6 +1040,90 @@ impl Storage {
             ],
         )?;
         Ok(())
+    }
+
+    /// Auto-discover projects by scanning subdirectories of workspace root(s).
+    /// Each immediate subdirectory that contains common project markers
+    /// (Cargo.toml, package.json, .git, etc.) is registered as a project.
+    /// Returns the number of new projects discovered.
+    pub fn discover_projects(&self, workspace: &Workspace) -> Result<usize> {
+        let mut discovered = 0usize;
+        let now = Utc::now();
+
+        for root in &workspace.roots {
+            let root_path = std::path::Path::new(root);
+            if !root_path.is_dir() {
+                continue;
+            }
+
+            let entries = match std::fs::read_dir(root_path) {
+                Ok(e) => e,
+                Err(_) => continue,
+            };
+
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+
+                let dir_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_string();
+
+                // Skip hidden directories and common non-project folders
+                if dir_name.starts_with('.') || dir_name == "node_modules" || dir_name == "target" {
+                    continue;
+                }
+
+                let has_marker = [
+                    "Cargo.toml",
+                    "package.json",
+                    "pyproject.toml",
+                    "go.mod",
+                    "Makefile",
+                    "CMakeLists.txt",
+                    "pom.xml",
+                    "build.gradle",
+                    "Gemfile",
+                    ".git",
+                ]
+                .iter()
+                .any(|m| path.join(m).exists());
+
+                if !has_marker {
+                    continue;
+                }
+
+                let project_id = format!("{}/{}", workspace.id, dir_name);
+                let path_str = path.to_string_lossy().to_string();
+
+                let project = Project {
+                    id: project_id,
+                    workspace_id: workspace.id.clone(),
+                    name: dir_name,
+                    root_path: path_str,
+                    relative_label: String::new(),
+                    repo_url: None,
+                    git_remote: None,
+                    git_branch: None,
+                    git_commit: None,
+                    role: brainiak_core::ProjectRole::Unknown,
+                    language_stack_json: None,
+                    frameworks_json: None,
+                    package_manager: None,
+                    created_at: now,
+                    updated_at: now,
+                };
+
+                self.create_project(&project)?;
+                discovered += 1;
+            }
+        }
+
+        Ok(discovered)
     }
 
     pub fn list_projects(&self, workspace_id: &str) -> Result<Vec<Project>> {

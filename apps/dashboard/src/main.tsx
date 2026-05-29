@@ -2092,27 +2092,24 @@ const NAV_SECTIONS = [
 type NavPage = 'Overview' | 'Workspaces' | 'Model Providers' | 'Subagents' | 'Context Pack' | 'Memory Browser' | 'Graph' | 'Projects' | 'Conversations' | 'Skills' | 'Event Memory' | 'Backup' | 'Audit' | 'Security' | 'Settings'
 
 function PageContent({ page, onApiKeySaved }: { page: NavPage; onApiKeySaved: () => void }) {
-  // All pages stay mounted; CSS controls visibility so in-session state is never lost.
-  const show = (p: NavPage) => ({ display: page === p ? 'contents' : 'none' } as const)
-  return (
-    <>
-      <div style={show('Overview')}><OverviewPage /></div>
-      <div style={show('Workspaces')}><WorkspacesPage /></div>
-      <div style={show('Model Providers')}><ProvidersPage /></div>
-      <div style={show('Subagents')}><SubagentsPage /></div>
-      <div style={show('Context Pack')}><ContextPackPage /></div>
-      <div style={show('Memory Browser')}><MemoryBrowserPage /></div>
-      <div style={show('Graph')}><GraphPage /></div>
-      <div style={show('Projects')}><ProjectsPage /></div>
-      <div style={show('Conversations')}><ConversationsPage /></div>
-      <div style={show('Skills')}><SkillsPage /></div>
-      <div style={show('Event Memory')}><EventMemoryPage /></div>
-      <div style={show('Backup')}><BackupPage /></div>
-      <div style={show('Audit')}><AuditPage /></div>
-      <div style={show('Security')}><SecurityPage /></div>
-      <div style={show('Settings')}><SettingsPage onSaved={onApiKeySaved} /></div>
-    </>
-  )
+  // Only the active page is rendered — inactive pages are unmounted to free memory and stop effects.
+  switch (page) {
+    case 'Overview':       return <OverviewPage />
+    case 'Workspaces':      return <WorkspacesPage />
+    case 'Model Providers': return <ProvidersPage />
+    case 'Subagents':       return <SubagentsPage />
+    case 'Context Pack':    return <ContextPackPage />
+    case 'Memory Browser':  return <MemoryBrowserPage />
+    case 'Graph':           return <GraphPage />
+    case 'Projects':        return <ProjectsPage />
+    case 'Conversations':   return <ConversationsPage />
+    case 'Skills':         return <SkillsPage />
+    case 'Event Memory':    return <EventMemoryPage />
+    case 'Backup':         return <BackupPage />
+    case 'Audit':          return <AuditPage />
+    case 'Security':       return <SecurityPage />
+    case 'Settings':       return <SettingsPage onSaved={onApiKeySaved} />
+  }
 }
 
 // ---------------------------------------------------------------------------

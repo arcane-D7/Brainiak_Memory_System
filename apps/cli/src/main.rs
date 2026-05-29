@@ -30,7 +30,6 @@ use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
 use rand::RngCore;
-use rust_embed::RustEmbed;
 use std::fs;
 use std::path::PathBuf;
 
@@ -2268,156 +2267,32 @@ fn main() -> Result<()> {
             rt.block_on(serve(state, &addr))?;
         }
         Commands::Dashboard { port } => {
-            // ── Find the native Tauri desktop app ────────────────────────────────
-            // Search order:
-            //   1. Next to the running CLI binary (target/release/ or any custom prefix)
-            //   2. ~/.cargo/bin/   (the standard `cargo install` location)
-            //   3. System PATH     (any other installation)
-            let desktop_name = if cfg!(windows) { "brainiak-desktop.exe" } else { "brainiak-desktop" };
+            // ── Launch the Tauri desktop app ──────────────────────────────────
+            // `brainiak dashboard` delegates to the native brainiak-desktop
+            // binary. The desktop app embeds its own API server + WebView
+            // dashboard, and the tray icon keeps it alive in the background.
 
-            let desktop_bin: Option<std::path::PathBuf> = {
-                // 1. Sibling of current exe
-                let sibling = std::env::current_exe().ok().and_then(|p| {
-                    p.parent().map(|dir| dir.join(desktop_name))
-                });
-                // 2. ~/.cargo/bin/
-                let cargo_bin = dirs::home_dir().map(|h| h.join(".cargo").join("bin").join(desktop_name));
-                // 3. PATH lookup (portable: try `where` on Windows, `which` on Unix)
-                let in_path = {
-                    #[cfg(windows)]
-                    let out = std::process::Command::new("where").arg("brainiak-desktop").output().ok();
-                    #[cfg(not(windows))]
-                    let out = std::process::Command::new("which").arg("brainiak-desktop").output().ok();
-                    out.and_then(|o| if o.status.success() {
-                        String::from_utf8(o.stdout).ok()
-                            .and_then(|s| s.lines().next().map(|l| std::path::PathBuf::from(l.trim())))
-                    } else { None })
-                };
+            const DESKTOP_EXE: &str = "brainiak-desktop";
 
-                [sibling, cargo_bin, in_path]
-                    .into_iter()
-                    .flatten()
-                    .find(|p| p.exists())
-            };
+            // If it's already running, don't launch a second instance.
+            // brainiak-desktop has its own single-instance guard that shows
+            // the existing window when a duplicate starts.
+            let mut cmd = std::process::Command::new(DESKTOP_EXE);
+            cmd.arg("--port").arg(port.to_string());
 
-            if let Some(ref bin) = desktop_bin {
-                // ── Single-instance guard: if the API is already listening on the
-                // expected port, just open the dashboard URL in the browser instead
-                // of spawning a duplicate desktop process (which would cause a
-                // second tray icon and a port-conflict black-screen).
-                let api_port: u16 = port;
-                if std::net::TcpStream::connect_timeout(
-                    &format!("127.0.0.1:{api_port}").parse().unwrap(),
-                    std::time::Duration::from_millis(400),
-                ).is_ok()
-                {
-                    // API already running — open the browser to the existing dashboard.
-                    println!("brainiak: API already running on port {api_port} — opening browser.");
-                    let url = format!("http://127.0.0.1:{api_port}");
-                    #[cfg(target_os = "windows")]
-                    let _ = std::process::Command::new("cmd").args(["/c", "start", &url]).spawn();
-                    #[cfg(target_os = "macos")]
-                    let _ = std::process::Command::new("open").arg(&url).spawn();
-                    #[cfg(target_os = "linux")]
-                    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-                    return Ok(());
+            match cmd.spawn() {
+                Ok(_child) => {
+                    println!("brainiak: launched {DESKTOP_EXE} on port {port}");
+                    // Don't wait — let brainiak-desktop run independently.
                 }
-
-                println!("brainiak_desktop_launching:{}", bin.display());
-                std::process::Command::new(bin).spawn()?;
-                return Ok(());
-            }
-
-            // ── 2. Fallback: combined web server (API + static UI on one port) ──
-            // Embed the built dashboard dist at compile time.
-            #[derive(RustEmbed)]
-            #[folder = "../../apps/dashboard/dist/"]
-            struct DashboardAssets;
-
-            use axum::{
-                Router,
-                body::Body,
-                http::{HeaderMap, HeaderValue, StatusCode, header},
-                response::IntoResponse,
-                routing::get,
-            };
-
-            async fn serve_asset(uri: axum::extract::OriginalUri) -> impl IntoResponse {
-                let path = uri.0.path().trim_start_matches('/');
-                let path = if path.is_empty() { "index.html" } else { path };
-
-                match DashboardAssets::get(path) {
-                    Some(content) => {
-                        let mime = content
-                            .metadata
-                            .mimetype()
-                            .parse::<HeaderValue>()
-                            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-                        let mut headers = HeaderMap::new();
-                        headers.insert(header::CONTENT_TYPE, mime);
-                        (StatusCode::OK, headers, Body::from(content.data.to_vec()))
-                    }
-                    None => {
-                        // SPA fallback: serve index.html for unknown paths
-                        match DashboardAssets::get("index.html") {
-                            Some(content) => {
-                                let mut headers = HeaderMap::new();
-                                headers.insert(
-                                    header::CONTENT_TYPE,
-                                    HeaderValue::from_static("text/html"),
-                                );
-                                (StatusCode::OK, headers, Body::from(content.data.to_vec()))
-                            }
-                            None => (
-                                StatusCode::NOT_FOUND,
-                                HeaderMap::new(),
-                                Body::from("dashboard not found — rebuild with: pnpm --dir apps/dashboard run build"),
-                            ),
-                        }
-                    }
+                Err(e) => {
+                    eprintln!(
+                        "brainiak: could not start {DESKTOP_EXE} ({e}).\n\
+                         Install it with: cargo install --path apps/desktop/src-tauri --bin brainiak-desktop --force\n\
+                         Or run the web dashboard instead: brainiak api --addr 127.0.0.1:{port}"
+                    );
                 }
             }
-
-            let api_key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
-            let state = std::sync::Arc::new(tokio::sync::Mutex::new(AppState::new(base.clone())?));
-
-            // Merge the API router (with its own auth/CORS layers) with the static
-            // file fallback on a single port so that relative /api/v1/* calls from
-            // the SPA resolve correctly without any cross-origin overhead.
-            let api_router = brainiak_api::build_router(state);
-            let combined = api_router.merge(Router::new().fallback(get(serve_asset)));
-
-            let addr = format!("127.0.0.1:{port}");
-
-            println!("brainiak_dashboard_listening:http://{addr}");
-            println!();
-            println!("  Dashboard:  http://{addr}");
-            println!("  API:        http://{addr}/api/v1");
-            println!("  Bearer key: {api_key}");
-            if desktop_bin.map(|b| !b.exists()).unwrap_or(true) {
-                println!();
-                println!("  Tip: run `cargo install --path apps/desktop/src-tauri` to get the native Tauri window.");
-            }
-            println!();
-
-            let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(async move {
-                let listener = tokio::net::TcpListener::bind(&addr).await?;
-                tokio::try_join!(
-                    async move { axum::serve(listener, combined).await.map_err(|e| anyhow!(e)) },
-                    async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-                        let url = format!("http://{addr}");
-                        #[cfg(target_os = "windows")]
-                        let _ = std::process::Command::new("cmd").args(["/c", "start", &url]).spawn();
-                        #[cfg(target_os = "macos")]
-                        let _ = std::process::Command::new("open").arg(&url).spawn();
-                        #[cfg(target_os = "linux")]
-                        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-                        Ok::<(), anyhow::Error>(())
-                    }
-                )
-            })?;
         }
         Commands::ApiKey => {
             match storage.get_config("api_key")? {
