@@ -133,9 +133,9 @@ async fn auth_middleware(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    // Health and local-key bootstrap are always public.
+    // Health, local-key bootstrap, and non-API paths (static dashboard assets) are public.
     let path = req.uri().path();
-    if path == "/api/v1/health" || path == "/api/v1/local-key" {
+    if path == "/api/v1/health" || path == "/api/v1/local-key" || !path.starts_with("/api/") {
         return next.run(req).await;
     }
 
@@ -167,9 +167,9 @@ async fn rate_limit_middleware(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    // Health and local-key bootstrap are always exempt.
+    // Health, local-key bootstrap, and non-API paths (static dashboard assets) are exempt.
     let path = req.uri().path();
-    if path == "/api/v1/health" || path == "/api/v1/local-key" {
+    if path == "/api/v1/health" || path == "/api/v1/local-key" || !path.starts_with("/api/") {
         return next.run(req).await;
     }
 
@@ -578,8 +578,16 @@ async fn list_projects_api(
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let ws = q.workspace.as_deref().unwrap_or("");
-    let projects = s.storage.list_projects(ws)?;
+    let ws_id = q.workspace.as_deref().unwrap_or("");
+
+    // Auto-discover projects from subdirectories before listing
+    if !ws_id.is_empty() {
+        if let Some(ws) = s.storage.get_workspace(ws_id)? {
+            let _ = s.storage.discover_projects(&ws);
+        }
+    }
+
+    let projects = s.storage.list_projects(ws_id)?;
     Ok(Json(json!({ "projects": projects, "count": projects.len() })))
 }
 
