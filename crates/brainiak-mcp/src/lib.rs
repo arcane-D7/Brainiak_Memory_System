@@ -87,25 +87,26 @@ fn default_db_path() -> String {
         .into_owned()
 }
 
-/// Detect the workspace ID that contains the current working directory.
-/// Scans all registered workspaces and returns the first one whose root
-/// path is a prefix of `std::env::current_dir()`.  Returns `None` if no
-/// match is found.
-fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
-    let cwd = std::env::current_dir().ok()?;
-    let cwd_str = cwd.to_string_lossy();
-    
+/// Detect the workspace ID that contains the given directory path.
+/// If `explicit_cwd` is `Some`, uses it; otherwise falls back to
+/// `std::env::current_dir()`.  Returns `None` if no match is found.
+fn detect_workspace_from_cwd_explicit(base_dir: &str, explicit_cwd: Option<&str>) -> Option<String> {
+    let cwd_str: String = if let Some(c) = explicit_cwd {
+        c.to_string()
+    } else {
+        std::env::current_dir().ok()?.to_string_lossy().to_string()
+    };
+
     let db_path = std::path::Path::new(base_dir).join("auth.db");
     let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
     let workspaces = storage.list_workspaces().ok()?;
-    
+
     for ws in workspaces {
         for root in &ws.roots {
-            // Normalize separators for cross-platform matching
             let root_norm = root.replace('\\', "/");
             let cwd_norm = cwd_str.replace('\\', "/");
             if cwd_norm.starts_with(&root_norm) {
-                eprintln!("brainiak-mcp: detected workspace_id={} from CWD", ws.id);
+                eprintln!("brainiak-mcp: detected workspace_id={} from CWD={cwd_norm}", ws.id);
                 return Some(ws.id);
             }
         }
@@ -113,11 +114,20 @@ fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
     None
 }
 
+/// Convenience wrapper for the common case of using process CWD.
+#[allow(dead_code)]
+fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
+    detect_workspace_from_cwd_explicit(base_dir, None)
+}
+
 /// Detect the project whose root path contains the current working directory.
 /// Returns `None` if no registered project root matches the CWD.
-fn detect_project_from_cwd(base_dir: &str, workspace_id: &str) -> Option<String> {
-    let cwd = std::env::current_dir().ok()?;
-    let cwd_str = cwd.to_string_lossy().replace('\\', "/");
+fn detect_project_from_cwd(base_dir: &str, workspace_id: &str, explicit_cwd: Option<&str>) -> Option<String> {
+    let cwd_str = if let Some(c) = explicit_cwd {
+        c.replace('\\', "/")
+    } else {
+        std::env::current_dir().ok()?.to_string_lossy().replace('\\', "/")
+    };
     
     let db_path = std::path::Path::new(base_dir).join("auth.db");
     let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
@@ -165,6 +175,7 @@ pub fn resolve_project_id(
     db_path: &str,
     workspace_id: &str,
     requested_project: Option<&str>,
+    explicit_cwd: Option<&str>,
 ) -> Result<Option<String>, AmbiguityError> {
     if let Some(pid) = requested_project {
         return Ok(Some(pid.to_string()));
@@ -189,7 +200,7 @@ pub fn resolve_project_id(
             // Multiple projects: try to match CWD against project root paths.
             // If none matches, auto-select the first one (best-effort).
             // Callers that need a specific project can pass project_id explicitly.
-            let from_cwd = detect_project_from_cwd(db_path, workspace_id);
+            let from_cwd = detect_project_from_cwd(db_path, workspace_id, explicit_cwd);
             if let Some(ref pid) = from_cwd {
                 eprintln!("brainiak-mcp: auto-selected project_id={pid} (CWD match among {} projects)", projects.len());
             }
@@ -265,10 +276,17 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
         .map(|s| s.to_string())
         .unwrap_or_else(default_db_path);
 
+    // Extract _proxy_cwd injected by proxy instances for correct CWD detection.
+    let proxy_cwd = request
+        .args
+        .get("_proxy_cwd")
+        .and_then(|v| v.as_str());
+
     let resolved_project_id = match resolve_project_id(
         &db_path,
         &request.workspace_id,
         request.project_id.as_deref(),
+        proxy_cwd,
     ) {
         Ok(pid) => pid,
         Err(amb) => {
@@ -684,7 +702,23 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(default_db_path);
-            let id = record_event_db(
+            // Record to event_memory (Phase 6) for entity-linked search, AND
+            // to memory_raw_events for backward compatibility with legacy queries.
+            let storage = brainiak_storage::Storage::open(&db_path)?;
+            let id = storage.record_event_memory(
+                &request.workspace_id,
+                event_type,
+                "mcp",
+                resolved_project_id.as_deref(),
+                None,
+                None,
+                None,
+                None,
+                serde_json::json!({"content": content}),
+                sensitivity,
+            )?;
+            // Also record to raw events for hybrid search compatibility
+            let _ = record_event_db(
                 &db_path,
                 &request.workspace_id,
                 resolved_project_id.as_deref(),
@@ -692,7 +726,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 "mcp",
                 serde_json::json!({"content": content}),
                 sensitivity,
-            )?;
+            );
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
@@ -1031,7 +1065,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let state = brainiak_git::git_state(&repo_path)?;
             // Record the observation to event memory
             let _ = record_event_db(
-                &db_path, &request.workspace_id, None, "git.state",
+                &db_path, &request.workspace_id, resolved_project_id.as_deref(), "git.state",
                 "mcp",
                 serde_json::json!({
                     "branch": state.branch,
@@ -1063,13 +1097,22 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 // Update existing event
                 format!("updated_{}", existing)
             } else {
-                // Create new event
-                record_event_db(
-                    &db_path, &request.workspace_id, None, event_type,
+                // Create new event — write to both event_memory and memory_raw_events
+                let storage = brainiak_storage::Storage::open(&db_path)?;
+                let new_id = storage.record_event_memory(
+                    &request.workspace_id, event_type, "mcp",
+                    resolved_project_id.as_deref(),
+                    None, None, None, None,
+                    serde_json::json!({"content": content}),
+                    sensitivity,
+                )?;
+                let _ = record_event_db(
+                    &db_path, &request.workspace_id, resolved_project_id.as_deref(), event_type,
                     "mcp",
                     serde_json::json!({"content": content}),
                     sensitivity,
-                )?
+                );
+                new_id
             };
             Ok(ToolResponse {
                 ok: true,
@@ -1343,7 +1386,8 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(default_db_path);
-    let detected_project_id = detect_project_from_cwd(&db_path, &request.workspace_id);
+    let proxy_cwd = request.args.get("_proxy_cwd").and_then(|v| v.as_str());
+    let detected_project_id = resolve_project_id(&db_path, &request.workspace_id, request.project_id.as_deref(), proxy_cwd).ok().flatten();
     let all_projects: Vec<serde_json::Value> = (|| -> Result<_> {
         let s = brainiak_storage::Storage::open(&db_path)?;
         Ok(s.list_projects(&request.workspace_id)?
@@ -1541,6 +1585,10 @@ impl Drop for LockGuard {
 /// Proxy mode: forward stdio JSON-RPC to the shared HTTP MCP backend.
 /// Reads one line from stdin, POSTs to the primary instance, writes the
 /// JSON response to stdout.  Keeps running until stdin is closed.
+///
+/// Injects `_proxy_cwd` into every forwarded tool-call so the primary's
+/// CWD-detection uses the proxy's current directory (the real project)
+/// instead of the primary's CWD.
 fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
     use std::io::{BufRead, BufReader, Write};
 
@@ -1555,7 +1603,13 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
         .build()
         .map_err(|e| anyhow!("failed to build HTTP client: {e}"))?;
 
-    eprintln!("brainiak-mcp: proxy mode active (primary PID={primary_pid}, forwarding to {url})");
+    // Capture the proxy's CWD once so we can inject it into every tool/call.
+    let proxy_cwd = std::env::current_dir()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string());
+
+    eprintln!("brainiak-mcp: proxy mode active (primary PID={primary_pid}, CWD={})",
+        proxy_cwd.as_deref().unwrap_or("?"));
 
     loop {
         let mut line = String::new();
@@ -1570,10 +1624,34 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
             continue;
         }
 
+        // ── Inject _proxy_cwd into tools/call arguments ──────────────
+        let body = if let Some(ref cwd) = proxy_cwd {
+            let mut msg: serde_json::Value =
+                serde_json::from_str(trimmed).unwrap_or_default();
+            // Only inject for tools/call where the primary needs CWD context.
+            if msg.get("method").and_then(|v| v.as_str()) == Some("tools/call") {
+                if let Some(params) = msg.get_mut("params") {
+                    if let Some(args) = params.get_mut("arguments") {
+                        if let Some(obj) = args.as_object_mut() {
+                            if !obj.contains_key("_proxy_cwd") {
+                                obj.insert(
+                                    "_proxy_cwd".to_string(),
+                                    serde_json::Value::String(cwd.clone()),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            serde_json::to_string(&msg).unwrap_or_else(|_| trimmed.to_string())
+        } else {
+            trimmed.to_string()
+        };
+
         match client
             .post(&url)
             .header("Content-Type", "application/json")
-            .body(trimmed.to_string())
+            .body(body)
             .send()
         {
             Ok(resp) => {
@@ -1679,13 +1757,16 @@ fn handle_jsonrpc_message(
 
             // ── Resolve workspace_id ─────────────────────────────────
             // 1. Explicit argument wins
-            // 2. Detect from CWD by matching against registered workspace roots
+            // 2. Detect from CWD (using _proxy_cwd from proxy instances)
             // 3. Fallback to "default"
+            let proxy_cwd = arguments
+                .get("_proxy_cwd")
+                .and_then(|v| v.as_str());
             let workspace_id = arguments
                 .get("workspace_id")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
-                .or_else(|| detect_workspace_from_cwd(base_dir))
+                .or_else(|| detect_workspace_from_cwd_explicit(base_dir, proxy_cwd))
                 .unwrap_or_else(|| "default".to_string());
 
             // ── Resolve project_id ───────────────────────────────────
