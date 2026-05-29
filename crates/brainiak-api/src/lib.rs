@@ -1196,6 +1196,47 @@ async fn ops_populate_global_knowledge(
 }
 
 // ---------------------------------------------------------------------------
+// Knowledge — List / Search Global Knowledge facts
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct KnowledgeQuery {
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    theme: Option<String>,
+    #[serde(default = "default_knowledge_limit")]
+    limit: usize,
+    #[serde(default)]
+    offset: usize,
+}
+
+fn default_knowledge_limit() -> usize { 50 }
+
+async fn list_knowledge_facts(
+    State(state): State<SharedState>,
+    Query(q): Query<KnowledgeQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+    let storage = Storage::open(&db_path)?;
+    let facts = storage.list_facts(
+        "global",
+        q.query.as_deref(),
+        q.theme.as_deref(),
+        q.limit,
+        q.offset,
+    )?;
+    let total = storage.count_facts("global", q.query.as_deref(), q.theme.as_deref())?;
+    Ok(Json(json!({
+        "facts": facts,
+        "total": total,
+        "limit": q.limit,
+        "offset": q.offset,
+    })))
+}
+
+// ---------------------------------------------------------------------------
 // Ops — Index rebuild, Graph rebuild, Doctor
 // ---------------------------------------------------------------------------
 
@@ -1702,6 +1743,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
         .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
+        .route("/api/v1/knowledge", get(list_knowledge_facts))
         // Projects (Phase 8)
         .route("/api/v1/projects", get(list_projects_api))
         .route("/api/v1/projects/discover", get(discover_candidates_api))

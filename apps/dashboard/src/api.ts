@@ -150,4 +150,16 @@ export const api = {
     configure: (providerId: string, model: string) =>
       apiFetch('/embedding/configure', { method: 'POST', body: JSON.stringify({ provider_id: providerId, model }) }),
   },
+
+  knowledge: {
+    list: (query?: string, theme?: string, limit?: number, offset?: number) => {
+      const params = new URLSearchParams()
+      if (query) params.set('query', query)
+      if (theme) params.set('theme', theme)
+      if (limit) params.set('limit', String(limit))
+      if (offset) params.set('offset', String(offset))
+      const qs = params.toString()
+      return apiFetch(`/knowledge${qs ? `?${qs}` : ''}`) as Promise<{ facts: Array<{ id: string; workspace_id: string; fact: string; themes: string[]; confidence: number; sensitivity: string; created_at: string }>; total: number; limit: number; offset: number }>
+    },
+  },
 }
