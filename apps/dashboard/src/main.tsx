@@ -2258,46 +2258,89 @@ function EventMemoryPage() {
 // Knowledge Page — Global knowledge base browser ("mini-Confluence")
 // ---------------------------------------------------------------------------
 
-type Fact = { id: string; workspace_id: string; fact: string; themes: string[]; confidence: number; sensitivity: string; created_at: string }
+type Fact = {
+  id: string; workspace_id: string; project_id?: string | null; fact: string;
+  themes: string[]; category: string; language?: string | null;
+  tags: string[]; confidence: number; sensitivity: string; created_at: string
+}
+
+type WorkspaceInfo = { id: string; name: string }
+type ProjectInfo = { id: string; name: string; root_path: string }
+
+const CATEGORIES = [
+  { key: '',           label: 'All',        icon: '📚', color: 'var(--t2)' },
+  { key: 'documentation', label: 'Docs',    icon: '📄', color: 'oklch(65% 0.12 230)' },
+  { key: 'snippet',    label: 'Snippets',   icon: '📋', color: 'oklch(70% 0.14 180)' },
+  { key: 'architecture', label: 'Arch',     icon: '🏗️', color: 'oklch(68% 0.10 260)' },
+  { key: 'dependency', label: 'Deps',       icon: '🔗', color: 'oklch(68% 0.11 152)' },
+  { key: 'known_bug',  label: 'Bugs',       icon: '🐛', color: 'oklch(58% 0.16 22)' },
+  { key: 'breaking_change', label: 'Breaking', icon: '⚠️', color: 'oklch(65% 0.17 40)' },
+  { key: 'security',   label: 'Security',   icon: '🔒', color: 'oklch(60% 0.15 0)' },
+  { key: 'performance', label: 'Perf',      icon: '⚡', color: 'oklch(72% 0.15 100)' },
+  { key: 'best_practice', label: 'Practices', icon: '✅', color: 'oklch(65% 0.13 140)' },
+  { key: 'general',    label: 'General',    icon: '💡', color: 'var(--t3)' },
+]
 
 function KnowledgePage() {
   const [facts, setFacts] = useState<Fact[]>([])
   const [total, setTotal] = useState(0)
   const [query, setQuery] = useState('')
-  const [theme, setTheme] = useState('')
+  const [workspaceId, setWorkspaceId] = useState('global')
+  const [projectId, setProjectId] = useState('')
+  const [category, setCategory] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [availableThemes, setAvailableThemes] = useState<string[]>([])
+  const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([])
+  const [projects, setProjects] = useState<ProjectInfo[]>([])
+  // Manual fact creation
+  const [showAdd, setShowAdd] = useState(false)
+  const [newFact, setNewFact] = useState('')
+  const [newCat, setNewCat] = useState('general')
+  const [newThemes, setNewThemes] = useState('')
+  const [addingFact, setAddingFact] = useState(false)
   const pageSize = 25
+
+  // Load workspaces
+  useEffect(() => {
+    (async () => {
+      try {
+        const ws = await (api as any).workspaces?.list() as WorkspaceInfo[] | undefined
+        if (ws && ws.length > 0) setWorkspaces(ws)
+      } catch { /* ok */ }
+    })()
+  }, [])
+
+  // Load projects when workspace changes
+  useEffect(() => {
+    if (workspaceId === 'global') { setProjects([]); setProjectId(''); return }
+    ;(async () => {
+      try {
+        const r = await (api as any).projects?.list(workspaceId)
+        if (r?.projects) setProjects(r.projects)
+      } catch { setProjects([]) }
+    })()
+  }, [workspaceId])
 
   const load = useCallback(async (pageNum: number) => {
     setBusy(true); setError('')
     try {
-      const r = await (api as any).knowledge?.list?.(
-        query || undefined,
-        theme || undefined,
-        pageSize,
-        pageNum * pageSize
-      )
+      const r = await (api as any).knowledge?.list?.({
+        query: query || undefined,
+        workspace_id: workspaceId || 'global',
+        project_id: projectId || undefined,
+        category: category || undefined,
+        limit: pageSize,
+        offset: pageNum * pageSize,
+      })
       if (r) {
-        const f = r.facts ?? []
-        setFacts(f)
+        setFacts(r.facts ?? [])
         setTotal(r.total ?? 0)
-        // Build unique themes list
-        const tm = new Set<string>()
-        f.forEach((x: Fact) => (x.themes ?? []).forEach((t: string) => tm.add(t)))
-        // Also count across all loaded or use incremental
-        setAvailableThemes(prev => {
-          const next = new Set(prev)
-          tm.forEach(t => next.add(t))
-          return [...next].sort()
-        })
       }
     } catch (e: any) { setError(e.message ?? 'Failed to load facts') }
     finally { setBusy(false) }
-  }, [query, theme])
+  }, [query, workspaceId, projectId, category])
 
   useEffect(() => { load(0); setPage(0) }, [load])
 
@@ -2316,69 +2359,118 @@ function KnowledgePage() {
     try { return new Date(ts).toLocaleString() } catch { return ts.slice(0, 19) }
   }
 
-  const themeBadge = (t: string) => {
-    const cols: Record<string, string> = {
-      language: 'oklch(72% 0.12 198)', framework: 'oklch(63% 0.12 282)', project: 'oklch(73% 0.13 72)',
-      dependency: 'oklch(68% 0.11 152)', build_tool: 'oklch(74% 0.14 80)', testing: 'oklch(58% 0.16 22)',
-      techstack: 'oklch(72% 0.08 198)',
-    }
+  const handleAddFact = async () => {
+    if (!newFact.trim()) return
+    setAddingFact(true)
+    try {
+      const themes = newThemes ? newThemes.split(',').map(t => t.trim()).filter(Boolean) : []
+      await (api as any).knowledge?.create?.({
+        fact: newFact.trim(),
+        category: newCat,
+        themes,
+        workspace_id: workspaceId || 'global',
+        project_id: projectId || undefined,
+      })
+      setNewFact(''); setNewThemes(''); setShowAdd(false)
+      load(page)
+    } catch (e: any) { setError(e.message ?? 'Failed to add fact') }
+    finally { setAddingFact(false) }
+  }
+
+  // ----- category badge render -----
+  const catInfo = (cat: string) => CATEGORIES.find(c => c.key === cat) ?? CATEGORIES[0]
+
+  const categoryBadge = (cat: string, size: 'sm' | 'md' = 'sm') => {
+    const ci = catInfo(cat)
     return (
-      <span key={t} style={{
-        display: 'inline-flex', padding: '1px 7px', borderRadius: 4, fontSize: '0.64rem',
-        fontWeight: 600, letterSpacing: '0.04em', background: (cols[t] ?? 'var(--border-hi)') + '20',
-        color: cols[t] ?? 'var(--t2)', border: `1px solid ${(cols[t] ?? 'var(--border-hi)')}40`,
+      <span style={{
+        display: 'inline-flex', alignItems: 'center', gap: 3,
+        padding: size === 'sm' ? '1px 7px' : '3px 10px',
+        borderRadius: 4, fontSize: size === 'sm' ? '0.62rem' : '0.7rem',
+        fontWeight: 600, letterSpacing: '0.04em',
+        background: ci.color + '18', color: ci.color,
+        border: `1px solid ${ci.color}40`,
         fontFamily: "'JetBrains Mono', monospace",
       }}>
-        {t.replace(/_/g, ' ')}
+        {ci.icon} {ci.label}
       </span>
     )
   }
 
+  const tagChip = (t: string) => (
+    <span key={t} style={{
+      display: 'inline-flex', padding: '0px 6px', borderRadius: 3, fontSize: '0.6rem',
+      background: 'var(--border)', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace",
+    }}>{t}</span>
+  )
+
   const renderFact = (f: Fact) => {
     const isExpanded = expandedId === f.id
+    const ci = catInfo(f.category)
+
     return (
       <div key={f.id} style={{
-        background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '14px 18px',
-        marginBottom: 8, cursor: 'pointer', transition: 'border-color 0.18s, background 0.18s',
+        background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8,
+        padding: '12px 16px', marginBottom: 8, cursor: 'pointer',
+        transition: 'border-color 0.18s, background 0.18s', borderLeft: `3px solid ${ci.color}`,
         ...(isExpanded ? { borderColor: 'var(--accent-dim)', background: 'var(--surface-hi)' } : {}),
       }}
         onClick={() => setExpandedId(isExpanded ? null : f.id)}
       >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-          <span style={{ fontSize: '1.05rem', flexShrink: 0, marginTop: 1 }}>
-            {(f.themes ?? [])[0] === 'language' ? '🔤' :
-             (f.themes ?? [])[0] === 'framework' ? '🧩' :
-             (f.themes ?? [])[0] === 'project' ? '📦' :
-             (f.themes ?? [])[0] === 'dependency' ? '🔗' :
-             (f.themes ?? [])[0] === 'build_tool' ? '🔨' :
-             (f.themes ?? [])[0] === 'testing' ? '🧪' : '💡'}
+        {/* Top row: icon + category + project + language */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' as const }}>
+          <span style={{ fontSize: '1.1rem' }}>{ci.icon}</span>
+          {categoryBadge(f.category, 'sm')}
+          {f.project_id && (
+            <span style={{
+              fontSize: '0.62rem', fontWeight: 600, color: 'oklch(73% 0.13 72)',
+              background: 'oklch(73% 0.13 72 / 0.12)', padding: '1px 7px', borderRadius: 4,
+            }}>📦 {f.project_id}</span>
+          )}
+          {f.language && (
+            <span style={{
+              fontSize: '0.62rem', color: 'oklch(72% 0.12 198)',
+              background: 'oklch(72% 0.12 198 / 0.12)', padding: '1px 7px', borderRadius: 4,
+            }}>🔤 {f.language}</span>
+          )}
+          <div style={{ flex: 1 }} />
+          <span title="Confidence" style={{ fontSize: '0.62rem', color: 'var(--t3)', display: 'flex', alignItems: 'center', gap: 3 }}>
+            <span style={{
+              background: f.confidence > 0.7 ? 'var(--accent)' : 'var(--amber)',
+              width: 6, height: 6, borderRadius: '50%', display: 'inline-block',
+            }} />
+            {Math.round(f.confidence * 100)}%
           </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '0.84rem', color: 'var(--t1)', lineHeight: 1.5, wordBreak: 'break-word' }}>
-              {isExpanded ? f.fact : trunc(f.fact, 160)}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' as const }}>
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' as const, flex: 1 }}>
-                {(f.themes ?? []).map(themeBadge)}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.67rem', color: 'var(--t3)', whiteSpace: 'nowrap' }}>
-                <span title="Confidence">
-                  <span className="dot" style={{ background: f.confidence > 0.7 ? 'var(--accent)' : 'var(--amber)', width: 6, height: 6, borderRadius: '50%', display: 'inline-block', marginRight: 3, verticalAlign: 'middle' }} />
-                  {Math.round(f.confidence * 100)}%
-                </span>
-                <span>{ts(f.created_at)}</span>
-              </div>
-            </div>
-            {isExpanded && (
-              <div style={{ marginTop: 12, padding: '10px 14px', background: 'oklch(11% 0.008 210)', borderRadius: 6, fontSize: '0.72rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>
-                <div><b>ID:</b> {f.id}</div>
-                <div><b>Sensitivity:</b> {f.sensitivity}</div>
-                <div><b>Workspace:</b> {f.workspace_id}</div>
-                <div><b>Raw:</b> {f.fact}</div>
-              </div>
-            )}
-          </div>
         </div>
+
+        {/* Fact text */}
+        <div style={{ fontSize: '0.82rem', color: 'var(--t1)', lineHeight: 1.55, wordBreak: 'break-word', paddingLeft: 4 }}>
+          {isExpanded ? f.fact : trunc(f.fact, 180)}
+        </div>
+
+        {/* Tags row */}
+        {f.tags && f.tags.length > 0 && (
+          <div style={{ display: 'flex', gap: 4, marginTop: 8, flexWrap: 'wrap' as const }}>
+            {f.tags.map(tagChip)}
+          </div>
+        )}
+
+        {/* Timestamp */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: '0.62rem', color: 'var(--t3)' }}>
+          <span>{ts(f.created_at)}</span>
+          <span>{f.sensitivity}</span>
+        </div>
+
+        {/* Expanded details */}
+        {isExpanded && (
+          <div style={{ marginTop: 12, padding: '10px 14px', background: 'oklch(11% 0.008 210)', borderRadius: 6, fontSize: '0.7rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>
+            <div><b>ID:</b> {f.id}</div>
+            <div><b>Workspace:</b> {f.workspace_id}</div>
+            <div><b>Category:</b> {f.category} · <b>Sensitivity:</b> {f.sensitivity}</div>
+            <div><b>Themes:</b> {(f.themes ?? []).join(', ') || '—'}</div>
+            <div style={{ marginTop: 4, whiteSpace: 'pre-wrap', color: 'var(--t2)' }}>{f.fact}</div>
+          </div>
+        )}
       </div>
     )
   }
@@ -2387,40 +2479,119 @@ function KnowledgePage() {
     <div className="page">
       <PageHead prefix="sys.08" title="Global Knowledge" />
 
-      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div className="sub-label">Search Facts</div>
-          <input className="field" style={{ width: '100%' }} placeholder="Search the global knowledge base…"
-            value={query} onChange={e => setQuery(e.target.value)}
-          />
-        </div>
-        <div style={{ width: 200 }}>
-          <div className="sub-label">Filter Theme</div>
-          <select className="field" style={{ width: '100%', padding: '7px 8px' }}
-            value={theme} onChange={e => setTheme(e.target.value)}>
-            <option value="">All Themes</option>
-            {availableThemes.map(t => (
-              <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
+      {/* ── Selectors row ── */}
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 10 }}>
+        {/* Workspace */}
+        <div style={{ minWidth: 160 }}>
+          <div className="sub-label">Workspace</div>
+          <select className="field" style={{ width: '100%', padding: '6px 8px' }}
+            value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); setProjectId('') }}>
+            <option value="global">🌐 Global</option>
+            {workspaces.map(w => (
+              <option key={w.id} value={w.id}>{w.name}</option>
             ))}
           </select>
         </div>
+
+        {/* Project (when workspace is not global) */}
+        {workspaceId !== 'global' && projects.length > 0 && (
+          <div style={{ minWidth: 160 }}>
+            <div className="sub-label">Project</div>
+            <select className="field" style={{ width: '100%', padding: '6px 8px' }}
+              value={projectId} onChange={e => setProjectId(e.target.value)}>
+              <option value="">All Projects</option>
+              {projects.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Search */}
+        <div style={{ flex: 1, minWidth: 160 }}>
+          <div className="sub-label">Search</div>
+          <input className="field" style={{ width: '100%' }} placeholder="Search facts…"
+            value={query} onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { setExpandedId(null); load(0) } }}
+          />
+        </div>
+
         <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-          <button className="btn" style={{ height: 36 }} onClick={() => { setExpandedId(null); load(0) }} disabled={busy}>
-            {busy ? '⟳ Searching…' : '🔍 Search'}
+          <button className="btn" style={{ height: 34 }} onClick={() => { setExpandedId(null); load(0) }} disabled={busy}>
+            {busy ? '⟳' : '🔍'}
           </button>
         </div>
       </div>
 
-      {error && <div className="msg-err">{error}</div>}
-
-      <div style={{ marginTop: 10, fontSize: '0.72rem', color: 'var(--t3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span>{total} facts {query || theme ? '· filtered' : ''}</span>
-        {totalPages > 1 && (
-          <span>Page {page + 1} of {totalPages}</span>
-        )}
+      {/* ── Category filter chips ── */}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+        {CATEGORIES.map(c => (
+          <button key={c.key}
+            onClick={() => { setCategory(c.key === category ? '' : c.key); setExpandedId(null) }}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 4,
+              padding: '3px 10px', borderRadius: 14, border: '1px solid var(--border)',
+              background: c.key === category ? c.color + '20' : 'transparent',
+              color: c.key === category ? c.color : 'var(--t3)',
+              borderColor: c.key === category ? c.color + '60' : 'var(--border)',
+              fontSize: '0.68rem', cursor: 'pointer', fontWeight: c.key === category ? 600 : 400,
+              transition: 'all 0.15s',
+            }}
+          >{c.icon} {c.label}</button>
+        ))}
+        <button className="btn-ghost" style={{ fontSize: '0.68rem', padding: '3px 10px', borderRadius: 14 }}
+          onClick={() => setShowAdd(!showAdd)}>
+          {showAdd ? '✕ Cancel' : '+ Add Fact'}
+        </button>
       </div>
 
-      <div style={{ marginTop: 10 }}>
+      {/* ── Add Fact form ── */}
+      {showAdd && (
+        <div style={{
+          background: 'var(--surface-hi)', border: '1px solid var(--accent-dim)', borderRadius: 8,
+          padding: 14, marginBottom: 14,
+        }}>
+          <div style={{ fontSize: '0.78rem', fontWeight: 600, marginBottom: 10, color: 'var(--t1)' }}>✏️ Add Knowledge Fact</div>
+          <textarea className="field" style={{ width: '100%', minHeight: 70, marginBottom: 8 }}
+            placeholder="Enter a fact, tip, snippet, or known issue…"
+            value={newFact} onChange={e => setNewFact(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 120 }}>
+              <div className="sub-label">Category</div>
+              <select className="field" style={{ width: '100%', padding: '4px 6px', fontSize: '0.7rem' }}
+                value={newCat} onChange={e => setNewCat(e.target.value)}>
+                {CATEGORIES.filter(c => c.key !== '').map(c => (
+                  <option key={c.key} value={c.key}>{c.label}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ flex: 1, minWidth: 140 }}>
+              <div className="sub-label">Themes (comma-separated)</div>
+              <input className="field" style={{ width: '100%' }} placeholder="e.g. rust, axum, testing"
+                value={newThemes} onChange={e => setNewThemes(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <button className="btn" style={{ height: 30, fontSize: '0.72rem' }}
+                onClick={handleAddFact} disabled={addingFact || !newFact.trim()}>
+                {addingFact ? 'Saving…' : 'Save Fact'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {error && <div className="msg-err">{error}</div>}
+
+      {/* ── Stats bar ── */}
+      <div style={{ marginBottom: 8, fontSize: '0.7rem', color: 'var(--t3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>{total} facts {query || category || projectId ? '· filtered' : ''}</span>
+        {totalPages > 1 && <span>Page {page + 1} of {totalPages}</span>}
+      </div>
+
+      {/* ── Facts list ── */}
+      <div>
         {facts.length === 0 && !busy && (
           <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--t3)' }}>
             <div style={{ fontSize: '2.5rem', marginBottom: 12 }}>📚</div>
@@ -2428,11 +2599,15 @@ function KnowledgePage() {
             <div style={{ fontSize: '0.72rem' }}>
               Run <code>brainiak api</code> then <code>POST /api/v1/ops/knowledge/populate/projects</code>
             </div>
+            <div style={{ fontSize: '0.72rem', marginTop: 4, color: 'var(--t3)' }}>
+              or click <b>+ Add Fact</b> to manually contribute knowledge.
+            </div>
           </div>
         )}
         {facts.map(renderFact)}
       </div>
 
+      {/* ── Pagination ── */}
       {totalPages > 1 && (
         <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 20, marginBottom: 10 }}>
           <button className="btn-ghost" style={{ width: 32, justifyContent: 'center', padding: '4px 0' }}

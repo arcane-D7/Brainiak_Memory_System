@@ -818,6 +818,7 @@ async fn record_memory(
     let id = record_event_db(
         &db_path,
         &workspace_id,
+        None,
         &req.event_type,
         "api",
         json!({"content": req.content}),
@@ -1109,78 +1110,188 @@ async fn ops_populate_global_knowledge(
     let mut facts_inserted = 0usize;
     let db_path_str = db_path;
 
+    // Helper to add a fact with the new rich signature
+    let add = |pid: Option<&str>, fact_text: &str, themes: Vec<String>, cat: &str, lang: Option<&str>, tags: Vec<String>, conf: f64| {
+        add_fact_db(&db_path_str, "global", pid, fact_text, themes, cat, lang, tags, conf, "public")
+    };
+
     // Workspace-level facts
     for lang in &tech_stack.detected_languages {
-        add_fact_db(
-            &db_path_str, "global",
-            &format!("Workspace '{}' uses {} as a programming language.", id, lang),
-            vec!["language".to_string(), "techstack".to_string()],
-            1.0, "public",
-        ).ok();
+        add(None, &format!("Workspace '{}' uses {} as a programming language.", id, lang),
+            vec!["language".to_string(), "techstack".to_string()], "architecture", Some(lang), vec![], 1.0).ok();
         facts_inserted += 1;
     }
 
     for bt in &tech_stack.build_tools {
-        add_fact_db(
-            &db_path_str, "global",
-            &format!("Workspace '{}' uses {} as a build tool.", id, bt),
-            vec!["build_tool".to_string(), "techstack".to_string()],
-            1.0, "public",
-        ).ok();
+        add(None, &format!("Workspace '{}' uses {} as a build tool.", id, bt),
+            vec!["build_tool".to_string(), "techstack".to_string()], "architecture", None, vec![], 1.0).ok();
         facts_inserted += 1;
     }
 
-    // Project-level facts
+    // Project-level facts — now with richer categories
     for proj in &tech_stack.projects {
+        let pid = Some(proj.project_name.as_str());
+        let proj_lang = if proj.language.is_empty() { None } else { Some(proj.language.as_str()) };
+
         if !proj.language.is_empty() {
-            add_fact_db(
-                &db_path_str, "global",
-                &format!("Project '{}' is written in {}.", proj.project_name, proj.language),
+            add(pid, &format!("Project '{}' is written in {}.", proj.project_name, proj.language),
                 vec!["language".to_string(), "project".to_string(), proj.project_name.clone()],
-                1.0, "public",
-            ).ok();
+                "architecture", proj_lang, vec![], 1.0).ok();
             facts_inserted += 1;
         }
 
         if let Some(ref fw) = proj.framework {
-            add_fact_db(
-                &db_path_str, "global",
-                &format!("Project '{}' uses the {} framework.", proj.project_name, fw),
+            add(pid, &format!("Project '{}' uses the {} framework.", proj.project_name, fw),
                 vec!["framework".to_string(), "project".to_string(), proj.project_name.clone()],
-                1.0, "public",
-            ).ok();
+                "architecture", proj_lang, vec![fw.clone()], 1.0).ok();
             facts_inserted += 1;
         }
 
         if let Some(ref bt) = proj.build_tool {
-            add_fact_db(
-                &db_path_str, "global",
-                &format!("Project '{}' builds with {}.", proj.project_name, bt),
+            add(pid, &format!("Project '{}' builds with {}.", proj.project_name, bt),
                 vec!["build_tool".to_string(), "project".to_string(), proj.project_name.clone()],
-                1.0, "public",
-            ).ok();
+                "architecture", proj_lang, vec![], 1.0).ok();
             facts_inserted += 1;
         }
 
         if let Some(ref tf) = proj.test_framework {
-            add_fact_db(
-                &db_path_str, "global",
-                &format!("Project '{}' uses {} for testing.", proj.project_name, tf),
+            add(pid, &format!("Project '{}' uses {} for testing.", proj.project_name, tf),
                 vec!["testing".to_string(), "project".to_string(), proj.project_name.clone()],
-                1.0, "public",
-            ).ok();
+                "best_practice", proj_lang, vec![tf.clone()], 1.0).ok();
             facts_inserted += 1;
         }
 
         // Top dependencies as facts (max 10 per project)
         for dep in proj.dependencies.iter().take(10) {
-            add_fact_db(
-                &db_path_str, "global",
-                &format!("Project '{}' depends on {} v{} (source: {}).", proj.project_name, dep.name, dep.version, dep.source),
+            add(pid, &format!("Project '{}' depends on {} v{} (source: {}).", proj.project_name, dep.name, dep.version, dep.source),
                 vec!["dependency".to_string(), "project".to_string(), proj.project_name.clone(), dep.source.clone()],
-                0.9, "public",
-            ).ok();
+                "dependency", proj_lang, vec![dep.name.clone(), dep.version.clone()], 0.9).ok();
             facts_inserted += 1;
+        }
+
+        // ── Enriched facts: parse project documentation files ──
+        if let Ok(root) = std::fs::canonicalize(&proj.root_path) {
+            // Extract README sections as documentation facts
+            for readme_name in &["README.md", "readme.md", "README", "readme"] {
+                let readme_path = root.join(readme_name);
+                if let Ok(content) = std::fs::read_to_string(&readme_path) {
+                    // Extract top-level headings as documentation facts
+                    for line in content.lines() {
+                        let trimmed = line.trim();
+                        if trimmed.starts_with("## ") {
+                            let heading = trimmed.trim_start_matches('#').trim();
+                            if heading.len() > 3 && heading.len() < 120 {
+                                add(pid, &format!("Docs ({}) — {}: {}", proj.project_name, heading,
+                                    content.lines().skip_while(|l| !l.contains(heading)).skip(1)
+                                        .take_while(|l| !l.starts_with('#')).filter(|l| !l.trim().is_empty())
+                                        .take(3).collect::<Vec<_>>().join(" ").chars().take(140).collect::<String>()),
+                                    vec!["documentation".to_string(), "project".to_string(), proj.project_name.clone()],
+                                    "documentation", proj_lang, vec![], 0.8).ok();
+                                facts_inserted += 1;
+                            }
+                        }
+                    }
+                    // Extract code blocks as snippets (first 3 fenced blocks)
+                    let mut in_block = false;
+                    let mut block_lang = String::new();
+                    let mut block_lines: Vec<&str> = Vec::new();
+                    let mut snippet_count = 0;
+                    for line in content.lines() {
+                        let trimmed = line.trim();
+                        if trimmed.starts_with("```") {
+                            if in_block {
+                                if !block_lines.is_empty() && snippet_count < 3 {
+                                    let code = block_lines.join("\n");
+                                    let preview: String = code.chars().take(200).collect();
+                                    let bl = if block_lang.is_empty() { "code".to_string() } else { block_lang.clone() };
+                                    add(pid, &format!("Snippet ({}) — {} example:\n{}", proj.project_name, bl, preview),
+                                        vec!["snippet".to_string(), "project".to_string(), proj.project_name.clone(), bl.clone()],
+                                        "snippet", proj_lang, vec![bl], 0.7).ok();
+                                    facts_inserted += 1;
+                                    snippet_count += 1;
+                                }
+                                block_lines.clear();
+                                block_lang.clear();
+                                in_block = false;
+                            } else {
+                                in_block = true;
+                                block_lang = trimmed.trim_start_matches('`').trim().to_string();
+                            }
+                        } else if in_block {
+                            block_lines.push(line);
+                        }
+                        if snippet_count >= 3 { break; }
+                    }
+                    break; // only process first found README
+                }
+            }
+
+            // Extract CHANGELOG entries as breaking_change / known_bug facts
+            for changelog_name in &["CHANGELOG.md", "changelog.md", "CHANGES.md"] {
+                let cl_path = root.join(changelog_name);
+                if let Ok(content) = std::fs::read_to_string(&cl_path) {
+                    for line in content.lines() {
+                        let trimmed = line.trim().to_lowercase();
+                        if trimmed.contains("breaking") || trimmed.contains("removed") || trimmed.contains("deprecated") {
+                            let fact_text: String = line.chars().take(200).collect();
+                            if fact_text.len() > 20 {
+                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
+                                    vec!["breaking_change".to_string(), "project".to_string(), proj.project_name.clone()],
+                                    "breaking_change", proj_lang, vec![], 0.85).ok();
+                                facts_inserted += 1;
+                            }
+                        } else if trimmed.contains("fix") || trimmed.contains("bug") {
+                            let fact_text: String = line.chars().take(200).collect();
+                            if fact_text.len() > 15 {
+                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
+                                    vec!["known_bug".to_string(), "project".to_string(), proj.project_name.clone()],
+                                    "known_bug", proj_lang, vec![], 0.75).ok();
+                                facts_inserted += 1;
+                            }
+                        } else if trimmed.contains("security") || trimmed.contains("vulnerability") || trimmed.contains("cve") {
+                            let fact_text: String = line.chars().take(200).collect();
+                            if fact_text.len() > 15 {
+                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
+                                    vec!["security".to_string(), "project".to_string(), proj.project_name.clone()],
+                                    "security", proj_lang, vec![], 0.9).ok();
+                                facts_inserted += 1;
+                            }
+                        } else if trimmed.contains("perf") || trimmed.contains("optimiz") || trimmed.contains("faster") {
+                            let fact_text: String = line.chars().take(200).collect();
+                            if fact_text.len() > 15 {
+                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
+                                    vec!["performance".to_string(), "project".to_string(), proj.project_name.clone()],
+                                    "performance", proj_lang, vec![], 0.75).ok();
+                                facts_inserted += 1;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+
+            // Extract ARCHITECTURE.md sections
+            for arch_name in &["ARCHITECTURE.md", "architecture.md", "DESIGN.md"] {
+                let arch_path = root.join(arch_name);
+                if let Ok(content) = std::fs::read_to_string(&arch_path) {
+                    for line in content.lines() {
+                        let trimmed = line.trim();
+                        if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
+                            let heading = trimmed.trim_start_matches('#').trim();
+                            if heading.len() > 3 && heading.len() < 120 {
+                                add(pid, &format!("Architecture ({}) — {}: {}", proj.project_name, heading,
+                                    content.lines().skip_while(|l| !l.contains(heading)).skip(1)
+                                        .take_while(|l| !l.starts_with('#')).filter(|l| !l.trim().is_empty())
+                                        .take(2).collect::<Vec<_>>().join(" ").chars().take(140).collect::<String>()),
+                                    vec!["architecture".to_string(), "project".to_string(), proj.project_name.clone()],
+                                    "architecture", proj_lang, vec![], 0.8).ok();
+                                facts_inserted += 1;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
         }
     }
 
@@ -1205,6 +1316,12 @@ struct KnowledgeQuery {
     query: Option<String>,
     #[serde(default)]
     theme: Option<String>,
+    #[serde(default)]
+    workspace_id: Option<String>,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
     #[serde(default = "default_knowledge_limit")]
     limit: usize,
     #[serde(default)]
@@ -1220,20 +1337,72 @@ async fn list_knowledge_facts(
     let s = state.lock().await;
     let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
     let storage = Storage::open(&db_path)?;
+    let ws_id = q.workspace_id.as_deref().unwrap_or("global");
     let facts = storage.list_facts(
-        "global",
+        ws_id,
+        q.project_id.as_deref(),
         q.query.as_deref(),
         q.theme.as_deref(),
+        q.category.as_deref(),
         q.limit,
         q.offset,
     )?;
-    let total = storage.count_facts("global", q.query.as_deref(), q.theme.as_deref())?;
+    let total = storage.count_facts(
+        ws_id,
+        q.project_id.as_deref(),
+        q.query.as_deref(),
+        q.theme.as_deref(),
+        q.category.as_deref(),
+    )?;
     Ok(Json(json!({
         "facts": facts,
         "total": total,
         "limit": q.limit,
         "offset": q.offset,
     })))
+}
+
+/// POST /api/v1/knowledge — manually add a fact to the knowledge base
+#[derive(Deserialize)]
+struct CreateFactBody {
+    #[serde(default)]
+    workspace_id: Option<String>,
+    #[serde(default)]
+    project_id: Option<String>,
+    fact: String,
+    #[serde(default)]
+    themes: Vec<String>,
+    #[serde(default = "default_category")]
+    category: String,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default = "default_confidence")]
+    confidence: f64,
+    #[serde(default = "default_fact_sensitivity")]
+    sensitivity: String,
+}
+fn default_category() -> String { "general".to_string() }
+fn default_confidence() -> f64 { 0.8 }
+fn default_fact_sensitivity() -> String { "public".to_string() }
+
+async fn create_knowledge_fact(
+    State(state): State<SharedState>,
+    Json(body): Json<CreateFactBody>,
+) -> ApiResult<Value> {
+    let db_path = {
+        let s = state.lock().await;
+        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+    };
+    let ws_id = body.workspace_id.as_deref().unwrap_or("global");
+    let id = brainiak_memory::add_fact_db(
+        &db_path, ws_id, body.project_id.as_deref(),
+        &body.fact, body.themes, &body.category,
+        body.language.as_deref(), body.tags,
+        body.confidence, &body.sensitivity,
+    )?;
+    Ok(Json(json!({ "ok": true, "id": id })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1743,7 +1912,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
         .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
-        .route("/api/v1/knowledge", get(list_knowledge_facts))
+        .route("/api/v1/knowledge", get(list_knowledge_facts).post(create_knowledge_fact))
         // Projects (Phase 8)
         .route("/api/v1/projects", get(list_projects_api))
         .route("/api/v1/projects/discover", get(discover_candidates_api))

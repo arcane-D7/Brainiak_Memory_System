@@ -110,8 +110,12 @@ pub struct StoredMcpClient {
 pub struct StoredFact {
     pub id: String,
     pub workspace_id: String,
+    pub project_id: Option<String>,
     pub fact: String,
     pub themes: Vec<String>,
+    pub category: String,
+    pub language: Option<String>,
+    pub tags: Vec<String>,
     pub confidence: f64,
     pub sensitivity: String,
     pub created_at: String,
@@ -195,6 +199,7 @@ impl Storage {
             CREATE TABLE IF NOT EXISTS memory_raw_events (
               id TEXT PRIMARY KEY,
               workspace_id TEXT NOT NULL,
+              project_id TEXT,
               event_type TEXT NOT NULL,
               source TEXT NOT NULL,
               payload TEXT NOT NULL,
@@ -214,9 +219,13 @@ impl Storage {
             CREATE TABLE IF NOT EXISTS memory_facts (
               id TEXT PRIMARY KEY,
               workspace_id TEXT NOT NULL,
+              project_id TEXT,
               fact TEXT NOT NULL,
               evidence TEXT NOT NULL DEFAULT '[]',
               themes TEXT NOT NULL DEFAULT '[]',
+              category TEXT NOT NULL DEFAULT 'general',
+              language TEXT,
+              tags TEXT NOT NULL DEFAULT '[]',
               confidence REAL NOT NULL DEFAULT 0.5,
               sensitivity TEXT NOT NULL DEFAULT 'normal',
               created_at TEXT NOT NULL
@@ -404,8 +413,13 @@ impl Storage {
         self.add_column_if_not_exists("memory_episodes", "embedding_model", "TEXT")?;
         self.add_column_if_not_exists("memory_facts", "embedding", "BLOB")?;
         self.add_column_if_not_exists("memory_facts", "embedding_model", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "project_id", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "category", "TEXT NOT NULL DEFAULT 'general'")?;
+        self.add_column_if_not_exists("memory_facts", "language", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "tags", "TEXT NOT NULL DEFAULT '[]'")?;
         self.add_column_if_not_exists("memory_raw_events", "embedding", "BLOB")?;
         self.add_column_if_not_exists("memory_raw_events", "embedding_model", "TEXT")?;
+        self.add_column_if_not_exists("memory_raw_events", "project_id", "TEXT")?;
 
         Ok(())
     }
@@ -989,16 +1003,20 @@ impl Storage {
         &self,
         id: &str,
         workspace_id: &str,
+        project_id: Option<&str>,
         fact: &str,
         themes_json: &str,
+        category: &str,
+        language: Option<&str>,
+        tags_json: &str,
         confidence: f64,
         sensitivity: &str,
     ) -> Result<()> {
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
-            "INSERT INTO memory_facts(id,workspace_id,fact,themes,confidence,sensitivity,created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
-            params![id, workspace_id, fact, themes_json, confidence, sensitivity, now],
+            "INSERT INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO NOTHING",
+            params![id, workspace_id, project_id, fact, themes_json, category, language, tags_json, confidence, sensitivity, now],
         )?;
         Ok(())
     }
@@ -1007,21 +1025,29 @@ impl Storage {
     pub fn list_facts(
         &self,
         workspace_id: &str,
+        project_id: Option<&str>,
         query: Option<&str>,
         theme: Option<&str>,
+        category: Option<&str>,
         limit: usize,
         offset: usize,
     ) -> Result<Vec<StoredFact>> {
         let mut sql = String::from(
-            "SELECT id,workspace_id,fact,themes,confidence,sensitivity,created_at
+            "SELECT id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at
              FROM memory_facts WHERE workspace_id=?1"
         );
         let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(workspace_id.to_string())];
 
+        if let Some(pid) = project_id {
+            sql.push_str(&format!(" AND project_id=?{}", params_vec.len() + 1));
+            params_vec.push(Box::new(pid.to_string()));
+        }
+
         if let Some(q) = query
             && !q.is_empty()
         {
-            sql.push_str(" AND (LOWER(fact) LIKE ?2 OR LOWER(themes) LIKE ?2)");
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"));
             params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
         }
 
@@ -1031,6 +1057,14 @@ impl Storage {
             let idx = params_vec.len() + 1;
             sql.push_str(&format!(" AND LOWER(themes) LIKE ?{idx}"));
             params_vec.push(Box::new(format!("%{}%", t.to_lowercase())));
+        }
+
+        if let Some(c) = category
+            && !c.is_empty()
+        {
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND category=?{idx}"));
+            params_vec.push(Box::new(c.to_string()));
         }
 
         sql.push_str(" ORDER BY created_at DESC LIMIT ?");
@@ -1046,15 +1080,20 @@ impl Storage {
         let mut stmt = self.conn.prepare(&sql)?;
         let param_refs: Vec<&dyn rusqlite::types::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
         let rows = stmt.query_map(param_refs.as_slice(), |row| {
-            let themes_raw: String = row.get(3)?;
+            let themes_raw: String = row.get(4)?;
+            let tags_raw: String = row.get(7)?;
             Ok(StoredFact {
                 id: row.get(0)?,
                 workspace_id: row.get(1)?,
-                fact: row.get(2)?,
+                project_id: row.get(2)?,
+                fact: row.get(3)?,
                 themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-                confidence: row.get(4)?,
-                sensitivity: row.get(5)?,
-                created_at: row.get(6)?,
+                category: row.get(5)?,
+                language: row.get(6)?,
+                tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                confidence: row.get(8)?,
+                sensitivity: row.get(9)?,
+                created_at: row.get(10)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -1064,18 +1103,27 @@ impl Storage {
     pub fn count_facts(
         &self,
         workspace_id: &str,
+        project_id: Option<&str>,
         query: Option<&str>,
         theme: Option<&str>,
+        category: Option<&str>,
     ) -> Result<usize> {
         let mut sql = String::from(
             "SELECT COUNT(*) FROM memory_facts WHERE workspace_id=?1"
         );
         let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(workspace_id.to_string())];
 
+        if let Some(pid) = project_id {
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND project_id=?{idx}"));
+            params_vec.push(Box::new(pid.to_string()));
+        }
+
         if let Some(q) = query
             && !q.is_empty()
         {
-            sql.push_str(" AND (LOWER(fact) LIKE ?2 OR LOWER(themes) LIKE ?2)");
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"));
             params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
         }
 
@@ -1085,6 +1133,14 @@ impl Storage {
             let idx = params_vec.len() + 1;
             sql.push_str(&format!(" AND LOWER(themes) LIKE ?{idx}"));
             params_vec.push(Box::new(format!("%{}%", t.to_lowercase())));
+        }
+
+        if let Some(c) = category
+            && !c.is_empty()
+        {
+            let idx = params_vec.len() + 1;
+            sql.push_str(&format!(" AND category=?{idx}"));
+            params_vec.push(Box::new(c.to_string()));
         }
 
         let param_refs: Vec<&dyn rusqlite::types::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();

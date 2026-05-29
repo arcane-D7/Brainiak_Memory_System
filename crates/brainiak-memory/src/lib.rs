@@ -33,9 +33,13 @@ pub struct Episode {
 pub struct SemanticFact {
     pub id: String,
     pub workspace_id: String,
+    pub project_id: Option<String>,
     pub fact: String,
     pub evidence: Vec<String>,
     pub themes: Vec<String>,
+    pub category: String,
+    pub language: Option<String>,
+    pub tags: Vec<String>,
     pub confidence: f32,
     pub sensitivity: String,
 }
@@ -120,9 +124,13 @@ pub fn add_fact(path: &str, workspace_id: &str, fact: &str, themes: Vec<String>)
     graph.facts.push(SemanticFact {
         id: id.clone(),
         workspace_id: workspace_id.to_string(),
+        project_id: None,
         fact: fact.to_string(),
         evidence: vec![],
         themes,
+        category: "general".to_string(),
+        language: None,
+        tags: vec![],
         confidence: 0.8,
         sensitivity: "internal".to_string(),
     });
@@ -170,6 +178,7 @@ fn open_db(db_path: &str) -> Result<rusqlite::Connection> {
 pub fn record_event_db(
     db_path: &str,
     workspace_id: &str,
+    project_id: Option<&str>,
     event_type: &str,
     source: &str,
     payload: serde_json::Value,
@@ -179,9 +188,9 @@ pub fn record_event_db(
     let id = format!("evt_{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     conn.execute(
-        "INSERT OR IGNORE INTO memory_raw_events(id,workspace_id,event_type,source,payload,sensitivity,created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        rusqlite::params![id, workspace_id, event_type, source, payload.to_string(), sensitivity, now],
+        "INSERT OR IGNORE INTO memory_raw_events(id,workspace_id,project_id,event_type,source,payload,sensitivity,created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        rusqlite::params![id, workspace_id, project_id, event_type, source, payload.to_string(), sensitivity, now],
     )?;
     Ok(id)
 }
@@ -210,8 +219,12 @@ pub fn create_episode_db(
 pub fn add_fact_db(
     db_path: &str,
     workspace_id: &str,
+    project_id: Option<&str>,
     fact: &str,
     themes: Vec<String>,
+    category: &str,
+    language: Option<&str>,
+    tags: Vec<String>,
     confidence: f64,
     sensitivity: &str,
 ) -> Result<String> {
@@ -219,9 +232,9 @@ pub fn add_fact_db(
     let id = format!("fact_{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     conn.execute(
-        "INSERT OR IGNORE INTO memory_facts(id,workspace_id,fact,themes,confidence,sensitivity,created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        rusqlite::params![id, workspace_id, fact, serde_json::to_string(&themes)?, confidence, sensitivity, now],
+        "INSERT OR IGNORE INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        rusqlite::params![id, workspace_id, project_id, fact, serde_json::to_string(&themes)?, category, language, serde_json::to_string(&tags)?, confidence, sensitivity, now],
     )?;
     Ok(id)
 }
@@ -279,9 +292,13 @@ pub fn search_global_knowledge_db(
         Ok(SemanticFact {
             id: row.get(0)?,
             workspace_id: row.get(1)?,
+            project_id: None,
             fact: row.get(2)?,
             evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
             themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+            category: "general".to_string(),
+            language: None,
+            tags: vec![],
             confidence: row.get(5)?,
             sensitivity: row.get(6)?,
         })
@@ -349,9 +366,13 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
             Ok(SemanticFact {
                 id: row.get(0)?,
                 workspace_id: row.get(1)?,
+                project_id: None,
                 fact: row.get(2)?,
                 evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                 themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                category: "general".to_string(),
+                language: None,
+                tags: vec![],
                 confidence: row.get(5)?,
                 sensitivity: row.get(6)?,
             })
@@ -577,9 +598,13 @@ pub fn hybrid_search_facts(
                 fact: SemanticFact {
                     id: row.get(0)?,
                     workspace_id: row.get(1)?,
+                    project_id: None,
                     fact: row.get(2)?,
                     evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                     themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                    category: "general".to_string(),
+                    language: None,
+                    tags: vec![],
                     confidence: row.get(5)?,
                     sensitivity: row.get(6)?,
                 },
@@ -673,6 +698,7 @@ mod tests {
         record_event_db(
             &tmp_db,
             "ws1",
+            None,
             "test.event",
             "cli",
             json!({"x": 1}),

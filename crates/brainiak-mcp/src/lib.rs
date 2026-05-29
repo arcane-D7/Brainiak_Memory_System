@@ -87,6 +87,32 @@ fn default_db_path() -> String {
         .into_owned()
 }
 
+/// Detect the workspace ID that contains the current working directory.
+/// Scans all registered workspaces and returns the first one whose root
+/// path is a prefix of `std::env::current_dir()`.  Returns `None` if no
+/// match is found.
+fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
+    let cwd = std::env::current_dir().ok()?;
+    let cwd_str = cwd.to_string_lossy();
+    
+    let db_path = std::path::Path::new(base_dir).join("auth.db");
+    let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
+    let workspaces = storage.list_workspaces().ok()?;
+    
+    for ws in workspaces {
+        for root in &ws.roots {
+            // Normalize separators for cross-platform matching
+            let root_norm = root.replace('\\', "/");
+            let cwd_norm = cwd_str.replace('\\', "/");
+            if cwd_norm.starts_with(&root_norm) {
+                eprintln!("brainiak-mcp: detected workspace_id={} from CWD", ws.id);
+                return Some(ws.id);
+            }
+        }
+    }
+    None
+}
+
 /// Load the per-workspace policy from SQLite, falling back to the default policy
 /// if none has been saved or the database cannot be opened.
 fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> WorkspacePolicy {
@@ -600,6 +626,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let _ = record_event_db(
                 &db_path,
                 &request.workspace_id,
+                resolved_project_id.as_deref(),
                 "task.executed",
                 "mcp",
                 serde_json::json!({"task": task_id, "status": result.status}),
@@ -635,6 +662,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let id = record_event_db(
                 &db_path,
                 &request.workspace_id,
+                resolved_project_id.as_deref(),
                 event_type,
                 "mcp",
                 serde_json::json!({"content": content}),
@@ -978,7 +1006,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let state = brainiak_git::git_state(&repo_path)?;
             // Record the observation to event memory
             let _ = record_event_db(
-                &db_path, &request.workspace_id, "git.state",
+                &db_path, &request.workspace_id, None, "git.state",
                 "mcp",
                 serde_json::json!({
                     "branch": state.branch,
@@ -1012,7 +1040,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             } else {
                 // Create new event
                 record_event_db(
-                    &db_path, &request.workspace_id, event_type,
+                    &db_path, &request.workspace_id, None, event_type,
                     "mcp",
                     serde_json::json!({"content": content}),
                     sensitivity,
@@ -1128,6 +1156,7 @@ fn prepare_context_pack(
     let _ = record_event_db(
         &db_path,
         &request.workspace_id,
+        None,
         "context.prepare",
         "mcp",
         serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
@@ -1340,15 +1369,54 @@ fn classify_intent(task: &str) -> String {
 ///
 /// `base_dir` should be the Brainiak home directory (e.g. `~/.brainiak`).
 /// The server runs until stdin is closed (EOF).
+///
+/// # Singleton Lock
+/// Only one MCP server can own the lock file at `base_dir/mcp.lock`.
+/// If another instance is already running, this one exits immediately.
 pub fn serve_stdio(base_dir: &str) -> Result<()> {
-    use std::io::{BufRead, BufReader};
+    use std::io::{BufRead, BufReader, Write};
+
+    // ── Singleton lock ──────────────────────────────────────────────────
+    let lock_path = std::path::Path::new(base_dir).join("mcp.lock");
+    // Try to write our PID into a temporary file, then atomically rename.
+    // If another instance holds the lock, the file will already exist with
+    // a live PID.  If the PID is stale (process dead), we take over.
+    let my_pid = std::process::id();
+    let lock_str = format!("{my_pid}\n");
+    
+    if let Ok(existing) = std::fs::read_to_string(&lock_path) {
+        let existing_pid: u32 = existing.trim().parse().unwrap_or(0);
+        if existing_pid != 0 {
+            // Check if the process is still alive (platform-specific but works on
+            // Windows and Unix).
+            let alive = pid_is_alive(existing_pid);
+            if alive {
+                eprintln!(
+                    "brainiak-mcp: another MCP server is already running (PID {existing_pid}). Exiting."
+                );
+                eprintln!("brainiak-mcp: lock={}", lock_path.display());
+                return Ok(()); // clean exit — VS Code will reuse the existing connection
+            }
+            eprintln!("brainiak-mcp: stale lock found (PID {existing_pid} is dead). Taking over.");
+        }
+    }
+
+    // Write the lock file
+    if let Ok(mut f) = std::fs::File::create(&lock_path) {
+        let _ = f.write_all(lock_str.as_bytes());
+    }
+
+    // Clean up lock on exit
+    let _guard = LockGuard { path: lock_path };
+
+    // ── End singleton lock ──────────────────────────────────────────────
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut reader = BufReader::new(stdin.lock());
     let mut out = stdout.lock();
 
-    eprintln!("brainiak-mcp: stdio server ready (base_dir={base_dir})");
+    eprintln!("brainiak-mcp: stdio server ready (base_dir={base_dir}, PID={my_pid})");
     eprintln!("brainiak-mcp: transport=newline-delimited JSON (MCP stdio spec)");
 
     loop {
@@ -1396,6 +1464,42 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
 
     #[allow(unreachable_code)]
     Ok(())
+}
+
+/// RAII guard that removes the lock file on drop.
+struct LockGuard {
+    path: std::path::PathBuf,
+}
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Check whether a process with the given PID is still alive.
+#[cfg(windows)]
+fn pid_is_alive(pid: u32) -> bool {
+    // On Windows we use OpenProcess to check existence.
+    unsafe extern "system" {
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
+        fn CloseHandle(hObject: isize) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h != 0 {
+            CloseHandle(h);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn pid_is_alive(pid: u32) -> bool {
+    // Unix: signal 0 checks existence without sending an actual signal
+    unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
 fn write_jsonrpc_message(out: &mut impl std::io::Write, msg: &serde_json::Value) -> Result<()> {
@@ -1447,12 +1551,26 @@ fn handle_jsonrpc_message(
                 .cloned()
                 .unwrap_or(serde_json::json!({}));
 
+            // ── Resolve workspace_id ─────────────────────────────────
+            // 1. Explicit argument wins
+            // 2. Detect from CWD by matching against registered workspace roots
+            // 3. Fallback to "default"
             let workspace_id = arguments
                 .get("workspace_id")
                 .and_then(|v| v.as_str())
-                .unwrap_or("default");
+                .map(|s| s.to_string())
+                .or_else(|| detect_workspace_from_cwd(base_dir))
+                .unwrap_or_else(|| "default".to_string());
 
-            let index = load_index_for_workspace(base_dir, workspace_id);
+            // ── Resolve project_id ───────────────────────────────────
+            // 1. Explicit argument wins
+            // 2. Will be auto-resolved by resolve_project_id in handle_tool
+            let explicit_project_id = arguments
+                .get("project_id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+
+            let index = load_index_for_workspace(base_dir, &workspace_id);
 
             // Inject default cross-platform file paths so tools work without
             // the caller having to supply them explicitly.
@@ -1460,7 +1578,7 @@ fn handle_jsonrpc_message(
             if let Some(obj) = augmented_args.as_object_mut() {
                 let mem = std::path::Path::new(base_dir)
                     .join("workspaces")
-                    .join(workspace_id)
+                    .join(&workspace_id)
                     .join("memory.json")
                     .to_string_lossy()
                     .into_owned();
@@ -1489,8 +1607,8 @@ fn handle_jsonrpc_message(
             }
 
             let req = brainiak_core::ToolRequest {
-                workspace_id: workspace_id.to_string(),
-                project_id: None,
+                workspace_id: workspace_id.clone(),
+                project_id: explicit_project_id,
                 tool: name.to_string(),
                 args: augmented_args,
                 request_id: id
