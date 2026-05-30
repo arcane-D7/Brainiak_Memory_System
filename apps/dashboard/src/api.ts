@@ -127,12 +127,23 @@ export const api = {
       apiFetch(`/conversations${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`) as Promise<{ conversations: import('./types').Conversation[]; count: number }>,
     search: (workspace: string, query: string, limit?: number) =>
       apiFetch(`/conversations/search?workspace=${encodeURIComponent(workspace)}&query=${encodeURIComponent(query)}${limit ? `&limit=${limit}` : ''}`) as Promise<{ results: import('./types').ConversationMessage[]; count: number }>,
+    messages: (conversationId: string, limit?: number) =>
+      apiFetch(`/conversations/${conversationId}/messages${limit ? `?limit=${limit}` : ''}`) as Promise<{ messages: import('./types').ConversationMessage[]; count: number }>,
+    syncVscode: (workspace: string, projectId?: string) =>
+      apiFetch(`/conversations/sync-vscode?workspace=${encodeURIComponent(workspace)}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''}`, { method: 'POST' }) as Promise<{ synced: boolean; sessions: number; total_messages: number; results: unknown[] }>,
   },
 
   // Phase 6 — Event memory
   events: {
-    search: (workspaceId: string, eventType?: string, query?: string) =>
-      apiFetch(`/memory/${workspaceId}/episodes${query || eventType ? `?q=${encodeURIComponent(query ?? '')}&event_type=${encodeURIComponent(eventType ?? '')}` : ''}`) as Promise<{ episodes: import('./types').EventMemory[] }>,
+    list: (workspaceId: string, eventType?: string, query?: string, projectId?: string, limit?: number) => {
+      const p = new URLSearchParams()
+      if (eventType) p.set('event_type', eventType)
+      if (query) p.set('query', query)
+      if (projectId) p.set('project_id', projectId)
+      if (limit) p.set('limit', String(limit))
+      const qs = p.toString()
+      return apiFetch(`/event-memory/${workspaceId}${qs ? `?${qs}` : ''}`) as Promise<{ events: import('./types').EventMemory[]; count: number }>
+    },
   },
 
   // Phase 7 — Workflow skills

@@ -1,3 +1,5 @@
+mod enricher;
+
 use anyhow::Result;
 use axum::{
     Router,
@@ -738,6 +740,44 @@ async fn list_conversation_sources_api(
     })))
 }
 
+/// POST /api/v1/conversations/sync-vscode
+/// Import VS Code Copilot chatSessions JSONL files into Brainiak storage.
+async fn sync_vscode_chats_api(
+    State(state): State<SharedState>,
+    Query(q): Query<ImportQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let results = brainiak_conversations::import_vscode_chat_sessions(
+        &s.storage, &q.workspace, q.project_id.as_deref(),
+    )?;
+    let total: u32 = results.iter().map(|r| r.messages_imported).sum();
+    Ok(Json(json!({
+        "synced": true,
+        "sessions": results.len(),
+        "total_messages": total,
+        "results": results,
+    })))
+}
+
+/// GET /api/v1/conversations/{conversation_id}/messages
+/// List messages for a specific conversation.
+#[derive(Deserialize)]
+struct MessagesQuery {
+    #[serde(default = "default_messages_limit")]
+    limit: u32,
+}
+fn default_messages_limit() -> u32 { 500 }
+
+async fn list_conversation_messages_api(
+    State(state): State<SharedState>,
+    Path(conversation_id): Path<String>,
+    Query(q): Query<MessagesQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let messages = s.storage.list_conversation_messages(&conversation_id, q.limit)?;
+    Ok(Json(json!({ "messages": messages, "count": messages.len() })))
+}
+
 // ---------------------------------------------------------------------------
 // Skills API (Phase 8)
 // ---------------------------------------------------------------------------
@@ -827,6 +867,42 @@ async fn record_memory(
     Ok(Json(
         json!({ "event_id": id, "workspace_id": workspace_id }),
     ))
+}
+
+// ---------------------------------------------------------------------------
+// Event Memory (Phase 6) — dedicated list endpoint
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct EventMemoryListQuery {
+    #[serde(default)]
+    event_type: Option<String>,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default = "default_event_memory_limit")]
+    limit: u32,
+}
+
+fn default_event_memory_limit() -> u32 {
+    200
+}
+
+async fn list_event_memory_api(
+    State(state): State<SharedState>,
+    Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
+    Query(q): Query<EventMemoryListQuery>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let events = s.storage.search_event_memory(
+        &workspace_id,
+        q.query.as_deref(),
+        q.project_id.as_deref(),
+        q.event_type.as_deref(),
+        q.limit,
+    )?;
+    Ok(Json(json!({ "events": events, "count": events.len() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1106,92 +1182,95 @@ async fn ops_populate_global_knowledge(
     // 2. Store tech stack JSON for later reference
     brainiak_techstack::store_tech_stack(&base_dir, &tech_stack)?;
 
-    // 3. Populate global knowledge facts
-    let mut facts_inserted = 0usize;
-    let db_path_str = db_path;
+    // 3. Shared HTTP client for external API enrichment
+    let http_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("brainiak-memory-system/0.1 (knowledge-enricher)")
+        .build()
+        .unwrap_or_default();
 
-    // Helper to add a fact with the new rich signature
+    let db_path_str = db_path;
+    let mut facts_inserted = 0usize;
+
+    // Helper to add a fact
     let add = |pid: Option<&str>, fact_text: &str, themes: Vec<String>, cat: &str, lang: Option<&str>, tags: Vec<String>, conf: f64| {
         add_fact_db(&db_path_str, "global", pid, fact_text, themes, cat, lang, tags, conf, "public")
     };
 
-    // Workspace-level facts
-    for lang in &tech_stack.detected_languages {
-        add(None, &format!("Workspace '{}' uses {} as a programming language.", id, lang),
-            vec!["language".to_string(), "techstack".to_string()], "architecture", Some(lang), vec![], 1.0).ok();
-        facts_inserted += 1;
+    // 4. Collect unique dependencies across all projects (deduped by name+source)
+    let mut seen_deps: std::collections::HashMap<(String, String), String> = std::collections::HashMap::new();
+    for proj in &tech_stack.projects {
+        for dep in &proj.dependencies {
+            seen_deps
+                .entry((dep.name.clone(), dep.source.clone()))
+                .or_insert_with(|| dep.version.clone());
+        }
     }
 
-    for bt in &tech_stack.build_tools {
-        add(None, &format!("Workspace '{}' uses {} as a build tool.", id, bt),
-            vec!["build_tool".to_string(), "techstack".to_string()], "architecture", None, vec![], 1.0).ok();
-        facts_inserted += 1;
+    // 5. Enrich dependencies via external registry APIs (npm + crates.io + GitHub)
+    let enrichment_limit = 30usize;
+    let mut enriched_count = 0usize;
+    for ((name, source), version) in seen_deps.iter().take(enrichment_limit) {
+        let rich_facts = if source == "npm" {
+            enricher::enrich_npm(&http_client, name, version).await
+        } else if source == "cargo" {
+            enricher::enrich_crate(&http_client, name, version).await
+        } else {
+            vec![]
+        };
+        for rf in rich_facts {
+            let mut tags = rf.tags.clone();
+            tags.push(format!("hash:{}", enricher::fact_hash(&rf.content)));
+            if add(None, &rf.content, rf.themes, rf.category, None, tags, rf.confidence).is_ok() {
+                facts_inserted += 1;
+            }
+        }
+        enriched_count += 1;
     }
 
-    // Project-level facts — now with richer categories
+    // 6. Extract knowledge from local documentation files per project
     for proj in &tech_stack.projects {
         let pid = Some(proj.project_name.as_str());
         let proj_lang = if proj.language.is_empty() { None } else { Some(proj.language.as_str()) };
 
-        if !proj.language.is_empty() {
-            add(pid, &format!("Project '{}' is written in {}.", proj.project_name, proj.language),
-                vec!["language".to_string(), "project".to_string(), proj.project_name.clone()],
-                "architecture", proj_lang, vec![], 1.0).ok();
-            facts_inserted += 1;
-        }
-
-        if let Some(ref fw) = proj.framework {
-            add(pid, &format!("Project '{}' uses the {} framework.", proj.project_name, fw),
-                vec!["framework".to_string(), "project".to_string(), proj.project_name.clone()],
-                "architecture", proj_lang, vec![fw.clone()], 1.0).ok();
-            facts_inserted += 1;
-        }
-
-        if let Some(ref bt) = proj.build_tool {
-            add(pid, &format!("Project '{}' builds with {}.", proj.project_name, bt),
-                vec!["build_tool".to_string(), "project".to_string(), proj.project_name.clone()],
-                "architecture", proj_lang, vec![], 1.0).ok();
-            facts_inserted += 1;
-        }
-
-        if let Some(ref tf) = proj.test_framework {
-            add(pid, &format!("Project '{}' uses {} for testing.", proj.project_name, tf),
-                vec!["testing".to_string(), "project".to_string(), proj.project_name.clone()],
-                "best_practice", proj_lang, vec![tf.clone()], 1.0).ok();
-            facts_inserted += 1;
-        }
-
-        // Top dependencies as facts (max 10 per project)
-        for dep in proj.dependencies.iter().take(10) {
-            add(pid, &format!("Project '{}' depends on {} v{} (source: {}).", proj.project_name, dep.name, dep.version, dep.source),
-                vec!["dependency".to_string(), "project".to_string(), proj.project_name.clone(), dep.source.clone()],
-                "dependency", proj_lang, vec![dep.name.clone(), dep.version.clone()], 0.9).ok();
-            facts_inserted += 1;
-        }
-
-        // ── Enriched facts: parse project documentation files ──
         if let Ok(root) = std::fs::canonicalize(&proj.root_path) {
-            // Extract README sections as documentation facts
+            // ── README: section headings with full paragraph bodies + code snippets ──
             for readme_name in &["README.md", "readme.md", "README", "readme"] {
                 let readme_path = root.join(readme_name);
                 if let Ok(content) = std::fs::read_to_string(&readme_path) {
-                    // Extract top-level headings as documentation facts
+                    // Extract section content (heading + paragraph body up to 400 chars)
+                    let mut current_heading: Option<String> = None;
+                    let mut current_body: Vec<&str> = Vec::new();
+                    let mut section_count = 0usize;
                     for line in content.lines() {
                         let trimmed = line.trim();
-                        if trimmed.starts_with("## ") {
-                            let heading = trimmed.trim_start_matches('#').trim();
-                            if heading.len() > 3 && heading.len() < 120 {
-                                add(pid, &format!("Docs ({}) — {}: {}", proj.project_name, heading,
-                                    content.lines().skip_while(|l| !l.contains(heading)).skip(1)
-                                        .take_while(|l| !l.starts_with('#')).filter(|l| !l.trim().is_empty())
-                                        .take(3).collect::<Vec<_>>().join(" ").chars().take(140).collect::<String>()),
-                                    vec!["documentation".to_string(), "project".to_string(), proj.project_name.clone()],
-                                    "documentation", proj_lang, vec![], 0.8).ok();
-                                facts_inserted += 1;
+                        if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
+                            if let Some(ref heading) = current_heading {
+                                if section_count < 8 && !current_body.is_empty() {
+                                    let body_text: String = current_body.iter()
+                                        .filter(|l| !l.trim().is_empty())
+                                        .cloned()
+                                        .collect::<Vec<_>>()
+                                        .join(" ");
+                                    let excerpt: String = body_text.chars().take(400).collect();
+                                    if excerpt.len() > 20 {
+                                        add(pid,
+                                            &format!("Docs ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
+                                            vec!["documentation".to_string(), "project".to_string(), proj.project_name.clone()],
+                                            "documentation", proj_lang,
+                                            vec![proj.project_name.clone(), "readme".to_string()], 0.8).ok();
+                                        facts_inserted += 1;
+                                        section_count += 1;
+                                    }
+                                }
                             }
+                            current_heading = Some(trimmed.trim_start_matches('#').trim().to_string());
+                            current_body.clear();
+                        } else if current_heading.is_some() {
+                            current_body.push(line);
                         }
                     }
-                    // Extract code blocks as snippets (first 3 fenced blocks)
+                    // Extract fenced code blocks as snippets (first 3)
                     let mut in_block = false;
                     let mut block_lang = String::new();
                     let mut block_lines: Vec<&str> = Vec::new();
@@ -1202,11 +1281,14 @@ async fn ops_populate_global_knowledge(
                             if in_block {
                                 if !block_lines.is_empty() && snippet_count < 3 {
                                     let code = block_lines.join("\n");
-                                    let preview: String = code.chars().take(200).collect();
+                                    let preview: String = code.chars().take(300).collect();
                                     let bl = if block_lang.is_empty() { "code".to_string() } else { block_lang.clone() };
-                                    add(pid, &format!("Snippet ({}) — {} example:\n{}", proj.project_name, bl, preview),
-                                        vec!["snippet".to_string(), "project".to_string(), proj.project_name.clone(), bl.clone()],
-                                        "snippet", proj_lang, vec![bl], 0.7).ok();
+                                    add(pid,
+                                        &format!("Snippet ({}) — {} example:\n```{}\n{}\n```",
+                                            proj.project_name, bl, bl, preview),
+                                        vec!["snippet".to_string(), "project".to_string(), proj.project_name.clone()],
+                                        "snippet", proj_lang,
+                                        vec![proj.project_name.clone(), bl.clone()], 0.75).ok();
                                     facts_inserted += 1;
                                     snippet_count += 1;
                                 }
@@ -1226,67 +1308,75 @@ async fn ops_populate_global_knowledge(
                 }
             }
 
-            // Extract CHANGELOG entries as breaking_change / known_bug facts
+            // ── CHANGELOG: extract version sections as structured facts ──
             for changelog_name in &["CHANGELOG.md", "changelog.md", "CHANGES.md"] {
                 let cl_path = root.join(changelog_name);
                 if let Ok(content) = std::fs::read_to_string(&cl_path) {
+                    let mut current_version: Option<String> = None;
+                    let mut current_body: Vec<String> = Vec::new();
+                    let mut version_count = 0usize;
                     for line in content.lines() {
-                        let trimmed = line.trim().to_lowercase();
-                        if trimmed.contains("breaking") || trimmed.contains("removed") || trimmed.contains("deprecated") {
-                            let fact_text: String = line.chars().take(200).collect();
-                            if fact_text.len() > 20 {
-                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
-                                    vec!["breaking_change".to_string(), "project".to_string(), proj.project_name.clone()],
-                                    "breaking_change", proj_lang, vec![], 0.85).ok();
-                                facts_inserted += 1;
+                        let trimmed = line.trim();
+                        let is_version_heading = (trimmed.starts_with("## ") || trimmed.starts_with("# "))
+                            && (trimmed.contains('[') || trimmed.chars().any(|c| c.is_ascii_digit()));
+                        if is_version_heading {
+                            if let Some(ref ver) = current_version {
+                                if version_count < 3 && !current_body.is_empty() {
+                                    let body_text = current_body.join("\n");
+                                    let (cat, conf) = categorize_changelog_body(&body_text);
+                                    let excerpt: String = body_text.chars().take(600).collect();
+                                    add(pid,
+                                        &format!("Changelog ({}) — {}\n{}", proj.project_name, ver, excerpt),
+                                        vec!["changelog".to_string(), "project".to_string(), proj.project_name.clone(), cat.to_string()],
+                                        cat, proj_lang,
+                                        vec![proj.project_name.clone(), "changelog".to_string()], conf).ok();
+                                    facts_inserted += 1;
+                                    version_count += 1;
+                                }
                             }
-                        } else if trimmed.contains("fix") || trimmed.contains("bug") {
-                            let fact_text: String = line.chars().take(200).collect();
-                            if fact_text.len() > 15 {
-                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
-                                    vec!["known_bug".to_string(), "project".to_string(), proj.project_name.clone()],
-                                    "known_bug", proj_lang, vec![], 0.75).ok();
-                                facts_inserted += 1;
-                            }
-                        } else if trimmed.contains("security") || trimmed.contains("vulnerability") || trimmed.contains("cve") {
-                            let fact_text: String = line.chars().take(200).collect();
-                            if fact_text.len() > 15 {
-                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
-                                    vec!["security".to_string(), "project".to_string(), proj.project_name.clone()],
-                                    "security", proj_lang, vec![], 0.9).ok();
-                                facts_inserted += 1;
-                            }
-                        } else if trimmed.contains("perf") || trimmed.contains("optimiz") || trimmed.contains("faster") {
-                            let fact_text: String = line.chars().take(200).collect();
-                            if fact_text.len() > 15 {
-                                add(pid, &format!("Changelog ({}) — {}", proj.project_name, line.trim()),
-                                    vec!["performance".to_string(), "project".to_string(), proj.project_name.clone()],
-                                    "performance", proj_lang, vec![], 0.75).ok();
-                                facts_inserted += 1;
-                            }
+                            current_version = Some(trimmed.trim_start_matches('#').trim().to_string());
+                            current_body.clear();
+                        } else if current_version.is_some() && !trimmed.is_empty() {
+                            current_body.push(line.to_string());
                         }
                     }
                     break;
                 }
             }
 
-            // Extract ARCHITECTURE.md sections
+            // ── ARCHITECTURE.md: section headings with full paragraph bodies ──
             for arch_name in &["ARCHITECTURE.md", "architecture.md", "DESIGN.md"] {
                 let arch_path = root.join(arch_name);
                 if let Ok(content) = std::fs::read_to_string(&arch_path) {
+                    let mut current_heading: Option<String> = None;
+                    let mut current_body: Vec<&str> = Vec::new();
+                    let mut section_count = 0usize;
                     for line in content.lines() {
                         let trimmed = line.trim();
                         if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
-                            let heading = trimmed.trim_start_matches('#').trim();
-                            if heading.len() > 3 && heading.len() < 120 {
-                                add(pid, &format!("Architecture ({}) — {}: {}", proj.project_name, heading,
-                                    content.lines().skip_while(|l| !l.contains(heading)).skip(1)
-                                        .take_while(|l| !l.starts_with('#')).filter(|l| !l.trim().is_empty())
-                                        .take(2).collect::<Vec<_>>().join(" ").chars().take(140).collect::<String>()),
-                                    vec!["architecture".to_string(), "project".to_string(), proj.project_name.clone()],
-                                    "architecture", proj_lang, vec![], 0.8).ok();
-                                facts_inserted += 1;
+                            if let Some(ref heading) = current_heading {
+                                if section_count < 6 && !current_body.is_empty() {
+                                    let body_text: String = current_body.iter()
+                                        .filter(|l| !l.trim().is_empty())
+                                        .cloned()
+                                        .collect::<Vec<_>>()
+                                        .join(" ");
+                                    let excerpt: String = body_text.chars().take(400).collect();
+                                    if excerpt.len() > 20 {
+                                        add(pid,
+                                            &format!("Architecture ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
+                                            vec!["architecture".to_string(), "project".to_string(), proj.project_name.clone()],
+                                            "architecture", proj_lang,
+                                            vec![proj.project_name.clone(), "architecture".to_string()], 0.85).ok();
+                                        facts_inserted += 1;
+                                        section_count += 1;
+                                    }
+                                }
                             }
+                            current_heading = Some(trimmed.trim_start_matches('#').trim().to_string());
+                            current_body.clear();
+                        } else if current_heading.is_some() {
+                            current_body.push(line);
                         }
                     }
                     break;
@@ -1300,10 +1390,25 @@ async fn ops_populate_global_knowledge(
         "workspace_id": id,
         "projects_analyzed": tech_stack.projects.len(),
         "languages_detected": tech_stack.detected_languages,
-        "build_tools": tech_stack.build_tools,
+        "unique_deps_enriched": enriched_count,
         "facts_inserted": facts_inserted,
-        "techstack_saved": true,
     })))
+}
+
+/// Classify a changelog body section and return (category, confidence).
+fn categorize_changelog_body(body: &str) -> (&'static str, f64) {
+    let lo = body.to_lowercase();
+    if lo.contains("breaking") || lo.contains("migration") || lo.contains("removed") || lo.contains("deprecated") {
+        ("breaking_change", 0.88)
+    } else if lo.contains("security") || lo.contains("vulnerability") || lo.contains("cve") {
+        ("security", 0.92)
+    } else if lo.contains("fix") || lo.contains("bug") || lo.contains("patch") {
+        ("known_bug", 0.78)
+    } else if lo.contains("perf") || lo.contains("optim") || lo.contains("faster") || lo.contains("speed") {
+        ("performance", 0.78)
+    } else {
+        ("documentation", 0.75)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1918,10 +2023,13 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/projects/discover", get(discover_candidates_api))
         .route("/api/v1/projects/confirm", post(confirm_projects_api))
         // Conversations (Phase 8)
+        .route("/api/v1/event-memory/{workspace_id}", get(list_event_memory_api))
         .route("/api/v1/conversations", get(list_conversations_api))
         .route("/api/v1/conversations/search", get(search_conversations_api))
         .route("/api/v1/conversations/import", post(import_conversations_api))
         .route("/api/v1/conversations/sources", get(list_conversation_sources_api))
+        .route("/api/v1/conversations/sync-vscode", post(sync_vscode_chats_api))
+        .route("/api/v1/conversations/{conversation_id}/messages", get(list_conversation_messages_api))
         // Skills (Phase 8)
         .route("/api/v1/skills/{workspace_id}", get(list_skills_api))
         // Subagents — IDE file browser
