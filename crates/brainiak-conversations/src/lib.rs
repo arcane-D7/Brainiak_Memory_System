@@ -244,6 +244,266 @@ pub fn import_jsonl_transcript(
     })
 }
 
+/// Import VS Code Copilot chatSessions JSONL files.
+///
+/// Walks `$APPDATA/Code - Insiders/User/workspaceStorage/*/chatSessions/*.jsonl`
+/// and imports each session as a conversation with user + assistant messages.
+/// The model identifier is stored in `metadata_json` on assistant messages.
+pub fn import_vscode_chat_sessions(
+    storage: &Storage,
+    workspace_id: &str,
+    project_id: Option<&str>,
+) -> Result<Vec<ConversationImportResult>> {
+    let appdata = std::env::var("APPDATA").unwrap_or_default();
+    let base = PathBuf::from(&appdata)
+        .join("Code - Insiders")
+        .join("User")
+        .join("workspaceStorage");
+
+    if !base.exists() {
+        return Ok(vec![]);
+    }
+
+    let mut results = Vec::new();
+
+    for entry in WalkDir::new(&base)
+        .max_depth(3)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_type().is_dir()
+            && entry.file_name().to_string_lossy() == "chatSessions"
+            && let Ok(dir_entries) = std::fs::read_dir(entry.path())
+        {
+            for file_entry in dir_entries.filter_map(|e| e.ok()) {
+                let path = file_entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                    match import_single_vscode_chat_session(storage, workspace_id, project_id, &path) {
+                        Ok(Some(result)) => results.push(result),
+                        Ok(None) => {}
+                        Err(e) => eprintln!("[brainiak-conversations] error importing {}: {e}", path.display()),
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(results)
+}
+
+/// Parse and import a single VS Code chatSessions JSONL file.
+fn import_single_vscode_chat_session(
+    storage: &Storage,
+    workspace_id: &str,
+    project_id: Option<&str>,
+    path: &Path,
+) -> Result<Option<ConversationImportResult>> {
+    let content = std::fs::read_to_string(path)?;
+    if content.trim().is_empty() {
+        return Ok(None);
+    }
+
+    let mut base_v: Option<serde_json::Value> = None;
+    let mut custom_title: Option<String> = None;
+    let mut requests: Vec<serde_json::Value> = Vec::new();
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else { continue };
+
+        match val.get("kind").and_then(|v| v.as_i64()).unwrap_or(-1) {
+            0 => {
+                base_v = val.get("v").cloned();
+                // Extract initial requests if already embedded
+                if let Some(reqs) = base_v.as_ref()
+                    .and_then(|v| v.get("requests"))
+                    .and_then(|v| v.as_array())
+                {
+                    requests = reqs.clone();
+                }
+                // Extract initial customTitle
+                if let Some(t) = base_v.as_ref()
+                    .and_then(|v| v.get("customTitle"))
+                    .and_then(|v| v.as_str())
+                {
+                    custom_title = Some(t.to_string());
+                }
+            }
+            1 | 2 => {
+                let keys = val.get("k")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                if keys.is_empty() {
+                    continue;
+                }
+                let first = keys[0].as_str().unwrap_or("");
+                if first == "customTitle" {
+                    if let Some(t) = val.get("v").and_then(|v| v.as_str()) {
+                        custom_title = Some(t.to_string());
+                    }
+                } else if first == "requests" && keys.len() == 1
+                    && let Some(arr) = val.get("v").and_then(|v| v.as_array())
+                {
+                    requests = arr.clone();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let Some(state) = base_v else { return Ok(None) };
+
+    let session_id = state.get("sessionId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if session_id.is_empty() || requests.is_empty() {
+        return Ok(None);
+    }
+
+    // Stable conversation ID derived from session ID
+    let conv_id = format!("vsc_{}", session_id.replace('-', ""));
+
+    // Content hash for de-duplication
+    let mut hasher = Sha256::new();
+    hasher.update(content.as_bytes());
+    let content_hash = hex::encode(hasher.finalize());
+
+    let creation_ts = state.get("creationDate")
+        .and_then(|v| v.as_i64())
+        .and_then(|ms| {
+            chrono::DateTime::from_timestamp(ms / 1000, ((ms % 1000) * 1_000_000) as u32)
+        });
+
+    let title = custom_title
+        .or_else(|| {
+            // Try to infer title from first user message
+            requests.first()
+                .and_then(|r| r.get("message"))
+                .and_then(|m| m.get("text"))
+                .and_then(|t| t.as_str())
+                .map(|s| s.chars().take(80).collect::<String>())
+        })
+        .unwrap_or_else(|| format!("Chat {}", &session_id.chars().take(8).collect::<String>()));
+
+    let mut messages: Vec<ConversationMessage> = Vec::new();
+    let mut last_ts = creation_ts;
+
+    for (req_idx, req) in requests.iter().enumerate() {
+        let ts_ms = req.get("timestamp").and_then(|v| v.as_i64());
+        let ts = ts_ms.and_then(|ms| {
+            chrono::DateTime::from_timestamp(ms / 1000, ((ms % 1000) * 1_000_000) as u32)
+        });
+        if ts.is_some() {
+            last_ts = ts;
+        }
+
+        let model_id = req.get("modelId")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let model_short = model_id.split('/').next_back().unwrap_or(&model_id).to_string();
+
+        // User message
+        let user_text = req.get("message")
+            .and_then(|m| m.get("text"))
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .to_string();
+
+        if !user_text.is_empty() {
+            messages.push(ConversationMessage {
+                id: Uuid::new_v4().to_string(),
+                conversation_id: conv_id.clone(),
+                message_index: (req_idx * 2) as u32,
+                role: "user".to_string(),
+                content: user_text,
+                tool_calls_json: None,
+                timestamp: ts,
+                metadata_json: None,
+            });
+        }
+
+        // Assistant response — collect text parts
+        let response_parts = req.get("response")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let text_content: String = response_parts.iter()
+            .filter(|p| p.get("kind").and_then(|v| v.as_str()) == Some("text"))
+            .filter_map(|p| p.get("value").and_then(|v| v.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let thinking: String = response_parts.iter()
+            .filter(|p| p.get("kind").and_then(|v| v.as_str()) == Some("thinking"))
+            .filter_map(|p| p.get("value").and_then(|v| v.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        if !text_content.is_empty() || !response_parts.is_empty() {
+            let meta = if thinking.is_empty() {
+                serde_json::json!({ "model": model_short, "model_id": model_id })
+            } else {
+                serde_json::json!({ "model": model_short, "model_id": model_id, "thinking": thinking })
+            };
+            messages.push(ConversationMessage {
+                id: Uuid::new_v4().to_string(),
+                conversation_id: conv_id.clone(),
+                message_index: (req_idx * 2 + 1) as u32,
+                role: "assistant".to_string(),
+                content: if text_content.is_empty() {
+                    "[response pending]".to_string()
+                } else {
+                    text_content
+                },
+                tool_calls_json: None,
+                timestamp: ts,
+                metadata_json: Some(meta.to_string()),
+            });
+        }
+    }
+
+    if messages.is_empty() {
+        return Ok(None);
+    }
+
+    let conv = Conversation {
+        id: conv_id.clone(),
+        workspace_id: workspace_id.to_string(),
+        project_id: project_id.map(|s| s.to_string()),
+        source: ConversationSource::VSCodeCopilot,
+        source_external_id: Some(session_id),
+        source_path: Some(path.to_string_lossy().into_owned()),
+        title: Some(title),
+        message_count: messages.len() as u32,
+        content_hash,
+        started_at: creation_ts,
+        last_message_at: last_ts,
+        imported_at: Utc::now(),
+        last_imported_at: Some(Utc::now()),
+    };
+    storage.save_conversation(&conv)?;
+
+    let imported = messages.len() as u32;
+    for msg in messages {
+        storage.save_conversation_message(&msg)?;
+    }
+
+    Ok(Some(ConversationImportResult {
+        run_id: conv_id.clone(),
+        conversation_id: Some(conv_id),
+        messages_imported: imported,
+        messages_skipped: 0,
+        markers_detected: 0,
+    }))
+}
+
 /// Import all available sources for a workspace.
 pub fn import_all_sources(
     storage: &Storage,

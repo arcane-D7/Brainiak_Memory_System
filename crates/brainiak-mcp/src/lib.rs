@@ -3,7 +3,7 @@ use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use brainiak_memory::{
-    add_fact_db, create_episode_db, hybrid_search_episodes, load_graph_db, record_event,
+    hybrid_search_episodes, record_event,
     record_event_db, search_global_knowledge, search_global_knowledge_db,
     search_workspace_memory,
 };

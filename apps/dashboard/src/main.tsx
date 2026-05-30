@@ -1494,13 +1494,16 @@ function ContextPackPage() {
 // Memory Browser
 // ---------------------------------------------------------------------------
 
+type RawEpisode = { id: string; title?: string; summary?: string; content?: string; kind?: string; created_at?: string; tags?: string[]; themes?: string[]; sensitivity?: string }
+
 function MemoryBrowserPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [wsId, setWsId] = usePersistedState('brainiak:mb:wsId', '')
-  const [episodes, setEpisodes] = useState<MemoryEpisode[]>([])
+  const [episodes, setEpisodes] = useState<RawEpisode[]>([])
   const [query, setQuery] = usePersistedState('brainiak:mb:query', '')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
   // Record form
   const [recContent, setRecContent] = useState('')
   const [recType, setRecType] = useState('manual.entry')
@@ -1514,18 +1517,17 @@ function MemoryBrowserPage() {
     }).catch(() => {})
   }, [])
 
-  const search = async () => {
-    if (!wsId) { setError('Select a workspace first.'); return }
+  const search = useCallback(async () => {
+    if (!wsId) return
     setLoading(true); setError('')
     try {
-      const r = await api.memory.list(wsId, query) as { episodes?: MemoryEpisode[] }
-      const fetched: MemoryEpisode[] = (r.episodes ?? []).map(ep => ({
-        ...ep,
-        content: (ep as unknown as { summary?: string }).summary ?? ep.content ?? '',
-      }))
-      setEpisodes(fetched.length > 0 ? fetched : [{ id: '', content: 'No memory episodes found for this workspace.', kind: 'empty' }])
+      const r = await api.memory.list(wsId, query || undefined) as { episodes?: RawEpisode[] }
+      setEpisodes(r.episodes ?? [])
     } catch (e) { setError(String(e)) } finally { setLoading(false) }
-  }
+  }, [wsId, query])
+
+  // Auto-load when workspace is selected
+  useEffect(() => { if (wsId) search() }, [wsId])
 
   const recordMemory = async () => {
     if (!wsId || !recContent.trim()) { setRecMsg('Select workspace and enter content.'); return }
@@ -1534,6 +1536,7 @@ function MemoryBrowserPage() {
       await api.memory.record(wsId, recContent, recType)
       setRecMsg('Recorded ✓'); setRecContent('')
       setTimeout(() => setRecMsg(''), 2500)
+      search()
     } catch (e) { setRecMsg(`Error: ${e}`) }
     finally { setRecBusy(false) }
   }
@@ -1547,6 +1550,7 @@ function MemoryBrowserPage() {
         <div className="card-title">Record Memory Event</div>
         <div className="frow" style={{ marginBottom: 8 }}>
           <select className="field" style={{ width: 'auto', minWidth: 160 }} value={wsId} onChange={e => setWsId(e.target.value)}>
+            <option value="">Select workspace…</option>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
           </select>
           <select className="field" style={{ width: 'auto', minWidth: 160 }} value={recType} onChange={e => setRecType(e.target.value)}>
@@ -1570,12 +1574,12 @@ function MemoryBrowserPage() {
         </div>
       </div>
 
-      {/* Search */}
+      {/* Search bar */}
       <div className="card">
         <div className="frow">
           <input
             className="field" style={{ flex: 1, minWidth: 180 }}
-            placeholder="Search memory — leave empty for all"
+            placeholder="Search memory — leave empty for all episodes"
             value={query} onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && search()}
           />
@@ -1584,31 +1588,62 @@ function MemoryBrowserPage() {
           </button>
         </div>
         {error && <div className="msg-err" style={{ marginTop: 8 }}>{error}</div>}
+        {episodes.length > 0 && <div style={{ fontSize: '0.7rem', color: 'var(--t3)', marginTop: 6 }}>{episodes.length} episodes</div>}
       </div>
 
-      {episodes.length > 0 && (
+      {/* Episodes */}
+      {episodes.length > 0 ? (
         <div>
-          {episodes.map((ep, i) => (
-            <div key={i} className="card" style={{ borderLeft: `3px solid ${ep.kind === 'empty' ? 'var(--border)' : 'var(--accent)'}` }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Bdg c="g">{ep.kind ?? 'episode'}</Bdg>
-                {ep.created_at && (
-                  <span style={{ color: 'var(--t3)', fontSize: '0.73rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                    {ep.created_at}
+          {episodes.map((ep, i) => {
+            const isExp = expandedId === ep.id
+            const title = ep.title ?? ep.kind ?? 'Episode'
+            const body = ep.summary ?? ep.content ?? ''
+            return (
+              <div key={ep.id || i}
+                className="card"
+                style={{ borderLeft: `3px solid var(--accent)`, cursor: 'pointer' }}
+                onClick={() => setExpandedId(isExp ? null : (ep.id || null))}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' as const }}>
+                    <Bdg c="g">{ep.kind ?? 'episode'}</Bdg>
+                    {ep.sensitivity && ep.sensitivity !== 'internal' && <Bdg c="m">{ep.sensitivity}</Bdg>}
+                    <span style={{ fontWeight: 600, fontSize: '0.83rem', color: 'var(--t1)' }}>{title}</span>
+                  </div>
+                  <span style={{ color: 'var(--t3)', fontSize: '0.7rem', fontFamily: "'JetBrains Mono', monospace", whiteSpace: 'nowrap' as const }}>
+                    {ep.created_at?.slice(0, 16)}
                   </span>
+                </div>
+                <div style={{ fontSize: '0.81rem', color: 'var(--t2)', lineHeight: 1.55 }}>
+                  {isExp ? body : (body.length > 200 ? body.slice(0, 200) + '…' : body)}
+                </div>
+                {ep.themes && ep.themes.length > 0 && (
+                  <div className="tag-row" style={{ marginTop: 8 }}>
+                    {ep.themes.map(t => <Bdg key={t} c="b">{t}</Bdg>)}
+                  </div>
+                )}
+                {ep.tags && ep.tags.length > 0 && (
+                  <div className="tag-row" style={{ marginTop: 6 }}>
+                    {ep.tags.map(t => <Bdg key={t} c="a">{t}</Bdg>)}
+                  </div>
+                )}
+                {isExp && ep.id && (
+                  <div style={{ marginTop: 8, fontSize: '0.68rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>
+                    id: {ep.id}
+                  </div>
                 )}
               </div>
-              <pre style={{ fontSize: '0.82rem', color: 'var(--t2)', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', fontFamily: 'inherit', lineHeight: 1.6 }}>
-                {ep.content}
-              </pre>
-              {ep.tags && ep.tags.length > 0 && (
-                <div className="tag-row">
-                  {ep.tags.map(t => <Bdg key={t} c="b">{t}</Bdg>)}
-                </div>
-              )}
-            </div>
-          ))}
+            )
+          })}
         </div>
+      ) : (
+        !loading && (
+          <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--t3)' }}>
+            <div style={{ fontSize: '2rem', marginBottom: 10 }}>🧠</div>
+            <div style={{ fontSize: '0.9rem', marginBottom: 6 }}>No memory episodes yet</div>
+            <div style={{ fontSize: '0.72rem' }}>Record events above or run <code>brainiak memory add-episode</code></div>
+          </div>
+        )
       )}
     </div>
   )
@@ -2015,14 +2050,27 @@ function ProjectsPage() {
 // Conversations page (Phase 5)
 // ---------------------------------------------------------------------------
 function ConversationsPage() {
-  const { current } = useWorkspace()
-  const ws = current
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [wsId, setWsId] = usePersistedState('brainiak:cv:wsId', '')
   const [convs, setConvs] = useState<Conversation[]>([])
   const [query, setQuery] = useState('')
   const [searchResults, setSearchResults] = useState<ConversationMessage[]>([])
   const [loading, setLoading] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncMsg, setSyncMsg] = useState('')
+  // Message view
+  const [openConvId, setOpenConvId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<ConversationMessage[]>([])
+  const [msgLoading, setMsgLoading] = useState(false)
 
-  const loadList = useCallback(async () => {
+  useEffect(() => {
+    api.workspaces.list().then(ws => {
+      setWorkspaces(ws)
+      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
+    }).catch(() => {})
+  }, [])
+
+  const loadList = useCallback(async (ws = wsId) => {
     if (!ws) return
     setLoading(true)
     try {
@@ -2030,64 +2078,170 @@ function ConversationsPage() {
       setConvs(res.conversations ?? [])
     } catch (e: any) { window.__termPush?.(`[convs] ${e.message ?? e}`) }
     finally { setLoading(false) }
-  }, [ws])
+  }, [wsId])
+
+  // Auto-load when workspace changes
+  useEffect(() => { if (wsId) loadList(wsId) }, [wsId])
 
   const doSearch = useCallback(async () => {
-    if (!ws || !query) return
+    if (!wsId || !query) return
     setLoading(true)
     try {
-      const res = await api.conversations.search(ws, query)
+      const res = await api.conversations.search(wsId, query)
       setSearchResults(res.results ?? [])
     } catch (e: any) { window.__termPush?.(`[search] ${e.message ?? e}`) }
     finally { setLoading(false) }
-  }, [ws, query])
+  }, [wsId, query])
+
+  const openMessages = async (convId: string) => {
+    setOpenConvId(convId); setMessages([]); setMsgLoading(true)
+    try {
+      const res = await api.conversations.messages(convId)
+      setMessages(res.messages ?? [])
+    } catch (e: any) { window.__termPush?.(`[msgs] ${e.message ?? e}`) }
+    finally { setMsgLoading(false) }
+  }
+
+  const syncVscode = async () => {
+    if (!wsId) { setSyncMsg('Select a workspace first.'); return }
+    setSyncing(true); setSyncMsg('')
+    try {
+      const res = await api.conversations.syncVscode(wsId)
+      setSyncMsg(`Synced ${res.sessions} sessions · ${res.total_messages} messages`)
+      loadList()
+    } catch (e: any) { setSyncMsg(`Error: ${e.message ?? e}`) }
+    finally { setSyncing(false) }
+  }
+
+  const getModel = (msg: ConversationMessage) => {
+    try { const m = JSON.parse(msg.metadata_json ?? '{}'); return m.model ?? '' } catch { return '' }
+  }
 
   return (
     <div className="page">
       <PageHead prefix="sys.13" title="Conversations" />
+
+      {/* Controls */}
       <div className="card">
-        <div className="frow">
-          <button className="btn" onClick={loadList} disabled={loading}>{loading ? '⟳ Loading…' : 'List Imports'}</button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center' }}>
+          <select className="field" style={{ width: 'auto', minWidth: 180 }} value={wsId} onChange={e => setWsId(e.target.value)}>
+            <option value="">Select workspace…</option>
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
+          <button className="btn-ghost" onClick={() => loadList()} disabled={loading}>↺ Refresh</button>
+          <button className="btn" onClick={syncVscode} disabled={syncing}>{syncing ? '⟳ Syncing…' : '⬇ Sync VS Code'}</button>
+          {syncMsg && <span style={{ fontSize: '0.78rem', color: syncMsg.startsWith('Error') ? 'var(--danger)' : 'var(--accent)' }}>{syncMsg}</span>}
         </div>
       </div>
+
+      {/* Search */}
       <div className="card">
-        <div className="card-title">Search Messages</div>
         <div className="frow">
-          <input className="field" style={{ flex: 1 }} placeholder="Search messages..." value={query} onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && doSearch()} />
+          <input className="field" style={{ flex: 1 }} placeholder="Search messages…" value={query}
+            onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key === 'Enter' && doSearch()} />
           <button className="btn-ghost" onClick={doSearch} disabled={loading || !query}>Search</button>
         </div>
+        {searchResults.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--t3)', marginBottom: 8 }}>Search results ({searchResults.length})</div>
+            {searchResults.map((m, i) => (
+              <div key={i} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '0.81rem', display: 'flex', gap: 10 }}>
+                <Bdg c={m.role === 'user' ? 'b' : 'g'}>{m.role}</Bdg>
+                <span style={{ color: 'var(--t2)' }}>{m.content?.slice(0, 300)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {searchResults.length > 0 && (
-        <div className="card">
-          <div className="card-title">Search results ({searchResults.length})</div>
-          {searchResults.map((m, i) => (
-            <div key={i} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '0.81rem' }}>
-              <Bdg c="c">{m.role}</Bdg>
-              <span style={{ marginLeft: 8, color: 'var(--t2)' }}>{m.content?.slice(0, 300)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {convs.length > 0 && (
-        <div className="card">
-          <div className="card-title">Imported conversations ({convs.length})</div>
-          <table className="tbl">
-            <thead><tr><th>ID</th><th>Title</th><th>Msgs</th><th>Source</th><th>Imported</th></tr></thead>
+      {/* Conversations list */}
+      {convs.length > 0 ? (
+        <div className="card" style={{ padding: 0, overflow: 'auto' }}>
+          <table className="tbl" style={{ margin: 0 }}>
+            <thead>
+              <tr><th>Title</th><th>Msgs</th><th>Source</th><th>Imported</th><th></th></tr>
+            </thead>
             <tbody>
               {convs.map(c => (
-                <tr key={c.id}>
-                  <td><code>{c.id?.slice(0, 12)}...</code></td>
-                  <td>{c.title ?? <span style={{ color: 'var(--t3)' }}>untitled</span>}</td>
-                  <td>{c.message_count}</td>
+                <tr key={c.id} onClick={() => openMessages(c.id)} style={{ cursor: 'pointer' }}>
+                  <td>
+                    <span style={{ fontWeight: 500, fontSize: '0.83rem' }}>{c.title ?? 'Untitled'}</span>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>{c.id?.slice(0, 18)}…</div>
+                  </td>
+                  <td style={{ textAlign: 'center' as const }}>{c.message_count}</td>
                   <td><Bdg c="v">{c.source}</Bdg></td>
-                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{c.imported_at?.slice(0, 16)}</td>
+                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem', whiteSpace: 'nowrap' as const }}>{c.imported_at?.slice(0, 16)}</td>
+                  <td>
+                    <button className="btn-ghost" style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                      onClick={ev => { ev.stopPropagation(); openMessages(c.id) }}>View</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      ) : (
+        !loading && wsId && (
+          <div style={{ color: 'var(--t3)', textAlign: 'center' as const, padding: '40px 20px' }}>
+            <div style={{ fontSize: '2rem', marginBottom: 10 }}>💬</div>
+            <div>No conversations yet. Click "Sync VS Code" to import chat history.</div>
+          </div>
+        )
+      )}
+
+      {/* Messages modal */}
+      {openConvId && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'oklch(0% 0 0 / 0.75)', zIndex: 1000, display: 'flex', alignItems: 'stretch', justifyContent: 'flex-end' }}
+          onClick={() => setOpenConvId(null)}
+        >
+          <div
+            style={{ background: 'var(--surface)', borderLeft: '1px solid var(--border)', width: '100%', maxWidth: 640, overflow: 'auto', padding: 24, display: 'flex', flexDirection: 'column' as const, gap: 0 }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16, alignItems: 'center' }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>{convs.find(c => c.id === openConvId)?.title ?? 'Conversation'}</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>{openConvId}</div>
+              </div>
+              <button className="btn-ghost" style={{ padding: '2px 10px' }} onClick={() => setOpenConvId(null)}>✕</button>
+            </div>
+            {msgLoading ? (
+              <div style={{ color: 'var(--t3)', textAlign: 'center' as const, padding: 40 }}>Loading messages…</div>
+            ) : messages.length === 0 ? (
+              <div style={{ color: 'var(--t3)', textAlign: 'center' as const, padding: 40 }}>No messages found.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column' as const, gap: 12 }}>
+                {messages.map((m, i) => {
+                  const model = getModel(m)
+                  const isUser = m.role === 'user'
+                  return (
+                    <div key={i} style={{ display: 'flex', flexDirection: 'column' as const, alignItems: isUser ? 'flex-end' : 'flex-start' }}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4, flexDirection: isUser ? 'row-reverse' as const : 'row' as const }}>
+                        <Bdg c={isUser ? 'b' : 'g'}>{m.role}</Bdg>
+                        {model && <Bdg c="a">{model}</Bdg>}
+                        {m.timestamp && <span style={{ fontSize: '0.65rem', color: 'var(--t3)' }}>{String(m.timestamp).slice(0, 16)}</span>}
+                      </div>
+                      <div style={{
+                        background: isUser ? 'oklch(25% 0.04 230)' : 'oklch(16% 0.005 210)',
+                        border: '1px solid var(--border)',
+                        borderRadius: isUser ? '12px 4px 12px 12px' : '4px 12px 12px 12px',
+                        padding: '8px 14px',
+                        fontSize: '0.82rem',
+                        lineHeight: 1.6,
+                        color: 'var(--t1)',
+                        maxWidth: '90%',
+                        whiteSpace: 'pre-wrap' as const,
+                        wordBreak: 'break-word' as const,
+                      }}>
+                        {m.content}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -2103,6 +2257,7 @@ const STATUS_COLOR: Record<string, BdgColor> = {
 
 function SkillsPage() {
   const { current } = useWorkspace()
+
   const ws = current
   const [skills, setSkills] = useState<WorkflowSkill[]>([])
   const [statusFilter, setStatusFilter] = useState('')
@@ -2192,63 +2347,144 @@ function SkillsPage() {
 // Event Memory page (Phase 6)
 // ---------------------------------------------------------------------------
 function EventMemoryPage() {
-  const { current } = useWorkspace()
-  const ws = current
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [wsId, setWsId] = usePersistedState('brainiak:em:wsId', '')
   const [events, setEvents] = useState<import('./types').EventMemory[]>([])
   const [eventType, setEventType] = useState('')
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
+  const [selected, setSelected] = useState<import('./types').EventMemory | null>(null)
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    api.workspaces.list().then(ws => {
+      setWorkspaces(ws)
+      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
+    }).catch(() => {})
+  }, [])
+
+  const load = useCallback(async (ws = wsId) => {
     if (!ws) return
     setLoading(true)
     try {
-      const res = await api.events.search(ws, eventType || undefined, query || undefined)
-      setEvents(res.episodes ?? [])
+      const res = await api.events.list(ws, eventType || undefined, query || undefined, undefined, 500)
+      setEvents(res.events ?? [])
     } catch (e: any) { window.__termPush?.(`[events] ${e.message ?? e}`) }
     finally { setLoading(false) }
-  }, [ws, eventType, query])
+  }, [wsId, eventType, query])
+
+  // Auto-load when workspace changes
+  useEffect(() => { if (wsId) load(wsId) }, [wsId])
+
+  const payloadPreview = (p: string) => {
+    try {
+      const obj = JSON.parse(p)
+      const text = obj.content ?? obj.tool ?? obj.summary ?? obj.action ?? obj.description ?? p
+      return typeof text === 'string' ? text.slice(0, 130) : JSON.stringify(text).slice(0, 130)
+    } catch { return p.slice(0, 130) }
+  }
 
   return (
     <div className="page">
       <PageHead prefix="sys.14" title="Event Memory" />
+
+      {/* Filters */}
       <div className="card">
-        <div className="frow">
-          <select className="field" style={{ width: 'auto', minWidth: 140 }} value={eventType} onChange={e => setEventType(e.target.value)}>
-            <option value="">All Types</option>
-            <option value="mcp_call">MCP Call</option>
-            <option value="import">Import</option>
-            <option value="decision">Decision</option>
-            <option value="agent">Agent</option>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center' }}>
+          <select className="field" style={{ width: 'auto', minWidth: 160 }} value={wsId} onChange={e => setWsId(e.target.value)}>
+            <option value="">Select workspace…</option>
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
           </select>
-          <input className="field" style={{ width: 'auto', minWidth: 140 }} placeholder="Search payload..." value={query} onChange={e => setQuery(e.target.value)}
+          <select className="field" style={{ width: 'auto', minWidth: 150 }} value={eventType} onChange={e => { setEventType(e.target.value); setTimeout(() => load(), 50) }}>
+            <option value="">All Types</option>
+            <option value="mcp_call">mcp_call</option>
+            <option value="mcp.tool.call">mcp.tool.call</option>
+            <option value="import">import</option>
+            <option value="decision">decision</option>
+            <option value="agent">agent</option>
+            <option value="manual.entry">manual.entry</option>
+            <option value="context.note">context.note</option>
+          </select>
+          <input className="field" style={{ flex: 1, minWidth: 140 }} placeholder="Search payload…"
+            value={query} onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && load()} />
-          <button className="btn" onClick={load} disabled={loading}>{loading ? '⟳ Loading…' : 'Search'}</button>
+          <button className="btn" onClick={() => load()} disabled={loading}>{loading ? '⟳' : 'Load'}</button>
         </div>
+        {events.length > 0 && (
+          <div style={{ fontSize: '0.7rem', color: 'var(--t3)', marginTop: 8 }}>
+            {events.length} events{eventType ? ` · type: ${eventType}` : ''}
+          </div>
+        )}
       </div>
+
+      {/* Table */}
       {events.length > 0 ? (
-        <div className="card">
-          <div className="card-title">Events ({events.length})</div>
-          <table className="tbl">
-            <thead><tr><th>Type</th><th>Source</th><th>Sensitivity</th><th>Payload</th><th>Created</th></tr></thead>
+        <div className="card" style={{ padding: 0, overflow: 'auto' }}>
+          <table className="tbl" style={{ margin: 0 }}>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Source</th>
+                <th>Project</th>
+                <th style={{ minWidth: 220 }}>Payload</th>
+                <th>Sens.</th>
+                <th>Created</th>
+              </tr>
+            </thead>
             <tbody>
               {events.map(e => (
-                <tr key={e.id}>
+                <tr key={e.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(e)}>
                   <td><Bdg c="a">{e.event_type}</Bdg></td>
-                  <td style={{ color: 'var(--t3)' }}>{e.source}</td>
-                  <td><Bdg c={e.sensitivity === 'sensitive' ? 'r' : 'm'}>{e.sensitivity}</Bdg></td>
-                  <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <code style={{ fontSize: '0.72rem' }}>{e.payload_json?.slice(0, 80)}</code>
+                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem', whiteSpace: 'nowrap' as const }}>{e.source}</td>
+                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{e.project_id?.slice(0, 14) ?? '—'}</td>
+                  <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }}>
+                    <code style={{ fontSize: '0.72rem', color: 'var(--t2)' }}>{payloadPreview(e.payload_json)}</code>
                   </td>
-                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{e.created_at?.slice(0, 16)}</td>
+                  <td><Bdg c={e.sensitivity === 'sensitive' ? 'r' : 'm'}>{e.sensitivity}</Bdg></td>
+                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem', whiteSpace: 'nowrap' as const }}>{e.created_at?.slice(0, 16)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '20px 0' }}>
-          No events found. Enter a workspace ID and click Search.
+        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '40px 20px', textAlign: 'center' as const }}>
+          {wsId ? (
+            <>
+              <div style={{ fontSize: '2rem', marginBottom: 10 }}>📭</div>
+              <div>No events found.</div>
+              <div style={{ fontSize: '0.72rem', marginTop: 4 }}>Record events via MCP tools or <code>brainiak memory record-event</code>.</div>
+            </>
+          ) : <div>Select a workspace to view events.</div>}
+        </div>
+      )}
+
+      {/* Detail modal */}
+      {selected && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'oklch(0% 0 0 / 0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
+          onClick={() => setSelected(null)}
+        >
+          <div
+            style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, maxWidth: 720, width: '100%', maxHeight: '85vh', overflow: 'auto', padding: 24 }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
+              <Bdg c="a">{selected.event_type}</Bdg>
+              <button className="btn-ghost" style={{ padding: '2px 10px' }} onClick={() => setSelected(null)}>✕</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '5px 12px', fontSize: '0.78rem', marginBottom: 14 }}>
+              {([['ID', selected.id], ['Workspace', selected.workspace_id], ['Source', selected.source], ['Project', selected.project_id ?? '—'], ['Sensitivity', selected.sensitivity], ['Created', selected.created_at?.slice(0, 19) ?? '']] as [string, string][]).map(([k, v]) => (
+                <>
+                  <span style={{ color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>{k}</span>
+                  <span style={{ color: 'var(--t1)' }}>{v}</span>
+                </>
+              ))}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--t3)', marginBottom: 5 }}>Payload JSON</div>
+            <pre style={{ background: 'oklch(10% 0.008 210)', borderRadius: 6, padding: '10px 14px', fontSize: '0.72rem', overflowX: 'auto', color: 'var(--t2)', lineHeight: 1.6, margin: 0 }}>
+              {(() => { try { return JSON.stringify(JSON.parse(selected.payload_json), null, 2) } catch { return selected.payload_json } })()}
+            </pre>
+          </div>
         </div>
       )}
     </div>
@@ -2282,6 +2518,92 @@ const CATEGORIES = [
   { key: 'general',    label: 'General',    icon: '💡', color: 'var(--t3)' },
 ]
 
+// ── Lightweight markdown renderer ─────────────────────────────────────────────
+function _mdInline(text: string): React.ReactNode[] {
+  const tokens: React.ReactNode[] = []
+  let s = text, k = 0
+  while (s.length > 0) {
+    // **bold**
+    const bm = s.match(/^\*\*(.+?)\*\*/)
+    if (bm) { tokens.push(<strong key={k++} style={{ color: 'var(--t1)', fontWeight: 700 }}>{bm[1]}</strong>); s = s.slice(bm[0].length); continue }
+    // *italic*
+    const im = s.match(/^\*([^*\n]+)\*/)
+    if (im) { tokens.push(<em key={k++} style={{ color: 'var(--t2)' }}>{im[1]}</em>); s = s.slice(im[0].length); continue }
+    // `code`
+    const cm = s.match(/^`([^`\n]+)`/)
+    if (cm) {
+      tokens.push(<code key={k++} style={{ background: 'oklch(14% 0.01 220)', padding: '0 4px', borderRadius: 3, fontSize: '0.88em', color: 'oklch(76% 0.14 250)', fontFamily: "'JetBrains Mono',monospace" }}>{cm[1]}</code>)
+      s = s.slice(cm[0].length); continue
+    }
+    // [text](url)
+    const lm = s.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)/)
+    if (lm) { tokens.push(<a key={k++} href={lm[2]} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)' }}>{lm[1]}</a>); s = s.slice(lm[0].length); continue }
+    // bare https://
+    const um = s.match(/^(https?:\/\/[^\s)>\]]+)/)
+    if (um) {
+      const url = um[1].replace(/[.,;!?:]+$/, '')
+      tokens.push(<a key={k++} href={url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', wordBreak: 'break-all' }}>{url}</a>)
+      s = s.slice(url.length); continue
+    }
+    // accumulate plain char
+    if (typeof tokens[tokens.length - 1] === 'string') {
+      tokens[tokens.length - 1] = (tokens[tokens.length - 1] as string) + s[0]
+    } else { tokens.push(s[0]) }
+    s = s.slice(1)
+  }
+  return tokens
+}
+
+function renderMarkdown(text: string): React.ReactNode {
+  if (!text) return null
+  const segments: Array<{ type: 'text' | 'code'; content: string; lang: string }> = []
+  const fenceRe = /```(\w*)\n([\s\S]*?)```/g
+  let last = 0, m: RegExpExecArray | null
+  while ((m = fenceRe.exec(text))) {
+    if (m.index > last) segments.push({ type: 'text', content: text.slice(last, m.index), lang: '' })
+    segments.push({ type: 'code', content: m[2], lang: m[1] })
+    last = m.index + m[0].length
+  }
+  if (last < text.length) segments.push({ type: 'text', content: text.slice(last), lang: '' })
+
+  return (
+    <>
+      {segments.map((seg, si) => {
+        if (seg.type === 'code') return (
+          <pre key={si} style={{ background: 'oklch(10% 0.008 220)', border: '1px solid oklch(22% 0.01 220)', borderRadius: 6, padding: '8px 12px', fontSize: '0.75rem', overflowX: 'auto', color: 'oklch(80% 0.06 220)', fontFamily: "'JetBrains Mono',monospace", marginTop: 8, marginBottom: 8 }}>
+            {seg.lang && <span style={{ fontSize: '0.6rem', color: 'var(--t3)', display: 'block', marginBottom: 4 }}>{seg.lang}</span>}
+            {seg.content.trimEnd()}
+          </pre>
+        )
+        const lines = seg.content.split('\n')
+        return (
+          <div key={si}>
+            {lines.map((line, li) => {
+              if (line.trim() === '') return <div key={li} style={{ height: 6 }} />
+              // headings
+              const hm = line.match(/^(#{1,3})\s+(.+)/)
+              if (hm) {
+                const sizes = ['1rem', '0.9rem', '0.82rem']
+                return <div key={li} style={{ fontWeight: 700, fontSize: sizes[hm[1].length - 1], color: 'var(--t1)', marginTop: 10, marginBottom: 4 }}>{_mdInline(hm[2])}</div>
+              }
+              // list items
+              const listm = line.match(/^\s*[-*+]\s+(.+)/) || line.match(/^\s*\d+\.\s+(.+)/)
+              if (listm) return (
+                <div key={li} style={{ display: 'flex', gap: 6, paddingLeft: 10, marginBottom: 2, lineHeight: 1.6 }}>
+                  <span style={{ color: 'var(--t3)', minWidth: 10, marginTop: 1 }}>·</span>
+                  <span>{_mdInline(listm[1])}</span>
+                </div>
+              )
+              return <div key={li} style={{ marginBottom: 2, lineHeight: 1.65 }}>{_mdInline(line)}</div>
+            })}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
 function KnowledgePage() {
   const [facts, setFacts] = useState<Fact[]>([])
   const [total, setTotal] = useState(0)
@@ -2293,6 +2615,7 @@ function KnowledgePage() {
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [modalFact, setModalFact] = useState<Fact | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([])
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   // Manual fact creation
@@ -2442,11 +2765,15 @@ function KnowledgePage() {
             }} />
             {Math.round(f.confidence * 100)}%
           </span>
+          <button
+            className="btn-ghost" style={{ fontSize: '0.62rem', padding: '1px 7px' }}
+            onClick={e => { e.stopPropagation(); setModalFact(f) }}
+          >View Full ↗</button>
         </div>
 
         {/* Fact text */}
         <div style={{ fontSize: '0.82rem', color: 'var(--t1)', lineHeight: 1.55, wordBreak: 'break-word', paddingLeft: 4 }}>
-          {isExpanded ? f.fact : trunc(f.fact, 180)}
+          {isExpanded ? renderMarkdown(f.fact) : renderMarkdown(trunc(f.fact, 240))}
         </div>
 
         {/* Tags row */}
@@ -2469,7 +2796,7 @@ function KnowledgePage() {
             <div><b>Workspace:</b> {f.workspace_id}</div>
             <div><b>Category:</b> {f.category} · <b>Sensitivity:</b> {f.sensitivity}</div>
             <div><b>Themes:</b> {(f.themes ?? []).join(', ') || '—'}</div>
-            <div style={{ marginTop: 4, whiteSpace: 'pre-wrap', color: 'var(--t2)' }}>{f.fact}</div>
+            <div style={{ marginTop: 6, color: 'var(--t2)' }}>{renderMarkdown(f.fact)}</div>
           </div>
         )}
       </div>
@@ -2624,6 +2951,78 @@ function KnowledgePage() {
           ))}
           <button className="btn-ghost" style={{ width: 32, justifyContent: 'center', padding: '4px 0' }}
             disabled={page >= totalPages - 1} onClick={() => goPage(page + 1)}>▶</button>
+        </div>
+      )}
+
+      {/* ── Fact detail modal ── */}
+      {modalFact && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'oklch(0% 0 0 / 0.78)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
+          onClick={() => setModalFact(null)}
+        >
+          <div
+            style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, maxWidth: 760, width: '100%', maxHeight: '88vh', overflow: 'auto', padding: 28, display: 'flex', flexDirection: 'column' as const, gap: 16 }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center' }}>
+                {categoryBadge(modalFact.category, 'md')}
+                {modalFact.language && <Bdg c="b">{modalFact.language}</Bdg>}
+                {modalFact.sensitivity !== 'internal' && <Bdg c="r">{modalFact.sensitivity}</Bdg>}
+              </div>
+              <button className="btn-ghost" style={{ padding: '2px 10px' }} onClick={() => setModalFact(null)}>✕</button>
+            </div>
+
+            {/* Fact content — try to parse as JSON structured fact */}
+            {(() => {
+              let structured: { title?: string; summary?: string; description?: string; examples?: string[]; links?: string[] } | null = null
+              try { structured = JSON.parse(modalFact.fact) } catch { /* plain text */ }
+              if (structured && typeof structured === 'object' && (structured.title || structured.summary || structured.description)) {
+                return (
+                  <div>
+                    {structured.title && <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--t1)', marginBottom: 8 }}>{structured.title}</div>}
+                    {structured.summary && <div style={{ fontSize: '0.88rem', color: 'var(--t2)', lineHeight: 1.65, marginBottom: 12 }}>{structured.summary}</div>}
+                    {structured.description && (
+                      <div style={{ fontSize: '0.83rem', color: 'var(--t2)', lineHeight: 1.7, whiteSpace: 'pre-wrap' as const }}>{structured.description}</div>
+                    )}
+                    {structured.examples && structured.examples.length > 0 && (
+                      <div style={{ marginTop: 14 }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--t3)', marginBottom: 6, fontWeight: 600 }}>EXAMPLES</div>
+                        {structured.examples.map((ex, i) => (
+                          <pre key={i} style={{ background: 'oklch(10% 0.008 210)', borderRadius: 6, padding: '8px 12px', fontSize: '0.75rem', overflowX: 'auto', color: 'var(--t2)', marginBottom: 8 }}>{ex}</pre>
+                        ))}
+                      </div>
+                    )}
+                    {structured.links && structured.links.length > 0 && (
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--t3)', marginBottom: 6, fontWeight: 600 }}>LINKS</div>
+                        {structured.links.map((l, i) => (
+                          <div key={i}><a href={l} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', fontSize: '0.8rem' }}>{l}</a></div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              }
+              // Render plain markdown-ish text
+              return (
+                <div style={{ fontSize: '0.85rem', color: 'var(--t1)', lineHeight: 1.75 }}>
+                  {renderMarkdown(modalFact.fact)}
+                </div>
+              )
+            })()}
+
+            {/* Metadata footer */}
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'grid', gridTemplateColumns: '100px 1fr', gap: '4px 10px', fontSize: '0.72rem' }}>
+              {[['ID', modalFact.id], ['Workspace', modalFact.workspace_id], ['Category', modalFact.category], ['Themes', (modalFact.themes ?? []).join(', ') || '—'], ['Created', ts(modalFact.created_at)]].map(([k, v]) => (
+                <>
+                  <span style={{ color: 'var(--t3)' }}>{k}</span>
+                  <span style={{ color: 'var(--t2)', fontFamily: "'JetBrains Mono', monospace", fontSize: '0.69rem' }}>{v}</span>
+                </>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
