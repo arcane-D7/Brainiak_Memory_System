@@ -52,6 +52,31 @@ function Write-OK     { param($t) Write-Host "  ✓ $t" -ForegroundColor Green }
 function Write-Warn   { param($t) Write-Host "  ⚠ $t" -ForegroundColor Yellow }
 function Write-Err    { param($t) Write-Host "  ✗ $t" -ForegroundColor Red }
 
+# ── Build-meta helpers ───────────────────────────────────────────────────────
+function Get-BuildMeta {
+    $metaPath = Join-Path $script:Root "build-meta.json"
+    if (Test-Path $metaPath) {
+        return Get-Content $metaPath -Raw | ConvertFrom-Json
+    }
+    return [PSCustomObject]@{ release = "0.1.0"; build = 0; last_built = "unknown" }
+}
+
+function Set-BuildMeta ($meta) {
+    $metaPath = Join-Path $script:Root "build-meta.json"
+    $meta | ConvertTo-Json -Depth 2 | Set-Content $metaPath -Encoding UTF8
+}
+
+function Step-BuildCounter {
+    Write-Step "0/6  Bumping dev build counter…"
+    $meta = Get-BuildMeta
+    $meta.build    = [int]$meta.build + 1
+    $meta.last_built = (Get-Date -Format "yyyy-MM-dd")
+    Set-BuildMeta $meta
+    Write-OK "Dev build: $($meta.release)+dev.$($meta.build)  (built $($meta.last_built))"
+}
+
+Step-BuildCounter
+
 # ══════════════════════════════════════════════════════════════════════════════
 # 1. DETECT & KILL running instances
 # ══════════════════════════════════════════════════════════════════════════════
@@ -174,6 +199,8 @@ Write-Step "6/6  Verification…"
 
 $cliVersion = & brainiak --version 2>&1
 Write-OK "CLI: $cliVersion"
+$devVersion = & brainiak version --dev 2>&1
+Write-OK "Dev: $devVersion"
 
 if (-not $NoLaunch) {
     Write-OK "Launching dashboard…"

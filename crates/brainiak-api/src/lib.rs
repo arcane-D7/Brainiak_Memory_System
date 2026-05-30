@@ -240,6 +240,19 @@ async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
 }
 
+async fn api_version() -> Json<Value> {
+    const RELEASE: &str = env!("BRAINIAK_RELEASE");
+    const BUILD: &str = env!("BRAINIAK_BUILD");
+    const BUILT_AT: &str = env!("BRAINIAK_BUILT_AT");
+    let build_num: u64 = BUILD.parse().unwrap_or(0);
+    Json(json!({
+        "release":      RELEASE,
+        "build":        build_num,
+        "build_string": format!("{RELEASE}+dev.{BUILD}"),
+        "built_at":     BUILT_AT,
+    }))
+}
+
 // ---------------------------------------------------------------------------
 // Local-key bootstrap (no auth required — server only binds to 127.0.0.1
 // so every caller is already a local process with equivalent access)
@@ -1966,6 +1979,7 @@ pub fn build_router(state: SharedState) -> Router {
     Router::new()
         // Health and local-key bootstrap (public — not behind auth)
         .route("/api/v1/health", get(health))
+        .route("/api/v1/version", get(api_version))
         .route("/api/v1/local-key", get(local_key))
         // Workspaces
         .route(

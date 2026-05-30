@@ -7,6 +7,11 @@
   "scripts": {
     "dashboard:dev": "npm --prefix apps/dashboard run dev",
     "dashboard:build": "npm --prefix apps/dashboard run build",
-    "dashboard:test": "npm --prefix apps/dashboard run test"
+    "dashboard:test": "npm --prefix apps/dashboard run test",
+    "update": "pwsh -NoLogo -NonInteractive -File scripts/install.ps1",
+    "update:no-launch": "pwsh -NoLogo -NonInteractive -File scripts/install.ps1 -NoLaunch",
+    "release:mn": "pwsh -NoLogo -File scripts/release.ps1 -BumpType minor",
+    "release:md": "pwsh -NoLogo -File scripts/release.ps1 -BumpType patch",
+    "release:up": "pwsh -NoLogo -File scripts/release.ps1 -BumpType major"
   }
 }
