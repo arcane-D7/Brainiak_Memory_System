@@ -3,8 +3,9 @@ use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use brainiak_memory::{
-    hybrid_search_episodes, record_event, record_event_db, search_global_knowledge,
-    search_global_knowledge_db, search_workspace_memory,
+    add_fact_db, create_episode_db, hybrid_search_episodes, load_graph_db, record_event,
+    record_event_db, search_global_knowledge, search_global_knowledge_db,
+    search_workspace_memory,
 };
 use brainiak_policy::{WorkspacePolicy, evaluate_task};
 use brainiak_retrieval::{
@@ -733,6 +734,102 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "event_id": id,
                     "workspace_id": request.workspace_id,
                     "project_id": resolved_project_id,
+                }),
+            })
+        }
+        "consolidate_memory" => {
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_db_path);
+            let limit = request
+                .args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(50) as usize;
+            // Load raw events for this workspace
+            let graph = brainiak_memory::load_graph_db(&db_path, &request.workspace_id)?;
+            let events = &graph.raw_events;
+            if events.is_empty() {
+                return Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({
+                        "consolidated": 0,
+                        "message": "no raw events to consolidate",
+                        "workspace_id": request.workspace_id,
+                    }),
+                });
+            }
+            // Group events by event_type for thematic consolidation
+            let mut by_type: std::collections::HashMap<String, Vec<&brainiak_memory::RawEvent>> =
+                std::collections::HashMap::new();
+            for ev in events.iter().take(limit) {
+                by_type.entry(ev.event_type.clone())
+                    .or_default()
+                    .push(ev);
+            }
+            let mut episodes_created = 0usize;
+            let mut facts_created = 0usize;
+            for (event_type, evs) in &by_type {
+                let title = format!("{} ({})", event_type, evs.len());
+                let summary = evs.iter()
+                    .map(|e| {
+                        let content = e.payload.get("content")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        format!("• {}", content)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let themes: Vec<String> = evs.iter()
+                    .filter_map(|e| e.payload.get("themes"))
+                    .filter_map(|v| v.as_array())
+                    .flatten()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .collect::<std::collections::HashSet<_>>()
+                    .into_iter()
+                    .collect();
+                let sensitivity = evs.iter()
+                    .map(|e| e.sensitivity.as_str())
+                    .find(|s| *s != "public")
+                    .unwrap_or("internal");
+                // Create episode
+                if let Ok(ep_id) = brainiak_memory::create_episode_db(
+                    &db_path,
+                    &request.workspace_id,
+                    &title,
+                    &summary,
+                    themes.clone(),
+                    sensitivity,
+                ) {
+                    episodes_created += 1;
+                    // Also create a fact linking the episode
+                    let _ = brainiak_memory::add_fact_db(
+                        &db_path,
+                        &request.workspace_id,
+                        resolved_project_id.as_deref(),
+                        &format!("Consolidated {} {} events into episode {}", evs.len(), event_type, ep_id),
+                        themes,
+                        "consolidation",
+                        None,
+                        vec![],
+                        0.9,
+                        sensitivity,
+                    );
+                    facts_created += 1;
+                }
+            }
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "consolidated": episodes_created,
+                    "facts_created": facts_created,
+                    "events_processed": events.len().min(limit),
+                    "workspace_id": request.workspace_id,
+                    "message": format!("Created {} episodes and {} facts from {} events", episodes_created, facts_created, events.len().min(limit)),
                 }),
             })
         }
@@ -1629,19 +1726,16 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
             let mut msg: serde_json::Value =
                 serde_json::from_str(trimmed).unwrap_or_default();
             // Only inject for tools/call where the primary needs CWD context.
-            if msg.get("method").and_then(|v| v.as_str()) == Some("tools/call") {
-                if let Some(params) = msg.get_mut("params") {
-                    if let Some(args) = params.get_mut("arguments") {
-                        if let Some(obj) = args.as_object_mut() {
-                            if !obj.contains_key("_proxy_cwd") {
-                                obj.insert(
-                                    "_proxy_cwd".to_string(),
-                                    serde_json::Value::String(cwd.clone()),
-                                );
-                            }
-                        }
-                    }
-                }
+            if msg.get("method").and_then(|v| v.as_str()) == Some("tools/call")
+                && let Some(params) = msg.get_mut("params")
+                && let Some(args) = params.get_mut("arguments")
+                && let Some(obj) = args.as_object_mut()
+                && !obj.contains_key("_proxy_cwd")
+            {
+                obj.insert(
+                    "_proxy_cwd".to_string(),
+                    serde_json::Value::String(cwd.clone()),
+                );
             }
             serde_json::to_string(&msg).unwrap_or_else(|_| trimmed.to_string())
         } else {
@@ -2033,6 +2127,18 @@ fn mcp_tools_manifest() -> serde_json::Value {
                     "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] }
                 },
                 "required": ["content"]
+            }
+        },
+        {
+            "name": "consolidate_memory",
+            "description": "Consolidates raw memory events into searchable episodes and facts. Groups events by type, creates thematic episodes with summaries, and links them via facts. Run this after recording memory events to make them discoverable via search_workspace_memory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string", "description": "Auto-detected from CWD if omitted." },
+                    "limit": { "type": "integer", "description": "Max raw events to process (default 50)." }
+                },
+                "required": []
             }
         }
     ])
