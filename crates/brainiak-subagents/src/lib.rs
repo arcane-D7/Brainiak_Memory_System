@@ -1159,23 +1159,15 @@ pub fn generate_profile_global(
         .into_iter()
         .map(|mut gf| {
             match provider {
-                "copilot" | "vscode-custom-mcp" => {
-                    // `.github/agents/{name}.agent.md` → `.copilot/agents/{name}.agent.md`
-                    if gf.path.starts_with(".github/agents/") {
-                        gf.path = gf.path.replace(".github/agents/", ".copilot/agents/");
-                        gf.source_section = "copilot-agent".to_string();
-                    }
-                    // `.github/copilot-instructions.md` stays as-is
+                "copilot" | "vscode-custom-mcp" if gf.path.starts_with(".github/agents/") => {
+                    gf.path = gf.path.replace(".github/agents/", ".copilot/agents/");
+                    gf.source_section = "copilot-agent".to_string();
                 }
-                "claude-code" => {
-                    if gf.path.starts_with("CLAUDE.md") {
-                        gf.path = ".claude/CLAUDE.md".to_string();
-                    }
+                "claude-code" if gf.path.starts_with("CLAUDE.md") => {
+                    gf.path = ".claude/CLAUDE.md".to_string();
                 }
-                "cursor" => {
-                    if gf.path.starts_with(".cursor/") {
-                        // keep as-is
-                    }
+                "cursor" if gf.path.starts_with(".cursor/") => {
+                    // keep as-is
                 }
                 _ => {}
             }

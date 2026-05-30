@@ -999,6 +999,7 @@ impl Storage {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn save_fact(
         &self,
         id: &str,
@@ -1022,6 +1023,7 @@ impl Storage {
     }
 
     /// List facts for a workspace, ordered by most recent first.
+    #[allow(clippy::too_many_arguments)]
     pub fn list_facts(
         &self,
         workspace_id: &str,
@@ -1761,6 +1763,7 @@ impl Storage {
     // --- event_memory (Phase 6) ---
 
     /// Convenience: record an event to event_memory with auto-generated ID and timestamp.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_event_memory(
         &self,
         workspace_id: &str,

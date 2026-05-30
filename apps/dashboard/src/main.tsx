@@ -406,6 +406,7 @@ const Icons: Record<string, Ico> = {
   'Conversations':   mkIco('<path d="M2 3h12a1 1 0 011 1v6a1 1 0 01-1 1H6l-3 3V4a1 1 0 011-1z"/><line x1="5" y1="7" x2="9" y2="7"/><line x1="5" y1="10" x2="11" y2="10"/>'),
   'Skills':          mkIco('<path d="M8 1L15 4.5V11.5L8 15L1 11.5V4.5L8 1z"/><circle cx="8" cy="8" r="2" fill="none"/><line x1="8" y1="6" x2="8" y2="10"/><line x1="6" y1="8" x2="10" y2="8"/>'),
   'Event Memory':    mkIco('<circle cx="8" cy="8" r="6"/><line x1="8" y1="3" x2="8" y2="8"/><line x1="8" y1="8" x2="11" y2="10"/><circle cx="8" cy="8" r="1.2"/>'),
+  'Knowledge':       mkIco('<path d="M2 3h5l3 3h4v8H2V3z"/><circle cx="11" cy="10" r="2.5"/><line x1="11" y1="8" x2="11" y2="12"/><line x1="9" y1="10" x2="13" y2="10"/>'),
   'Security':        mkIco('<path d="M8 1L14 4v5c0 3.5-6 6-6 6S2 12.5 2 9V4L8 1z"/>'),
   'Settings':        mkIco('<circle cx="8" cy="8" r="2.5"/><path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>'),
 }

@@ -216,6 +216,7 @@ pub fn create_episode_db(
 }
 
 /// Persist a semantic fact to SQLite. Returns the generated fact id.
+#[allow(clippy::too_many_arguments)]
 pub fn add_fact_db(
     db_path: &str,
     workspace_id: &str,
