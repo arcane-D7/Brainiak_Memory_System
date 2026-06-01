@@ -63,6 +63,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
 zstd = "0.13"
 aes-gcm = "0.10"
+assert_cmd = "2.0"
 base64 = "0.22"
 rust-embed = { version = "8", features = ["mime-guess"] }
 tower-http = { version = "0.6", features = ["cors"] }
