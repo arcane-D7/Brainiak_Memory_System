@@ -1,33 +1,34 @@
-# MCP Tools (v2 — 20 tools)
+# MCP Tools
 
-## Knowledge & Context (6)
-- `prepare_context_pack` — ranked snippets for a coding task
-- `get_workspace_orientation` — workspace summary (files, symbols, hubs)
-- `find_symbol` — locate function/class/type by name
-- `find_file_by_intent` — natural-language file search
-- `search_workspace` — full-text search across files and symbols
-- `get_related_tests` — find tests for a source file
+Brainiak exposes an MCP (Model Context Protocol) server via JSON-RPC 2.0 over stdio.
+Start it with `brainiak mcp start`.
 
-## Memory & Events (4)
-- `search_workspace_memory` — hybrid search past decisions and episodes
-- `search_global_knowledge` — cross-workspace knowledge base
-- `record_memory_event` — record observations, decisions, errors
-- `search_workspace_memory` — hybrid BM25+embedding search
+## Tools (12 total)
 
-## Conversations & Event Memory (2)
-- `search_conversations` — search imported chat transcripts
-- `search_event_memory` — search events by type and project
+### Knowledge & Context (6)
+- `prepare_context_pack` — Find relevant files, symbols, memory, and policy notes for a coding task.
+- `get_workspace_orientation` — Return workspace overview (top files, symbols, import hubs, detected technology).
+- `find_symbol` — Locate a function, class, or type by name across the index.
+- `find_file_by_intent` — Natural-language file search (e.g., "the auth middleware").
+- `search_workspace` — Full-text search across all indexed files and symbols.
+- `get_related_tests` — Find tests related to a source file or module.
 
-## Operations & Safety (3)
-- `preview_patch` — analyze diff before applying
-- `run_task` — sandboxed execution with policy evaluation
-- `run_doctor` — system health check (DB, workspaces, providers, memory, backup, git)
+### Memory & Events (3)
+- `record_memory_event` — Record an observation, decision, error, or warning to workspace memory.
+- `search_workspace_memory` — Hybrid BM25 + embedding search across recorded events and episodes.
+- `search_global_knowledge` — Search the cross-workspace global knowledge base.
 
-## Audit & Backup (3)
-- `search_audit_log` — query audit events
-- `run_backup` — create encrypted backup
-- `list_backups` — list backup manifests
+### Operations & Safety (2)
+- `preview_patch` — Show a diff/patch preview before applying so an agent can review changed lines.
+- `run_task` — Execute an allowed sandboxed task (subject to policy evaluation).
 
-## Subagents (2)
-- `list_subagents` — list configured subagent profiles
-- `configure_subagent` — create/update subagent profiles, optionally install IDE config files
+### Audit & Backup (1)
+- `list_subagents` — List configured subagent profiles for the workspace.
+
+---
+
+## Notes
+
+- All tools return JSON. Errors use MCP error codes (`-32600` to `-32603`, `0` for policy deny).
+- `prepare_context_pack` is the primary entry point — it orchestrates indexing, memory search, graph themes, snippet extraction, policy filtering, token budgeting, and optional embedding reranking in a single call.
+- `search_workspace_memory` requires a configured embedding provider for semantic similarity; falls back to BM25 lexical search if embeddings are unavailable.
