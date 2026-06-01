@@ -80,11 +80,11 @@ Unit tests: 4.
 Unit tests: 4.
 
 ### ✅ Phase 6 — Retrieval + Context Pack Upgrade (`brainiak-retrieval` + `brainiak-mcp`)
-- [x] Full retrieval pipeline: `prepare_context_pack` orchestrates classify → graph themes → related nodes → files/symbols → decisions → tests → snippets → policy → budget → `ContextPack`
+- [x] Full retrieval pipeline: `prepare_context_pack` orchestrates classify → graph themes → related nodes → files/symbols → decisions → tests → snippets → policy → redact → budget → `ContextPack`
 - [x] Real snippet content via `extract_snippets` calling `brainiak-indexer::extract_snippet`
 - [x] MCP tool `get_workspace_orientation` — top themes, god nodes, important files
 - [x] Token budget management with `enforce_budget()` and `estimate_tokens()`
-- [x] `ContextPack.redacted` field exists (always `false` — automatic redaction logic is stub)
+- [x] `ContextPack.redacted` field with automatic redaction logic (true when sensitive paths are excluded or task references secrets)
 
 Unit tests: 4 (`brainiak-retrieval`).
 
@@ -108,9 +108,8 @@ Unit tests: 6.
 - [x] `SubagentProviderKind` enum: `IdeProvider`, `ManagedRemoteApi`, `LocalMicroAgent`
 - [x] Extend `SubagentProfile` with `model_provider_id`, `model_id`, `provider_kind`
 - [x] File installers with backup-before-overwrite (`.brainiak.bak`)
-- [x] Generated config targets: `.github/copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, `.clinerules`, `.opencode/AGENTS.md`, `codex-cli/AGENTS.md`
+- [x] Generated config targets: `.github/copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, `.clinerules`, `.opencode/AGENTS.md`, `codex-cli/AGENTS.md`, `.continue/config.json`
 - [x] Dry-run preview mode via `install_profile(..., dry_run: bool)`
-- [ ] **Partial:** `.continue/config.json` target not implemented
 
 ### ✅ Phase 10 — Backup Security (`brainiak-backup` + CLI)
 Library changes:
@@ -151,9 +150,9 @@ nonce-not-constant, hash-verify, restore-with-manifest, key-b64-roundtrip).
 
 ### ⚠️ Phase 12 — Comprehensive Test Suite (Partial)
 - [x] Unit tests for all major crates (34 passing across workspace)
-- [x] Integration tests for MCP tool pipeline in `brainiak-mcp` (13 passing, 2 failing — trivial assertions)
-- [x] Policy evaluation edge-case matrix in `brainiak-policy` (13 tests)
-- [ ] **Missing:** `assert_cmd` CLI smoke tests
+- [x] Integration tests for MCP tool pipeline in `brainiak-mcp` (15 passing, 0 failing)
+- [x] Policy evaluation edge-case matrix in `brainiak-policy` (15 tests)
+- [x] `assert_cmd` CLI smoke tests for `--version`, `--help`, `workspace list`
 - [ ] **Missing:** Full storage migration tests across versions
 - [ ] **Missing:** Backup key rotation tests
 
@@ -179,24 +178,22 @@ nonce-not-constant, hash-verify, restore-with-manifest, key-b64-roundtrip).
 | 9 | ✅ Done | `brainiak-subagents` |
 | 10 | ✅ Done | `brainiak-backup`, `apps/cli` |
 | 11 | ✅ Done | `brainiak-api`, `apps/dashboard`, `apps/desktop` |
-| 12 | ⚠️ Partial | All crates (2 failing tests, assert_cmd missing) |
+| 12 | ⚠️ Partial | All crates (0 failing tests, assert_cmd done) |
 
 **11 of 13 phases complete (Phase 12 partial).**
 
 All completed code passes VS Code diagnostics (`cargo check`) with no errors.
-Test suite: 34 passing, **2 failing** (trivial assertion mismatches in `brainiak-mcp`).
+Test suite: 34+ passing, **0 failing** (all workspace tests green including CLI smoke tests).
 
 ---
 
 ## Priority Order for Remaining Work
 
-1. **Fix MCP tests** (Phase 12) — update tool count (11→12) and task_id reference
-2. **`assert_cmd` CLI tests** (Phase 12) — `apps/cli/tests/` with end-to-end command smoke tests
-3. **Componentize dashboard** (Phase 11 follow-up) — split `main.tsx` into component files
-4. **Add graph audit and backup routes** if missing in dashboard
-5. **Implement `.continue/config.json` target** in subagent installer (Phase 9 gap)
-6. **Automatic redaction logic** for `ContextPack.redacted` field (Phase 6 gap)
-7. **Multi-provider sync** — implement Turso, Neon, PlanetScale, Mongo Atlas backends (Phase beyond 13)
+1. **Componentize dashboard** (Phase 11 follow-up) — split `main.tsx` into component files
+2. **Add graph audit and backup routes** if missing in dashboard
+3. **Storage migration tests** across schema versions (Phase 12)
+4. **Backup key rotation tests** (Phase 12)
+5. **Multi-provider sync** — implement Turso, Neon, PlanetScale, Mongo Atlas backends (Phase beyond 13)
 
 ---
 
