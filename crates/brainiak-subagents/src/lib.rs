@@ -140,13 +140,14 @@ pub fn supported_providers() -> Vec<&'static str> {
         "opencode",
         "codex-cli",
         "vscode-custom-mcp",
+        "continue",
     ]
 }
 
 pub fn provider_kind(provider: &str) -> SubagentProviderKind {
     match provider {
         "copilot" | "cursor" | "cline" | "opencode" | "codex-cli" | "vscode-custom-mcp"
-        | "claude-code" => SubagentProviderKind::IdeProvider,
+        | "claude-code" | "continue" => SubagentProviderKind::IdeProvider,
         _ => SubagentProviderKind::ManagedRemoteApi,
     }
 }
@@ -171,6 +172,7 @@ pub fn provider_models(provider: &str) -> Vec<String> {
         "cline" => vec!["claude-sonnet-4-5".to_string(), "gpt-4o".to_string()],
         "opencode" => vec!["claude-sonnet-4-5".to_string()],
         "codex-cli" => vec!["codex-mini-latest".to_string(), "o4-mini".to_string()],
+        "continue" => vec!["claude-sonnet-4-5".to_string(), "gpt-4o".to_string()],
         _ => vec!["default-small".to_string()],
     }
 }
@@ -973,6 +975,40 @@ fn codex_instructions_content(profile: &str, workspace: &str) -> String {
     agents_md_content(profile, workspace)
 }
 
+/// Generate a Continue.dev (`continue`) config.json snippet.
+/// Continue reads `.continue/config.json` which is a JSON object with
+/// `customInstructions`, `systemMessage`, `completionOptions`, etc.
+fn continue_config_content(profile: &str, workspace: &str) -> String {
+    let bp = blueprint_for_profile(profile);
+    let system_message = format!(
+        "You are the **{}** subagent for the Brainiak workspace **{}**.\n\n{}\n\n\
+         ## MCP Tools\n\
+         The `brainiak` MCP server is connected. Preferred tools: {}.\n\
+         Denied tools: {}.",
+        bp.display_name,
+        workspace,
+        bp.system_prompt,
+        bp.tools_required.join(", "),
+        if bp.tools_denied.is_empty() {
+            "none".to_string()
+        } else {
+            bp.tools_denied.join(", ")
+        },
+    );
+    let models = provider_models("continue");
+    let model = models.first().map(|s| s.as_str()).unwrap_or("claude-sonnet-4-5");
+    serde_json::json!({
+        "customInstructions": bp.system_prompt,
+        "systemMessage": system_message,
+        "completionOptions": {
+            "model": model,
+            "temperature": 0.1,
+            "maxTokens": 4000
+        }
+    })
+    .to_string()
+}
+
 fn generate_config_files(profile: &str, workspace: &str, provider: &str) -> Vec<GeneratedConfigFile> {
     let header_file = GeneratedConfigFile {
         path: ".github/copilot-instructions.md".to_string(),
@@ -1026,6 +1062,14 @@ fn generate_config_files(profile: &str, workspace: &str, provider: &str) -> Vec<
                 content: codex_instructions_content(profile, workspace),
                 source_section: "codex-cli".to_string(),
             },
+        ],
+        "continue" => vec![
+            GeneratedConfigFile {
+                path: ".continue/config.json".to_string(),
+                content: continue_config_content(profile, workspace),
+                source_section: "continue".to_string(),
+            },
+            agents_file,
         ],
         // copilot and vscode-custom-mcp: copilot-instructions.md (routing) + per-profile .agent.md
         "copilot" | "vscode-custom-mcp" => vec![
@@ -1289,5 +1333,17 @@ mod tests {
         for p in supported_providers() {
             assert_eq!(provider_kind(p), SubagentProviderKind::IdeProvider, "provider {p} should be IdeProvider");
         }
+    }
+
+    #[test]
+    fn continue_generates_config_json() {
+        let p = generate_profile("context-librarian", "continue", "my-ws", ModelStrategy::PreferFreeOrIncluded);
+        let file = p.generated_files.iter().find(|f| f.path == ".continue/config.json").expect("continue config missing");
+        assert!(file.content.contains("customInstructions"), "customInstructions missing");
+        assert!(file.content.contains("systemMessage"), "systemMessage missing");
+        assert!(file.content.contains("completionOptions"), "completionOptions missing");
+        // Verify valid JSON
+        let parsed: serde_json::Value = serde_json::from_str(&file.content).expect("invalid JSON in continue config");
+        assert!(parsed["completionOptions"]["model"].is_string(), "model should be a string");
     }
 }

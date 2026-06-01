@@ -1425,10 +1425,23 @@ fn prepare_context_pack(
         path: ".env".to_string(),
         reason: "protected sensitive file".to_string(),
     }];
-    excluded.extend(excluded_sensitive.into_iter().map(|path| ExcludedItem {
+    excluded.extend(excluded_sensitive.iter().cloned().map(|path| ExcludedItem {
         path,
         reason: "sensitivity filter".to_string(),
     }));
+
+    // Automatic redaction: true when sensitive content was excluded or
+    // the task itself references secrets/credentials.
+    let redacted = !excluded_sensitive.is_empty()
+        || {
+            let low = task.to_lowercase();
+            low.contains("secret")
+                || low.contains("password")
+                || low.contains("token")
+                || low.contains("credential")
+                || low.contains("api key")
+                || low.contains("private key")
+        };
 
     let pack = ContextPack {
         id: format!("ctx_{}", request.request_id),
@@ -1450,7 +1463,7 @@ fn prepare_context_pack(
         related_graph_nodes,
         policy_notes,
         provider_constraints,
-        redacted: false,
+        redacted,
     };
 
     Ok(ToolResponse {
