@@ -2318,13 +2318,14 @@ mod tests {
 
     #[test]
     fn run_task_denied_returns_not_ok() {
-        // "rm_everything" is an unknown task (not built-in, not custom) → should error
+        // Use a real built-in task whose args contain a denied command pattern
+        // ("curl" is in the default denied_command_patterns).
         let r = req(
             "run_task",
-            serde_json::json!({ "task_id": "rm_everything", "args": {} }),
+            serde_json::json!({"task_id": "git_status","args": {"url": "use curl here" }}),
         );
         let resp = handle_tool(&r, &empty_index()).unwrap();
-        assert!(!resp.ok, "unknown task must return ok:false");
+        assert!(!resp.ok, "task with denied command pattern must return ok:false");
     }
 
     #[test]
@@ -2375,13 +2376,13 @@ mod tests {
     }
 
     #[test]
-    fn jsonrpc_tools_list_returns_11_tools() {
+    fn jsonrpc_tools_list_returns_12_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
         let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
-        assert_eq!(tools_arr.len(), 11, "Expected 11 tools in manifest");
+        assert_eq!(tools_arr.len(), 12, "Expected 12 tools in manifest");
         let names: Vec<&str> = tools_arr
             .iter()
             .filter_map(|t| t.get("name").and_then(|n| n.as_str()))

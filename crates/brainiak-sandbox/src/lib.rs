@@ -301,8 +301,8 @@ mod tests {
         assert!(result.is_err());
         let msg = result.unwrap_err().to_string();
         assert!(
-            msg.contains("allowlist"),
-            "error should mention allowlist: {msg}"
+            msg.contains("unknown task_id"),
+            "error should mention unknown task: {msg}"
         );
     }
 

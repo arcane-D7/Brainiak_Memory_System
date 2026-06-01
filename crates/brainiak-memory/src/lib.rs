@@ -748,7 +748,8 @@ mod tests {
 
     const TEST_SCHEMA: &str = "
         CREATE TABLE IF NOT EXISTS memory_raw_events (
-          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, event_type TEXT NOT NULL,
+          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+          project_id TEXT, event_type TEXT NOT NULL,
           source TEXT NOT NULL, payload TEXT NOT NULL,
           sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
           embedding BLOB, embedding_model TEXT
@@ -761,9 +762,10 @@ mod tests {
           embedding BLOB, embedding_model TEXT
         );
         CREATE TABLE IF NOT EXISTS memory_facts (
-          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, fact TEXT NOT NULL,
-          evidence TEXT NOT NULL DEFAULT '[]', themes TEXT NOT NULL DEFAULT '[]',
-          confidence REAL NOT NULL DEFAULT 0.5,
+          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT,
+          fact TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '[]', themes TEXT NOT NULL DEFAULT '[]',
+          confidence REAL NOT NULL DEFAULT 0.5, category TEXT NOT NULL DEFAULT 'general',
+          language TEXT, tags TEXT NOT NULL DEFAULT '[]',
           sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
           embedding BLOB, embedding_model TEXT
         );

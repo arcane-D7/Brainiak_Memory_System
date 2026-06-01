@@ -35,26 +35,28 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 |------|--------|
 | Release | **Public Alpha (v0.1.0-alpha.1)** |
 | Storage | Local SQLite only (stable) |
-| MCP server | stdio JSON-RPC 2.0 (stable) |
-| REST API | Axum 0.8, Bearer auth (stable) |
-| Dashboard | Minimal React UI (alpha quality) |
-| Managed agents | **Experimental — not production ready** |
-| Online backup | Local AES-GCM only — cloud provider **not implemented** in v0.1.0-alpha.1 |
-| BitNet local model | Scaffold only — not functional |
+| MCP server | stdio JSON-RPC 2.0 (stable) — **12 tools** |
+| REST API | Axum, Bearer auth, ~35 endpoints (stable) |
+| Dashboard | React SPA, 15 pages (alpha quality) |
+| Desktop | Tauri v2, single-instance, system tray (alpha) |
+| Managed agents | 6 profiles, tool-loop (experimental) |
+| Backup | Local AES-GCM encrypted (stable) |
+| Sync | Supabase implemented, other providers stub |
+| BitNet local model | Heuristic stub, flag-controlled |
 
 ---
 
 ## Features
 
 - **Local SQLite memory** — workspace-scoped episodes, facts, themes, and knowledge graph
-- **MCP stdio server** — 13 tools, JSON-RPC 2.0 (LSP Content-Length framing)
-- **Workspace indexing** — filesystem scanner, regex-based symbol extraction, git awareness
+- **MCP stdio server** — 12 tools, JSON-RPC 2.0 (LSP Content-Length framing)
+- **Workspace indexing** — incremental scanner, `.brainiakignore`, git awareness, file hash cache
 - **Context pack generation** — hybrid BM25 + cosine + RRF retrieval, token budget, sensitivity filter
 - **Workspace memory search** — lexical + semantic search across recorded decisions
 - **Knowledge graph** — themes, episodes, relationships stored in SQLite
 - **Model provider registry** — SQLite-backed; supports Ollama, OpenAI-compatible, NVIDIA NIM, OpenRouter, TGI, vLLM, custom HTTP
-- **REST API** — full workspace, memory, context, provider, backup, and graph endpoints
-- **Dashboard** — React management UI with workspace, memory, graph, providers, backup pages
+- **REST API** — ~35 endpoints covering workspaces, memory, context, providers, backup, graph, audit, conversations, skills, settings
+- **Dashboard** — React management UI with workspace, memory, graph, providers, backup, conversations, skills, settings pages
 - **Encrypted local backups** — manifest-based, AES-GCM encrypted
 - **`brainiak doctor`** — installation health check
 - **`brainiak smoke-test`** — end-to-end functional test
@@ -71,10 +73,10 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
                      │ MCP stdio (JSON-RPC 2.0)
                      ▼
 ┌─────────────────────────────────────────────────────┐
-│  brainiak mcp start   (13 tools)                    │
+│  brainiak mcp start   (12 tools)                    │
 ├─────────────────────────────────────────────────────┤
 │  brainiak api         (REST :7747, Bearer token)    │
-│  brainiak dashboard   (React UI :4173)              │
+│  brainiak dashboard   (React UI, proxy via API)     │
 └──────────────┬──────────────────────────────────────┘
                │
     ┌──────────▼───────────┐
@@ -93,15 +95,16 @@ Key components:
 
 | Component | Description |
 |-----------|-------------|
-| CLI (`brainiak`) | All operations: init, workspaces, index, context, MCP, API, backup |
-| MCP server | stdio JSON-RPC, 13 tools exposed to IDE agents |
+| CLI (`brainiak`) | All operations: init, workspaces, index, context, MCP, API, backup, agents, subagents, sync, skills, audit |
+| MCP server | stdio JSON-RPC, 12 tools exposed to IDE agents |
 | REST API | Axum, Bearer token, per-IP rate limiting, CORS |
-| Dashboard | Single-file React app, connects to REST API |
+| Dashboard | Single-file React app (~5000 lines), connects to REST API via proxy |
+| Desktop (Tauri) | Embeds API server + WebView, tray icon, single-instance guard |
 | SQLite storage | WAL mode, all data in `~/.brainiak/auth.db` |
 | Model providers | Pluggable HTTP adapters (Ollama, OpenAI-compatible, etc.) |
 | Backup | AES-GCM encrypted manifests, local backup dir |
 | Memory retrieval | BM25 + cosine + RRF hybrid search with optional embeddings |
-| Graph | Nodes/edges stored in SQLite, queried by workspace |
+| Graph | Nodes/edges stored in SQLite, queried by workspace; 2D Canvas visualisation |
 
 ---
 
@@ -130,7 +133,8 @@ cargo install --path apps/cli
 Verify:
 
 ```bash
-brainiak --version
+brainiak -v           # Release version (e.g., brainiak 0.1.0)
+brainiak -v --dev     # Dev version (e.g., brainiak 0.1.0+dev.5  (built 2026-06-01))
 ```
 
 ---
@@ -200,7 +204,7 @@ brainiak mcp start
 
 The server communicates over stdio using JSON-RPC 2.0 with LSP Content-Length framing.
 
-**Tools exposed (11):**
+**Tools exposed (12):**
 
 | Tool | Description |
 |------|-------------|
@@ -215,8 +219,9 @@ The server communicates over stdio using JSON-RPC 2.0 with LSP Content-Length fr
 | `preview_patch` | Preview a diff/patch showing lines affected before applying it |
 | `run_task` | Execute an allowed task (subject to policy) |
 | `record_memory_event` | Record a decision or event in workspace memory |
+| `list_subagents` | List configured subagent profiles |
 
-**Example `.vscode/mcp.json`:**
+Example `.vscode/mcp.json`:
 
 ```json
 {
@@ -252,34 +257,39 @@ curl -H "Authorization: Bearer <key>" http://127.0.0.1:7747/api/v1/workspaces
 
 **Key endpoints:**
 
-```
-GET  /api/v1/workspaces
-POST /api/v1/workspaces
-GET  /api/v1/memory/:id/episodes
-POST /api/v1/context/prepare
-GET  /api/v1/context/orientation/:id
-GET  /api/v1/graph/:id
-GET  /api/v1/providers
-POST /api/v1/providers
-GET  /api/v1/backup/:id/list
-POST /api/v1/backup/:id/restore
-```
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/health` | Health check |
+| `GET` | `/api/v1/version` | Build and release info |
+| `GET` | `/api/v1/local-key` | Bootstrap API key |
+| `GET/POST` | `/api/v1/workspaces` | List / create workspaces |
+| `GET/DELETE` | `/api/v1/workspaces/:id` | Get / delete a workspace |
+| `GET/POST` | `/api/v1/providers` | List / add model providers |
+| `GET` | `/api/v1/providers/:id` | Get a provider |
+| `GET` | `/api/v1/providers/:id/test` | Test provider connectivity |
+| `GET` | `/api/v1/providers/:id/models` | List models from provider |
+| `POST` | `/api/v1/context/prepare` | Prepare context pack |
+| `GET` | `/api/v1/context/orientation/:id` | Workspace orientation |
+| `GET` | `/api/v1/graph/:id` | Knowledge graph |
+| `GET` | `/api/v1/audit` | Audit events |
+| `POST` | `/api/v1/backup/run` | Create backup |
+| `GET` | `/api/v1/backup/:id/list` | List backups |
+| `POST` | `/api/v1/backup/:id/restore` | Restore backup |
+
+See [`docs/cli-reference.md`](docs/cli-reference.md) for full API and CLI documentation.
 
 ---
 
 ## Run the Dashboard
 
 ```bash
-# Install dependencies (root workspace)
-pnpm install
-
-# Start dashboard dev server
-pnpm --dir apps/dashboard dev
+# Start API + dashboard server
+brainiak dashboard
 ```
 
-Open: http://localhost:5173
+The dashboard connects to the API automatically via a proxy.
 
-Enter your API key (from `brainiak api-key`) when prompted.
+Enter your API key (from `brainiak api-key`) if prompted.
 
 **Production build:**
 
@@ -379,7 +389,10 @@ brainiak context search-memory --workspace my-app --query "authentication flow"
 brainiak backup run --workspace my-app
 
 # List available backups
-brainiak backup restore --workspace my-app   # interactive
+brainiak backup list --workspace my-app
+
+# Restore (interactive)
+brainiak backup restore --workspace my-app
 ```
 
 Backups are AES-GCM encrypted using a device key stored at `~/.brainiak/secrets/backup.key`. Keep this key safe — it is required for restore.
