@@ -34,10 +34,7 @@ use std::fs;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(
-    name = "brainiak",
-    version = concat!(env!("CARGO_PKG_VERSION"), "+dev.", env!("BRAINIAK_BUILD")),
-)]
+#[command(name = "brainiak", disable_version_flag = true)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -155,12 +152,6 @@ enum Commands {
         // The Brainiak REST API default port is 7747. Align CLI flag with that.
         #[arg(long, default_value_t = 7747)]
         port: u16,
-    },
-    /// Print version information
-    Version {
-        /// Show dev build number and build date instead of the release tag
-        #[arg(long)]
-        dev: bool,
     },
     /// Print the API Bearer key (same key the server expects)
     ApiKey,
@@ -866,6 +857,22 @@ fn parse_kind(s: &str) -> Result<ModelProviderKind> {
 }
 
 fn main() -> Result<()> {
+    // Handle -v / --version before clap (no subcommand required)
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(|s| s == "-v" || s == "--version").unwrap_or(false) {
+            const RELEASE: &str = env!("BRAINIAK_RELEASE");
+            const BUILD:   &str = env!("BRAINIAK_BUILD");
+            const BUILT_AT: &str = env!("BRAINIAK_BUILT_AT");
+            let dev = args.get(1).map(|s| s == "--dev" || s == "-d").unwrap_or(false);
+            if dev {
+                println!("brainiak {RELEASE}+dev.{BUILD}  (built {BUILT_AT})");
+            } else {
+                println!("brainiak {RELEASE}");
+            }
+            return Ok(());
+        }
+    }
     let cli = Cli::parse();
     let base = brainiak_home()?;
     ensure_layout(&base)?;
@@ -2310,16 +2317,6 @@ fn main() -> Result<()> {
                          Or run the web dashboard instead: brainiak api --addr 127.0.0.1:{port}"
                     );
                 }
-            }
-        }
-        Commands::Version { dev } => {
-            const RELEASE: &str = env!("BRAINIAK_RELEASE");
-            const BUILD: &str = env!("BRAINIAK_BUILD");
-            const BUILT_AT: &str = env!("BRAINIAK_BUILT_AT");
-            if dev {
-                println!("brainiak {RELEASE}+dev.{BUILD}  (built {BUILT_AT})");
-            } else {
-                println!("brainiak {RELEASE}");
             }
         }
         Commands::ApiKey => {

@@ -556,8 +556,18 @@ mod tests {
     }
 
     #[test]
-    fn deny_unknown_task() {
+    fn allow_unknown_task() {
         let p = WorkspacePolicy::default();
+        let d = evaluate_task("rm_everything", "", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn deny_unknown_task_when_in_deny_list() {
+        let p = WorkspacePolicy {
+            denied_tasks: vec!["rm_everything".to_string()],
+            ..Default::default()
+        };
         let d = evaluate_task("rm_everything", "", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Deny);
     }
