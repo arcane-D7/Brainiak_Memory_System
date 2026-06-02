@@ -223,3 +223,9 @@ export interface ContextPack {
   project_id?: string
   display_paths?: Record<string, string>
 }
+
+declare global {
+  interface Window {
+    __termPush?: (msg: string) => void
+  }
+}

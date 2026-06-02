@@ -1,0 +1,84 @@
+import React, { useState, useEffect, useCallback, memo } from 'react'
+import { useDashboardStore } from '../stores/useDashboardStore'
+import { api } from '../api'
+
+export const GlobalSearch = memo(function GlobalSearch() {
+  const current = useDashboardStore(s => s.currentWorkspace)
+  const [q, setQ] = useState('')
+  const [mode, setMode] = useState<'all' | 'symbol' | 'file'>('all')
+  const [results, setResults] = useState<Array<{ kind: string; path?: string; name?: string; file?: string; line?: number; symbol_kind?: string }>>([])
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
+
+  const doSearch = useCallback(async () => {
+    if (!q.trim() || !current) return
+    setBusy(true); setOpen(true)
+    try {
+      if (mode === 'symbol') {
+        const r = await (api as any).searchSymbol?.(current, q) ?? null
+        if (r) setResults(r.matches ?? [])
+      } else if (mode === 'file') {
+        const r = await (api as any).searchFile?.(current, q) ?? null
+        if (r) setResults(r.files?.map((f: string) => ({ kind: 'file', path: f })) ?? [])
+      } else {
+        setResults([{ kind: 'hint', path: 'Use symbol/file mode for targeted search' }])
+      }
+    } catch { setResults([]) } finally { setBusy(false) }
+  }, [q, mode, current])
+
+  useEffect(() => {
+    const t = setTimeout(doSearch, 300)
+    return () => clearTimeout(t)
+  }, [q, mode, doSearch])
+
+  return (
+    <div style={{ position: 'relative', marginRight: 16 }}>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input
+          className="field"
+          style={{ width: 220, fontSize: '0.76rem', padding: '4px 10px' }}
+          placeholder="Search symbols, files…"
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          onFocus={() => { if (results.length > 0) setOpen(true) }}
+          onBlur={() => setTimeout(() => setOpen(false), 200)}
+        />
+        <select
+          className="field"
+          style={{ width: 'auto', fontSize: '0.7rem', padding: '3px 6px' }}
+          value={mode}
+          onChange={e => setMode(e.target.value as any)}>
+          <option value="all">All</option>
+          <option value="symbol">Symbol</option>
+          <option value="file">File</option>
+        </select>
+        {busy && <span style={{ fontSize: '0.7rem', color: 'var(--t3)' }}>⟳</span>}
+      </div>
+      {open && results.length > 0 && (
+        <div style={{
+          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 999,
+          background: 'oklch(13% 0.012 215)', border: '1px solid var(--border)',
+          borderRadius: 6, maxHeight: 240, overflowY: 'auto',
+          boxShadow: '0 8px 30px oklch(0% 0 0 / 0.6)',
+        }}>
+          {results.slice(0, 12).map((r, i) => (
+            <div key={i} style={{
+              padding: '5px 10px', fontSize: '0.73rem',
+              fontFamily: "'JetBrains Mono', monospace",
+              color: 'var(--t2)', borderBottom: '1px solid var(--border)', cursor: 'pointer',
+            }}>
+              <span style={{ color: 'var(--accent)', marginRight: 6 }}>
+                {r.kind === 'symbol' ? '◆' : '📄'}
+              </span>
+              {r.name && <span style={{ fontWeight: 600 }}>{r.name}</span>}
+              {r.symbol_kind && <span style={{ color: 'var(--t3)', marginLeft: 4 }}>({r.symbol_kind})</span>}
+              {(r.file || r.path) && <span style={{ marginLeft: 8, color: 'var(--t3)' }}>
+                {r.file || r.path}{r.line ? `:${r.line}` : ''}
+              </span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+})
