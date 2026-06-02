@@ -19,7 +19,7 @@
 ## In Progress 🔄
 
 - **BitNet local model** — scaffold only, heuristic classification active under `BRAINIAK_BITNET_ENABLED` flag
-- **Multi-provider sync** — Supabase ✅, Turso ✅, Neon ✅, Mongo Atlas ✅; PlanetScale is stub (documented but not implemented)
+- ~~**PlanetScale sync provider**~~ — **DONE** (`PlanetScaleSync` implemented with MySQL HTTP API)
 - **Conversation compaction** — marker detection (`COMPACTED`/`STOP`/`HANDOFF`) present, summarisation algorithm partial
 
 ## Remaining for v0.2.0
@@ -27,7 +27,6 @@
 - [x] Componentize dashboard (split `main.tsx` ~3284 lines → 31 modular files with Atomic Design + Zustand)
 - [ ] Add integration tests for REST API endpoints (tower-tests)
 - [ ] Fix `AppState` contention (`Arc<Mutex<>>` blocks per-request)
-- [ ] Implement remaining sync providers (Turso, Neon, PlanetScale, Mongo Atlas)
 - [ ] Full BitNet local model integration
 - [ ] Per-workspace access control (currently single API key for all)
 - [ ] TLS/HTTPS support on REST API
@@ -48,3 +47,5 @@
 - [x] Storage migration test (`schema_migrations` table)
 - [x] Backup key rotation test (different keys → different ciphertexts)
 - [x] Componentize dashboard (Atomic Design + Zustand + lazy loading)
+- [x] PlanetScale sync provider (`PlanetScaleSync` with MySQL HTTP API gRPC-web, tests passing)
+- [x] Implemented sync providers are complete (Supabase, Turso, Neon, PlanetScale, Mongo Atlas all done)
