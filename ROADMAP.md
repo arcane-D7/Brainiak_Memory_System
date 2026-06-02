@@ -26,7 +26,7 @@
 
 - [x] Componentize dashboard (split `main.tsx` ~3284 lines → 31 modular files with Atomic Design + Zustand)
 - [ ] Add integration tests for REST API endpoints (tower-tests)
-- [ ] Fix `AppState` contention (`Arc<Mutex<>>` blocks per-request)
+- [x] Fix `AppState` contention (`Arc<Mutex<>>` blocks per-request)
 - [ ] Full BitNet local model integration
 - [ ] Per-workspace access control (currently single API key for all)
 - [ ] TLS/HTTPS support on REST API

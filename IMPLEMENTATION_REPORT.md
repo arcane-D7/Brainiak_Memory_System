@@ -191,7 +191,7 @@ Test suite: 66+ passing, **0 failing** (all workspace + CLI tests green).
 4. **BitNet local model** — full integration beyond scaffold/heuristic (Phase beyond 12)
 5. **Conversation compaction** — complete summarisation algorithm (markers present, algorithm partial)
 6. **Integration tests for REST API** — tower-tests for ~34 endpoints
-7. **Fix `AppState` contention** — `Arc<Mutex<>>` blocks per-request
+7. ✅ ~~**Fix `AppState` contention**~~ — **DONE** (moved `Connection` into `std::sync::Mutex<Connection>`; removed `tokio::sync::Mutex<AppState>` so `SharedState = Arc<AppState>`)
 8. **Per-workspace access control** — currently single API key for all
 9. **TLS/HTTPS support** on REST API
 10. **Key rotation** for API token and backup key
