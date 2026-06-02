@@ -1,0 +1,187 @@
+import React, { useState, useEffect, useRef } from 'react'
+import { Bdg } from '../atoms/Bdg'
+import { PageHead } from '../atoms/PageHead'
+import { Graph3D } from '../Graph3D'
+import { usePersistedState } from '../hooks/usePersistedState'
+import { api } from '../api'
+import type { GraphData, GraphNode, GraphEdge, Workspace } from '../types'
+import type { G3Node, G3Edge } from '../Graph3D'
+
+const KIND_COLOR: Record<string, 'g' | 'b' | 'p' | 'a' | 'r' | 'm' | 'c' | 'v'> = { file: 'b', function: 'g', class: 'p', module: 'a', type: 'r' }
+
+export default function GraphPage() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [wsId, setWsId] = usePersistedState('brainiak:graph:wsId', '')
+  const [graph, setGraph] = useState<GraphData | null>(null)
+  const [filter, setFilter] = usePersistedState('brainiak:graph:filter', '')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [viewTab, setViewTab] = usePersistedState<'table' | '3d'>('brainiak:graph:viewTab', '3d')
+  const autoLoadedRef = useRef(false)
+
+  useEffect(() => {
+    api.workspaces.list().then((ws) => {
+      setWorkspaces(ws)
+      // Keep persisted wsId if it's still a valid workspace; otherwise fall back to first
+      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
+    }).catch(() => {})
+  }, [])
+
+  // Auto-load the graph on first mount when a persisted wsId is available
+  useEffect(() => {
+    if (wsId && !autoLoadedRef.current) {
+      autoLoadedRef.current = true
+      setLoading(true)
+      setError('')
+      api.graph.get(wsId)
+        .then(d => setGraph(d))
+        .catch(e => setError(String(e)))
+        .finally(() => setLoading(false))
+    }
+  }, [wsId])
+
+  const load = async () => {
+    if (!wsId) { setError('Select a workspace first.'); return }
+    setLoading(true); setError('')
+    try {
+      setGraph(await api.graph.get(wsId) as GraphData)
+    } catch (e) { setError(String(e)) } finally { setLoading(false) }
+  }
+
+  const filtered = graph?.nodes?.filter(n =>
+    !filter || n.label.toLowerCase().includes(filter.toLowerCase()) || n.kind.toLowerCase().includes(filter.toLowerCase())
+  ) ?? []
+
+  // Convert to G3 format
+  const g3nodes: G3Node[] = (graph?.nodes ?? []).map(n => ({
+    id: n.id,
+    label: n.label,
+    node_type: n.kind,
+    file_path: n.path,
+    metadata: { edge_count: n.edge_count },
+  }))
+  const g3edges: G3Edge[] = (graph?.edges ?? []).map(e => ({
+    source_id: e.from,
+    target_id: e.to,
+    edge_type: e.kind,
+    weight: 1,
+  }))
+
+  const GTab = ({ id, label }: { id: 'table' | '3d'; label: string }) => (
+    <button
+      type="button"
+      onClick={() => setViewTab(id)}
+      style={{
+        padding: '6px 18px', background: 'transparent', border: 'none',
+        borderBottom: `2px solid ${viewTab === id ? 'var(--gold)' : 'transparent'}`,
+        color: viewTab === id ? 'var(--t1)' : 'var(--t3)',
+        cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600,
+        letterSpacing: '0.05em', textTransform: 'uppercase', fontFamily: 'inherit',
+        transition: 'color 0.15s',
+      }}
+    >{label}</button>
+  )
+
+  return (
+    <div className="page">
+      <PageHead prefix="sys.07" title="Knowledge Graph" />
+      <div className="card">
+        <div className="frow">
+          <select className="field" style={{ width: 'auto', minWidth: 160 }} value={wsId} onChange={e => setWsId(e.target.value)}>
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
+          </select>
+          <button type="button" className="btn" onClick={load} disabled={loading}>
+            {loading ? 'Loading…' : 'Load Graph'}
+          </button>
+        </div>
+        {error && <div className="msg-err" style={{ marginTop: 8 }}>{error}</div>}
+      </div>
+      {graph && (
+        <>
+          <div className="stat-strip">
+            <div className="stat-cell">
+              <div className="stat-label">Nodes</div>
+              <div className="stat-value">{graph.nodes?.length ?? 0}</div>
+            </div>
+            <div className="stat-cell">
+              <div className="stat-label">Edges</div>
+              <div className="stat-value">{graph.edges?.length ?? 0}</div>
+            </div>
+          </div>
+
+          {/* View tabs */}
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
+            <GTab id="3d" label="3D Force Graph" />
+            <GTab id="table" label="Table" />
+          </div>
+
+          {viewTab === '3d' && (
+            <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: 8 }}>
+              <Graph3D nodes={g3nodes} edges={g3edges} filter={filter} height={580} />
+            </div>
+          )}
+
+          {viewTab === 'table' && (
+            <div className="card">
+              <input className="field" style={{ marginBottom: 14 }} placeholder="Filter by label or kind…" value={filter} onChange={e => setFilter(e.target.value)} />
+              {filtered.length === 0
+                ? <div style={{ color: 'var(--t3)', fontSize: '0.82rem' }}>
+                    No nodes. Run <code>brainiak index rebuild --workspace {wsId}</code> first.
+                  </div>
+                : (
+                  <table className="tbl">
+                    <thead><tr><th>Kind</th><th>Label</th><th>Path</th><th>Edges</th></tr></thead>
+                    <tbody>
+                      {filtered.slice(0, 200).map((n, i) => (
+                        <tr key={n.id || i}>
+                          <td><Bdg color={KIND_COLOR[n.kind] ?? 'm'}>{n.kind}</Bdg></td>
+                          <td>{n.label}</td>
+                          <td style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.74rem', color: 'var(--t3)' }}>{n.path ?? '—'}</td>
+                          <td style={{ color: 'var(--t3)' }}>{n.edge_count ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              }
+              {filtered.length > 200 && (
+                <div style={{ color: 'var(--t3)', fontSize: '0.78rem', marginTop: 8 }}>
+                  Showing 200 of {filtered.length} nodes.
+                </div>
+              )}
+            </div>
+          )}
+
+          {viewTab === 'table' && (graph.edges ?? []).length > 0 && (() => {
+            const nodeById = Object.fromEntries((graph.nodes ?? []).map(n => [n.id, n]))
+            const resolveLabel = (id: string) => nodeById[id]?.label ?? id
+            const resolveKind  = (id: string) => nodeById[id]?.kind
+            return (
+              <div className="card">
+                <div className="card-title">Edges (first 100)</div>
+                <table className="tbl">
+                  <thead><tr><th>From</th><th>Relation</th><th>To</th></tr></thead>
+                  <tbody>
+                    {(graph.edges ?? []).slice(0, 100).map((e, i) => (
+                      <tr key={i}>
+                        <td>
+                          {resolveKind(e.from) && <Bdg color={KIND_COLOR[resolveKind(e.from)!] ?? 'm'}>{resolveKind(e.from)}</Bdg>}
+                          <span style={{ marginLeft: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: 'var(--blue)' }}>{resolveLabel(e.from)}</span>
+                        </td>
+                        <td><Bdg color="a">{e.kind}</Bdg></td>
+                        <td>
+                          {resolveKind(e.to) && <Bdg color={KIND_COLOR[resolveKind(e.to)!] ?? 'm'}>{resolveKind(e.to)}</Bdg>}
+                          <span style={{ marginLeft: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', color: 'var(--purple)' }}>{resolveLabel(e.to)}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          })()}
+        </>
+      )}
+    </div>
+  )
+}
