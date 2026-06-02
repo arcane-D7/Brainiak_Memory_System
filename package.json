@@ -12,6 +12,19 @@
 		"build:install:quiet": "pwsh -NoLogo -NonInteractive -File scripts/install.ps1 -NoLaunch",
 		"release:mn": "pwsh -NoLogo -File scripts/release.ps1 -BumpType minor",
 		"release:md": "pwsh -NoLogo -File scripts/release.ps1 -BumpType patch",
-		"release:up": "pwsh -NoLogo -File scripts/release.ps1 -BumpType major"
+		"release:up": "pwsh -NoLogo -File scripts/release.ps1 -BumpType major",
+		"prepare": "husky"
+	},
+	"devDependencies": {
+		"husky": "^9.1.7",
+		"lint-staged": "^17.0.7"
+	},
+	"lint-staged": {
+		"apps/dashboard/src/**/*.{ts,tsx}": [
+			"biome check --formatter-enabled=true --linter-enabled=true --write --unsafe"
+		],
+		"*.rs": [
+			"cargo fmt -- --check"
+		]
 	}
 }
