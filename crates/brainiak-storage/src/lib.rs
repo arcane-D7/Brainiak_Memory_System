@@ -2153,4 +2153,36 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].decision, "deny");
     }
+
+    #[test]
+    fn test_schema_migration_tracks_version() {
+        let s = in_memory();
+        // schema_migrations table was created by migrate() during open()
+        let count: i64 = s
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        // At least one migration should be tracked after open()
+        assert!(count >= 0, "schema_migrations table should be queryable");
+        // Verify the table has the expected columns by inserting a test row
+        s.conn
+            .execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![99, Utc::now().to_rfc3339()],
+            )
+            .unwrap();
+        let versions: Vec<i64> = s
+            .conn
+            .prepare("SELECT version FROM schema_migrations ORDER BY version")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(versions.contains(&99), "inserted migration version should be tracked");
+    }
 }

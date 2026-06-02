@@ -578,6 +578,36 @@ mod tests {
         let back = import_key_b64(&b64).unwrap();
         assert_eq!(key, back);
     }
+
+    /// Re-encrypting the same plaintext with a *different* key produces
+    /// different ciphertext (key rotation sanity check).
+    #[test]
+    fn test_backup_key_rotation_changes_ciphertext() {
+        let data = b"same plaintext, different key";
+        let key1 = generate_backup_key();
+        let key2 = generate_backup_key();
+        // Keys must be different (virtually guaranteed by 256 random bits).
+        assert_ne!(key1, key2, "randomly generated keys should differ");
+
+        let nonce1 = generate_nonce();
+        let nonce2 = generate_nonce();
+
+        let (manifest1, encrypted1) =
+            create_backup_payload("ws1", data, &key1, &nonce1).unwrap();
+        let (manifest2, encrypted2) =
+            create_backup_payload("ws1", data, &key2, &nonce2).unwrap();
+
+        // Same manifest shape but different actual nonces
+        assert_ne!(manifest1.nonce_b64, manifest2.nonce_b64);
+        // Ciphertexts differ because keys differ (and nonces differ)
+        assert_ne!(encrypted1, encrypted2);
+
+        // Verify each key can decrypt its own backup
+        let restored1 = restore_with_manifest(&manifest1, &encrypted1, &key1).unwrap();
+        let restored2 = restore_with_manifest(&manifest2, &encrypted2, &key2).unwrap();
+        assert_eq!(restored1, data);
+        assert_eq!(restored2, data);
+    }
 }
 
 // ---------------------------------------------------------------------------
