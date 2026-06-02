@@ -1,102 +1,132 @@
-import React, { Suspense, lazy, memo } from 'react'
-import { Sidebar } from './organisms/Sidebar'
-import { GlobalSearch } from './molecules/GlobalSearch'
-import { TerminalPanel } from './organisms/TerminalPanel'
-import { useDashboardStore } from './stores/useDashboardStore'
-import { useWorkspaceSync } from './hooks/useWorkspaceSync'
-import { usePersistedState } from './hooks/usePersistedState'
-import { _apiKey, _keyInit } from './api'
-import { layoutStyles as s } from './styles/layoutStyles'
-import type { NavPage } from './constants/navigation'
+import React, { lazy, memo, Suspense } from "react";
+import { _apiKey, _keyInit } from "./api";
+import type { NavPage } from "./constants/navigation";
+import { usePersistedState } from "./hooks/usePersistedState";
+import { useWorkspaceSync } from "./hooks/useWorkspaceSync";
+import { GlobalSearch } from "./molecules/GlobalSearch";
+import { Sidebar } from "./organisms/Sidebar";
+import { TerminalPanel } from "./organisms/TerminalPanel";
+import { useDashboardStore } from "./stores/useDashboardStore";
+import { layoutStyles as s } from "./styles/layoutStyles";
 
 // Lazy-loaded pages for code splitting
-const OverviewPage = lazy(() => import('./pages/OverviewPage'))
-const WorkspacesPage = lazy(() => import('./pages/WorkspacesPage'))
-const ProvidersPage = lazy(() => import('./pages/ProvidersPage'))
-const SubagentsPage = lazy(() => import('./pages/SubagentsPage'))
-const ContextPackPage = lazy(() => import('./pages/ContextPackPage'))
-const MemoryBrowserPage = lazy(() => import('./pages/MemoryBrowserPage'))
-const GraphPage = lazy(() => import('./pages/GraphPage'))
-const ProjectsPage = lazy(() => import('./pages/ProjectsPage'))
-const ConversationsPage = lazy(() => import('./pages/ConversationsPage'))
-const SkillsPage = lazy(() => import('./pages/SkillsPage'))
-const EventMemoryPage = lazy(() => import('./pages/EventMemoryPage'))
-const KnowledgePage = lazy(() => import('./pages/KnowledgePage'))
-const BackupPage = lazy(() => import('./pages/BackupPage'))
-const AuditPage = lazy(() => import('./pages/AuditPage'))
-const SecurityPage = lazy(() => import('./pages/SecurityPage'))
-const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const OverviewPage = lazy(() => import("./pages/OverviewPage"));
+const WorkspacesPage = lazy(() => import("./pages/WorkspacesPage"));
+const ProvidersPage = lazy(() => import("./pages/ProvidersPage"));
+const SubagentsPage = lazy(() => import("./pages/SubagentsPage"));
+const ContextPackPage = lazy(() => import("./pages/ContextPackPage"));
+const MemoryBrowserPage = lazy(() => import("./pages/MemoryBrowserPage"));
+const GraphPage = lazy(() => import("./pages/GraphPage"));
+const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
+const ConversationsPage = lazy(() => import("./pages/ConversationsPage"));
+const SkillsPage = lazy(() => import("./pages/SkillsPage"));
+const EventMemoryPage = lazy(() => import("./pages/EventMemoryPage"));
+const KnowledgePage = lazy(() => import("./pages/KnowledgePage"));
+const BackupPage = lazy(() => import("./pages/BackupPage"));
+const AuditPage = lazy(() => import("./pages/AuditPage"));
+const SecurityPage = lazy(() => import("./pages/SecurityPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 const PageFallback = memo(function PageFallback() {
-  return (
-    <div style={{ padding: 40, textAlign: 'center', color: 'var(--t3)' }}>
-      <span style={{ fontSize: '0.85rem' }}>Loading…</span>
-    </div>
-  )
-})
+	return (
+		<div style={{ padding: 40, textAlign: "center", color: "var(--t3)" }}>
+			<span style={{ fontSize: "0.85rem" }}>Loading…</span>
+		</div>
+	);
+});
 
 function PageContent({ page }: { page: NavPage }) {
-  switch (page) {
-    case 'Overview':       return <OverviewPage />
-    case 'Workspaces':      return <WorkspacesPage />
-    case 'Model Providers': return <ProvidersPage />
-    case 'Subagents':       return <SubagentsPage />
-    case 'Context Pack':    return <ContextPackPage />
-    case 'Memory Browser':  return <MemoryBrowserPage />
-    case 'Graph':           return <GraphPage />
-    case 'Projects':        return <ProjectsPage />
-    case 'Conversations':   return <ConversationsPage />
-    case 'Skills':         return <SkillsPage />
-    case 'Event Memory':    return <EventMemoryPage />
-    case 'Knowledge':      return <KnowledgePage />
-    case 'Backup':         return <BackupPage />
-    case 'Audit':          return <AuditPage />
-    case 'Security':       return <SecurityPage />
-    case 'Settings':       return <SettingsPage onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)} />
-    default:               return <OverviewPage />
-  }
+	switch (page) {
+		case "Overview":
+			return <OverviewPage />;
+		case "Workspaces":
+			return <WorkspacesPage />;
+		case "Model Providers":
+			return <ProvidersPage />;
+		case "Subagents":
+			return <SubagentsPage />;
+		case "Context Pack":
+			return <ContextPackPage />;
+		case "Memory Browser":
+			return <MemoryBrowserPage />;
+		case "Graph":
+			return <GraphPage />;
+		case "Projects":
+			return <ProjectsPage />;
+		case "Conversations":
+			return <ConversationsPage />;
+		case "Skills":
+			return <SkillsPage />;
+		case "Event Memory":
+			return <EventMemoryPage />;
+		case "Knowledge":
+			return <KnowledgePage />;
+		case "Backup":
+			return <BackupPage />;
+		case "Audit":
+			return <AuditPage />;
+		case "Security":
+			return <SecurityPage />;
+		case "Settings":
+			return (
+				<SettingsPage
+					onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)}
+				/>
+			);
+		default:
+			return <OverviewPage />;
+	}
 }
 
 export default function App() {
-  const [page] = usePersistedState<NavPage>('brainiak:page', 'Overview')
-  const [, setPage] = usePersistedState<NavPage>('brainiak:page', 'Overview')
-  const current = useDashboardStore(s => s.currentWorkspace)
-  const setHasKey = useDashboardStore(s => s.setHasKey)
+	const [page] = usePersistedState<NavPage>("brainiak:page", "Overview");
+	const [, _setPage] = usePersistedState<NavPage>("brainiak:page", "Overview");
+	const current = useDashboardStore((s) => s.currentWorkspace);
+	const setHasKey = useDashboardStore((s) => s.setHasKey);
 
-  // Keep zustand in sync with persisted page
-  React.useEffect(() => {
-    useDashboardStore.getState().setPage(page)
-  }, [page])
+	// Keep zustand in sync with persisted page
+	React.useEffect(() => {
+		useDashboardStore.getState().setPage(page);
+	}, [page]);
 
-  // Workspace sync hook
-  useWorkspaceSync()
+	// Workspace sync hook
+	useWorkspaceSync();
 
-  // Sync API key status
-  React.useEffect(() => {
-    _keyInit.then(() => setHasKey(!!_apiKey))
-  }, [setHasKey])
+	// Sync API key status
+	React.useEffect(() => {
+		_keyInit.then(() => setHasKey(!!_apiKey));
+	}, [setHasKey]);
 
-  return (
-    <div style={s.root}>
-      <Sidebar />
-      <main style={s.main}>
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '6px 20px 6px 0', borderBottom: '1px solid var(--border)', marginBottom: 4,
-        }}>
-          <GlobalSearch />
-          <div style={{
-            fontSize: '0.68rem', color: 'var(--t3)',
-            fontFamily: "'JetBrains Mono', monospace",
-          }}>
-            {current ? `ws: ${current}` : 'no workspace'}
-          </div>
-        </div>
-        <Suspense fallback={<PageFallback />}>
-          <PageContent page={page} />
-        </Suspense>
-      </main>
-      <TerminalPanel />
-    </div>
-  )
+	return (
+		<div style={s.root}>
+			<Sidebar />
+			<main style={s.main}>
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						padding: "6px 20px 6px 0",
+						borderBottom: "1px solid var(--border)",
+						marginBottom: 4,
+					}}
+				>
+					<GlobalSearch />
+					<div
+						style={{
+							fontSize: "0.68rem",
+							color: "var(--t3)",
+							fontFamily: "'JetBrains Mono', monospace",
+						}}
+					>
+						{current ? `ws: ${current}` : "no workspace"}
+					</div>
+				</div>
+				<Suspense fallback={<PageFallback />}>
+					<PageContent page={page} />
+				</Suspense>
+			</main>
+			<TerminalPanel />
+		</div>
+	);
 }

@@ -1,163 +1,376 @@
-import React, { useState, useEffect, useCallback } from 'react'
-import { Bdg } from '../atoms/Bdg'
-import { PageHead } from '../atoms/PageHead'
-import { api } from '../api'
-import type { EventMemory, Workspace } from '../types'
+import type React from "react";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { Bdg } from "../atoms/Bdg";
+import { PageHead } from "../atoms/PageHead";
+import type { EventMemory, Workspace } from "../types";
 
-function usePersistedState<T>(key: string, defaultValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [state, setState] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key)
-      return raw !== null ? (JSON.parse(raw) as T) : defaultValue
-    } catch { return defaultValue }
-  })
-  useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(state)) } catch {}
-  }, [key, state])
-  return [state, setState]
+function usePersistedState<T>(
+	key: string,
+	defaultValue: T,
+): [T, React.Dispatch<React.SetStateAction<T>>] {
+	const [state, setState] = useState<T>(() => {
+		try {
+			const raw = localStorage.getItem(key);
+			return raw !== null ? (JSON.parse(raw) as T) : defaultValue;
+		} catch {
+			return defaultValue;
+		}
+	});
+	useEffect(() => {
+		try {
+			localStorage.setItem(key, JSON.stringify(state));
+		} catch {}
+	}, [key, state]);
+	return [state, setState];
 }
 
 export default function EventMemoryPage() {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [wsId, setWsId] = usePersistedState('brainiak:em:wsId', '')
-  const [events, setEvents] = useState<EventMemory[]>([])
-  const [eventType, setEventType] = useState('')
-  const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState<EventMemory | null>(null)
+	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+	const [wsId, setWsId] = usePersistedState("brainiak:em:wsId", "");
+	const [events, setEvents] = useState<EventMemory[]>([]);
+	const [eventType, setEventType] = useState("");
+	const [query, setQuery] = useState("");
+	const [loading, setLoading] = useState(false);
+	const [selected, setSelected] = useState<EventMemory | null>(null);
 
-  useEffect(() => {
-    api.workspaces.list().then(ws => {
-      setWorkspaces(ws)
-      setWsId(cur => (cur && ws.some(w => w.id === cur)) ? cur : (ws[0]?.id ?? ''))
-    }).catch(() => {})
-  }, [])
+	useEffect(() => {
+		api.workspaces
+			.list()
+			.then((ws) => {
+				setWorkspaces(ws);
+				setWsId((cur) =>
+					cur && ws.some((w) => w.id === cur) ? cur : (ws[0]?.id ?? ""),
+				);
+			})
+			.catch(() => {});
+	}, [setWsId]);
 
-  const load = useCallback(async (ws = wsId) => {
-    if (!ws) return
-    setLoading(true)
-    try {
-      const res = await api.events.list(ws, eventType || undefined, query || undefined, undefined, 500)
-      setEvents(res.events ?? [])
-    } catch (e: any) { window.__termPush?.(`[events] ${e.message ?? e}`) }
-    finally { setLoading(false) }
-  }, [wsId, eventType, query])
+	const load = useCallback(
+		async (ws = wsId) => {
+			if (!ws) return;
+			setLoading(true);
+			try {
+				const res = await api.events.list(
+					ws,
+					eventType || undefined,
+					query || undefined,
+					undefined,
+					500,
+				);
+				setEvents(res.events ?? []);
+			} catch (e: unknown) {
+				const msg = e instanceof Error ? e.message : String(e);
+				window.__termPush?.(`[events] ${msg}`);
+			} finally {
+				setLoading(false);
+			}
+		},
+		[wsId, eventType, query],
+	);
 
-  // Auto-load when workspace changes
-  useEffect(() => { if (wsId) load(wsId) }, [wsId])
+	// Auto-load when workspace changes
+	useEffect(() => {
+		if (wsId) load(wsId);
+	}, [wsId, load]);
 
-  const payloadPreview = (p: string) => {
-    try {
-      const obj = JSON.parse(p)
-      const text = obj.content ?? obj.tool ?? obj.summary ?? obj.action ?? obj.description ?? p
-      return typeof text === 'string' ? text.slice(0, 130) : JSON.stringify(text).slice(0, 130)
-    } catch { return p.slice(0, 130) }
-  }
+	const payloadPreview = (p: string) => {
+		try {
+			const obj = JSON.parse(p);
+			const text =
+				obj.content ??
+				obj.tool ??
+				obj.summary ??
+				obj.action ??
+				obj.description ??
+				p;
+			return typeof text === "string"
+				? text.slice(0, 130)
+				: JSON.stringify(text).slice(0, 130);
+		} catch {
+			return p.slice(0, 130);
+		}
+	};
 
-  return (
-    <div className="page">
-      <PageHead prefix="sys.14" title="Event Memory" />
+	return (
+		<div className="page">
+			<PageHead prefix="sys.14" title="Event Memory" />
 
-      {/* Filters */}
-      <div className="card">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center' }}>
-          <select className="field" style={{ width: 'auto', minWidth: 160 }} value={wsId} onChange={e => setWsId(e.target.value)}>
-            <option value="">Select workspace…</option>
-            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name || w.id}</option>)}
-          </select>
-          <select className="field" style={{ width: 'auto', minWidth: 150 }} value={eventType} onChange={e => { setEventType(e.target.value); setTimeout(() => load(), 50) }}>
-            <option value="">All Types</option>
-            <option value="mcp_call">mcp_call</option>
-            <option value="mcp.tool.call">mcp.tool.call</option>
-            <option value="import">import</option>
-            <option value="decision">decision</option>
-            <option value="agent">agent</option>
-            <option value="manual.entry">manual.entry</option>
-            <option value="context.note">context.note</option>
-          </select>
-          <input className="field" style={{ flex: 1, minWidth: 140 }} placeholder="Search payload…"
-            value={query} onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && load()} />
-          <button className="btn" onClick={() => load()} disabled={loading}>{loading ? '⟳' : 'Load'}</button>
-        </div>
-        {events.length > 0 && (
-          <div style={{ fontSize: '0.7rem', color: 'var(--t3)', marginTop: 8 }}>
-            {events.length} events{eventType ? ` · type: ${eventType}` : ''}
-          </div>
-        )}
-      </div>
+			{/* Filters */}
+			<div className="card">
+				<div
+					style={{
+						display: "flex",
+						gap: 8,
+						flexWrap: "wrap" as const,
+						alignItems: "center",
+					}}
+				>
+					<select
+						className="field"
+						style={{ width: "auto", minWidth: 160 }}
+						value={wsId}
+						onChange={(e) => setWsId(e.target.value)}
+					>
+						<option value="">Select workspace…</option>
+						{workspaces.map((w) => (
+							<option key={w.id} value={w.id}>
+								{w.name || w.id}
+							</option>
+						))}
+					</select>
+					<select
+						className="field"
+						style={{ width: "auto", minWidth: 150 }}
+						value={eventType}
+						onChange={(e) => {
+							setEventType(e.target.value);
+							setTimeout(() => load(), 50);
+						}}
+					>
+						<option value="">All Types</option>
+						<option value="mcp_call">mcp_call</option>
+						<option value="mcp.tool.call">mcp.tool.call</option>
+						<option value="import">import</option>
+						<option value="decision">decision</option>
+						<option value="agent">agent</option>
+						<option value="manual.entry">manual.entry</option>
+						<option value="context.note">context.note</option>
+					</select>
+					<input
+						className="field"
+						style={{ flex: 1, minWidth: 140 }}
+						placeholder="Search payload…"
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						onKeyDown={(e) => e.key === "Enter" && load()}
+					/>
+					<button
+						type="button"
+						className="btn"
+						onClick={() => load()}
+						disabled={loading}
+					>
+						{loading ? "⟳" : "Load"}
+					</button>
+				</div>
+				{events.length > 0 && (
+					<div style={{ fontSize: "0.7rem", color: "var(--t3)", marginTop: 8 }}>
+						{events.length} events{eventType ? ` · type: ${eventType}` : ""}
+					</div>
+				)}
+			</div>
 
-      {/* Table */}
-      {events.length > 0 ? (
-        <div className="card" style={{ padding: 0, overflow: 'auto' }}>
-          <table className="tbl" style={{ margin: 0 }}>
-            <thead>
-              <tr>
-                <th>Type</th>
-                <th>Source</th>
-                <th>Project</th>
-                <th style={{ minWidth: 220 }}>Payload</th>
-                <th>Sens.</th>
-                <th>Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map(e => (
-                <tr key={e.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(e)}>
-                  <td><Bdg c="a">{e.event_type}</Bdg></td>
-                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem', whiteSpace: 'nowrap' as const }}>{e.source}</td>
-                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem' }}>{e.project_id?.slice(0, 14) ?? '—'}</td>
-                  <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }}>
-                    <code style={{ fontSize: '0.72rem', color: 'var(--t2)' }}>{payloadPreview(e.payload_json)}</code>
-                  </td>
-                  <td><Bdg c={e.sensitivity === 'sensitive' ? 'r' : 'm'}>{e.sensitivity}</Bdg></td>
-                  <td style={{ color: 'var(--t3)', fontSize: '0.72rem', whiteSpace: 'nowrap' as const }}>{e.created_at?.slice(0, 16)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div style={{ color: 'var(--t3)', fontSize: '0.82rem', padding: '40px 20px', textAlign: 'center' as const }}>
-          {wsId ? (
-            <>
-              <div style={{ fontSize: '2rem', marginBottom: 10 }}>📭</div>
-              <div>No events found.</div>
-              <div style={{ fontSize: '0.72rem', marginTop: 4 }}>Record events via MCP tools or <code>brainiak memory record-event</code>.</div>
-            </>
-          ) : <div>Select a workspace to view events.</div>}
-        </div>
-      )}
+			{/* Table */}
+			{events.length > 0 ? (
+				<div className="card" style={{ padding: 0, overflow: "auto" }}>
+					<table className="tbl" style={{ margin: 0 }}>
+						<thead>
+							<tr>
+								<th>Type</th>
+								<th>Source</th>
+								<th>Project</th>
+								<th style={{ minWidth: 220 }}>Payload</th>
+								<th>Sens.</th>
+								<th>Created</th>
+							</tr>
+						</thead>
+						<tbody>
+							{events.map((e) => (
+								<tr
+									key={e.id}
+									style={{ cursor: "pointer" }}
+									onClick={() => setSelected(e)}
+								>
+									<td>
+										<Bdg c="a">{e.event_type}</Bdg>
+									</td>
+									<td
+										style={{
+											color: "var(--t3)",
+											fontSize: "0.72rem",
+											whiteSpace: "nowrap" as const,
+										}}
+									>
+										{e.source}
+									</td>
+									<td style={{ color: "var(--t3)", fontSize: "0.72rem" }}>
+										{e.project_id?.slice(0, 14) ?? "—"}
+									</td>
+									<td
+										style={{
+											maxWidth: 280,
+											overflow: "hidden",
+											textOverflow: "ellipsis",
+											whiteSpace: "nowrap" as const,
+										}}
+									>
+										<code style={{ fontSize: "0.72rem", color: "var(--t2)" }}>
+											{payloadPreview(e.payload_json)}
+										</code>
+									</td>
+									<td>
+										<Bdg c={e.sensitivity === "sensitive" ? "r" : "m"}>
+											{e.sensitivity}
+										</Bdg>
+									</td>
+									<td
+										style={{
+											color: "var(--t3)",
+											fontSize: "0.72rem",
+											whiteSpace: "nowrap" as const,
+										}}
+									>
+										{e.created_at?.slice(0, 16)}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			) : (
+				<div
+					style={{
+						color: "var(--t3)",
+						fontSize: "0.82rem",
+						padding: "40px 20px",
+						textAlign: "center" as const,
+					}}
+				>
+					{wsId ? (
+						<>
+							<div style={{ fontSize: "2rem", marginBottom: 10 }}>📭</div>
+							<div>No events found.</div>
+							<div style={{ fontSize: "0.72rem", marginTop: 4 }}>
+								Record events via MCP tools or{" "}
+								<code>brainiak memory record-event</code>.
+							</div>
+						</>
+					) : (
+						<div>Select a workspace to view events.</div>
+					)}
+				</div>
+			)}
 
-      {/* Detail modal */}
-      {selected && (
-        <div
-          style={{ position: 'fixed', inset: 0, background: 'oklch(0% 0 0 / 0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
-          onClick={() => setSelected(null)}
-        >
-          <div
-            style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, maxWidth: 720, width: '100%', maxHeight: '85vh', overflow: 'auto', padding: 24 }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
-              <Bdg c="a">{selected.event_type}</Bdg>
-              <button className="btn-ghost" style={{ padding: '2px 10px' }} onClick={() => setSelected(null)}>✕</button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '5px 12px', fontSize: '0.78rem', marginBottom: 14 }}>
-              {([['ID', selected.id], ['Workspace', selected.workspace_id], ['Source', selected.source], ['Project', selected.project_id ?? '—'], ['Sensitivity', selected.sensitivity], ['Created', selected.created_at?.slice(0, 19) ?? '']] as [string, string][]).map(([k, v]) => (
-                <>
-                  <span style={{ color: 'var(--t3)', fontFamily: "'JetBrains Mono', monospace" }}>{k}</span>
-                  <span style={{ color: 'var(--t1)' }}>{v}</span>
-                </>
-              ))}
-            </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--t3)', marginBottom: 5 }}>Payload JSON</div>
-            <pre style={{ background: 'oklch(10% 0.008 210)', borderRadius: 6, padding: '10px 14px', fontSize: '0.72rem', overflowX: 'auto', color: 'var(--t2)', lineHeight: 1.6, margin: 0 }}>
-              {(() => { try { return JSON.stringify(JSON.parse(selected.payload_json), null, 2) } catch { return selected.payload_json } })()}
-            </pre>
-          </div>
-        </div>
-      )}
-    </div>
-  )
+			{/* Detail modal */}
+			{selected && (
+				// biome-ignore lint/a11y/noStaticElementInteractions: modal overlay needs click-to-close
+				<div
+					role="presentation"
+					tabIndex={-1}
+					style={{
+						position: "fixed",
+						inset: 0,
+						background: "oklch(0% 0 0 / 0.7)",
+						zIndex: 1000,
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "center",
+						padding: 20,
+					}}
+					onClick={() => setSelected(null)}
+				>
+					<div
+						role="dialog"
+						aria-label="Event detail"
+						style={{
+							background: "var(--surface)",
+							border: "1px solid var(--border)",
+							borderRadius: 10,
+							maxWidth: 720,
+							width: "100%",
+							maxHeight: "85vh",
+							overflow: "auto",
+							padding: 24,
+						}}
+						onClick={(e) => e.stopPropagation()}
+						onKeyDown={(e) => e.stopPropagation()}
+					>
+						<div
+							style={{
+								display: "flex",
+								justifyContent: "space-between",
+								marginBottom: 14,
+							}}
+						>
+							<Bdg c="a">{selected.event_type}</Bdg>
+							<button
+								type="button"
+								className="btn-ghost"
+								style={{ padding: "2px 10px" }}
+								onClick={() => setSelected(null)}
+							>
+								✕
+							</button>
+						</div>
+						<div
+							style={{
+								display: "grid",
+								gridTemplateColumns: "120px 1fr",
+								gap: "5px 12px",
+								fontSize: "0.78rem",
+								marginBottom: 14,
+							}}
+						>
+							{(
+								[
+									["ID", selected.id],
+									["Workspace", selected.workspace_id],
+									["Source", selected.source],
+									["Project", selected.project_id ?? "—"],
+									["Sensitivity", selected.sensitivity],
+									["Created", selected.created_at?.slice(0, 19) ?? ""],
+								] as [string, string][]
+							).map(([k, v]) => (
+								<>
+									<span
+										style={{
+											color: "var(--t3)",
+											fontFamily: "'JetBrains Mono', monospace",
+										}}
+									>
+										{k}
+									</span>
+									<span style={{ color: "var(--t1)" }}>{v}</span>
+								</>
+							))}
+						</div>
+						<div
+							style={{
+								fontSize: "0.72rem",
+								color: "var(--t3)",
+								marginBottom: 5,
+							}}
+						>
+							Payload JSON
+						</div>
+						<pre
+							style={{
+								background: "oklch(10% 0.008 210)",
+								borderRadius: 6,
+								padding: "10px 14px",
+								fontSize: "0.72rem",
+								overflowX: "auto",
+								color: "var(--t2)",
+								lineHeight: 1.6,
+								margin: 0,
+							}}
+						>
+							{(() => {
+								try {
+									return JSON.stringify(
+										JSON.parse(selected.payload_json),
+										null,
+										2,
+									);
+								} catch {
+									return selected.payload_json;
+								}
+							})()}
+						</pre>
+					</div>
+				</div>
+			)}
+		</div>
+	);
 }

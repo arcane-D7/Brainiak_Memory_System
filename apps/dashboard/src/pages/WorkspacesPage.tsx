@@ -1,72 +1,140 @@
-import React, { useState, useCallback } from 'react'
-import { Bdg } from '../atoms/Bdg'
-import { PageHead } from '../atoms/PageHead'
-import { useDashboardStore } from '../stores/useDashboardStore'
-import { api } from '../api'
+import { useCallback, useState } from "react";
+import { api } from "../api";
+import { Bdg } from "../atoms/Bdg";
+import { PageHead } from "../atoms/PageHead";
+import { useDashboardStore } from "../stores/useDashboardStore";
 
 export default function WorkspacesPage() {
-  const workspaces = useDashboardStore(s => s.workspaces)
-  const refreshProjects = () => {
-    api.workspaces.list().then(ws => useDashboardStore.getState().setWorkspaces(ws)).catch(() => {})
-  }
-  const [error, setError] = useState('')
-  const [form, setForm] = useState({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
+	const workspaces = useDashboardStore((s) => s.workspaces);
+	const refreshProjects = () => {
+		api.workspaces
+			.list()
+			.then((ws) => useDashboardStore.getState().setWorkspaces(ws))
+			.catch(() => {});
+	};
+	const [error, setError] = useState("");
+	const [form, setForm] = useState({
+		id: "",
+		name: "",
+		root: "",
+		storage_mode: "local_only",
+		runtime_mode: "external_ide_subagent",
+	});
 
-  const reload = useCallback(() => {
-    refreshProjects()
-  }, [refreshProjects])
+	const _reload = useCallback(() => {
+		refreshProjects();
+		// biome-ignore lint/correctness/useExhaustiveDependencies: refreshProjects is stable from parent
+	}, [refreshProjects]);
 
-  const create = async () => {
-    try {
-      await api.workspaces.create({ id: form.id, name: form.name, roots: [form.root], storage_mode: form.storage_mode, runtime_mode: form.runtime_mode, created_at: new Date().toISOString() })
-      setForm({ id: '', name: '', root: '', storage_mode: 'local_only', runtime_mode: 'external_ide_subagent' })
-      refreshProjects()
-    } catch (e) { setError(String(e)) }
-  }
+	const create = async () => {
+		try {
+			await api.workspaces.create({
+				id: form.id,
+				name: form.name,
+				roots: [form.root],
+				storage_mode: form.storage_mode,
+				runtime_mode: form.runtime_mode,
+				created_at: new Date().toISOString(),
+			});
+			setForm({
+				id: "",
+				name: "",
+				root: "",
+				storage_mode: "local_only",
+				runtime_mode: "external_ide_subagent",
+			});
+			refreshProjects();
+		} catch (e) {
+			setError(String(e));
+		}
+	};
 
-  const remove = async (id: string) => {
-    try { await api.workspaces.delete(id); refreshProjects() }
-    catch (e) { setError(String(e)) }
-  }
+	const remove = async (id: string) => {
+		try {
+			await api.workspaces.delete(id);
+			refreshProjects();
+		} catch (e) {
+			setError(String(e));
+		}
+	};
 
-  return (
-    <div className="page">
-      <PageHead prefix="sys.02" title="Workspaces" />
-      {error && <div className="msg-err">{error}</div>}
-      <div className="card">
-        <div className="card-title">New Workspace</div>
-        <div className="fg2" style={{ marginBottom: 10 }}>
-          <input className="field" placeholder="ID — lowercase slug" value={form.id} onChange={e => setForm({ ...form, id: e.target.value })} />
-          <input className="field" placeholder="Display name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <input className="field" placeholder="Root path" value={form.root} onChange={e => setForm({ ...form, root: e.target.value })} />
-          <select className="field" value={form.storage_mode} onChange={e => setForm({ ...form, storage_mode: e.target.value })}>
-            <option value="local_only">Local Only</option>
-            <option value="local_plus_backup">Local + Backup</option>
-            <option value="online_only">Online Only (⚠)</option>
-          </select>
-        </div>
-        <button type="button" className="btn" onClick={create}>Create Workspace</button>
-      </div>
-      {workspaces.length > 0 && (
-        <table className="tbl">
-          <thead>
-            <tr><th>ID</th><th>Name</th><th>Storage</th><th>Runtime</th><th></th></tr>
-          </thead>
-          <tbody>
-            {workspaces.map(ws => (
-              <tr key={ws.id}>
-                <td><code>{ws.id}</code></td>
-                <td>{ws.name}</td>
-                <td><Bdg color="b">{String(ws.storage_mode ?? '')}</Bdg></td>
-                <td><Bdg color="p">{String(ws.runtime_mode ?? '')}</Bdg></td>
-                <td style={{ textAlign: 'right' }}>
-                  <button type="button" className="btn-danger" onClick={() => remove(ws.id)}>Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  )
+	return (
+		<div className="page">
+			<PageHead prefix="sys.02" title="Workspaces" />
+			{error && <div className="msg-err">{error}</div>}
+			<div className="card">
+				<div className="card-title">New Workspace</div>
+				<div className="fg2" style={{ marginBottom: 10 }}>
+					<input
+						className="field"
+						placeholder="ID — lowercase slug"
+						value={form.id}
+						onChange={(e) => setForm({ ...form, id: e.target.value })}
+					/>
+					<input
+						className="field"
+						placeholder="Display name"
+						value={form.name}
+						onChange={(e) => setForm({ ...form, name: e.target.value })}
+					/>
+					<input
+						className="field"
+						placeholder="Root path"
+						value={form.root}
+						onChange={(e) => setForm({ ...form, root: e.target.value })}
+					/>
+					<select
+						className="field"
+						value={form.storage_mode}
+						onChange={(e) => setForm({ ...form, storage_mode: e.target.value })}
+					>
+						<option value="local_only">Local Only</option>
+						<option value="local_plus_backup">Local + Backup</option>
+						<option value="online_only">Online Only (⚠)</option>
+					</select>
+				</div>
+				<button type="button" className="btn" onClick={create}>
+					Create Workspace
+				</button>
+			</div>
+			{workspaces.length > 0 && (
+				<table className="tbl">
+					<thead>
+						<tr>
+							<th>ID</th>
+							<th>Name</th>
+							<th>Storage</th>
+							<th>Runtime</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						{workspaces.map((ws) => (
+							<tr key={ws.id}>
+								<td>
+									<code>{ws.id}</code>
+								</td>
+								<td>{ws.name}</td>
+								<td>
+									<Bdg color="b">{String(ws.storage_mode ?? "")}</Bdg>
+								</td>
+								<td>
+									<Bdg color="p">{String(ws.runtime_mode ?? "")}</Bdg>
+								</td>
+								<td style={{ textAlign: "right" }}>
+									<button
+										type="button"
+										className="btn-danger"
+										onClick={() => remove(ws.id)}
+									>
+										Delete
+									</button>
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			)}
+		</div>
+	);
 }

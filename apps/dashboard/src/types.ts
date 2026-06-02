@@ -3,118 +3,118 @@
 // ---------------------------------------------------------------------------
 
 export interface Workspace {
-  id: string
-  name: string
-  roots: string[]
-  storage_mode: string
-  runtime_mode: string
-  created_at?: string
-  provider_id?: string
-  embedding_model?: string
+	id: string;
+	name: string;
+	roots: string[];
+	storage_mode: string;
+	runtime_mode: string;
+	created_at?: string;
+	provider_id?: string;
+	embedding_model?: string;
 }
 
 export interface WorkspaceCreate {
-  id?: string
-  name: string
-  roots: string[]
-  storage_mode?: string
-  runtime_mode?: string
-  provider_id?: string
-  embedding_model?: string
-  created_at?: string
+	id?: string;
+	name: string;
+	roots: string[];
+	storage_mode?: string;
+	runtime_mode?: string;
+	provider_id?: string;
+	embedding_model?: string;
+	created_at?: string;
 }
 
 export interface Provider {
-  id: string
-  kind: string
-  base_url: string
-  default_model?: string
+	id: string;
+	kind: string;
+	base_url: string;
+	default_model?: string;
 }
 
 export interface SubagentProfile {
-  id: string
-  profile: string
-  provider: string
-  workspace: string
-  provider_kind: string
+	id: string;
+	profile: string;
+	provider: string;
+	workspace: string;
+	provider_kind: string;
 }
 
 export interface IdeAgentFile {
-  path: string
-  name: string
-  dir: string
-  size: number
-  ide: string
+	path: string;
+	name: string;
+	dir: string;
+	size: number;
+	ide: string;
 }
 
 export interface GraphData {
-  nodes: GraphNode[]
-  edges: GraphEdge[]
-  workspace_id: string
+	nodes: GraphNode[];
+	edges: GraphEdge[];
+	workspace_id: string;
 }
 
 export interface GraphNode {
-  id: string
-  label: string
-  kind: string
-  node_type: string
-  summary?: string
-  file_path?: string
-  path?: string
-  edge_count?: number
-  metadata?: string
+	id: string;
+	label: string;
+	kind: string;
+	node_type: string;
+	summary?: string;
+	file_path?: string;
+	path?: string;
+	edge_count?: number;
+	metadata?: string;
 }
 
 export interface GraphEdge {
-  source_id: string
-  target_id: string
-  from: string
-  to: string
-  kind: string
-  edge_type: string
-  weight?: number
+	source_id: string;
+	target_id: string;
+	from: string;
+	to: string;
+	kind: string;
+	edge_type: string;
+	weight?: number;
 }
 
 export interface AuditEvent {
-  id: string
-  workspace_id?: string
-  event_type: string
-  detail?: string
-  created_at?: string
-  timestamp?: string
-  actor?: string
-  decision?: string
+	id: string;
+	workspace_id?: string;
+	event_type: string;
+	detail?: string;
+	created_at?: string;
+	timestamp?: string;
+	actor?: string;
+	decision?: string;
 }
 
 export interface MemoryEpisode {
-  id: string
-  workspace_id?: string
-  kind?: string
-  content: string
-  summary?: string
-  created_at?: string
-  tags?: string[]
-  facts?: string[]
-  importance?: number
-  timestamp?: string
+	id: string;
+	workspace_id?: string;
+	kind?: string;
+	content: string;
+	summary?: string;
+	created_at?: string;
+	tags?: string[];
+	facts?: string[];
+	importance?: number;
+	timestamp?: string;
 }
 
 export interface Settings {
-  startup_mode?: string
-  terminal_app?: string
-  theme?: string
-  backup_schedule?: string
-  tray_enabled?: string
-  password_set?: boolean
+	startup_mode?: string;
+	terminal_app?: string;
+	theme?: string;
+	backup_schedule?: string;
+	tray_enabled?: string;
+	password_set?: boolean;
 }
 
 export interface SettingsSave {
-  startup_mode?: string
-  terminal_app?: string
-  backup_schedule?: string
-  tray_enabled?: boolean
-  new_password?: string
-  current_password?: string
+	startup_mode?: string;
+	terminal_app?: string;
+	backup_schedule?: string;
+	tray_enabled?: boolean;
+	new_password?: string;
+	current_password?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -122,110 +122,110 @@ export interface SettingsSave {
 // ---------------------------------------------------------------------------
 
 export interface Project {
-  id: string
-  workspace_id: string
-  name: string
-  root_path: string
-  role: string
-  status?: string
-  created_at?: string
+	id: string;
+	workspace_id: string;
+	name: string;
+	root_path: string;
+	role: string;
+	status?: string;
+	created_at?: string;
 }
 
 export interface Conversation {
-  id: string
-  workspace_id: string
-  project_id?: string
-  source: string
-  source_external_id?: string
-  source_path?: string
-  title?: string
-  message_count: number
-  content_hash: string
-  started_at?: string
-  last_message_at?: string
-  imported_at: string
-  last_imported_at?: string
+	id: string;
+	workspace_id: string;
+	project_id?: string;
+	source: string;
+	source_external_id?: string;
+	source_path?: string;
+	title?: string;
+	message_count: number;
+	content_hash: string;
+	started_at?: string;
+	last_message_at?: string;
+	imported_at: string;
+	last_imported_at?: string;
 }
 
 export interface ConversationMessage {
-  id: string
-  conversation_id: string
-  message_index: number
-  role: string
-  content: string
-  tool_calls_json?: string
-  timestamp?: string
-  metadata_json?: string
+	id: string;
+	conversation_id: string;
+	message_index: number;
+	role: string;
+	content: string;
+	tool_calls_json?: string;
+	timestamp?: string;
+	metadata_json?: string;
 }
 
 export interface EventMemory {
-  id: string
-  workspace_id: string
-  event_type: string
-  source: string
-  project_id?: string
-  file_path?: string
-  conversation_id?: string
-  symbol?: string
-  context_pack_id?: string
-  payload_json: string
-  sensitivity: string
-  created_at: string
+	id: string;
+	workspace_id: string;
+	event_type: string;
+	source: string;
+	project_id?: string;
+	file_path?: string;
+	conversation_id?: string;
+	symbol?: string;
+	context_pack_id?: string;
+	payload_json: string;
+	sensitivity: string;
+	created_at: string;
 }
 
 export interface WorkflowSkill {
-  id: string
-  workspace_id: string
-  name: string
-  description: string
-  trigger_conditions: string[]
-  recommended_tools: string[]
-  instructions: string
-  source_conversations: string[]
-  source_events: string[]
-  confidence: number
-  status: 'candidate' | 'approved' | 'installed' | 'rejected'
-  created_at: string
-  updated_at: string
+	id: string;
+	workspace_id: string;
+	name: string;
+	description: string;
+	trigger_conditions: string[];
+	recommended_tools: string[];
+	instructions: string;
+	source_conversations: string[];
+	source_events: string[];
+	confidence: number;
+	status: "candidate" | "approved" | "installed" | "rejected";
+	created_at: string;
+	updated_at: string;
 }
 
 // Context Pack types
 export interface ContextSnippet {
-  file: string
-  reason: string
-  content: string
+	file: string;
+	reason: string;
+	content: string;
 }
 
 export interface ExcludedItem {
-  path: string
-  reason: string
+	path: string;
+	reason: string;
 }
 
 export interface ContextPack {
-  id: string
-  workspace_id: string
-  task: string
-  intent: string
-  confidence: number
-  estimated_tokens: number
-  files: string[]
-  symbols: string[]
-  snippets: ContextSnippet[]
-  tests_to_run: string[]
-  prior_decisions: string[]
-  risks: string[]
-  excluded: ExcludedItem[]
-  themes: string[]
-  related_graph_nodes: string[]
-  policy_notes: string[]
-  provider_constraints: string[]
-  redacted: boolean
-  project_id?: string
-  display_paths?: Record<string, string>
+	id: string;
+	workspace_id: string;
+	task: string;
+	intent: string;
+	confidence: number;
+	estimated_tokens: number;
+	files: string[];
+	symbols: string[];
+	snippets: ContextSnippet[];
+	tests_to_run: string[];
+	prior_decisions: string[];
+	risks: string[];
+	excluded: ExcludedItem[];
+	themes: string[];
+	related_graph_nodes: string[];
+	policy_notes: string[];
+	provider_constraints: string[];
+	redacted: boolean;
+	project_id?: string;
+	display_paths?: Record<string, string>;
 }
 
 declare global {
-  interface Window {
-    __termPush?: (msg: string) => void
-  }
+	interface Window {
+		__termPush?: (msg: string) => void;
+	}
 }

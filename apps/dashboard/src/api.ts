@@ -3,185 +3,334 @@
 // ---------------------------------------------------------------------------
 
 const isTauri =
-  typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== 'undefined'
+	typeof (window as Window & { __TAURI__?: unknown }).__TAURI__ !== "undefined";
 
 // The Brainiak REST API runs on port 7747 by default. Align the frontend base URL.
-export const API_BASE = isTauri ? 'http://127.0.0.1:7747/api/v1' : '/api/v1'
-export let _apiKey: string = localStorage.getItem('brainiak_api_key') ?? ''
+export const API_BASE = isTauri ? "http://127.0.0.1:7747/api/v1" : "/api/v1";
+export let _apiKey: string = localStorage.getItem("brainiak_api_key") ?? "";
 
-export function getApiKey(): string { return _apiKey }
+export function getApiKey(): string {
+	return _apiKey;
+}
 
 export function setApiKey(key: string): void {
-  _apiKey = key
-  localStorage.setItem('brainiak_api_key', key)
+	_apiKey = key;
+	localStorage.setItem("brainiak_api_key", key);
 }
 
 async function refreshApiKey(): Promise<void> {
-  if (isTauri) {
-    const { invoke } = await import('@tauri-apps/api/core')
-    const key = await invoke<string>('get_api_key')
-    if (key) setApiKey(key)
-    return
-  }
-  const res = await fetch('/api/v1/local-key')
-  if (!res.ok) return
-  const body = await res.json() as { key?: string }
-  if (body.key) setApiKey(body.key)
+	if (isTauri) {
+		const { invoke } = await import("@tauri-apps/api/core");
+		const key = await invoke<string>("get_api_key");
+		if (key) setApiKey(key);
+		return;
+	}
+	const res = await fetch("/api/v1/local-key");
+	if (!res.ok) return;
+	const body = (await res.json()) as { key?: string };
+	if (body.key) setApiKey(body.key);
 }
 
-export const _keyInit: Promise<void> = refreshApiKey().catch(() => {})
+export const _keyInit: Promise<void> = refreshApiKey().catch(() => {});
 
-export async function apiFetch(path: string, opts?: RequestInit): Promise<unknown> {
-  await _keyInit
-  const makeHeaders = (): HeadersInit => ({
-    'Content-Type': 'application/json',
-    ...(_apiKey ? { 'Authorization': `Bearer ${_apiKey}` } : {}),
-    ...opts?.headers,
-  })
+export async function apiFetch(
+	path: string,
+	opts?: RequestInit,
+): Promise<unknown> {
+	await _keyInit;
+	const makeHeaders = (): HeadersInit => ({
+		"Content-Type": "application/json",
+		...(_apiKey ? { Authorization: `Bearer ${_apiKey}` } : {}),
+		...opts?.headers,
+	});
 
-  let res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
-  if (res.status === 401) {
-    await refreshApiKey().catch(() => {})
-    res = await fetch(`${API_BASE}${path}`, { ...opts, headers: makeHeaders() })
-  }
+	let res = await fetch(`${API_BASE}${path}`, {
+		...opts,
+		headers: makeHeaders(),
+	});
+	if (res.status === 401) {
+		await refreshApiKey().catch(() => {});
+		res = await fetch(`${API_BASE}${path}`, {
+			...opts,
+			headers: makeHeaders(),
+		});
+	}
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error((err as { error?: string }).error ?? res.statusText)
-  }
-  return res.json()
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ error: res.statusText }));
+		throw new Error((err as { error?: string }).error ?? res.statusText);
+	}
+	return res.json();
 }
 
 // Typed helpers
 export const api = {
-  health: () => apiFetch('/health') as Promise<{ status: string; version?: string }>,
-  localKey: () => apiFetch('/local-key') as Promise<{ key: string }>,
+	health: () =>
+		apiFetch("/health") as Promise<{ status: string; version?: string }>,
+	localKey: () => apiFetch("/local-key") as Promise<{ key: string }>,
 
-  workspaces: {
-    list: () => apiFetch('/workspaces') as Promise<import('./types').Workspace[]>,
-    create: (w: import('./types').WorkspaceCreate) => apiFetch('/workspaces', { method: 'POST', body: JSON.stringify(w) }),
-    delete: (id: string) => apiFetch(`/workspaces/${id}`, { method: 'DELETE' }),
-  },
+	workspaces: {
+		list: () =>
+			apiFetch("/workspaces") as Promise<import("./types").Workspace[]>,
+		create: (w: import("./types").WorkspaceCreate) =>
+			apiFetch("/workspaces", { method: "POST", body: JSON.stringify(w) }),
+		delete: (id: string) => apiFetch(`/workspaces/${id}`, { method: "DELETE" }),
+	},
 
-  providers: {
-    list: () => apiFetch('/providers') as Promise<unknown[]>,
-    add: (p: unknown) => apiFetch('/providers', { method: 'POST', body: JSON.stringify(p) }),
-    delete: (id: string) => apiFetch(`/providers/${id}`, { method: 'DELETE' }),
-    test: (id: string) => apiFetch(`/providers/${id}/test`, { method: 'POST' }) as Promise<{ ok?: boolean; message?: string }>,
-    models: (id: string) => apiFetch(`/providers/${id}/models`),
-  },
+	providers: {
+		list: () => apiFetch("/providers") as Promise<unknown[]>,
+		add: (p: unknown) =>
+			apiFetch("/providers", { method: "POST", body: JSON.stringify(p) }),
+		delete: (id: string) => apiFetch(`/providers/${id}`, { method: "DELETE" }),
+		test: (id: string) =>
+			apiFetch(`/providers/${id}/test`, { method: "POST" }) as Promise<{
+				ok?: boolean;
+				message?: string;
+			}>,
+		models: (id: string) => apiFetch(`/providers/${id}/models`),
+	},
 
-  subagents: {
-    list: () => apiFetch('/subagents') as Promise<import('./types').SubagentProfile[]>,
-    create: (s: unknown) => apiFetch('/subagents', { method: 'POST', body: JSON.stringify(s) }),
-    ideFiles: () => apiFetch('/subagents/ide-files') as Promise<{ files: import('./types').IdeAgentFile[] }>,
-    readFile: (path: string) => apiFetch(`/subagents/ide-file?path=${encodeURIComponent(path)}`) as Promise<{ path: string; content: string }>,
-    writeFile: (path: string, content: string) => apiFetch('/subagents/ide-file', { method: 'PUT', body: JSON.stringify({ path, content }) }),
-  },
+	subagents: {
+		list: () =>
+			apiFetch("/subagents") as Promise<import("./types").SubagentProfile[]>,
+		create: (s: unknown) =>
+			apiFetch("/subagents", { method: "POST", body: JSON.stringify(s) }),
+		ideFiles: () =>
+			apiFetch("/subagents/ide-files") as Promise<{
+				files: import("./types").IdeAgentFile[];
+			}>,
+		readFile: (path: string) =>
+			apiFetch(
+				`/subagents/ide-file?path=${encodeURIComponent(path)}`,
+			) as Promise<{ path: string; content: string }>,
+		writeFile: (path: string, content: string) =>
+			apiFetch("/subagents/ide-file", {
+				method: "PUT",
+				body: JSON.stringify({ path, content }),
+			}),
+	},
 
-  context: {
-    prepare: (workspaceId: string, task: string) =>
-      apiFetch('/context/prepare', { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId, task }) }),
-    orientation: (id: string) => apiFetch(`/context/orientation/${id}`),
-  },
+	context: {
+		prepare: (workspaceId: string, task: string) =>
+			apiFetch("/context/prepare", {
+				method: "POST",
+				body: JSON.stringify({ workspace_id: workspaceId, task }),
+			}),
+		orientation: (id: string) => apiFetch(`/context/orientation/${id}`),
+	},
 
-  graph: {
-    get: (wsId: string) => apiFetch(`/graph/${wsId}`) as Promise<import('./types').GraphData>,
-  },
+	graph: {
+		get: (wsId: string) =>
+			apiFetch(`/graph/${wsId}`) as Promise<import("./types").GraphData>,
+	},
 
-  ops: {
-    indexRebuild: (wsId: string) => apiFetch(`/ops/index/${wsId}`, { method: 'POST' }) as Promise<{ ok: boolean; files: number; symbols: number }>,
-    graphRebuild: (wsId: string) => apiFetch(`/ops/graph/${wsId}`, { method: 'POST' }) as Promise<{ ok: boolean; nodes: number; edges: number }>,
-    doctor: () => apiFetch('/ops/doctor') as Promise<{ status: string; checks: Array<{ check: string; ok: boolean; detail: string }>; workspace_count: number }>,
-  },
+	ops: {
+		indexRebuild: (wsId: string) =>
+			apiFetch(`/ops/index/${wsId}`, { method: "POST" }) as Promise<{
+				ok: boolean;
+				files: number;
+				symbols: number;
+			}>,
+		graphRebuild: (wsId: string) =>
+			apiFetch(`/ops/graph/${wsId}`, { method: "POST" }) as Promise<{
+				ok: boolean;
+				nodes: number;
+				edges: number;
+			}>,
+		doctor: () =>
+			apiFetch("/ops/doctor") as Promise<{
+				status: string;
+				checks: Array<{ check: string; ok: boolean; detail: string }>;
+				workspace_count: number;
+			}>,
+	},
 
-  backup: {
-    run: (workspaceId: string) => apiFetch('/backup/run', { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) }),
-    list: (wsId: string) => apiFetch(`/backup/${wsId}/list`),
-    restore: (wsId: string, backupId?: string) => apiFetch(`/backup/${wsId}/restore`, { method: 'POST', body: JSON.stringify({ backup_id: backupId }) }),
-  },
+	backup: {
+		run: (workspaceId: string) =>
+			apiFetch("/backup/run", {
+				method: "POST",
+				body: JSON.stringify({ workspace_id: workspaceId }),
+			}),
+		list: (wsId: string) => apiFetch(`/backup/${wsId}/list`),
+		restore: (wsId: string, backupId?: string) =>
+			apiFetch(`/backup/${wsId}/restore`, {
+				method: "POST",
+				body: JSON.stringify({ backup_id: backupId }),
+			}),
+	},
 
-  audit: {
-    list: (wsId?: string) => apiFetch(wsId ? `/audit?workspace_id=${wsId}` : '/audit') as Promise<{ events: import('./types').AuditEvent[] }>,
-  },
+	audit: {
+		list: (wsId?: string) =>
+			apiFetch(wsId ? `/audit?workspace_id=${wsId}` : "/audit") as Promise<{
+				events: import("./types").AuditEvent[];
+			}>,
+	},
 
-  memory: {
-    list: (wsId: string, q?: string) => apiFetch(`/memory/${wsId}/episodes${q ? `?q=${encodeURIComponent(q)}` : ''}`) as Promise<{ episodes: import('./types').MemoryEpisode[] }>,
-    record: (wsId: string, content: string, eventType?: string) =>
-      apiFetch(`/memory/${wsId}/record`, { method: 'POST', body: JSON.stringify({ content, event_type: eventType ?? 'manual.entry' }) }),
-  },
+	memory: {
+		list: (wsId: string, q?: string) =>
+			apiFetch(
+				`/memory/${wsId}/episodes${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+			) as Promise<{ episodes: import("./types").MemoryEpisode[] }>,
+		record: (wsId: string, content: string, eventType?: string) =>
+			apiFetch(`/memory/${wsId}/record`, {
+				method: "POST",
+				body: JSON.stringify({
+					content,
+					event_type: eventType ?? "manual.entry",
+				}),
+			}),
+	},
 
-  // Phase 3 — Project awareness
-  projects: {
-    list: (workspace?: string) =>
-      apiFetch(`/projects${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`) as Promise<{ projects: import('./types').Project[]; count: number }>,
-    discover: (workspace: string) =>
-      apiFetch(`/projects/discover?workspace=${encodeURIComponent(workspace)}`) as Promise<{ candidates: import('./types').Project[]; count: number }>,
-    confirm: (workspace: string, projectIds: string[]) =>
-      apiFetch('/projects/confirm', { method: 'POST', body: JSON.stringify({ workspace, project_ids: projectIds }) }) as Promise<{ registered: number }>,
-  },
+	// Phase 3 — Project awareness
+	projects: {
+		list: (workspace?: string) =>
+			apiFetch(
+				`/projects${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`,
+			) as Promise<{ projects: import("./types").Project[]; count: number }>,
+		discover: (workspace: string) =>
+			apiFetch(
+				`/projects/discover?workspace=${encodeURIComponent(workspace)}`,
+			) as Promise<{ candidates: import("./types").Project[]; count: number }>,
+		confirm: (workspace: string, projectIds: string[]) =>
+			apiFetch("/projects/confirm", {
+				method: "POST",
+				body: JSON.stringify({ workspace, project_ids: projectIds }),
+			}) as Promise<{ registered: number }>,
+	},
 
-  // Phase 5 — Conversation import
-  conversations: {
-    list: (workspace?: string) =>
-      apiFetch(`/conversations${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`) as Promise<{ conversations: import('./types').Conversation[]; count: number }>,
-    search: (workspace: string, query: string, limit?: number) =>
-      apiFetch(`/conversations/search?workspace=${encodeURIComponent(workspace)}&query=${encodeURIComponent(query)}${limit ? `&limit=${limit}` : ''}`) as Promise<{ results: import('./types').ConversationMessage[]; count: number }>,
-    messages: (conversationId: string, limit?: number) =>
-      apiFetch(`/conversations/${conversationId}/messages${limit ? `?limit=${limit}` : ''}`) as Promise<{ messages: import('./types').ConversationMessage[]; count: number }>,
-    syncVscode: (workspace: string, projectId?: string) =>
-      apiFetch(`/conversations/sync-vscode?workspace=${encodeURIComponent(workspace)}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''}`, { method: 'POST' }) as Promise<{ synced: boolean; sessions: number; total_messages: number; results: unknown[] }>,
-  },
+	// Phase 5 — Conversation import
+	conversations: {
+		list: (workspace?: string) =>
+			apiFetch(
+				`/conversations${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`,
+			) as Promise<{
+				conversations: import("./types").Conversation[];
+				count: number;
+			}>,
+		search: (workspace: string, query: string, limit?: number) =>
+			apiFetch(
+				`/conversations/search?workspace=${encodeURIComponent(workspace)}&query=${encodeURIComponent(query)}${limit ? `&limit=${limit}` : ""}`,
+			) as Promise<{
+				results: import("./types").ConversationMessage[];
+				count: number;
+			}>,
+		messages: (conversationId: string, limit?: number) =>
+			apiFetch(
+				`/conversations/${conversationId}/messages${limit ? `?limit=${limit}` : ""}`,
+			) as Promise<{
+				messages: import("./types").ConversationMessage[];
+				count: number;
+			}>,
+		syncVscode: (workspace: string, projectId?: string) =>
+			apiFetch(
+				`/conversations/sync-vscode?workspace=${encodeURIComponent(workspace)}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`,
+				{ method: "POST" },
+			) as Promise<{
+				synced: boolean;
+				sessions: number;
+				total_messages: number;
+				results: unknown[];
+			}>,
+	},
 
-  // Phase 6 — Event memory
-  events: {
-    list: (workspaceId: string, eventType?: string, query?: string, projectId?: string, limit?: number) => {
-      const p = new URLSearchParams()
-      if (eventType) p.set('event_type', eventType)
-      if (query) p.set('query', query)
-      if (projectId) p.set('project_id', projectId)
-      if (limit) p.set('limit', String(limit))
-      const qs = p.toString()
-      return apiFetch(`/event-memory/${workspaceId}${qs ? `?${qs}` : ''}`) as Promise<{ events: import('./types').EventMemory[]; count: number }>
-    },
-  },
+	// Phase 6 — Event memory
+	events: {
+		list: (
+			workspaceId: string,
+			eventType?: string,
+			query?: string,
+			projectId?: string,
+			limit?: number,
+		) => {
+			const p = new URLSearchParams();
+			if (eventType) p.set("event_type", eventType);
+			if (query) p.set("query", query);
+			if (projectId) p.set("project_id", projectId);
+			if (limit) p.set("limit", String(limit));
+			const qs = p.toString();
+			return apiFetch(
+				`/event-memory/${workspaceId}${qs ? `?${qs}` : ""}`,
+			) as Promise<{ events: import("./types").EventMemory[]; count: number }>;
+		},
+	},
 
-  // Phase 7 — Workflow skills
-  skills: {
-    list: (workspaceId: string, status?: string) =>
-      apiFetch(`/skills/${workspaceId}${status ? `?status=${encodeURIComponent(status)}` : ''}`) as Promise<{ skills: import('./types').WorkflowSkill[]; count: number }>,
-  },
+	// Phase 7 — Workflow skills
+	skills: {
+		list: (workspaceId: string, status?: string) =>
+			apiFetch(
+				`/skills/${workspaceId}${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+			) as Promise<{
+				skills: import("./types").WorkflowSkill[];
+				count: number;
+			}>,
+	},
 
-  settings: {
-    get: () => apiFetch('/settings') as Promise<import('./types').Settings>,
-    save: (s: import('./types').SettingsSave) => apiFetch('/settings', { method: 'PUT', body: JSON.stringify(s) }),
-  },
+	settings: {
+		get: () => apiFetch("/settings") as Promise<import("./types").Settings>,
+		save: (s: import("./types").SettingsSave) =>
+			apiFetch("/settings", { method: "PUT", body: JSON.stringify(s) }),
+	},
 
-  embedding: {
-    configure: (providerId: string, model: string) =>
-      apiFetch('/embedding/configure', { method: 'POST', body: JSON.stringify({ provider_id: providerId, model }) }),
-  },
+	embedding: {
+		configure: (providerId: string, model: string) =>
+			apiFetch("/embedding/configure", {
+				method: "POST",
+				body: JSON.stringify({ provider_id: providerId, model }),
+			}),
+	},
 
-  knowledge: {
-    list: (params?: { query?: string; theme?: string; workspace_id?: string; project_id?: string; category?: string; limit?: number; offset?: number }) => {
-      const p = new URLSearchParams()
-      if (params?.query) p.set('query', params.query)
-      if (params?.theme) p.set('theme', params.theme)
-      if (params?.workspace_id) p.set('workspace_id', params.workspace_id)
-      if (params?.project_id) p.set('project_id', params.project_id)
-      if (params?.category) p.set('category', params.category)
-      if (params?.limit) p.set('limit', String(params.limit))
-      if (params?.offset) p.set('offset', String(params.offset))
-      const qs = p.toString()
-      return apiFetch(`/knowledge${qs ? `?${qs}` : ''}`) as Promise<{
-        facts: Array<{
-          id: string; workspace_id: string; project_id?: string | null; fact: string;
-          themes: string[]; category: string; language?: string | null;
-          tags: string[]; confidence: number; sensitivity: string; created_at: string
-        }>; total: number; limit: number; offset: number
-      }>
-    },
-    create: (body: { fact: string; themes?: string[]; category?: string; project_id?: string; workspace_id?: string; language?: string; tags?: string[]; confidence?: number; sensitivity?: string }) =>
-      apiFetch('/knowledge', { method: 'POST', body: JSON.stringify(body) }) as Promise<{ ok: boolean; id: string }>,
-  },
-}
+	knowledge: {
+		list: (params?: {
+			query?: string;
+			theme?: string;
+			workspace_id?: string;
+			project_id?: string;
+			category?: string;
+			limit?: number;
+			offset?: number;
+		}) => {
+			const p = new URLSearchParams();
+			if (params?.query) p.set("query", params.query);
+			if (params?.theme) p.set("theme", params.theme);
+			if (params?.workspace_id) p.set("workspace_id", params.workspace_id);
+			if (params?.project_id) p.set("project_id", params.project_id);
+			if (params?.category) p.set("category", params.category);
+			if (params?.limit) p.set("limit", String(params.limit));
+			if (params?.offset) p.set("offset", String(params.offset));
+			const qs = p.toString();
+			return apiFetch(`/knowledge${qs ? `?${qs}` : ""}`) as Promise<{
+				facts: Array<{
+					id: string;
+					workspace_id: string;
+					project_id?: string | null;
+					fact: string;
+					themes: string[];
+					category: string;
+					language?: string | null;
+					tags: string[];
+					confidence: number;
+					sensitivity: string;
+					created_at: string;
+				}>;
+				total: number;
+				limit: number;
+				offset: number;
+			}>;
+		},
+		create: (body: {
+			fact: string;
+			themes?: string[];
+			category?: string;
+			project_id?: string;
+			workspace_id?: string;
+			language?: string;
+			tags?: string[];
+			confidence?: number;
+			sensitivity?: string;
+		}) =>
+			apiFetch("/knowledge", {
+				method: "POST",
+				body: JSON.stringify(body),
+			}) as Promise<{ ok: boolean; id: string }>,
+	},
+};
