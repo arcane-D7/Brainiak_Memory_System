@@ -28,6 +28,7 @@
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -623,6 +624,204 @@ impl SyncProvider for NeonSync {
 }
 
 // ---------------------------------------------------------------------------
+// PlanetScaleSync — PlanetScale MySQL HTTP API (gRPC-web)
+// ---------------------------------------------------------------------------
+
+/// Syncs to a PlanetScale database using the Vitess/PlanetScale gRPC-web HTTP endpoint.
+///
+/// Create a service token in the PlanetScale UI (Settings → Service tokens) and pass
+/// it as `api_key_ref`.  The token format is `org_name:token_value`.
+///
+/// `url` should be the PlanetScale Database HTTP endpoint:
+/// `https://main-{db_name}-{org}.connect.psdb.cloud`
+///
+/// PlanetScale uses MySQL 8.0 syntax (JSON functions, upserts via `INSERT ... ON DUPLICATE KEY UPDATE`).
+pub struct PlanetScaleSync {
+    pub http_url: String,
+    pub auth_header: String,
+    pub conflict_strategy: String,
+    pub database_name: String,
+    client: reqwest::Client,
+}
+
+impl PlanetScaleSync {
+    pub fn from_config(cfg: &SyncConfig) -> Result<Self> {
+        let api_key = resolve_secret(&cfg.api_key_ref)?;
+        // PlanetScale service tokens are "org:token" — split and use Basic auth.
+        let auth_header = if let Some((user, pass)) = api_key.split_once(':') {
+            let creds = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{pass}"));
+            format!("Basic {creds}")
+        } else {
+            format!("Bearer {api_key}")
+        };
+        Ok(Self {
+            http_url: cfg.url.trim_end_matches('/').to_string(),
+            auth_header,
+            conflict_strategy: cfg.conflict_strategy.clone(),
+            database_name: cfg.database_name.clone(),
+            client: reqwest::Client::new(),
+        })
+    }
+
+    /// Execute a single SQL statement via PlanetScale's gRPC-web HTTP endpoint.
+    async fn execute(&self, query: &str, args: Vec<serde_json::Value>) -> Result<serde_json::Value> {
+        let body = serde_json::json!({
+            "query": query,
+            "session": null,
+            "args": args,
+        });
+        let resp = self
+            .client
+            .post(format!("{}/psdb.v1.Database/Execute", self.http_url))
+            .header("Authorization", &self.auth_header)
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("PlanetScale query failed ({st}): {body}"));
+        }
+        Ok(resp.json().await?)
+    }
+}
+
+#[async_trait]
+impl SyncProvider for PlanetScaleSync {
+    fn name(&self) -> &str {
+        "planetscale"
+    }
+
+    async fn push(&self, workspace_id: &str, data: &SyncPayload) -> Result<SyncStats> {
+        let mut stats = SyncStats::default();
+
+        // Episodes — use INSERT ... ON DUPLICATE KEY UPDATE (MySQL upsert)
+        for ep in &data.episodes {
+            let id = ep.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+            let title = ep.get("title").and_then(|v| v.as_str()).unwrap_or_default();
+            let summary = ep.get("summary").and_then(|v| v.as_str()).unwrap_or_default();
+            let themes = ep.get("themes").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
+            let sensitivity = ep.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let res = self.execute(
+                "INSERT INTO brainiak_episodes(id,workspace_id,title,summary,themes,sensitivity) \
+                 VALUES(?,?,?,?,?,?) AS new \
+                 ON DUPLICATE KEY UPDATE \
+                 title=new.title, summary=new.summary, themes=new.themes",
+                vec![
+                    serde_json::json!(id), serde_json::json!(workspace_id),
+                    serde_json::json!(title), serde_json::json!(summary),
+                    serde_json::json!(themes), serde_json::json!(sensitivity),
+                ],
+            ).await;
+            if res.is_ok() { stats.pushed_episodes += 1; }
+        }
+
+        // Facts
+        for fact in &data.facts {
+            let id = fact.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+            let f = fact.get("fact").and_then(|v| v.as_str()).unwrap_or_default();
+            let themes = fact.get("themes").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
+            let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
+            let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let res = self.execute(
+                "INSERT INTO brainiak_facts(id,workspace_id,fact,themes,confidence,sensitivity) \
+                 VALUES(?,?,?,?,?,?) AS new \
+                 ON DUPLICATE KEY UPDATE fact=new.fact",
+                vec![
+                    serde_json::json!(id), serde_json::json!(workspace_id),
+                    serde_json::json!(f), serde_json::json!(themes),
+                    serde_json::json!(confidence), serde_json::json!(sensitivity),
+                ],
+            ).await;
+            if res.is_ok() { stats.pushed_facts += 1; }
+        }
+
+        // Events — idempotent via ON DUPLICATE KEY UPDATE
+        for ev in &data.events {
+            let id = ev.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+            let et = ev.get("event_type").and_then(|v| v.as_str()).unwrap_or_default();
+            let source = ev.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
+            let payload_s = ev.get("payload").map(|v| v.to_string()).unwrap_or_default();
+            let sensitivity = ev.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let res = self.execute(
+                "INSERT INTO brainiak_events(id,workspace_id,event_type,source,payload,sensitivity) \
+                 VALUES(?,?,?,?,?,?) AS new \
+                 ON DUPLICATE KEY UPDATE source=new.source, payload=new.payload",
+                vec![
+                    serde_json::json!(id), serde_json::json!(workspace_id),
+                    serde_json::json!(et), serde_json::json!(source),
+                    serde_json::json!(payload_s), serde_json::json!(sensitivity),
+                ],
+            ).await;
+            if res.is_ok() { stats.pushed_events += 1; }
+        }
+
+        Ok(stats)
+    }
+
+    async fn pull(&self, workspace_id: &str, since: Option<&str>) -> Result<SyncPayload> {
+        let mut payload = SyncPayload {
+            synced_at: chrono::Utc::now().to_rfc3339(),
+            schema_version: 1,
+            ..Default::default()
+        };
+        let since_clause = since
+            .map(|s| format!(" AND created_at > '{s}'"))
+            .unwrap_or_default();
+
+        for (query, dest) in [
+            (format!(
+                "SELECT id, workspace_id, title, summary, themes, sensitivity, created_at \
+                 FROM brainiak_episodes WHERE workspace_id=?{since_clause} LIMIT 1000"
+            ), &mut payload.episodes),
+            (format!(
+                "SELECT id, workspace_id, fact, themes, confidence, sensitivity, created_at \
+                 FROM brainiak_facts WHERE workspace_id=?{since_clause} LIMIT 1000"
+            ), &mut payload.facts),
+            (format!(
+                "SELECT id, workspace_id, event_type, source, payload, sensitivity, created_at \
+                 FROM brainiak_events WHERE workspace_id=?{since_clause} LIMIT 1000"
+            ), &mut payload.events),
+        ] {
+            if let Ok(result) = self.execute(&query, vec![serde_json::json!(workspace_id)]).await
+                && let Some(rows) = result.get("result").and_then(|v| v.get("rows")).and_then(|v| v.as_array())
+            {
+                // PlanetScale gRPC-web rows come as array of arrays; map them back to JSON objects
+                let fields: Vec<String> = result
+                    .get("result")
+                    .and_then(|v| v.get("fields"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|f| f.get("name").and_then(|v| v.as_str()).map(String::from)).collect())
+                    .unwrap_or_default();
+
+                let mapped: Vec<serde_json::Value> = rows.iter().filter_map(|row| {
+                    let arr = row.as_array()?;
+                    let mut obj = serde_json::Map::new();
+                    for (i, field) in fields.iter().enumerate() {
+                        obj.insert(field.clone(), arr.get(i).cloned().unwrap_or(serde_json::Value::Null));
+                    }
+                    Some(serde_json::Value::Object(obj))
+                }).collect();
+                *dest = mapped;
+            }
+        }
+
+        Ok(payload)
+    }
+
+    async fn status(&self, workspace_id: &str) -> Result<SyncStatus> {
+        let reachable = self.execute("SELECT 1", vec![]).await.is_ok();
+        Ok(SyncStatus {
+            provider: "planetscale".to_string(),
+            workspace_id: workspace_id.to_string(),
+            remote_reachable: reachable,
+            ..Default::default()
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
 // MongoAtlasSync — MongoDB Atlas Data API
 // ---------------------------------------------------------------------------
 
@@ -837,6 +1036,46 @@ CREATE TABLE IF NOT EXISTS brainiak_events (
 );
 "#;
 
+/// PlanetScale / MySQL — table schema.
+pub const PLANETSCALE_SCHEMA_SQL: &str = r#"
+-- Run via the PlanetScale deploy request flow or pscale CLI:
+-- pscale shell <db-name> <branch>
+-- \. this_file.sql
+
+CREATE TABLE IF NOT EXISTS brainiak_episodes (
+  id            VARCHAR(64) PRIMARY KEY,
+  workspace_id  VARCHAR(64) NOT NULL,
+  title         TEXT NOT NULL,
+  summary       TEXT NOT NULL,
+  themes        JSON DEFAULT ('[]'),
+  sensitivity   VARCHAR(16) DEFAULT 'normal',
+  created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_workspace_created (workspace_id, created_at)
+);
+
+CREATE TABLE IF NOT EXISTS brainiak_facts (
+  id            VARCHAR(64) PRIMARY KEY,
+  workspace_id  VARCHAR(64) NOT NULL,
+  fact          TEXT NOT NULL,
+  themes        JSON DEFAULT ('[]'),
+  confidence    FLOAT DEFAULT 0.5,
+  sensitivity   VARCHAR(16) DEFAULT 'normal',
+  created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_workspace (workspace_id)
+);
+
+CREATE TABLE IF NOT EXISTS brainiak_events (
+  id            VARCHAR(64) PRIMARY KEY,
+  workspace_id  VARCHAR(64) NOT NULL,
+  event_type    VARCHAR(128) NOT NULL,
+  source        VARCHAR(64) DEFAULT 'brainiak',
+  payload       JSON DEFAULT ('{}'),
+  sensitivity   VARCHAR(16) DEFAULT 'normal',
+  created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_workspace_created (workspace_id, created_at)
+);
+"#;
+
 /// MongoDB Atlas — collection description (schema-less; for documentation).
 pub const MONGO_ATLAS_SCHEMA: &str = r#"
 // MongoDB Atlas — no DDL needed. Collections are created automatically on first insert.
@@ -859,9 +1098,10 @@ pub fn create_sync_provider(cfg: &SyncConfig) -> Result<Box<dyn SyncProvider>> {
         "supabase" => Ok(Box::new(SupabaseSync::from_config(cfg)?)),
         "turso" | "libsql" => Ok(Box::new(TursoSync::from_config(cfg)?)),
         "neon" => Ok(Box::new(NeonSync::from_config(cfg)?)),
+        "planetscale" => Ok(Box::new(PlanetScaleSync::from_config(cfg)?)),
         "mongo_atlas" | "mongodb" => Ok(Box::new(MongoAtlasSync::from_config(cfg)?)),
         other => Err(anyhow!(
-            "unknown sync provider: '{}'\nValid: supabase, turso, neon, mongo_atlas",
+            "unknown sync provider: '{}'\nValid: supabase, turso, neon, planetscale, mongo_atlas",
             other
         )),
     }
@@ -876,7 +1116,105 @@ pub fn schema_template(provider: &str) -> Option<&'static str> {
     match provider {
         "supabase" | "neon" | "postgres" => Some(POSTGRES_SCHEMA_SQL),
         "turso" | "libsql" => Some(TURSO_SCHEMA_SQL),
+        "planetscale" => Some(PLANETSCALE_SCHEMA_SQL),
         "mongo_atlas" | "mongodb" => Some(MONGO_ATLAS_SCHEMA),
         _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_schema_template_supabase() {
+        assert!(schema_template("supabase").is_some());
+        assert!(schema_template("neon").is_some());
+    }
+
+    #[test]
+    fn test_schema_template_turso() {
+        assert!(schema_template("turso").is_some());
+        assert!(schema_template("libsql").is_some());
+    }
+
+    #[test]
+    fn test_schema_template_planetscale() {
+        let sql = schema_template("planetscale");
+        assert!(sql.is_some());
+        let sql = sql.unwrap();
+        assert!(sql.contains("brainiak_episodes"));
+        assert!(sql.contains("brainiak_facts"));
+        assert!(sql.contains("brainiak_events"));
+        // MySQL-specific types
+        assert!(sql.contains("VARCHAR"));
+        assert!(sql.contains("DATETIME"));
+        assert!(sql.contains("INDEX"));
+    }
+
+    #[test]
+    fn test_schema_template_mongo_atlas() {
+        assert!(schema_template("mongo_atlas").is_some());
+        assert!(schema_template("mongodb").is_some());
+    }
+
+    #[test]
+    fn test_schema_template_unknown() {
+        assert!(schema_template("unknown").is_none());
+    }
+
+    #[test]
+    fn test_create_sync_provider_supabase() {
+        let cfg = SyncConfig {
+            provider: "supabase".to_string(),
+            url: "https://test.supabase.co".to_string(),
+            api_key_ref: "env:SUPABASE_KEY".to_string(),
+            database_name: "postgres".to_string(),
+            conflict_strategy: "last_write_wins".to_string(),
+        };
+        unsafe { std::env::set_var("SUPABASE_KEY", "test-key"); }
+        let provider = create_sync_provider(&cfg);
+        assert!(provider.is_ok());
+        assert_eq!(provider.unwrap().name(), "supabase");
+    }
+
+    #[test]
+    fn test_create_sync_provider_planetscale() {
+        let cfg = SyncConfig {
+            provider: "planetscale".to_string(),
+            url: "https://main-test-db.connect.psdb.cloud".to_string(),
+            api_key_ref: "env:PLANETSCALE_TOKEN".to_string(),
+            database_name: "testdb".to_string(),
+            conflict_strategy: "last_write_wins".to_string(),
+        };
+        unsafe { std::env::set_var("PLANETSCALE_TOKEN", "org:token123"); }
+        let provider = create_sync_provider(&cfg);
+        assert!(provider.is_ok());
+        let provider = provider.unwrap();
+        assert_eq!(provider.name(), "planetscale");
+    }
+
+    #[test]
+    fn test_create_sync_provider_unknown() {
+        let cfg = SyncConfig {
+            provider: "unknown".to_string(),
+            url: "https://example.com".to_string(),
+            api_key_ref: "env:UNKNOWN".to_string(),
+            database_name: "test".to_string(),
+            conflict_strategy: "last_write_wins".to_string(),
+        };
+        unsafe { std::env::set_var("UNKNOWN", "test"); }
+        let provider = create_sync_provider(&cfg);
+        assert!(provider.is_err());
+        let err = match provider {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("expected error"),
+        };
+        assert!(err.contains("unknown sync provider"));
+        assert!(err.contains("planetscale"));
     }
 }

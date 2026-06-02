@@ -179,7 +179,7 @@ nonce-not-constant, hash-verify, restore-with-manifest, key-b64-roundtrip).
 **12 of 12 phases complete.**
 
 All completed code passes VS Code diagnostics (`cargo check`) with no errors.
-Test suite: 34+ passing, **0 failing** (all workspace + CLI tests green).
+Test suite: 66+ passing, **0 failing** (all workspace + CLI tests green).
 
 ---
 
@@ -187,7 +187,7 @@ Test suite: 34+ passing, **0 failing** (all workspace + CLI tests green).
 
 1. ✅ ~~**Componentize dashboard**~~ — **DONE** (split `main.tsx` ~3284 lines → 31 modular files with Atomic Design + Zustand)
 2. ✅ ~~**Add graph audit and backup routes**~~ — **DONE** (AuditPage, BackupPage, GraphPage all present in App.tsx routing)
-3. **Multi-provider sync — PlanetScale stub** — Supabase ✅, Turso ✅, Neon ✅, Mongo Atlas ✅; PlanetScale documented but not implemented in `create_sync_provider()`
+3. ✅ ~~**PlanetScale sync provider**~~ — **DONE** (`PlanetScaleSync` implemented with MySQL HTTP API gRPC-web endpoint, `create_sync_provider` updated, 3 new tests passing)
 4. **BitNet local model** — full integration beyond scaffold/heuristic (Phase beyond 12)
 5. **Conversation compaction** — complete summarisation algorithm (markers present, algorithm partial)
 6. **Integration tests for REST API** — tower-tests for ~34 endpoints
