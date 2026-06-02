@@ -19,12 +19,12 @@
 ## In Progress 🔄
 
 - **BitNet local model** — scaffold only, heuristic classification active under `BRAINIAK_BITNET_ENABLED` flag
-- **Multi-provider sync** — Supabase implemented; Turso, Neon, PlanetScale, Mongo Atlas are stubs
+- **Multi-provider sync** — Supabase ✅, Turso ✅, Neon ✅, Mongo Atlas ✅; PlanetScale is stub (documented but not implemented)
 - **Conversation compaction** — marker detection (`COMPACTED`/`STOP`/`HANDOFF`) present, summarisation algorithm partial
 
 ## Remaining for v0.2.0
 
-- [ ] Componentize dashboard (currently single `main.tsx` ~5000 lines)
+- [x] Componentize dashboard (split `main.tsx` ~3284 lines → 31 modular files with Atomic Design + Zustand)
 - [ ] Add integration tests for REST API endpoints (tower-tests)
 - [ ] Fix `AppState` contention (`Arc<Mutex<>>` blocks per-request)
 - [ ] Implement remaining sync providers (Turso, Neon, PlanetScale, Mongo Atlas)
@@ -41,4 +41,10 @@
 - [x] API endpoint `GET /api/v1/version`
 - [x] Inline markdown rendering in KnowledgePage dashboard
 - [x] pnpm shortcuts `build:install` / `build:install:quiet`
-- [ ] **Next:** Fix MCP test assertions (12 tools not 11; `rm_everything` task removed)
+- [x] Fix MCP test assertions (12 tools not 11; `rm_everything` task removed)
+- [x] `.continue/config.json` target for subagent installer
+- [x] Automatic redaction logic for `ContextPack.redacted`
+- [x] `assert_cmd` CLI smoke tests (`--version`, `--help`, `workspace list`)
+- [x] Storage migration test (`schema_migrations` table)
+- [x] Backup key rotation test (different keys → different ciphertexts)
+- [x] Componentize dashboard (Atomic Design + Zustand + lazy loading)
