@@ -1,10 +1,10 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import App from './App'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App";
 
 // Design-system CSS injection
-;(() => {
-  const css = `
+(() => {
+	const css = `
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
@@ -202,41 +202,43 @@ pre code { background: transparent; padding: 0; color: inherit; }
   font-family: 'JetBrains Mono', monospace; border: 1px solid var(--border); line-height: 1.6;
 }
 .tag-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
-`
-  const el = document.createElement('style')
-  el.textContent = css
-  document.head.appendChild(el)
-})()
+`;
+	const el = document.createElement("style");
+	el.textContent = css;
+	document.head.appendChild(el);
+})();
 
 // Global error handlers
-window.addEventListener('unhandledrejection', (event) => {
-  event.preventDefault()
-  const msg = event.reason instanceof Error
-    ? event.reason.message
-    : String(event.reason ?? 'unknown')
-  const push = (window as unknown as Record<string, unknown>).__termPush
-  if (typeof push === 'function') {
-    push(`[unhandled] ${msg}`)
-  } else {
-    console.error('[Brainiak] unhandled rejection:', msg)
-  }
-})
+window.addEventListener("unhandledrejection", (event) => {
+	event.preventDefault();
+	const msg =
+		event.reason instanceof Error
+			? event.reason.message
+			: String(event.reason ?? "unknown");
+	const push = (window as unknown as Record<string, unknown>).__termPush;
+	if (typeof push === "function") {
+		push(`[unhandled] ${msg}`);
+	} else {
+		console.error("[Brainiak] unhandled rejection:", msg);
+	}
+});
 
-window.addEventListener('error', (event) => {
-  const msg = event.error instanceof Error
-    ? event.error.message
-    : (event.message ?? 'unknown error')
-  const push = (window as unknown as Record<string, unknown>).__termPush
-  if (typeof push === 'function') {
-    push(`[error] ${msg}`)
-  }
-})
+window.addEventListener("error", (event) => {
+	const msg =
+		event.error instanceof Error
+			? event.error.message
+			: (event.message ?? "unknown error");
+	const push = (window as unknown as Record<string, unknown>).__termPush;
+	if (typeof push === "function") {
+		push(`[error] ${msg}`);
+	}
+});
 
 // Bootstrap
-const rootEl = document.getElementById('root')
-if (!rootEl) throw new Error('Root element #root not found')
+const rootEl = document.getElementById("root");
+if (!rootEl) throw new Error("Root element #root not found");
 createRoot(rootEl).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-)
+	<StrictMode>
+		<App />
+	</StrictMode>,
+);

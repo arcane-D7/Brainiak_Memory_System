@@ -1,28 +1,28 @@
 {
-  "name": "@brainiak/dashboard",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "license": "Apache-2.0",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "test:placeholder": "node -e \"console.log('dashboard tests placeholder: ok')\""
-  },
-  "dependencies": {
-    "@tauri-apps/api": "^2",
-    "clsx": "^2.1.1",
-    "force-graph": "^1.51.4",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "zustand": "^5.0.14"
-  },
-  "devDependencies": {
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@types/three": "^0.184.1",
-    "typescript": "~5.9.3",
-    "vite": "^7.2.1"
-  }
+	"name": "@brainiak/dashboard",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"license": "Apache-2.0",
+	"scripts": {
+		"dev": "vite",
+		"build": "tsc -b && vite build",
+		"preview": "vite preview",
+		"test:placeholder": "node -e \"console.log('dashboard tests placeholder: ok')\""
+	},
+	"dependencies": {
+		"@tauri-apps/api": "^2",
+		"clsx": "^2.1.1",
+		"force-graph": "^1.51.4",
+		"react": "^19.2.0",
+		"react-dom": "^19.2.0",
+		"zustand": "^5.0.14"
+	},
+	"devDependencies": {
+		"@types/react": "^19.2.14",
+		"@types/react-dom": "^19.2.3",
+		"@types/three": "^0.184.1",
+		"typescript": "~5.9.3",
+		"vite": "^7.2.1"
+	}
 }
