@@ -87,6 +87,9 @@ jobs:
         working-directory: apps/dashboard
         run: pnpm exec tsc --noEmit
 
+      - name: Biome lint + format check
+        run: npx @biomejs/biome check apps/dashboard/src --formatter-enabled=true --linter-enabled=true --max-diagnostics=50
+
       - name: Build dashboard
         working-directory: apps/dashboard
         run: pnpm run build
