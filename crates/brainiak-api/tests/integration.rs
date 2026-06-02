@@ -373,9 +373,8 @@ async fn test_settings_empty() {
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert!(json.is_object());
-    assert_eq!(
-        json.get("password_set").and_then(|v| v.as_bool()).unwrap(),
-        false
+    assert!(
+        !json.get("password_set").and_then(|v| v.as_bool()).unwrap()
     );
 }
 

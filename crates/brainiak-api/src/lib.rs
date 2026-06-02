@@ -1258,23 +1258,22 @@ async fn ops_populate_global_knowledge(
                     for line in content.lines() {
                         let trimmed = line.trim();
                         if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
-                            if let Some(ref heading) = current_heading {
-                                if section_count < 8 && !current_body.is_empty() {
-                                    let body_text: String = current_body.iter()
-                                        .filter(|l| !l.trim().is_empty())
-                                        .cloned()
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
-                                    let excerpt: String = body_text.chars().take(400).collect();
-                                    if excerpt.len() > 20 {
-                                        add(pid,
-                                            &format!("Docs ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
-                                            vec!["documentation".to_string(), "project".to_string(), proj.project_name.clone()],
-                                            "documentation", proj_lang,
-                                            vec![proj.project_name.clone(), "readme".to_string()], 0.8).ok();
-                                        facts_inserted += 1;
-                                        section_count += 1;
-                                    }
+                            if let Some(ref heading) = current_heading
+                                && section_count < 8 && !current_body.is_empty() {
+                                let body_text: String = current_body.iter()
+                                    .filter(|l| !l.trim().is_empty())
+                                    .cloned()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                let excerpt: String = body_text.chars().take(400).collect();
+                                if excerpt.len() > 20 {
+                                    add(pid,
+                                        &format!("Docs ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
+                                        vec!["documentation".to_string(), "project".to_string(), proj.project_name.clone()],
+                                        "documentation", proj_lang,
+                                        vec![proj.project_name.clone(), "readme".to_string()], 0.8).ok();
+                                    facts_inserted += 1;
+                                    section_count += 1;
                                 }
                             }
                             current_heading = Some(trimmed.trim_start_matches('#').trim().to_string());
@@ -1333,19 +1332,18 @@ async fn ops_populate_global_knowledge(
                         let is_version_heading = (trimmed.starts_with("## ") || trimmed.starts_with("# "))
                             && (trimmed.contains('[') || trimmed.chars().any(|c| c.is_ascii_digit()));
                         if is_version_heading {
-                            if let Some(ref ver) = current_version {
-                                if version_count < 3 && !current_body.is_empty() {
-                                    let body_text = current_body.join("\n");
-                                    let (cat, conf) = categorize_changelog_body(&body_text);
-                                    let excerpt: String = body_text.chars().take(600).collect();
-                                    add(pid,
-                                        &format!("Changelog ({}) — {}\n{}", proj.project_name, ver, excerpt),
-                                        vec!["changelog".to_string(), "project".to_string(), proj.project_name.clone(), cat.to_string()],
-                                        cat, proj_lang,
-                                        vec![proj.project_name.clone(), "changelog".to_string()], conf).ok();
-                                    facts_inserted += 1;
-                                    version_count += 1;
-                                }
+                            if let Some(ref ver) = current_version
+                                && version_count < 3 && !current_body.is_empty() {
+                                let body_text = current_body.join("\n");
+                                let (cat, conf) = categorize_changelog_body(&body_text);
+                                let excerpt: String = body_text.chars().take(600).collect();
+                                add(pid,
+                                    &format!("Changelog ({}) — {}\n{}", proj.project_name, ver, excerpt),
+                                    vec!["changelog".to_string(), "project".to_string(), proj.project_name.clone(), cat.to_string()],
+                                    cat, proj_lang,
+                                    vec![proj.project_name.clone(), "changelog".to_string()], conf).ok();
+                                facts_inserted += 1;
+                                version_count += 1;
                             }
                             current_version = Some(trimmed.trim_start_matches('#').trim().to_string());
                             current_body.clear();
@@ -1367,23 +1365,22 @@ async fn ops_populate_global_knowledge(
                     for line in content.lines() {
                         let trimmed = line.trim();
                         if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
-                            if let Some(ref heading) = current_heading {
-                                if section_count < 6 && !current_body.is_empty() {
-                                    let body_text: String = current_body.iter()
-                                        .filter(|l| !l.trim().is_empty())
-                                        .cloned()
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
-                                    let excerpt: String = body_text.chars().take(400).collect();
-                                    if excerpt.len() > 20 {
-                                        add(pid,
-                                            &format!("Architecture ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
-                                            vec!["architecture".to_string(), "project".to_string(), proj.project_name.clone()],
-                                            "architecture", proj_lang,
-                                            vec![proj.project_name.clone(), "architecture".to_string()], 0.85).ok();
-                                        facts_inserted += 1;
-                                        section_count += 1;
-                                    }
+                            if let Some(ref heading) = current_heading
+                                && section_count < 6 && !current_body.is_empty() {
+                                let body_text: String = current_body.iter()
+                                    .filter(|l| !l.trim().is_empty())
+                                    .cloned()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                let excerpt: String = body_text.chars().take(400).collect();
+                                if excerpt.len() > 20 {
+                                    add(pid,
+                                        &format!("Architecture ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
+                                        vec!["architecture".to_string(), "project".to_string(), proj.project_name.clone()],
+                                        "architecture", proj_lang,
+                                        vec![proj.project_name.clone(), "architecture".to_string()], 0.85).ok();
+                                    facts_inserted += 1;
+                                    section_count += 1;
                                 }
                             }
                             current_heading = Some(trimmed.trim_start_matches('#').trim().to_string());
