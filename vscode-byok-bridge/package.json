@@ -1,0 +1,351 @@
+{
+  "name": "byok-copilot-bridge",
+  "displayName": "BYOK Bridge for Copilot",
+  "description": "Routes Copilot Chat / Edits / Agent and inline completions to your own BYOK (OpenAI-compatible) API. Includes a side-panel configuration view.",
+  "version": "0.1.5",
+  "publisher": "brainiak",
+  "license": "Apache-2.0",
+  "icon": "media/icon.png",
+  "homepage": "https://github.com/Freitas-MA/Brainiak_Memory_System/tree/main/vscode-byok-bridge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Freitas-MA/Brainiak_Memory_System.git",
+    "directory": "vscode-byok-bridge"
+  },
+  "bugs": {
+    "url": "https://github.com/Freitas-MA/Brainiak_Memory_System/issues"
+  },
+  "qna": false,
+  "galleryBanner": {
+    "color": "#1f2a8c",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.122.0"
+  },
+  "categories": [
+    "AI",
+    "Machine Learning",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "enabledApiProposals": [
+    "chatProvider",
+    "languageModelSystem",
+    "languageModelCapabilities",
+    "embeddings",
+    "inlineCompletionsAdditions"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "languageModelTools": [
+      {
+        "name": "byok_run_command",
+        "displayName": "BYOK: Run Terminal Command",
+        "modelDescription": "Run a shell command in a VS Code integrated terminal and return its captured output and exit code. Use this to execute terminal commands so the result is interpreted by the currently selected chat model instead of the CLI auto model. The chat turn stays active until the command finishes. Set background=true for long-running processes (servers, watchers) to return immediately with a terminal id, then poll with byok_get_terminal_output.",
+        "toolReferenceName": "byokRun",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(terminal)",
+        "userDescription": "Run terminal commands through BYOK Bridge so output is handled by your selected chat model.",
+        "tags": [
+          "terminal",
+          "shell",
+          "byok"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "The shell command to run."
+            },
+            "cwd": {
+              "type": "string",
+              "description": "Optional working directory for the command."
+            },
+            "timeoutMs": {
+              "type": "number",
+              "description": "Max milliseconds to wait before returning partial output (default 120000). Ignored when background is true."
+            },
+            "background": {
+              "type": "boolean",
+              "description": "Run without blocking the turn; returns a terminal id to poll with byok_get_terminal_output."
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      },
+      {
+        "name": "byok_get_terminal_output",
+        "displayName": "BYOK: Get Terminal Output",
+        "modelDescription": "Fetch the latest captured output and status (running or completed, with exit code) of a command previously started by byok_run_command with background=true or that timed out.",
+        "toolReferenceName": "byokOutput",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(output)",
+        "userDescription": "Read output from a background terminal command started by BYOK Bridge.",
+        "tags": [
+          "terminal",
+          "byok"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Terminal id returned by byok_run_command."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "languageModelChatProviders": [
+      {
+        "vendor": "byok",
+        "displayName": "BYOK Bridge",
+        "managementCommand": "byokBridge.manageModels"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "byokBridge",
+          "title": "BYOK Bridge",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "byokBridge": [
+        {
+          "type": "webview",
+          "id": "byokBridge.configView",
+          "name": "Configuration"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "byokBridge.openConfig",
+        "title": "BYOK Bridge: Open Configuration"
+      },
+      {
+        "command": "byokBridge.manageModels",
+        "title": "BYOK Bridge: Manage Models"
+      },
+      {
+        "command": "byokBridge.setApiKey",
+        "title": "BYOK Bridge: Set API Key"
+      },
+      {
+        "command": "byokBridge.refresh",
+        "title": "BYOK Bridge: Refresh Models",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "byokBridge.fetchModels",
+        "title": "BYOK Bridge: Fetch Models from Endpoint"
+      },
+      {
+        "command": "byokBridge.importFromCopilot",
+        "title": "BYOK Bridge: Import Models from Copilot"
+      },
+      {
+        "command": "byokBridge.toggleInline",
+        "title": "BYOK Bridge: Toggle Inline Completions"
+      },
+      {
+        "command": "byokBridge.useByokGhostText",
+        "title": "BYOK Bridge: Use BYOK Model for Ghost Text (disable Copilot's)"
+      },
+      {
+        "command": "byokBridge.restoreCopilotGhostText",
+        "title": "BYOK Bridge: Restore Copilot Ghost Text"
+      },
+      {
+        "command": "byokBridge.prepareTerminalTool",
+        "title": "BYOK Bridge: Prepare Terminal Tool (disable native, route to BYOK)"
+      },
+      {
+        "command": "byokBridge.revertTerminalTool",
+        "title": "BYOK Bridge: Revert Terminal Tool"
+      },
+      {
+        "command": "byokBridge.enableProposedApi",
+        "title": "BYOK Bridge: Enable Proposed API (argv.json) and Restart"
+      },
+      {
+        "command": "byokBridge.disableProposedApi",
+        "title": "BYOK Bridge: Disable Proposed API (argv.json)"
+      },
+      {
+        "command": "byokBridge.healthCheck",
+        "title": "BYOK Bridge: Health Check"
+      },
+      {
+        "command": "byokBridge.toggleDefaultScope",
+        "title": "BYOK Bridge: Toggle Default Scope (Global / Localized)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "byokBridge.refresh",
+          "when": "view == byokBridge.configView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "BYOK Bridge",
+      "properties": {
+        "byokBridge.baseUrl": {
+          "type": "string",
+          "default": "https://openrouter.ai/api/v1",
+          "markdownDescription": "Base URL of your OpenAI-compatible BYOK API. `/chat/completions`, `/completions` and `/embeddings` are appended automatically."
+        },
+        "byokBridge.models": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "Chat models contributed to the Copilot model picker.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Model id sent to the API (e.g. 'deepseek/deepseek-chat')."
+              },
+              "name": {
+                "type": "string",
+                "description": "Display name shown in the model picker."
+              },
+              "family": {
+                "type": "string",
+                "default": "byok"
+              },
+              "maxInputTokens": {
+                "type": "number",
+                "default": 128000
+              },
+              "maxOutputTokens": {
+                "type": "number",
+                "default": 8192
+              },
+              "toolCalling": {
+                "type": "boolean",
+                "default": true
+              },
+              "vision": {
+                "type": "boolean",
+                "default": false
+              },
+              "thinking": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        },
+        "byokBridge.inline.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable BYOK-backed inline completions (ghost text). Disable Copilot's own inline completions to avoid duplicates."
+        },
+        "byokBridge.inline.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model id used for inline completions."
+        },
+        "byokBridge.inline.mode": {
+          "type": "string",
+          "enum": [
+            "chat",
+            "completions"
+          ],
+          "default": "chat",
+          "description": "Use the /chat/completions endpoint or the legacy /completions endpoint for inline suggestions."
+        },
+        "byokBridge.inline.maxTokens": {
+          "type": "number",
+          "default": 256,
+          "description": "Max tokens generated per inline suggestion."
+        },
+        "byokBridge.inline.debounceMs": {
+          "type": "number",
+          "default": 350,
+          "description": "Debounce before requesting an inline suggestion."
+        },
+        "byokBridge.embeddings.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Register a BYOK embeddings provider (usable by extensions that opt into it; Copilot's @workspace index is NOT affected)."
+        },
+        "byokBridge.embeddings.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model id used for embeddings."
+        },
+        "byokBridge.requestHeaders": {
+          "type": "object",
+          "default": {},
+          "description": "Extra HTTP headers sent with every request (e.g. OpenRouter 'HTTP-Referer' / 'X-Title')."
+        },
+        "byokBridge.takeOverDefault": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "When enabled, mark a BYOK model as the default in the chat model picker (via the supported `isDefault` provider flag). No installed files are modified."
+        },
+        "byokBridge.defaultModelId": {
+          "type": "string",
+          "default": "",
+          "description": "Model id to mark as the picker default when takeOverDefault is enabled. Blank uses the first configured model."
+        },
+        "byokBridge.defaultScope": {
+          "type": "string",
+          "enum": [
+            "global",
+            "localized"
+          ],
+          "default": "global",
+          "markdownDescription": "`global` marks one model default across all chat locations; `localized` uses per-location defaults from `byokBridge.localizedDefaults`."
+        },
+        "byokBridge.localizedDefaults": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "Per-location default model ids (used when `defaultScope` is `localized`).",
+          "properties": {
+            "panel": { "type": "string", "description": "Default model for the Chat panel (Ask/Edit/Agent)." },
+            "terminal": { "type": "string", "description": "Default model for terminal chat." },
+            "notebook": { "type": "string", "description": "Default model for notebook chat." },
+            "editor": { "type": "string", "description": "Default model for inline (editor) chat." }
+          }
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
+    "watch": "npm run build -- --sourcemap --watch",
+    "dts": "vscode-dts dev",
+    "compile-check": "tsc --noEmit",
+    "package": "vsce package --out byok-copilot-bridge.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.x",
+    "@types/vscode": "^1.120.0",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.21.0",
+    "typescript": "^5.4.0"
+  }
+}

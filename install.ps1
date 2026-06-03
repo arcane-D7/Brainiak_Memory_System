@@ -22,6 +22,20 @@ Write-Host "==> Installing brainiak-desktop (Tauri desktop app)..." -ForegroundC
 cargo install --path "$ProjectRoot\apps\desktop\src-tauri" --bin brainiak-desktop --force 2>&1
 if ($LASTEXITCODE -ne 0) { throw "brainiak-desktop install failed" }
 
+# Optional: install the VS Code BYOK Bridge extension if a VS Code CLI is present.
+$codeCli = Get-Command code-insiders -ErrorAction SilentlyContinue
+if (-not $codeCli) { $codeCli = Get-Command code -ErrorAction SilentlyContinue }
+if ($codeCli) {
+    Write-Host "==> Installing VS Code BYOK Bridge extension..." -ForegroundColor Cyan
+    try {
+        & "$ProjectRoot\scripts\install-vscode-extension.ps1"
+    } catch {
+        Write-Host "    (skipped: $($_.Exception.Message))" -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "==> Skipping VS Code extension (no 'code'/'code-insiders' on PATH)." -ForegroundColor DarkGray
+}
+
 Write-Host ""
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "  brainiak:          $(where.exe brainiak)"

@@ -1,0 +1,55 @@
+name: Release VS Code Extension
+
+# Builds the BYOK Bridge extension and attaches the .vsix to GitHub Releases.
+# Triggers on tags like `ext-v0.1.0` (or any `ext-v*`), and can be run manually.
+on:
+  push:
+    tags:
+      - "ext-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Package & attach VSIX
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vscode-byok-bridge
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Type-check
+        run: npm run compile-check
+
+      - name: Build bundle
+        run: npm run build
+
+      - name: Package VSIX
+        run: npx --yes @vscode/vsce package --out byok-copilot-bridge.vsix
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: byok-copilot-bridge-vsix
+          path: vscode-byok-bridge/byok-copilot-bridge.vsix
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: vscode-byok-bridge/byok-copilot-bridge.vsix
+          fail_on_unmatched_files: true
+          generate_release_notes: true
