@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <!-- bridge deck -->
+  <path d="M2 18h20" />
+  <!-- towers -->
+  <path d="M6 18V5" />
+  <path d="M18 18V5" />
+  <!-- main suspension cables -->
+  <path d="M2 13 Q4 6 6 5" />
+  <path d="M6 5 Q12 13 18 5" />
+  <path d="M18 5 Q20 6 22 13" />
+  <!-- hangers -->
+  <path d="M10 7.4V18" />
+  <path d="M12 9V18" />
+  <path d="M14 7.4V18" />
+  <!-- BYOK key node -->
+  <circle cx="12" cy="20.7" r="1.2" fill="currentColor" stroke="none" />
+</svg>
