@@ -1,17 +1,44 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { Config } from './config';
 import { OpenAIClient } from './openaiClient';
 
 const MAX_PREFIX = 4000;
 const MAX_SUFFIX = 1000;
 
+function now() {
+  return new Date().toISOString();
+}
+
 export class ByokInlineProvider implements vscode.InlineCompletionItemProvider {
   private pending?: AbortController;
+  private readonly log: vscode.OutputChannel;
+  private readonly logFile: string;
 
   constructor(
     private readonly config: Config,
     private readonly client: OpenAIClient,
-  ) {}
+    log?: vscode.OutputChannel,
+  ) {
+    this.log = log ?? vscode.window.createOutputChannel('BYOK Bridge · Inline');
+    this.logFile = path.join(process.env.TEMP || process.env.TMP || os.tmpdir(), 'byok-bridge-inline.log');
+    this.fileLog(`[ByokInlineProvider] constructor OK, logFile=${this.logFile}`);
+  }
+
+  private fileLog(line: string) {
+    try {
+      fs.appendFileSync(this.logFile, `[${now()}] ${line}${os.EOL}`);
+    } catch {
+      /* Logging must never break extension activation or completions. */
+    }
+    try {
+      this.log.appendLine(line);
+    } catch {
+      /* ignore */
+    }
+  }
 
   async provideInlineCompletionItems(
     document: vscode.TextDocument,
@@ -20,10 +47,13 @@ export class ByokInlineProvider implements vscode.InlineCompletionItemProvider {
     token: vscode.CancellationToken,
   ): Promise<vscode.InlineCompletionItem[] | undefined> {
     const inline = this.config.inline;
+    this.fileLog('[triggered] position=' + position.line + ':' + position.character);
     if (!inline.enabled || !inline.model || !this.config.baseUrl) {
+      this.fileLog(`[skip] enabled=${inline.enabled} model=${inline.model || '(none)'} baseUrl=${this.config.baseUrl ? 'set' : 'empty'}`);
       return undefined;
     }
     if (!(await this.config.hasApiKey())) {
+      this.fileLog('[skip] no API key');
       return undefined;
     }
 
@@ -53,6 +83,7 @@ export class ByokInlineProvider implements vscode.InlineCompletionItemProvider {
     }
 
     try {
+      const t0 = Date.now();
       const text = await this.client.complete(
         inline.model,
         prefix,
@@ -62,12 +93,15 @@ export class ByokInlineProvider implements vscode.InlineCompletionItemProvider {
         controller.signal,
       );
       if (!text || token.isCancellationRequested) {
+        this.fileLog(`[empty] model=${inline.model} ${Date.now() - t0}ms`);
         return undefined;
       }
+      this.fileLog(`[hit] model=${inline.model} ${Date.now() - t0}ms ${text.length}ch`);
       return [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))];
     } catch (err) {
       if (!controller.signal.aborted) {
         console.error('[BYOK Bridge] inline completion error:', err);
+        this.fileLog(`[error] ${err instanceof Error ? err.message : String(err)}`);
       }
       return undefined;
     }

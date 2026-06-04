@@ -17,6 +17,8 @@ export interface ChatRequest {
   stream?: boolean;
 }
 
+// loggin
+
 export interface StreamChunk {
   text?: string;
   toolCall?: { id?: string; index: number; name?: string; argsDelta?: string };

@@ -25,6 +25,11 @@ export class ByokChatProvider {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async provideLanguageModelChatInformation(_options: any, _token: vscode.CancellationToken) {
+    if (!this.config.registerChatProvider) {
+      this.modelMeta.clear();
+      return [];
+    }
+
     const providers = await this.config.nativeProviders();
     const takeOver = this.config.takeOverDefault;
     const scope = this.config.defaultScope;
@@ -89,6 +94,10 @@ export class ByokChatProvider {
     progress: vscode.Progress<any>,
     token: vscode.CancellationToken,
   ): Promise<void> {
+    if (!this.config.registerChatProvider) {
+      throw new Error('BYOK Bridge chat routing is disabled. Enable "Route chat through this extension" and reload.');
+    }
+
     const controller = new AbortController();
     token.onCancellationRequested(() => controller.abort());
 
