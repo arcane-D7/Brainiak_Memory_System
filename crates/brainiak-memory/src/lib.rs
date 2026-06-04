@@ -272,6 +272,93 @@ pub fn search_workspace_memory_db(
     Ok(rows.filter_map(|r| r.ok()).collect())
 }
 
+/// Search raw events in SQLite by keyword, then auto-convert them to Episode stubs.
+/// This bridges the gap where `record_event_db` writes to `memory_raw_events`
+/// but the list/search commands query `memory_episodes`.
+/// 
+/// Each raw event is surfaced as an episode with:
+/// - title = event_type
+/// - summary = the event payload content (attempted) or event_type
+/// - themes = ["auto"]
+pub fn search_workspace_memory_raw_events_db(
+    db_path: &str,
+    workspace_id: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Episode>> {
+    let conn = open_db(db_path)?;
+    let q = format!("%{}%", query.to_lowercase());
+    let mut stmt = conn.prepare(
+        "SELECT id,workspace_id,event_type,source,payload,sensitivity,created_at
+         FROM memory_raw_events
+         WHERE workspace_id=?1 
+           AND (LOWER(event_type) LIKE ?2 OR LOWER(source) LIKE ?2 OR LOWER(payload) LIKE ?2)
+         ORDER BY created_at DESC LIMIT ?3",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![workspace_id, q, limit as i64], |row| {
+        let payload_str: String = row.get(4)?;
+        let payload: serde_json::Value = serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
+        let summary = payload.get("content")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&payload_str)
+            .to_string();
+        Ok(Episode {
+            id: row.get(0)?,
+            workspace_id: row.get(1)?,
+            title: row.get::<_,String>(2)?,
+            summary,
+            related_events: vec![],
+            themes: vec!["auto".to_string()],
+            sensitivity: row.get(5)?,
+            created_at: row.get(6)?,
+        })
+    })?;
+    Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
+/// Unified search over BOTH episodes and raw events.
+/// When the query is empty, returns all records (closest to "list" semantics).
+/// Deduplicates by ID so episodes always win over raw-event stubs.
+pub fn search_workspace_memory_unified(
+    db_path: &str,
+    workspace_id: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Episode>> {
+    let episodes = search_workspace_memory_db(db_path, workspace_id, query, limit)?;
+    let raw_stub_count = if episodes.len() >= limit {
+        0
+    } else {
+        limit - episodes.len()
+    };
+    let raw_stubs = if raw_stub_count > 0 {
+        search_workspace_memory_raw_events_db(db_path, workspace_id, query, raw_stub_count)?
+    } else {
+        vec![]
+    };
+
+    // Merge and deduplicate (episodes take priority over raw stubs)
+    let mut seen = std::collections::HashSet::new();
+    let mut merged = Vec::with_capacity(limit);
+    for ep in episodes {
+        if seen.insert(ep.id.clone()) {
+            merged.push(ep);
+            if merged.len() >= limit {
+                return Ok(merged);
+            }
+        }
+    }
+    for stub in raw_stubs {
+        if seen.insert(stub.id.clone()) {
+            merged.push(stub);
+            if merged.len() >= limit {
+                break;
+            }
+        }
+    }
+    Ok(merged)
+}
+
 /// Search semantic facts in SQLite by keyword. Returns up to `limit` matches.
 pub fn search_global_knowledge_db(
     db_path: &str,
@@ -498,12 +585,58 @@ pub fn hybrid_search_episodes(
         .filter_map(|r| r.ok())
         .collect();
 
-    if rows.is_empty() {
+    // --- ALSO search raw events to bridge the disconnect ---
+    let mut raw_rows: Vec<EpisodeRow> = vec![];
+    {
+        let mut stmt_raw = conn.prepare(
+            "SELECT id, workspace_id, event_type, source, payload, sensitivity, created_at
+             FROM memory_raw_events
+             WHERE workspace_id=?1
+             ORDER BY created_at DESC LIMIT 500",
+        )?;
+        let raw_iter = stmt_raw.query_map(rusqlite::params![workspace_id], |row| {
+            let payload_str: String = row.get(4)?;
+            let payload: serde_json::Value = serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
+            let summary = payload.get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&payload_str)
+                .to_string();
+            Ok(EpisodeRow {
+                episode: Episode {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    title: row.get::<_, String>(2)?,
+                    summary,
+                    themes: vec!["auto".to_string()],
+                    related_events: vec![],
+                    sensitivity: row.get(5)?,
+                    created_at: row.get(6)?,
+                },
+                embedding: None, // raw events never have embeddings
+            })
+        })?;
+        raw_rows = raw_iter.filter_map(|r| r.ok()).collect();
+    }
+
+    // Merge episodes + raw stubs (episodes first)
+    let mut all_rows = Vec::with_capacity(rows.len() + raw_rows.len());
+    let mut seen_ids = std::collections::HashSet::new();
+    for r in rows {
+        seen_ids.insert(r.episode.id.clone());
+        all_rows.push(r);
+    }
+    for r in raw_rows {
+        if seen_ids.insert(r.episode.id.clone()) {
+            all_rows.push(r);
+        }
+    }
+
+    if all_rows.is_empty() {
         return Ok(vec![]);
     }
 
     // BM25 — always available.
-    let docs: Vec<Doc> = rows
+    let docs: Vec<Doc> = all_rows
         .iter()
         .map(|r| {
             Doc::new(
@@ -521,7 +654,7 @@ pub fn hybrid_search_episodes(
 
     // Cosine similarity — only when both a query embedding and stored
     // embeddings are available.
-    let embed_docs: Vec<(String, Vec<f32>)> = rows
+    let embed_docs: Vec<(String, Vec<f32>)> = all_rows
         .iter()
         .filter_map(|r| {
             r.embedding
@@ -548,7 +681,7 @@ pub fn hybrid_search_episodes(
     };
 
     // Map IDs back to episodes.
-    let episode_map: std::collections::HashMap<&str, &Episode> = rows
+    let episode_map: std::collections::HashMap<&str, &Episode> = all_rows
         .iter()
         .map(|r| (r.episode.id.as_str(), &r.episode))
         .collect();

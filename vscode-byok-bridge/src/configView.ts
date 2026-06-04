@@ -109,10 +109,16 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
         await this.config.saveNativeProviders(toBlocks(msg.providers));
         break;
       case 'setProviderKey':
+        if (!this.config.registerChatProvider) {
+          vscode.window.showInformationMessage(
+            'BYOK Bridge: chat is delegated to VS Code. Set provider keys with VS Code Manage Models.',
+          );
+          return;
+        }
         await this.setProviderKeyFlow(msg);
         return;
       case 'clearProviderKey':
-        if (msg.secretId) {
+        if (this.config.registerChatProvider && msg.secretId) {
           await this.config.setProviderKey(String(msg.secretId), undefined);
         }
         break;
@@ -266,8 +272,9 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
       providers.push({
         name: b.name,
         secretId: b.secretId,
+        hasNativeKeyRef: b.hasKeyRef,
         apiType: b.apiType,
-        hasKey: b.hasKeyRef || keyInExt,
+        hasKey: this.config.registerChatProvider ? keyInExt : b.hasKeyRef,
         keyInExt,
         models: b.models.map((m) => ({
           id: m.id,
@@ -625,7 +632,7 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 
     const LOCS = [['panel', 'Panel'], ['terminal', 'Terminal'], ['notebook', 'Notebook'], ['editor', 'Editor']];
-    let work = { providers: [], scope: 'global', globalDefault: '', localized: {} };
+    let work = { providers: [], scope: 'global', globalDefault: '', localized: {}, routeChat: false };
 
     function snapshot() {
       return work.providers.map((p) => ({
@@ -694,12 +701,18 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
 
         const body = document.createElement('div');
         body.className = 'pbody';
+        const keyControls = work.routeChat
+          ? '<button data-act="setkey">' + (p.hasKey ? 'Change key' : 'Set key') + '</button>' +
+            (p.keyInExt ? '<button data-act="clearkey" class="secondary">Clear key</button>' : '')
+          : '<span class="hint" style="margin:0">key is resolved by VS Code Manage Models</span>';
+        const keyMeta = p.secretId
+          ? ('secret ref · ' + esc(p.secretId) + (p.keyInExt ? ' · extension key stored' : ''))
+          : 'no secret id yet';
         body.innerHTML =
           '<input data-pf="name" class="pname-edit" type="text" placeholder="Provider name" value="' + esc(p.name) + '" />' +
           '<div class="keyrow">' +
-            '<button data-act="setkey">' + (p.hasKey ? 'Change key' : 'Set key') + '</button>' +
-            (p.keyInExt ? '<button data-act="clearkey" class="secondary">Clear key</button>' : '') +
-            '<span class="hint" style="margin:0">' + (p.secretId ? ('secret · ' + esc(p.secretId)) : 'no secret id yet') + '</span>' +
+            keyControls +
+            '<span class="hint" style="margin:0">' + keyMeta + '</span>' +
           '</div>' +
           '<div data-models></div>' +
           '<div class="row">' +
@@ -709,10 +722,14 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
         det.appendChild(body);
 
         body.querySelector('[data-pf="name"]').addEventListener('change', (ev) => { p.name = ev.target.value; });
-        body.querySelector('[data-act="setkey"]').onclick = () =>
-          vscode.postMessage({ type: 'setProviderKey', name: p.name, providers: snapshot() });
-        const ck = body.querySelector('[data-act="clearkey"]');
-        if (ck) { ck.onclick = () => vscode.postMessage({ type: 'clearProviderKey', secretId: p.secretId }); }
+        const setKey = body.querySelector('[data-act="setkey"]');
+        if (setKey) {
+          setKey.onclick = () => vscode.postMessage({ type: 'setProviderKey', name: p.name, providers: snapshot() });
+        }
+        const clearKey = body.querySelector('[data-act="clearkey"]');
+        if (clearKey) {
+          clearKey.onclick = () => vscode.postMessage({ type: 'clearProviderKey', secretId: p.secretId });
+        }
         body.querySelector('[data-act="addmodel"]').onclick = () => {
           p.models.push({ id: '', name: '', toolCalling: true, url: defaultUrl(p) });
           p._open = true; renderProviders();
@@ -766,6 +783,7 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
       work = {
         providers: (s.providers || []).map((p) => ({
           name: p.name, apiType: p.apiType, secretId: p.secretId,
+          hasNativeKeyRef: !!p.hasNativeKeyRef,
           hasKey: !!p.hasKey, keyInExt: !!p.keyInExt,
           models: JSON.parse(JSON.stringify(p.models || [])),
           _open: !!prevOpen[p.name],
@@ -773,6 +791,7 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
         scope: 'global',
         globalDefault: s.defaultModelId || '',
         localized: {},
+        routeChat: !!s.routeChat,
       };
       $('takeOver').checked = !!s.takeOverDefault;
       const sub = $('provSub'); if (sub) { sub.textContent = (s.totalModels || 0) + ' models · chatLanguageModels.json'; }

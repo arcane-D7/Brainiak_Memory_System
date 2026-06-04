@@ -20,7 +20,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const config = new Config(context);
   const client = new OpenAIClient(config);
   const chatProvider = new ByokChatProvider(config, client);
-  const inlineProvider = new ByokInlineProvider(config, client);
+  const inlineLog = vscode.window.createOutputChannel('BYOK Bridge · Inline');
+  context.subscriptions.push(inlineLog);
+  inlineLog.appendLine('[init] BYOK Bridge inline logging started');
+  // Also log to a temp file so we can debug even if the output channel is missing
+  const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir();
+  const startupLog = path.join(tmpDir, 'byok-bridge-startup.log');
+  safeAppendStartupLog(startupLog, 'Extension activate() started');
+  safeAppendStartupLog(startupLog, `execPath=${vscode.env.appName} ${vscode.version}`);
+  safeAppendStartupLog(startupLog, 'inlineLog created and pushed to subscriptions');
+  const inlineProvider = new ByokInlineProvider(config, client, inlineLog);
   const embeddingsProvider = new ByokEmbeddingsProvider(config, client);
   const health = new HealthCheck(context, config, client);
   const output = vscode.window.createOutputChannel('BYOK Bridge');
@@ -58,26 +67,26 @@ export function activate(context: vscode.ExtensionContext): void {
   // chat to VS Code's native customendpoint runtime, which resolves the file's
   // `${input:chat.lm.secret.*}` key directly — no key duplication, no double
   // entries in the model picker.
+  // Still register the contributed provider so VS Code does not wait forever
+  // on a provider declared in package.json. When routing is off, it returns no models.
   const lm: any = vscode.lm as any;
-  if (config.registerChatProvider) {
-    if (typeof lm.registerLanguageModelChatProvider === 'function') {
-      try {
-        chatRegistration = lm.registerLanguageModelChatProvider('byok', chatProvider);
-        if (chatRegistration) {
-          context.subscriptions.push(chatRegistration);
-          state.chat = true;
-        }
-      } catch (err) {
-        console.error('[BYOK Bridge] chat provider registration failed:', err);
-        void vscode.window.showWarningMessage(
-          'BYOK Bridge: could not register the chat provider. Launch with --enable-proposed-api brainiak.byok-copilot-bridge.',
-        );
+  if (typeof lm.registerLanguageModelChatProvider === 'function') {
+    try {
+      chatRegistration = lm.registerLanguageModelChatProvider('byok', chatProvider);
+      if (chatRegistration) {
+        context.subscriptions.push(chatRegistration);
+        state.chat = true;
       }
-    } else {
+    } catch (err) {
+      console.error('[BYOK Bridge] chat provider registration failed:', err);
       void vscode.window.showWarningMessage(
-        'BYOK Bridge: language model chat provider API unavailable. Enable proposed API to expose BYOK chat models.',
+        'BYOK Bridge: could not register the chat provider. Launch with --enable-proposed-api brainiak.byok-copilot-bridge.',
       );
     }
+  } else if (config.registerChatProvider) {
+    void vscode.window.showWarningMessage(
+      'BYOK Bridge: language model chat provider API unavailable. Enable proposed API to expose BYOK chat models.',
+    );
   }
 
   // --- Terminal tools (stable Language Model Tools API) ---
@@ -110,6 +119,9 @@ export function activate(context: vscode.ExtensionContext): void {
       );
       context.subscriptions.push(inlineRegistration);
       state.inline = true;
+      inlineLog.appendLine(`[register] inline provider active (model=${config.inline.model || 'none'})`);
+    } else {
+      inlineLog.appendLine(`[register] inline provider skipped (enabled=${config.inline.enabled} model=${config.inline.model || 'none'})`);
     }
 
     // Embeddings (proposed API).
@@ -356,11 +368,11 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Startup health check: warn if a recent update dropped the proposed-API wiring.
   void runHealth(false).then(({ ok, report }) => {
-    if (!report.proposedApiAvailable) {
+    if (config.registerChatProvider && !report.proposedApiAvailable) {
       void vscode.window.showWarningMessage(
         'BYOK Bridge: proposed chat-provider API is not enabled. Launch Insiders with --enable-proposed-api brainiak.byok-copilot-bridge (or add it to argv.json).',
       );
-    } else if (report.copilotVersionChanged && !ok) {
+    } else if (config.registerChatProvider && report.copilotVersionChanged && !ok) {
       void vscode.window.showWarningMessage(
         `BYOK Bridge: Copilot updated to ${report.copilotVersion} and the BYOK setup looks incomplete. Run "BYOK Bridge: Health Check".`,
       );
@@ -372,6 +384,14 @@ export function deactivate(): void {
   chatRegistration?.dispose();
   inlineRegistration?.dispose();
   embeddingsRegistration?.dispose();
+}
+
+function safeAppendStartupLog(file: string, line: string): void {
+  try {
+    fs.appendFileSync(file, `[${new Date().toISOString()}] ${line}${os.EOL}`);
+  } catch {
+    /* Startup diagnostics must never block activation. */
+  }
 }
 
 /**

@@ -5,6 +5,7 @@ import { OpenAIClient } from './openaiClient';
 export interface HealthReport {
   vscodeVersion: string;
   copilotVersion: string | undefined;
+  chatRoutingEnabled: boolean;
   copilotVersionChanged: boolean;
   proposedApiAvailable: boolean;
   chatProviderRegistered: boolean;
@@ -45,6 +46,15 @@ export class HealthCheck {
   }): Promise<HealthReport> {
     const lm: any = vscode.lm as any;
     const proposedApiAvailable = typeof lm.registerLanguageModelChatProvider === 'function';
+    const chatRoutingEnabled = this.config.registerChatProvider;
+    const nativeProviders = await this.config.nativeProviders().catch(() => []);
+    const modelCount = nativeProviders.reduce((sum, p) => sum + p.models.length, 0) || this.config.models.length;
+    let hasApiKey = await this.config.hasApiKey();
+    for (const p of nativeProviders) {
+      if ((p.secretId && (await this.config.hasProviderKey(p.secretId))) || (!chatRoutingEnabled && p.hasKeyRef)) {
+        hasApiKey = true;
+      }
+    }
 
     const copilotVersion = this.copilotVersion();
     const lastSeen = this.context.globalState.get<string>(LAST_COPILOT_VERSION);
@@ -56,13 +66,14 @@ export class HealthCheck {
     const report: HealthReport = {
       vscodeVersion: vscode.version,
       copilotVersion,
+      chatRoutingEnabled,
       copilotVersionChanged,
       proposedApiAvailable,
       chatProviderRegistered: opts.chatProviderRegistered,
       inlineRegistered: opts.inlineRegistered,
       hasBaseUrl: !!this.config.baseUrl,
-      hasApiKey: await this.config.hasApiKey(),
-      modelCount: this.config.models.length,
+      hasApiKey,
+      modelCount,
       checkedAt: new Date().toISOString(),
     };
 
@@ -99,8 +110,12 @@ export class HealthCheck {
   summarize(r: HealthReport): { ok: boolean; lines: string[] } {
     const lines: string[] = [];
     const flag = (cond: boolean, label: string) => `${cond ? '✓' : '✗'} ${label}`;
-    lines.push(flag(r.proposedApiAvailable, 'Proposed chat-provider API available'));
-    lines.push(flag(r.chatProviderRegistered, 'BYOK chat provider registered'));
+    if (r.chatRoutingEnabled) {
+      lines.push(flag(r.proposedApiAvailable, 'Proposed chat-provider API available'));
+      lines.push(flag(r.chatProviderRegistered, 'BYOK chat provider registered'));
+    } else {
+      lines.push('✓ Chat delegated to VS Code native BYOK runtime');
+    }
     lines.push(flag(r.hasBaseUrl, 'Base URL set'));
     lines.push(flag(r.hasApiKey, 'API key set'));
     lines.push(flag(r.modelCount > 0, `${r.modelCount} model(s) configured`));
@@ -114,7 +129,9 @@ export class HealthCheck {
       );
     }
     const ok =
-      r.proposedApiAvailable && r.chatProviderRegistered && r.hasBaseUrl && r.hasApiKey && r.modelCount > 0;
+      (!r.chatRoutingEnabled || (r.proposedApiAvailable && r.chatProviderRegistered)) &&
+      r.modelCount > 0 &&
+      r.hasApiKey;
     return { ok, lines };
   }
 }

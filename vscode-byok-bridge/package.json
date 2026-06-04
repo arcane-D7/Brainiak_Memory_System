@@ -2,7 +2,7 @@
   "name": "byok-copilot-bridge",
   "displayName": "BYOK Bridge for Copilot",
   "description": "Routes Copilot Chat / Edits / Agent and inline completions to your own BYOK (OpenAI-compatible) API. Includes a side-panel configuration view.",
-  "version": "0.1.5",
+  "version": "0.1.9",
   "publisher": "brainiak",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -305,6 +305,11 @@
           "default": false,
           "markdownDescription": "When enabled, mark a BYOK model as the default in the chat model picker (via the supported `isDefault` provider flag). No installed files are modified."
         },
+        "byokBridge.registerChatProvider": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Route chat through BYOK Bridge's own proposed chat provider. Leave disabled to use VS Code's native Custom Endpoint BYOK runtime."
+        },
         "byokBridge.defaultModelId": {
           "type": "string",
           "default": "",
@@ -324,10 +329,22 @@
           "default": {},
           "markdownDescription": "Per-location default model ids (used when `defaultScope` is `localized`).",
           "properties": {
-            "panel": { "type": "string", "description": "Default model for the Chat panel (Ask/Edit/Agent)." },
-            "terminal": { "type": "string", "description": "Default model for terminal chat." },
-            "notebook": { "type": "string", "description": "Default model for notebook chat." },
-            "editor": { "type": "string", "description": "Default model for inline (editor) chat." }
+            "panel": {
+              "type": "string",
+              "description": "Default model for the Chat panel (Ask/Edit/Agent)."
+            },
+            "terminal": {
+              "type": "string",
+              "description": "Default model for terminal chat."
+            },
+            "notebook": {
+              "type": "string",
+              "description": "Default model for notebook chat."
+            },
+            "editor": {
+              "type": "string",
+              "description": "Default model for inline (editor) chat."
+            }
           }
         }
       }

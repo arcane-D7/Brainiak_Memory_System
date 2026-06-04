@@ -15,7 +15,8 @@ use brainiak_graph::{
 };
 use brainiak_indexer::{IndexOptions, build_index_with_options};
 use brainiak_memory::{
-    add_fact_db, create_episode_db, load_graph_db, record_event_db, search_workspace_memory_db,
+    add_fact_db, create_episode_db, load_graph_db, record_event_db,
+    search_workspace_memory_unified,
 };
 use brainiak_mcp::handle_tool;
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
@@ -521,8 +522,9 @@ enum SkillCommands {
     },
     /// List workflow skills for a workspace
     List {
+        /// Optional workspace filter. If omitted, lists skills for all workspaces.
         #[arg(long)]
-        workspace: String,
+        workspace: Option<String>,
         /// Filter by status: candidate, approved, installed, rejected
         #[arg(long)]
         status: Option<String>,
@@ -761,7 +763,11 @@ enum AgentCommands {
         max_steps: u32,
     },
     /// List saved agent profiles
-    List,
+    List {
+        /// Optional: filter by workspace id
+        #[arg(long)]
+        workspace: Option<String>,
+    },
     /// Run a managed agent on a task
     Run {
         #[arg(long)]
@@ -1727,16 +1733,25 @@ fn main() -> Result<()> {
                     save_agent(&agents_dir, &profile)?;
                     println!("agent_created:{}", profile.id);
                 }
-                AgentCommands::List => {
+                AgentCommands::List { workspace } => {
                     let agents = load_agents(&agents_dir);
-                    for a in &agents {
+                    let filtered: Vec<_> = if let Some(ref ws) = workspace {
+                        agents.into_iter().filter(|a| a.workspace_id == *ws).collect()
+                    } else {
+                        agents
+                    };
+                    for a in &filtered {
                         println!(
                             "{} ({}) ws={} provider={} model={}",
                             a.id, a.role, a.workspace_id, a.model_provider_id, a.model_id
                         );
                     }
-                    if agents.is_empty() {
-                        println!("no_agents");
+                    if filtered.is_empty() {
+                        if workspace.is_some() {
+                            println!("no_agents_for_workspace");
+                        } else {
+                            println!("no_agents");
+                        }
                     }
                 }
                 AgentCommands::Show { id } => {
@@ -1867,7 +1882,7 @@ fn main() -> Result<()> {
             match command {
                 MemoryCommands::List { workspace, limit } => {
                     let results =
-                        search_workspace_memory_db(db_path_str, &workspace, "", limit)?;
+                        search_workspace_memory_unified(db_path_str, &workspace, "", limit)?;
                     if results.is_empty() {
                         println!("no_episodes");
                     } else {
@@ -1882,7 +1897,7 @@ fn main() -> Result<()> {
                     limit,
                 } => {
                     let results =
-                        search_workspace_memory_db(db_path_str, &workspace, &query, limit)?;
+                        search_workspace_memory_unified(db_path_str, &workspace, &query, limit)?;
                     if results.is_empty() {
                         println!("no_results");
                     } else {
@@ -2625,7 +2640,12 @@ fn main() -> Result<()> {
                     }),
                     request_id: "smoke".to_string(),
                 };
-                let _ = handle_tool(&req, &index)?;
+                let resp = handle_tool(&req, &index)?;
+                let out = resp.output.as_object().ok_or_else(|| anyhow!("search output not an object"))?;
+                let empty_vec = vec![];
+                let episodes = out.get("episodes").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
+                anyhow::ensure!(!episodes.is_empty(), "search_workspace_memory returned 0 episodes after recording — memory retrieval bug");
+                println!("       episodes_found={}", episodes.len());
             });
 
             // 6. MCP prepare_context_pack
@@ -3184,13 +3204,23 @@ fn main() -> Result<()> {
                     println!("skill_created: id={} name={} confidence={:.2}", skill.id, skill.name, confidence);
                 }
                 SkillCommands::List { workspace, status } => {
-                    let skills = storage.list_workflow_skills(&workspace, status.as_deref())?;
+                    let skills = if let Some(ref ws) = workspace {
+                        storage.list_workflow_skills(ws, status.as_deref())?
+                    } else {
+                        // List skills across all workspaces (no filter)
+                        let mut all = Vec::new();
+                        for ws_entry in storage.list_workspaces()? {
+                            let mut ws_skills = storage.list_workflow_skills(&ws_entry.id, status.as_deref())?;
+                            all.append(&mut ws_skills);
+                        }
+                        all
+                    };
                     if skills.is_empty() {
                         println!("No workflow skills found.");
                     } else {
                         for s in &skills {
-                            println!("{:<36} {:<30} status={:?} confidence={:.2} triggers={:?}",
-                                s.id, s.name, s.status, s.confidence, s.trigger_conditions);
+                            println!("{:<36} {:<30} ws={} status={:?} confidence={:.2} triggers={:?}",
+                                s.id, s.name, s.workspace_id, s.status, s.confidence, s.trigger_conditions);
                         }
                     }
                 }
