@@ -1595,15 +1595,19 @@ fn main() -> Result<()> {
                     let providers = storage.list_model_providers()?;
                     if providers.is_empty() {
                         println!("no_providers");
-                    }
-                    for p in &providers {
-                        let base_url = &p.base_url;
-                        let kind = &p.kind;
-                        let default_model = p.default_model.as_deref().unwrap_or("(none)");
-                        println!(
-                            "{} ({}) -> {}  [default: {}]",
-                            p.id, kind, base_url, default_model
-                        );
+                        println!("Add a provider with:");
+                        println!("  brainiak model add --id my_provider --kind openai_compatible --base-url <url> [--api-key-env OPENAI_API_KEY]");
+                        println!("Then list available models: brainiak model models --id my_provider");
+                    } else {
+                        for p in &providers {
+                            let base_url = &p.base_url;
+                            let kind = &p.kind;
+                            let default_model = p.default_model.as_deref().unwrap_or("(none)");
+                            println!(
+                                "{} ({}) -> {}  [default: {}]",
+                                p.id, kind, base_url, default_model
+                            );
+                        }
                     }
                 }
                 ModelCommands::Remove { id } => match storage.get_model_provider(&id)? {
@@ -1751,6 +1755,7 @@ fn main() -> Result<()> {
                             println!("no_agents_for_workspace");
                         } else {
                             println!("no_agents");
+                            println!("Create one with: brainiak agent create --workspace <ws> --role <role> --provider <provider> --model <model>");
                         }
                     }
                 }
@@ -3217,6 +3222,10 @@ fn main() -> Result<()> {
                     };
                     if skills.is_empty() {
                         println!("No workflow skills found.");
+                        println!("Skills are auto-extracted from rich conversations.");
+                        println!("  1. Import conversations: brainiak conversations import-all --workspace <ws>");
+                        println!("  2. Skills will appear as candidates; approve with:");
+                        println!("     brainiak skills approve --id <skill_id>");
                     } else {
                         for s in &skills {
                             println!("{:<36} {:<30} ws={} status={:?} confidence={:.2} triggers={:?}",
