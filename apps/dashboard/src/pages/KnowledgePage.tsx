@@ -17,6 +17,7 @@ type Fact = {
 	created_at: string;
 	source?: string | null;
 	is_template?: boolean | null;
+	source_url?: string | null;
 };
 
 type WorkspaceInfo = { id: string; name: string };
@@ -332,6 +333,7 @@ export default function KnowledgePage() {
 	const [newCat, setNewCat] = useState("general");
 	const [newThemes, setNewThemes] = useState("");
 	const [newSource, setNewSource] = useState("");
+	const [newSourceUrl, setNewSourceUrl] = useState("");
 	const [selectedTemplate, setSelectedTemplate] = useState<TemplateKey | "">("");
 	const [isTemplate, setIsTemplate] = useState(false);
 	const [addingFact, setAddingFact] = useState(false);
@@ -502,11 +504,13 @@ export default function KnowledgePage() {
 				workspace_id: workspaceId || "global",
 				project_id: projectId || undefined,
 				source: newSource.trim() || undefined,
+				source_url: newSourceUrl.trim() || undefined,
 				is_template: isTemplate || undefined,
 			});
 			setNewFact("");
 			setNewThemes("");
 			setNewSource("");
+			setNewSourceUrl("");
 			setSelectedTemplate("");
 			setIsTemplate(false);
 			setShowAdd(false);
@@ -619,6 +623,24 @@ export default function KnowledgePage() {
 						>
 							📎 {f.source}
 						</span>
+					)}
+					{f.source_url && (
+						<a
+							href={f.source_url}
+							target="_blank"
+							rel="noopener noreferrer"
+							style={{
+								fontSize: "0.62rem",
+								color: "var(--accent)",
+								background: "oklch(60% 0.15 250 / 0.12)",
+								padding: "1px 7px",
+								borderRadius: 4,
+								textDecoration: "none",
+							}}
+							onClick={(e) => e.stopPropagation()}
+						>
+							🔗 Link
+						</a>
 					)}
 					{f.is_template && (
 						<span
@@ -1129,6 +1151,16 @@ export default function KnowledgePage() {
 								placeholder="e.g. VS Code conversation, GitHub"
 								value={newSource}
 								onChange={(e) => setNewSource(e.target.value)}
+							/>
+						</div>
+						<div style={{ flex: 1, minWidth: 120 }}>
+							<div className="sub-label">Source URL</div>
+							<input
+								className="field"
+								style={{ width: "100%" }}
+								placeholder="https://..."
+								value={newSourceUrl}
+								onChange={(e) => setNewSourceUrl(e.target.value)}
 							/>
 						</div>
 						<div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>

@@ -420,6 +420,7 @@ impl Storage {
         self.add_column_if_not_exists("memory_raw_events", "embedding", "BLOB")?;
         self.add_column_if_not_exists("memory_raw_events", "embedding_model", "TEXT")?;
         self.add_column_if_not_exists("memory_raw_events", "project_id", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "source_url", "TEXT")?;
 
         Ok(())
     }

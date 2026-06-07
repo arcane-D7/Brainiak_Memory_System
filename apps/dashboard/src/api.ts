@@ -364,6 +364,7 @@ export const api = {
 			confidence?: number;
 			sensitivity?: string;
 			session_id?: string;
+			source_url?: string;
 		}) =>
 			apiFetch("/knowledge", {
 				method: "POST",
