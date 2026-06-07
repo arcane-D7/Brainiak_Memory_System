@@ -11,6 +11,7 @@ export type NavPage =
 	| "Skills"
 	| "Event Memory"
 	| "Knowledge"
+	| "Tech Stack"
 	| "Backup"
 	| "Audit"
 	| "Security"
@@ -37,6 +38,7 @@ export const NAV_SECTIONS = [
 			"Skills",
 			"Event Memory",
 			"Knowledge",
+			"Tech Stack",
 		] as NavPage[],
 	},
 	{
