@@ -15,6 +15,8 @@ type Fact = {
 	confidence: number;
 	sensitivity: string;
 	created_at: string;
+	source?: string | null;
+	is_template?: boolean | null;
 };
 
 type WorkspaceInfo = { id: string; name: string };
@@ -73,6 +75,19 @@ const CATEGORIES = [
 	},
 	{ key: "general", label: "General", icon: "💡", color: "var(--t3)" },
 ];
+
+type TemplateKey = keyof typeof TEMPLATES;
+const TEMPLATES = {
+	freeform:   { icon: "📝", label: "Freeform",    cat: "general",       placeholder: "Enter any fact...", themes: "" },
+	bug:        { icon: "🐛", label: "Known Bug",   cat: "known_bug",     placeholder: "Bug: ...\nImpact: ...\nFix/Workaround: ...", themes: "bug,issue" },
+	snippet:    { icon: "📋", label: "Snippet",     cat: "snippet",       placeholder: "```lang\nyour code here\n```", themes: "snippet,code" },
+	best_practice: { icon: "✅", label: "Best Practice", cat: "best_practice", placeholder: "Rule: ...\nWhy: ...\nWhen to apply: ...", themes: "practice,guide" },
+	architecture:   { icon: "🏗️", label: "Architecture", cat: "architecture", placeholder: "Decision: ...\nContext: ...\nConsequences: ...", themes: "architecture,decision" },
+	security:   { icon: "🔒", label: "Security",    cat: "security",      placeholder: "Risk: ...\nMitigation: ...\nAffected assets: ...", themes: "security,risk" },
+	dependency: { icon: "🔗", label: "Dependency",  cat: "dependency",    placeholder: "Package: ...\nVersion: ...\nCompatibility: ...", themes: "dependency,lib" },
+	howto:      { icon: "🧭", label: "How-To",      cat: "documentation", placeholder: "Goal: ...\nPrerequisites: ...\nSteps:\n1. ...", themes: "howto,guide" },
+	checklist:  { icon: "☑️", label: "Checklist",  cat: "documentation", placeholder: "Title: ...\nItems:\n- [ ] ...", themes: "checklist,guide" },
+} as const;
 
 // ── Lightweight markdown renderer ─────────────────────────────────────────────
 function _mdInline(text: string): React.ReactNode[] {
@@ -316,6 +331,9 @@ export default function KnowledgePage() {
 	const [newFact, setNewFact] = useState("");
 	const [newCat, setNewCat] = useState("general");
 	const [newThemes, setNewThemes] = useState("");
+	const [newSource, setNewSource] = useState("");
+	const [selectedTemplate, setSelectedTemplate] = useState<TemplateKey | "">("");
+	const [isTemplate, setIsTemplate] = useState(false);
 	const [addingFact, setAddingFact] = useState(false);
 	const pageSize = 25;
 
@@ -425,9 +443,14 @@ export default function KnowledgePage() {
 				themes,
 				workspace_id: workspaceId || "global",
 				project_id: projectId || undefined,
+				source: newSource.trim() || undefined,
+				is_template: isTemplate || undefined,
 			});
 			setNewFact("");
 			setNewThemes("");
+			setNewSource("");
+			setSelectedTemplate("");
+			setIsTemplate(false);
 			setShowAdd(false);
 			load(page);
 		} catch (e: unknown) {
@@ -526,6 +549,32 @@ export default function KnowledgePage() {
 				>
 					<span style={{ fontSize: "1.1rem" }}>{ci.icon}</span>
 					{categoryBadge(f.category, "sm")}
+					{f.source && (
+						<span
+							style={{
+								fontSize: "0.62rem",
+								color: "oklch(72% 0.11 280)",
+								background: "oklch(72% 0.11 280 / 0.12)",
+								padding: "1px 7px",
+								borderRadius: 4,
+							}}
+						>
+							📎 {f.source}
+						</span>
+					)}
+					{f.is_template && (
+						<span
+							style={{
+								fontSize: "0.62rem",
+								color: "oklch(70% 0.12 300)",
+								background: "oklch(70% 0.12 300 / 0.12)",
+								padding: "1px 7px",
+								borderRadius: 4,
+							}}
+						>
+							📌 Template
+						</span>
+					)}
 					{f.project_id && (
 						<span
 							style={{
@@ -819,10 +868,51 @@ export default function KnowledgePage() {
 					>
 						✏️ Add Knowledge Fact
 					</div>
+
+					{/* Template picker */}
+					<div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+						{(Object.keys(TEMPLATES) as TemplateKey[]).map((tk) => {
+							const t = TEMPLATES[tk];
+							const active = selectedTemplate === tk;
+							return (
+								<button
+									type="button"
+									key={tk}
+									onClick={() => {
+										setSelectedTemplate(active ? "" : tk);
+										setNewCat(t.cat);
+										setNewThemes(t.themes);
+										setNewFact("");
+									}}
+									style={{
+										display: "inline-flex",
+										alignItems: "center",
+										gap: 4,
+										padding: "3px 10px",
+										borderRadius: 14,
+										border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
+										background: active ? "var(--accent-dim)" : "transparent",
+										color: active ? "var(--accent)" : "var(--t3)",
+										fontSize: "0.68rem",
+										cursor: "pointer",
+										fontWeight: active ? 600 : 400,
+										transition: "all 0.15s",
+									}}
+								>
+									{t.icon} {t.label}
+								</button>
+							);
+						})}
+					</div>
+
 					<textarea
 						className="field"
-						style={{ width: "100%", minHeight: 70, marginBottom: 8 }}
-						placeholder="Enter a fact, tip, snippet, or known issue…"
+						style={{ width: "100%", minHeight: 90, marginBottom: 8 }}
+						placeholder={
+							selectedTemplate
+								? TEMPLATES[selectedTemplate].placeholder
+								: "Enter a fact, tip, snippet, or known issue…"
+						}
 						value={newFact}
 						onChange={(e) => setNewFact(e.target.value)}
 					/>
@@ -846,8 +936,8 @@ export default function KnowledgePage() {
 								))}
 							</select>
 						</div>
-						<div style={{ flex: 1, minWidth: 140 }}>
-							<div className="sub-label">Themes (comma-separated)</div>
+						<div style={{ flex: 1, minWidth: 120 }}>
+							<div className="sub-label">Themes</div>
 							<input
 								className="field"
 								style={{ width: "100%" }}
@@ -856,7 +946,36 @@ export default function KnowledgePage() {
 								onChange={(e) => setNewThemes(e.target.value)}
 							/>
 						</div>
-						<div style={{ display: "flex", alignItems: "flex-end" }}>
+						<div style={{ flex: 1, minWidth: 120 }}>
+							<div className="sub-label">Source</div>
+							<input
+								className="field"
+								style={{ width: "100%" }}
+								placeholder="e.g. VS Code conversation, GitHub"
+								value={newSource}
+								onChange={(e) => setNewSource(e.target.value)}
+							/>
+						</div>
+						<div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
+							<label
+								style={{
+									display: "inline-flex",
+									alignItems: "center",
+									gap: 4,
+									fontSize: "0.7rem",
+									color: "var(--t2)",
+									cursor: "pointer",
+									userSelect: "none",
+								}}
+							>
+								<input
+									type="checkbox"
+									checked={isTemplate}
+									onChange={(e) => setIsTemplate(e.target.checked)}
+									style={{ accentColor: "var(--accent)" }}
+								/>
+								Template
+							</label>
 							<button
 								type="button"
 								className="btn"

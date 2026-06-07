@@ -56,3 +56,30 @@ impl SessionStore {
             .unwrap_or(false)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_verify_roundtrip() {
+        let hash = hash_password("hunter2").unwrap();
+        assert!(verify_password("hunter2", &hash).unwrap());
+        assert!(!verify_password("wrong", &hash).unwrap());
+    }
+
+    #[test]
+    fn session_store_unlock_flow() {
+        let mut store = SessionStore::default();
+        let sess = store.create();
+        assert!(!store.is_sensitive_unlocked(&sess.id));
+        store.unlock_sensitive(&sess.id, 5).unwrap();
+        assert!(store.is_sensitive_unlocked(&sess.id));
+    }
+
+    #[test]
+    fn verify_password_rejects_malformed_hash() {
+        let result = verify_password("pwd", "not-a-valid-hash");
+        assert!(result.is_err(), "malformed hash should return Err");
+    }
+}

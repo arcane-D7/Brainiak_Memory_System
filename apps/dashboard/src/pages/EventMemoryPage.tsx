@@ -1,9 +1,72 @@
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import type { EventMemory, Workspace } from "../types";
+
+function SyntaxHighlightedJson({ json }: { json: string }) {
+	const lines = useMemo(() => {
+		const formatted = (() => {
+			try {
+				return JSON.stringify(JSON.parse(json), null, 2);
+			} catch {
+				return json;
+			}
+		})();
+		return formatted.split("\n").map((line) => {
+			const trimmed = line.trimStart();
+			const indent = line.length - trimmed.length;
+			const m = /^("(?:\\.|[^"\\])*")\s*:/.exec(trimmed);
+			if (m) {
+				const key = m[1];
+				const rest = trimmed.slice(m[0].length);
+				const val = rest.trimStart();
+				let valColor = "#c9d1d9";
+				if (val.startsWith('"')) valColor = "#a5d6ff";
+				else if (/^(true|false)$/.test(val.replace(/,$/, ""))) valColor = "#ff7b72";
+				else if (/^-?\d+(\.\d+)?$/.test(val.replace(/,$/, ""))) valColor = "#79c0ff";
+				else if (val.startsWith("{")) valColor = "#d2a8ff";
+				return { indent, key, afterKey: rest, valColor, isKeyValue: true as const };
+			}
+			let color = "#c9d1d9";
+			if (trimmed.startsWith('"')) color = "#a5d6ff";
+			else if (/^(true|false)$/.test(trimmed.replace(/,$/, ""))) color = "#ff7b72";
+			else if (/^-?\d+(\.\d+)?$/.test(trimmed.replace(/,$/, ""))) color = "#79c0ff";
+			else if (trimmed.startsWith("{")) color = "#d2a8ff";
+			return { indent, key: undefined as string | undefined, afterKey: trimmed, valColor: color, isKeyValue: false as const };
+		});
+	}, [json]);
+
+	return (
+		<pre
+			style={{
+				background: "#0d1117",
+				borderRadius: 6,
+				padding: "10px 14px",
+				fontSize: "0.72rem",
+				overflowX: "auto",
+				color: "#c9d1d9",
+				lineHeight: 1.6,
+				margin: 0,
+				fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+			}}
+		>
+			{lines.map((ln, i) => (
+				<div key={i} style={{ paddingLeft: ln.indent * 7 }}>
+					{ln.isKeyValue ? (
+						<>
+							<span style={{ color: "#7ee787" }}>{`"${ln.key}"`}</span>
+							<span style={{ color: ln.valColor }}>{ln.afterKey}</span>
+						</>
+					) : (
+						<span style={{ color: ln.valColor }}>{ln.afterKey}</span>
+					)}
+				</div>
+			))}
+		</pre>
+	);
+}
 
 function usePersistedState<T>(
 	key: string,
@@ -344,30 +407,7 @@ export default function EventMemoryPage() {
 						>
 							Payload JSON
 						</div>
-						<pre
-							style={{
-								background: "oklch(10% 0.008 210)",
-								borderRadius: 6,
-								padding: "10px 14px",
-								fontSize: "0.72rem",
-								overflowX: "auto",
-								color: "var(--t2)",
-								lineHeight: 1.6,
-								margin: 0,
-							}}
-						>
-							{(() => {
-								try {
-									return JSON.stringify(
-										JSON.parse(selected.payload_json),
-										null,
-										2,
-									);
-								} catch {
-									return selected.payload_json;
-								}
-							})()}
-						</pre>
+						<SyntaxHighlightedJson json={selected.payload_json} />
 					</div>
 				</div>
 			)}

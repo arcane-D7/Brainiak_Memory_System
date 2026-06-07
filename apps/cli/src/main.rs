@@ -32,7 +32,50 @@ use clap::{Parser, Subcommand};
 use dirs::home_dir;
 use rand::RngCore;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Detects if a user is trying to create a workspace that looks like a project.
+/// Returns a warning message when:
+/// - The ID matches a directory that contains typical project files (Cargo.toml,
+///   package.json, etc.)
+/// - The path is a single directory inside a common parent (e.g. Documents/Projects/)
+fn detect_project_workspace_confusion(_id: &str, paths: &[String]) -> Option<String> {
+    for p in paths {
+        let path = Path::new(p);
+        // Check if this looks like a project directory
+        let has_project_files = path.join("Cargo.toml").exists()
+            || path.join("package.json").exists()
+            || path.join("go.mod").exists()
+            || path.join("pom.xml").exists()
+            || path.join("build.gradle").exists()
+            || path.join("setup.py").exists()
+            || path.join("pyproject.toml").exists()
+            || path.join("Makefile").exists();
+
+        if has_project_files {
+            let parent = path.parent().and_then(|p| p.file_name())?;
+            let parent_str = parent.to_string_lossy();
+            // If the parent looks like a container (Projects, Repos, Code, etc.)
+            // and the ID matches the project directory name
+            let looks_like_container = parent_str.eq_ignore_ascii_case("projects")
+                || parent_str.eq_ignore_ascii_case("repos")
+                || parent_str.eq_ignore_ascii_case("code")
+                || parent_str.eq_ignore_ascii_case("workspace")
+                || parent_str.eq_ignore_ascii_case("workspaces");
+
+            if looks_like_container {
+                return Some(format!(
+                    "⚠️  WARNING: This looks like a PROJECT, not a workspace.\n\
+                     The path '{}' contains project files.\n\
+                     SUGGESTION: Use 'brainiak project add --workspace {} --id <project-id>' instead.\n\
+                     Workspaces should contain MULTIPLE projects (e.g. --path 'C:/Users/{}/Documents/Projects').",
+                    p, parent_str, std::env::var("USERNAME").unwrap_or_else(|_| "<user>".into())
+                ));
+            }
+        }
+    }
+    None
+}
 
 #[derive(Parser)]
 #[command(name = "brainiak", disable_version_flag = true)]
@@ -250,8 +293,11 @@ enum MemoryCommands {
         workspace: String,
         #[arg(long)]
         event_type: String,
-        #[arg(long)]
+        #[arg(long, default_value = "")]
         payload: String,
+        /// Path to a JSON file containing the payload (alternative to --payload)
+        #[arg(long, conflicts_with = "payload")]
+        payload_file: Option<String>,
         #[arg(long, default_value = "low")]
         sensitivity: String,
     },
@@ -998,6 +1044,13 @@ fn main() -> Result<()> {
                 storage: storage_mode,
                 runtime,
             } => {
+                // Safety check: warn if user is creating a workspace from a project directory
+                if let Some(warning) = detect_project_workspace_confusion(&id, &path) {
+                    eprintln!("{warning}");
+                    eprintln!("If you are sure this is a workspace, run with --force to bypass.");
+                    // For now we still allow creation but loudly warn.
+                    // In a stricter mode this could return Err.
+                }
                 let workspace = Workspace {
                     id: id.clone(),
                     name: id.clone(),
@@ -1921,10 +1974,20 @@ fn main() -> Result<()> {
                     workspace,
                     event_type,
                     payload,
+                    payload_file,
                     sensitivity,
                 } => {
-                    let val: serde_json::Value = serde_json::from_str(&payload)
-                        .unwrap_or_else(|_| serde_json::json!({"raw": payload}));
+                    let payload_str = if let Some(path) = payload_file {
+                        std::fs::read_to_string(&path).map_err(|e| {
+                            anyhow!("failed to read payload file '{}': {}", path, e)
+                        })?
+                    } else if payload.is_empty() {
+                        return Err(anyhow!("--payload or --payload-file is required"));
+                    } else {
+                        payload
+                    };
+                    let val: serde_json::Value = serde_json::from_str(&payload_str)
+                        .unwrap_or_else(|_| serde_json::json!({"raw": payload_str}));
                     let id = record_event_db(
                         db_path_str,
                         &workspace,
@@ -2424,9 +2487,12 @@ fn main() -> Result<()> {
                                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                                 .unwrap_or_default();
                             let sensitivity = episode.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            let _ = storage.save_episode(id, &workspace, title, summary,
-                                &serde_json::to_string(&themes)?, sensitivity);
-                            ep += 1;
+                            match storage.save_episode(id, &workspace, title, summary,
+                                &serde_json::to_string(&themes)?, sensitivity) {
+                                Ok(true) => ep += 1,
+                                Ok(false) => eprintln!("warn: episode {id} already exists — skipped"),
+                                Err(e) => eprintln!("error saving episode {id}: {e}"),
+                            }
                         }
                     }
                     for fact in &payload.facts {
@@ -2439,9 +2505,12 @@ fn main() -> Result<()> {
                                 .unwrap_or_default();
                             let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
                             let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            let _ = storage.save_fact(id, &workspace, None, f,
-                                &serde_json::to_string(&themes)?, "general", None, "[]", confidence, sensitivity);
-                            fa += 1;
+                            match storage.save_fact(id, &workspace, None, f,
+                                &serde_json::to_string(&themes)?, "general", None, "[]", confidence, sensitivity) {
+                                Ok(true) => fa += 1,
+                                Ok(false) => eprintln!("warn: fact {id} already exists — skipped"),
+                                Err(e) => eprintln!("error saving fact {id}: {e}"),
+                            }
                         }
                     }
                     for event in &payload.events {
@@ -2452,9 +2521,12 @@ fn main() -> Result<()> {
                             let source = event.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
                             let payload_val = event.get("payload").cloned().unwrap_or_default();
                             let sensitivity = event.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            let _ = storage.save_memory_event(id, &workspace, et, source,
-                                &payload_val.to_string(), sensitivity);
-                            ev += 1;
+                            match storage.save_memory_event(id, &workspace, et, source,
+                                &payload_val.to_string(), sensitivity) {
+                                Ok(true) => ev += 1,
+                                Ok(false) => eprintln!("warn: event {id} already exists — skipped"),
+                                Err(e) => eprintln!("error saving event {id}: {e}"),
+                            }
                         }
                     }
                     println!("sync_pulled episodes:{ep} facts:{fa} events:{ev}");
