@@ -347,6 +347,7 @@ export const api = {
 					confidence: number;
 					sensitivity: string;
 					created_at: string;
+					source_url?: string | null;
 				}>;
 				total: number;
 				limit: number;
