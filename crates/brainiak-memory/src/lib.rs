@@ -42,6 +42,7 @@ pub struct SemanticFact {
     pub tags: Vec<String>,
     pub confidence: f32,
     pub sensitivity: String,
+    pub session_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +134,7 @@ pub fn add_fact(path: &str, workspace_id: &str, fact: &str, themes: Vec<String>)
         tags: vec![],
         confidence: 0.8,
         sensitivity: "internal".to_string(),
+        session_id: None,
     });
     save_graph(path, &graph)?;
     Ok(id)
@@ -228,14 +230,15 @@ pub fn add_fact_db(
     tags: Vec<String>,
     confidence: f64,
     sensitivity: &str,
+    session_id: Option<&str>,
 ) -> Result<String> {
     let conn = open_db(db_path)?;
     let id = format!("fact_{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     conn.execute(
-        "INSERT OR IGNORE INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-        rusqlite::params![id, workspace_id, project_id, fact, serde_json::to_string(&themes)?, category, language, serde_json::to_string(&tags)?, confidence, sensitivity, now],
+        "INSERT OR IGNORE INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at, session_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+        rusqlite::params![id, workspace_id, project_id, fact, serde_json::to_string(&themes)?, category, language, serde_json::to_string(&tags)?, confidence, sensitivity, now, session_id, ],
     )?;
     Ok(id)
 }
@@ -390,6 +393,7 @@ pub fn search_global_knowledge_db(
             tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
             confidence: row.get(9)?,
             sensitivity: row.get(10)?,
+            session_id: None,
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -462,6 +466,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                 confidence: row.get(9)?,
                 sensitivity: row.get(10)?,
+                session_id: None,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -740,6 +745,7 @@ pub fn hybrid_search_facts(
                     tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                     confidence: row.get(9)?,
                     sensitivity: row.get(10)?,
+                    session_id: None,
                 },
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
@@ -916,6 +922,7 @@ mod tests {
           confidence REAL NOT NULL DEFAULT 0.5, category TEXT NOT NULL DEFAULT 'general',
           language TEXT, tags TEXT NOT NULL DEFAULT '[]',
           sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
+          session_id TEXT,
           embedding BLOB, embedding_model TEXT
         );
     ";
