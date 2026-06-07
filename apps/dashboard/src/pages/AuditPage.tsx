@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, apiFetch } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import type { AuditEvent } from "../types";
@@ -13,6 +13,26 @@ export default function AuditPage() {
 	} | null>(null);
 	const [doctorBusy, setDoctorBusy] = useState(false);
 	const [error, setError] = useState("");
+
+	// Knowledge audit state
+	const [knowledgeAudit, setKnowledgeAudit] = useState<{
+		total_facts: number;
+		facts_without_themes: number;
+		facts_without_workspace: number;
+		duplicate_facts: number;
+		categories: Array<{ category: string; count: number }>;
+	} | null>(null);
+	const [knowledgeAuditBusy, setKnowledgeAuditBusy] = useState(false);
+
+	// Deduplication state
+	const [dupGroups, setDupGroups] = useState<Array<{
+		fact_text: string;
+		ids: string[];
+		items: Array<{ id: string; fact: string; themes: string[]; category: string; confidence: number }>;
+	}>>([]);
+	const [dupBusy, setDupBusy] = useState(false);
+	const [dupError, setDupError] = useState("");
+	const [merging, setMerging] = useState<Set<string>>(new Set());
 
 	useEffect(() => {
 		api.audit
@@ -29,6 +49,47 @@ export default function AuditPage() {
 			setError(String(e));
 		} finally {
 			setDoctorBusy(false);
+		}
+	};
+
+	const runKnowledgeAudit = async () => {
+		setKnowledgeAuditBusy(true);
+		try {
+			const r = await apiFetch("/ops/knowledge/audit") as { total_facts: number; facts_without_themes: number; facts_without_workspace: number; duplicate_facts: number; categories: Array<{ category: string; count: number }> };
+			setKnowledgeAudit(r);
+		} catch (e) {
+			setError(String(e));
+		} finally {
+			setKnowledgeAuditBusy(false);
+		}
+	};
+
+	const findDuplicates = async () => {
+		setDupBusy(true);
+		setDupError("");
+		try {
+			const r = await api.knowledge.dedup();
+			setDupGroups(r.duplicate_groups ?? []);
+		} catch (e) {
+			setDupError(String(e));
+		} finally {
+			setDupBusy(false);
+		}
+	};
+
+	const mergeGroup = async (keepId: string, mergeIds: string[]) => {
+		setMerging((prev) => new Set(prev).add(keepId));
+		try {
+			await api.knowledge.mergeDedup({ keep_id: keepId, merge_ids: mergeIds });
+			await findDuplicates();
+		} catch (e) {
+			setDupError(String(e));
+		} finally {
+			setMerging((prev) => {
+				const next = new Set(prev);
+				next.delete(keepId);
+				return next;
+			});
 		}
 	};
 
@@ -126,6 +187,186 @@ export default function AuditPage() {
 							))}
 						</div>
 					</>
+				)}
+			</div>
+
+			{/* Knowledge Audit */}
+			<div className="card" style={{ marginTop: 16 }}>
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						marginBottom: knowledgeAudit ? 14 : 0,
+					}}
+				>
+					<div className="card-title" style={{ marginBottom: 0 }}>
+						Knowledge Audit
+					</div>
+					<button
+						type="button"
+						className="btn-ghost"
+						onClick={runKnowledgeAudit}
+						disabled={knowledgeAuditBusy}
+					>
+						{knowledgeAuditBusy ? "⟳ Running…" : "🔍 Audit Knowledge"}
+					</button>
+				</div>
+				{knowledgeAudit && (
+					<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+						<div className="frow" style={{ gap: 8, flexWrap: "wrap" }}>
+							<Bdg color="b">{knowledgeAudit.total_facts} facts</Bdg>
+							{knowledgeAudit.duplicate_facts > 0 && (
+								<Bdg color="r">{knowledgeAudit.duplicate_facts} duplicates</Bdg>
+							)}
+							{knowledgeAudit.facts_without_themes > 0 && (
+								<Bdg color="a">
+									{knowledgeAudit.facts_without_themes} no themes
+								</Bdg>
+							)}
+							{knowledgeAudit.facts_without_workspace > 0 && (
+								<Bdg color="p">
+									{knowledgeAudit.facts_without_workspace} no workspace
+								</Bdg>
+							)}
+						</div>
+						{knowledgeAudit.categories.length > 0 && (
+							<div>
+								<div
+									style={{
+										fontSize: "0.76rem",
+										color: "var(--t3)",
+										marginBottom: 6,
+									}}
+								>
+									Categories
+								</div>
+								<div className="frow" style={{ gap: 6, flexWrap: "wrap" }}>
+									{knowledgeAudit.categories.map((c) => (
+										<Bdg key={c.category} color="g">
+											{c.category}: {c.count}
+										</Bdg>
+									))}
+								</div>
+							</div>
+						)}
+					</div>
+				)}
+			</div>
+
+			{/* Deduplication */}
+			<div className="card" style={{ marginTop: 16 }}>
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+					}}
+				>
+					<div className="card-title" style={{ marginBottom: 0 }}>
+						Deduplication
+					</div>
+					<button
+						type="button"
+						className="btn-ghost"
+						onClick={findDuplicates}
+						disabled={dupBusy}
+					>
+						{dupBusy ? "⟳ Scanning…" : "🔍 Find Duplicates"}
+					</button>
+				</div>
+				{dupError && (
+					<div style={{ color: "var(--danger)", fontSize: "0.82rem", marginTop: 8 }}>
+						⚠️ {dupError}
+					</div>
+				)}
+				{dupGroups.length === 0 && !dupBusy && !dupError && (
+					<div
+						style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "12px 0" }}
+					>
+						No duplicate groups detected. Click "Find Duplicates" to scan.
+					</div>
+				)}
+				{dupGroups.length > 0 && (
+					<div
+						style={{
+							display: "flex",
+							flexDirection: "column",
+							gap: 10,
+							marginTop: 12,
+						}}
+					>
+						{dupGroups.map((group) => {
+							const keepId = group.ids[0];
+							const mergeIds = group.ids.slice(1);
+							const isMerging = merging.has(keepId);
+							return (
+								<div
+									key={group.fact_text}
+									style={{
+										padding: 12,
+										borderRadius: 8,
+										border: "1px solid var(--border)",
+										background: "oklch(14% 0.009 210)",
+									}}
+								>
+									<div
+										style={{
+											fontSize: "0.82rem",
+											color: "var(--t2)",
+											marginBottom: 8,
+										}}
+									>
+										{group.fact_text.substring(0, 120)}
+										{group.fact_text.length > 120 ? "…" : ""}
+										<span style={{ color: "var(--t3)", marginLeft: 8 }}>
+											({group.ids.length} copies)
+										</span>
+									</div>
+									<div className="frow" style={{ gap: 6, flexWrap: "wrap" }}>
+										{group.items.map((item) => (
+											<div
+												key={item.id}
+												style={{
+													fontSize: "0.72rem",
+													padding: "3px 8px",
+													borderRadius: 4,
+													background:
+																item.id === keepId
+																	? "oklch(68% 0.11 152 / 0.1)"
+																	: "var(--surface-hi)",
+													border:
+															item.id === keepId
+																? "1px solid oklch(68% 0.11 152 / 0.3)"
+															: "1px solid var(--border)",
+													color: "var(--t3)",
+												}}
+											>
+												<code>{item.id.slice(0, 8)}…</code>
+												<Bdg color="g">{item.category}</Bdg>
+												<Bdg color="b">conf: {item.confidence}</Bdg>
+											</div>
+										))}
+									</div>
+									{mergeIds.length > 0 && (
+										<div style={{ marginTop: 10 }}>
+											<button
+												type="button"
+												className="btn"
+												onClick={() => mergeGroup(keepId, mergeIds)}
+												disabled={isMerging}
+												style={{ fontSize: "0.76rem" }}
+											>
+												{isMerging
+													? "⟳ Merging…"
+													: `🗑️ Merge ${mergeIds.length} duplicate${mergeIds.length > 1 ? "s" : ""}`}
+											</button>
+										</div>
+									)}
+								</div>
+							);
+						})}
+					</div>
 				)}
 			</div>
 

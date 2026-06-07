@@ -398,5 +398,34 @@ export const api = {
 					session_id: string | null;
 				}>;
 			}>,
+		dedup: (workspace?: string) =>
+			apiFetch(
+				workspace
+					? `/knowledge/dedup/find?workspace=${encodeURIComponent(workspace)}`
+					: "/knowledge/dedup/find",
+			) as Promise<{
+				workspace_id: string;
+				duplicate_groups: Array<{
+					fact_text: string;
+					ids: string[];
+					items: Array<{
+						id: string;
+						fact: string;
+						themes: string[];
+						category: string;
+						confidence: number;
+					}>;
+				}>;
+				group_count: number;
+			}>,
+		mergeDedup: (body: {
+			keep_id: string;
+			merge_ids: string[];
+			workspace?: string;
+		}) =>
+			apiFetch("/knowledge/dedup/merge", {
+				method: "POST",
+				body: JSON.stringify(body),
+			}) as Promise<{ ok: boolean; merged: number }>,
 	},
 };

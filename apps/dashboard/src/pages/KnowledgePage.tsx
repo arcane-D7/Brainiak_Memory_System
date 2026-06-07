@@ -337,6 +337,64 @@ export default function KnowledgePage() {
 	const [addingFact, setAddingFact] = useState(false);
 	const pageSize = 25;
 
+	// Sessions
+	const [sessions, setSessions] = useState<
+		Array<{ session_id: string; updated_at: string; fact_count: number }>
+	>([]);
+	const [selectedSession, setSelectedSession] = useState<string | null>(null);
+	const [sessionFacts, setSessionFacts] = useState<Fact[]>([]);
+	const [sessionBusy, setSessionBusy] = useState(false);
+	const [sessionError, setSessionError] = useState("");
+
+	const loadSessions = useCallback(async () => {
+		setSessionBusy(true);
+		try {
+			const r = await api.knowledge.sessions(
+				workspaceId === "global" ? undefined : workspaceId,
+			);
+			setSessions(r.sessions ?? []);
+		} catch (e: unknown) {
+			setSessionError(String(e));
+		} finally {
+			setSessionBusy(false);
+		}
+	}, [workspaceId]);
+
+	const openSession = async (sid: string) => {
+		setSessionBusy(true);
+		setSessionError("");
+		try {
+			const r = await api.knowledge.sessionFacts(
+				sid,
+				workspaceId === "global" ? undefined : workspaceId,
+			);
+			setSessionFacts(
+				r.facts.map((f) => ({
+					id: f.id,
+					workspace_id: r.workspace_id,
+					fact: f.fact,
+					themes: f.themes,
+					category: f.category,
+					confidence: f.confidence,
+					created_at: "",
+					tags: [],
+					sensitivity: "internal",
+				})) as unknown as Fact[],
+			);
+			setSelectedSession(sid);
+		} catch (e: unknown) {
+			setSessionError(String(e));
+		} finally {
+			setSessionBusy(false);
+		}
+	};
+
+	useEffect(() => {
+		loadSessions();
+		setSelectedSession(null);
+		setSessionFacts([]);
+	}, [loadSessions]);
+
 	// Load workspaces
 	useEffect(() => {
 		(async () => {
@@ -846,6 +904,123 @@ export default function KnowledgePage() {
 					{showAdd ? "✕ Cancel" : "+ Add Fact"}
 				</button>
 			</div>
+
+			{/* ── Sessions panel ── */}
+			{!showAdd && (
+				<div className="card" style={{ marginBottom: 14 }}>
+					<div
+						style={{
+							display: "flex",
+							alignItems: "center",
+							justifyContent: "space-between",
+							marginBottom: sessions.length > 0 ? 12 : 0,
+						}}
+					>
+						<div className="card-title" style={{ marginBottom: 0 }}>
+							Analysis Sessions · {sessions.length}
+						</div>
+						<button
+							type="button"
+							className="btn-ghost"
+							onClick={loadSessions}
+							disabled={sessionBusy}
+						>
+							{sessionBusy ? "⟳" : "↻ Refresh"}
+						</button>
+					</div>
+					{sessionError && (
+						<div className="msg-err" style={{ marginTop: 8 }}>
+							{sessionError}
+						</div>
+					)}
+					{sessions.length === 0 && !sessionBusy && !sessionError && (
+						<div
+							style={{
+								padding: "28px 12px",
+								textAlign: "center",
+								color: "var(--t3)",
+								fontSize: "0.76rem",
+							}}
+						>
+							No analysis sessions found.
+						</div>
+					)}
+					<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+						{sessions.map((s) => (
+							<button
+								type="button"
+								key={s.session_id}
+								onClick={() =>
+									openSession(s.session_id === selectedSession ? "" : s.session_id)
+								}
+								style={{
+									display: "flex",
+									alignItems: "center",
+									justifyContent: "space-between",
+									padding: "8px 12px",
+									borderRadius: 6,
+									border: "1px solid var(--border)",
+									background:
+										s.session_id === selectedSession
+											? "var(--surface-hi)"
+											: "var(--surface)",
+									cursor: "pointer",
+									color: "var(--t2)",
+									fontSize: "0.76rem",
+									textAlign: "left",
+									fontFamily: "inherit",
+								}}
+							>
+								<span
+									style={{
+										fontFamily: "'JetBrains Mono',monospace",
+										fontSize: "0.68rem",
+									}}
+								>
+									📂 {s.session_id.slice(0, 16)}…
+								</span>
+								<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+									<Bdg c="b">{s.fact_count} facts</Bdg>
+									<span style={{ fontSize: "0.6rem", color: "var(--t3)" }}>
+										{new Date(s.updated_at).toLocaleDateString()}
+									</span>
+									<span style={{ fontSize: "0.6rem", color: "var(--t3)" }}>
+										{s.session_id === selectedSession ? "▲" : "▼"}
+									</span>
+								</div>
+							</button>
+						))}
+					</div>
+
+					{/* Expanded session facts */}
+					{selectedSession && sessionFacts.length > 0 && (
+						<div
+							style={{
+								marginTop: 10,
+								padding: "12px 14px",
+								background: "var(--surface)",
+								borderRadius: 6,
+								border: "1px solid var(--border)",
+								display: "flex",
+								flexDirection: "column",
+								gap: 8,
+							}}
+						>
+							<div
+								style={{
+									fontSize: "0.72rem",
+									color: "var(--t3)",
+									fontWeight: 600,
+									marginBottom: 4,
+								}}
+							>
+								Facts in session
+							</div>
+							{sessionFacts.map(renderFact)}
+						</div>
+					)}
+				</div>
+			)}
 
 			{/* ── Add Fact form ── */}
 			{showAdd && (
