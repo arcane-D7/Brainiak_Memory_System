@@ -224,6 +224,38 @@ export interface ContextPack {
 	display_paths?: Record<string, string>;
 }
 
+// ---------------------------------------------------------------------------
+// Tech Stack types
+// ---------------------------------------------------------------------------
+
+export interface TechStackDependency {
+	name: string;
+	version: string;
+	source_file: string;
+}
+
+export interface TechStackProject {
+	name: string;
+	root_path: string;
+	language: string;
+	framework: string;
+	build_tool: string;
+	 test_framework: string;
+	dependencies: TechStackDependency[];
+}
+
+export interface TechStackWorkspace {
+	workspace_id: string;
+	updated_at: string;
+	projects: TechStackProject[];
+	global: {
+		languages: string[];
+		build_tools: string[];
+		frameworks: string[];
+		all_dependencies: TechStackDependency[];
+	};
+}
+
 declare global {
 	interface Window {
 		__termPush?: (msg: string) => void;

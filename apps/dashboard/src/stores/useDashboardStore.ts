@@ -15,6 +15,7 @@ export type NavPage =
 	| "Skills"
 	| "Event Memory"
 	| "Knowledge"
+	| "Tech Stack"
 	| "Backup"
 	| "Audit"
 	| "Security"

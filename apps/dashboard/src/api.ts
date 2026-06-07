@@ -181,7 +181,43 @@ export const api = {
 			}),
 	},
 
-	// Phase 3 — Project awareness
+	// Phase 3+ — Tech Stack
+	 techstack: {
+		global: () =>
+			apiFetch("/techstack") as Promise<{
+				workspaces: import("./types").TechStackWorkspace[];
+			}>,
+		get: (workspaceId: string) =>
+			apiFetch(`/techstack/${workspaceId}`) as Promise<{
+				workspace_id: string;
+				projects: import("./types").TechStackProject[];
+				global: {
+					languages: string[];
+					build_tools: string[];
+					frameworks: string[];
+					all_dependencies: import("./types").TechStackDependency[];
+				};
+			}>,
+		detect: (workspaceId: string) =>
+			apiFetch(`/techstack/${workspaceId}/detect`, {
+				method: "POST",
+			}) as Promise<{
+				workspace_id: string;
+				projects: import("./types").TechStackProject[];
+				global: {
+					languages: string[];
+					build_tools: string[];
+					frameworks: string[];
+					all_dependencies: import("./types").TechStackDependency[];
+				};
+			}>,
+		save: (workspaceId: string) =>
+			apiFetch(`/techstack/${workspaceId}`, {
+				method: "POST",
+			}) as Promise<{ ok: boolean }>,
+	},
+
+	// Phase 3+ — Project awareness
 	projects: {
 		list: (workspace?: string) =>
 			apiFetch(
