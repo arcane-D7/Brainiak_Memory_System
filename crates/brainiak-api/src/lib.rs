@@ -1918,10 +1918,50 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
 
     let all_ok = checks.iter().all(|c| c["ok"].as_bool().unwrap_or(false));
 
-    Ok(Json(serde_json::json!({
+    Ok(Json(json!({
         "status": if all_ok { "healthy" } else { "degraded" },
         "checks": checks,
         "workspace_count": workspaces.len(),
+    })))
+}
+
+async fn ops_audit_knowledge(State(state): State<SharedState>) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+    let storage = Storage::open(&db_path)?;
+
+    let total_facts: i64 = storage.query_one(
+        "SELECT COUNT(*) FROM memory_facts", &[],
+    ).unwrap_or(0);
+
+    let facts_without_themes: i64 = storage.query_one(
+        "SELECT COUNT(*) FROM memory_facts WHERE themes='[]' OR themes IS NULL", &[],
+    ).unwrap_or(0);
+
+    let facts_no_workspace: i64 = storage.query_one(
+        "SELECT COUNT(*) FROM memory_facts WHERE workspace_id='' OR workspace_id IS NULL", &[],
+    ).unwrap_or(0);
+
+    let dup_facts: i64 = storage.query_one(
+        "SELECT COUNT(*) FROM (SELECT fact FROM memory_facts GROUP BY fact HAVING COUNT(*) > 1)", &[],
+    ).unwrap_or(0);
+
+    let categories = storage.query_map(
+        "SELECT category, COUNT(*) as c FROM memory_facts GROUP BY category",
+        &[],
+        |row| {
+            let cat: String = row.get(0)?;
+            let count: i64 = row.get(1)?;
+            Ok(json!({"category": cat, "count": count}))
+        },
+    ).unwrap_or_default();
+
+    Ok(Json(json!({
+        "total_facts": total_facts,
+        "facts_without_themes": facts_without_themes,
+        "facts_without_workspace": facts_no_workspace,
+        "duplicate_facts": dup_facts,
+        "categories": categories,
     })))
 }
 
@@ -2252,6 +2292,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/index/{id}", post(ops_rebuild_index))
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
+        .route("/api/v1/ops/knowledge/audit", get(ops_audit_knowledge))
         .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
         .route("/api/v1/knowledge", get(list_knowledge_facts).post(create_knowledge_fact))
         .route("/api/v1/knowledge/import/docs", post(import_documentation))

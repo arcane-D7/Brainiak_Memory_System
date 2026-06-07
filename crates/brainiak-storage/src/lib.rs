@@ -1157,6 +1157,31 @@ impl Storage {
         Ok(count as usize)
     }
 
+    /// Generic query that returns a single value.
+    pub fn query_one<T: rusqlite::types::FromSql>(
+        &self,
+        sql: &str,
+        params: &[&dyn rusqlite::types::ToSql],
+    ) -> Result<T> {
+        let val = self.conn.query_row(sql, params, |row| row.get(0))?;
+        Ok(val)
+    }
+
+    /// Generic query that returns multiple mapped rows.
+    pub fn query_map<T, F>(
+        &self,
+        sql: &str,
+        params: &[&dyn rusqlite::types::ToSql],
+        f: F,
+    ) -> Result<Vec<T>>
+    where
+        F: FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+    {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, f)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     // --- agent_runs ---
 
     /// Persist a completed agent run to the database.
