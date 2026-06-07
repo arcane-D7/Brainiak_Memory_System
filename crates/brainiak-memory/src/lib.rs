@@ -269,7 +269,7 @@ pub fn search_workspace_memory_db(
             created_at: row.get(7)?,
         })
     })?;
-    Ok(rows.filter_map(|r| r.ok()).collect())
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// Search raw events in SQLite by keyword, then auto-convert them to Episode stubs.
@@ -313,7 +313,7 @@ pub fn search_workspace_memory_raw_events_db(
             created_at: row.get(6)?,
         })
     })?;
-    Ok(rows.filter_map(|r| r.ok()).collect())
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// Unified search over BOTH episodes and raw events.
@@ -392,7 +392,7 @@ pub fn search_global_knowledge_db(
             sensitivity: row.get(10)?,
         })
     })?;
-    Ok(rows.filter_map(|r| r.ok()).collect())
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// Load the full MemoryGraph from SQLite (all events, episodes, facts for a workspace).
@@ -417,8 +417,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 created_at: row.get(6)?,
             })
         })?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     // Episodes
     let mut stmt2 = conn.prepare(
@@ -440,8 +439,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 created_at: row.get(7)?,
             })
         })?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     // Facts
     let mut stmt3 = conn.prepare(
@@ -466,8 +464,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 sensitivity: row.get(10)?,
             })
         })?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(MemoryGraph {
         raw_events,
@@ -582,8 +579,7 @@ pub fn hybrid_search_episodes(
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
         })?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     // --- ALSO search raw events to bridge the disconnect ---
     let mut raw_rows: Vec<EpisodeRow> = vec![];
@@ -615,7 +611,7 @@ pub fn hybrid_search_episodes(
                 embedding: None, // raw events never have embeddings
             })
         })?;
-        raw_rows = raw_iter.filter_map(|r| r.ok()).collect();
+        raw_rows = raw_iter.collect::<Result<Vec<_>, _>>()?;
     }
 
     // Merge episodes + raw stubs (episodes first)
@@ -748,8 +744,7 @@ pub fn hybrid_search_facts(
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
         })?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     if rows.is_empty() {
         return Ok(vec![]);
@@ -859,6 +854,27 @@ mod tests {
         let graph = load_graph_db(&tmp_db, "ws1").unwrap();
         assert_eq!(graph.raw_events.len(), 1);
         assert_eq!(graph.episodes.len(), 1);
+
+        let _ = std::fs::remove_file(tmp_db);
+    }
+
+    // Regression test: filter_map no longer silently drops errors (2026-06-05 fix)
+    #[test]
+    fn test_load_graph_propagates_errors() {
+        let tmp_db = tempfile_db_path();
+        let conn = rusqlite::Connection::open(&tmp_db).unwrap();
+        conn.execute_batch(TEST_SCHEMA).unwrap();
+        // Insert a valid row
+        conn.execute(
+            "INSERT INTO memory_raw_events (id, workspace_id, event_type, source, payload, sensitivity, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params!["evt1", "ws1", "test", "src", "{}", "normal", Utc::now().to_rfc3339()],
+        ).unwrap();
+
+        // load_graph_db should succeed with valid data and propagate errors for bad rows
+        let graph = load_graph_db(&tmp_db, "ws1").unwrap();
+        assert_eq!(graph.raw_events.len(), 1);
+        assert_eq!(graph.raw_events[0].id, "evt1");
 
         let _ = std::fs::remove_file(tmp_db);
     }

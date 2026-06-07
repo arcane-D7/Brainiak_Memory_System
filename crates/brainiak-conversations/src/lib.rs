@@ -244,9 +244,9 @@ pub fn import_jsonl_transcript(
     })
 }
 
-/// Import VS Code Copilot chatSessions JSONL files.
+/// Import VS Code Copilot transcripts JSONL files.
 ///
-/// Walks `$APPDATA/Code - Insiders/User/workspaceStorage/*/chatSessions/*.jsonl`
+/// Walks `$APPDATA/Code - Insiders/User/workspaceStorage/*/GitHub.copilot-chat/transcripts/*.jsonl`
 /// and imports each session as a conversation with user + assistant messages.
 /// The model identifier is stored in `metadata_json` on assistant messages.
 pub fn import_vscode_chat_sessions(
@@ -272,13 +272,14 @@ pub fn import_vscode_chat_sessions(
         .filter_map(|e| e.ok())
     {
         if entry.file_type().is_dir()
-            && entry.file_name().to_string_lossy() == "chatSessions"
+            && entry.file_name().to_string_lossy() == "transcripts"
+            && entry.path().to_string_lossy().contains("copilot-chat")
             && let Ok(dir_entries) = std::fs::read_dir(entry.path())
         {
             for file_entry in dir_entries.filter_map(|e| e.ok()) {
                 let path = file_entry.path();
                 if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
-                    match import_single_vscode_chat_session(storage, workspace_id, project_id, &path) {
+                    match import_single_vscode_transcript(storage, workspace_id, project_id, &path) {
                         Ok(Some(result)) => results.push(result),
                         Ok(None) => {}
                         Err(e) => eprintln!("[brainiak-conversations] error importing {}: {e}", path.display()),
@@ -292,6 +293,14 @@ pub fn import_vscode_chat_sessions(
 }
 
 /// Parse and import a single VS Code chatSessions JSONL file.
+/// 
+/// VS Code writes sessions incrementally as patches:
+/// - kind=0: base state with initial requests array
+/// - kind=2, k=["requests"]: full array replacement (rare, usually just 1 request)
+/// - kind=2, k=["requests","N","response"]: patch response into request N
+/// - kind=1, k=["requests","N","completionTokens"]: metadata patch for request N
+/// 
+/// We accumulate all requests by applying patches chronologically.
 fn import_single_vscode_chat_session(
     storage: &Storage,
     workspace_id: &str,
@@ -305,7 +314,10 @@ fn import_single_vscode_chat_session(
 
     let mut base_v: Option<serde_json::Value> = None;
     let mut custom_title: Option<String> = None;
-    let mut requests: Vec<serde_json::Value> = Vec::new();
+    // Map of request index → request value, accumulated from all patches
+    let mut requests_map: std::collections::BTreeMap<usize, serde_json::Value> = std::collections::BTreeMap::new();
+    // Track if we got any full-array updates
+    let mut got_full_array = false;
 
     for line in content.lines() {
         let trimmed = line.trim();
@@ -314,15 +326,18 @@ fn import_single_vscode_chat_session(
         }
         let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else { continue };
 
-        match val.get("kind").and_then(|v| v.as_i64()).unwrap_or(-1) {
+        let kind = val.get("kind").and_then(|v| v.as_i64()).unwrap_or(-1);
+        match kind {
             0 => {
                 base_v = val.get("v").cloned();
-                // Extract initial requests if already embedded
+                // Extract initial requests
                 if let Some(reqs) = base_v.as_ref()
                     .and_then(|v| v.get("requests"))
                     .and_then(|v| v.as_array())
                 {
-                    requests = reqs.clone();
+                    for (idx, req) in reqs.iter().enumerate() {
+                        requests_map.insert(idx, req.clone());
+                    }
                 }
                 // Extract initial customTitle
                 if let Some(t) = base_v.as_ref()
@@ -345,10 +360,57 @@ fn import_single_vscode_chat_session(
                     if let Some(t) = val.get("v").and_then(|v| v.as_str()) {
                         custom_title = Some(t.to_string());
                     }
-                } else if first == "requests" && keys.len() == 1
-                    && let Some(arr) = val.get("v").and_then(|v| v.as_array())
-                {
-                    requests = arr.clone();
+                } else if first == "requests" {
+                    if keys.len() == 1 {
+                        // Full array replacement
+                        if let Some(arr) = val.get("v").and_then(|v| v.as_array()) {
+                            requests_map.clear();
+                            for (idx, req) in arr.iter().enumerate() {
+                                requests_map.insert(idx, req.clone());
+                            }
+                        }
+                    } else if keys.len() >= 3 {
+                        // Patch: ["requests", "N", "response"] or ["requests", "N", "completionTokens"]
+                        if let Ok(req_idx) = keys[1].as_str().unwrap_or("0").parse::<usize>() {
+                            let patch_value = val.get("v").cloned().unwrap_or(serde_json::Value::Null);
+                            let field = keys[2].as_str().unwrap_or("");
+                            
+                            // Get or create the request entry
+                            let mut req = requests_map.get(&req_idx).cloned().unwrap_or_else(|| {
+                                serde_json::json!({})
+                            });
+                            
+                            if field == "response" {
+                                // response patches come as arrays of parts or objects
+                                if let Some(arr) = patch_value.as_array() {
+                                    // Merge response parts
+                                    let existing = req.get("response")
+                                        .and_then(|v| v.as_array())
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    let mut merged = existing;
+                                    for part in arr {
+                                        merged.push(part.clone());
+                                    }
+                                    if let Some(obj) = req.as_object_mut() {
+                                        obj.insert("response".to_string(), serde_json::Value::Array(merged));
+                                    }
+                                } else if !patch_value.is_null() {
+                                    // Single value patch
+                                    if let Some(obj) = req.as_object_mut() {
+                                        obj.insert("response".to_string(), patch_value);
+                                    }
+                                }
+                            } else {
+                                // Other fields: completionTokens, timestamp, etc.
+                                if let Some(obj) = req.as_object_mut() {
+                                    obj.insert(field.to_string(), patch_value);
+                                }
+                            }
+                            
+                            requests_map.insert(req_idx, req);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -356,6 +418,14 @@ fn import_single_vscode_chat_session(
     }
 
     let Some(state) = base_v else { return Ok(None) };
+
+    // Convert map to sorted vector
+    let mut requests: Vec<serde_json::Value> = Vec::new();
+    for idx in 0..=*requests_map.keys().last().unwrap_or(&0) {
+        if let Some(req) = requests_map.get(&idx) {
+            requests.push(req.clone());
+        }
+    }
 
     let session_id = state.get("sessionId")
         .and_then(|v| v.as_str())
@@ -504,26 +574,265 @@ fn import_single_vscode_chat_session(
     }))
 }
 
+/// Extract the `customTitle` from a VS Code chatSessions JSONL file, if present.
+fn extract_custom_title_from_chatsession(session_id: &str, transcript_path: &Path) -> Option<String> {
+    // transcript is at .../workspaceStorage/{id}/GitHub.copilot-chat/transcripts/{session}.jsonl
+    // chatSession is at .../workspaceStorage/{id}/chatSessions/{session}.jsonl
+    // Need to go up 3 levels from transcript to reach workspaceStorage/{id}
+    let chatsession_path = transcript_path
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+        .map(|p| p.join("chatSessions").join(format!("{}.jsonl", session_id)))?;
+    if !chatsession_path.exists() {
+        return None;
+    }
+    let content = std::fs::read_to_string(&chatsession_path).ok()?;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let val = serde_json::from_str::<serde_json::Value>(trimmed).ok()?;
+        let kind = val.get("kind").and_then(|v| v.as_i64()).unwrap_or(-1);
+        if kind == 1 {
+            let keys = val.get("k")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if keys.len() == 1 && keys[0].as_str() == Some("customTitle") {
+                if let Some(title) = val.get("v").and_then(|v| v.as_str()) {
+                    return Some(title.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Parse and import a single VS Code transcript JSONL file.
+///
+/// VS Code transcripts use a sequential log format:
+/// - type="session.start": contains sessionId, startTime
+/// - type="user.message": user message, data.content
+/// - type="assistant.message": assistant response, data.content, data.toolRequests
+/// - type="tool.execution_start/complete": tool calls (ignored for now)
+/// - type="assistant.turn_start/end": turn boundaries (ignored)
+fn import_single_vscode_transcript(
+    storage: &Storage,
+    workspace_id: &str,
+    project_id: Option<&str>,
+    path: &Path,
+) -> Result<Option<ConversationImportResult>> {
+    let content = std::fs::read_to_string(path)?;
+    if content.trim().is_empty() {
+        return Ok(None);
+    }
+
+    let session_id = path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+    if session_id.is_empty() {
+        return Ok(None);
+    }
+
+    let mut messages: Vec<ConversationMessage> = Vec::new();
+    let mut last_ts: Option<chrono::DateTime<Utc>> = None;
+    let mut current_user_text: Option<String> = None;
+    let mut current_user_ts: Option<chrono::DateTime<Utc>> = None;
+    let mut msg_idx = 0u32;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else { continue };
+
+        let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let ts_str = val.get("timestamp").and_then(|v| v.as_str());
+        let ts = ts_str.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc)));
+        if ts.is_some() {
+            last_ts = ts;
+        }
+
+        match msg_type {
+            "user.message" => {
+                // Flush previous user message if any (shouldn't happen normally)
+                if let Some(text) = current_user_text.take() {
+                    messages.push(ConversationMessage {
+                        id: Uuid::new_v4().to_string(),
+                        conversation_id: format!("vsc_{}", session_id.replace('-', "")),
+                        message_index: msg_idx,
+                        role: "user".to_string(),
+                        content: text,
+                        tool_calls_json: None,
+                        timestamp: current_user_ts,
+                        metadata_json: None,
+                    });
+                    msg_idx += 1;
+                }
+                if let Some(text) = val.get("data")
+                    .and_then(|d| d.get("content"))
+                    .and_then(|c| c.as_str())
+                {
+                    current_user_text = Some(text.to_string());
+                    current_user_ts = ts;
+                }
+            }
+            "assistant.message" => {
+                // First flush any pending user message
+                if let Some(text) = current_user_text.take() {
+                    messages.push(ConversationMessage {
+                        id: Uuid::new_v4().to_string(),
+                        conversation_id: format!("vsc_{}", session_id.replace('-', "")),
+                        message_index: msg_idx,
+                        role: "user".to_string(),
+                        content: text,
+                        tool_calls_json: None,
+                        timestamp: current_user_ts,
+                        metadata_json: None,
+                    });
+                    msg_idx += 1;
+                }
+
+                let data = val.get("data");
+                let text_content = data
+                    .and_then(|d| d.get("content"))
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("")
+                    .to_string();
+
+                // Extract model from data.modelId or fallback
+                let model_id = data
+                    .and_then(|d| d.get("modelId"))
+                    .and_then(|m| m.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let model_short = model_id.split('/').next_back().unwrap_or(&model_id).to_string();
+
+                let meta = if model_short.is_empty() {
+                    None
+                } else {
+                    Some(serde_json::json!({ "model": model_short, "model_id": model_id }).to_string())
+                };
+
+                // Only store non-empty assistant messages, or if there are toolRequests
+                let has_tools = data
+                    .and_then(|d| d.get("toolRequests"))
+                    .map(|t| !t.as_array().map(|a| a.is_empty()).unwrap_or(true))
+                    .unwrap_or(false);
+
+                if !text_content.is_empty() || has_tools {
+                    messages.push(ConversationMessage {
+                        id: Uuid::new_v4().to_string(),
+                        conversation_id: format!("vsc_{}", session_id.replace('-', "")),
+                        message_index: msg_idx,
+                        role: "assistant".to_string(),
+                        content: if text_content.is_empty() { "[tool calls]".to_string() } else { text_content },
+                        tool_calls_json: data.and_then(|d| d.get("toolRequests")).map(|t| t.to_string()),
+                        timestamp: ts,
+                        metadata_json: meta,
+                    });
+                    msg_idx += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Flush pending user message at end
+    if let Some(text) = current_user_text.take() {
+        messages.push(ConversationMessage {
+            id: Uuid::new_v4().to_string(),
+            conversation_id: format!("vsc_{}", session_id.replace('-', "")),
+            message_index: msg_idx,
+            role: "user".to_string(),
+            content: text,
+            tool_calls_json: None,
+            timestamp: current_user_ts,
+            metadata_json: None,
+        });
+    }
+
+    if messages.is_empty() {
+        return Ok(None);
+    }
+
+    let conv_id = format!("vsc_{}", session_id.replace('-', ""));
+    let mut hasher = Sha256::new();
+    hasher.update(content.as_bytes());
+    let content_hash = hex::encode(hasher.finalize());
+
+    // Title: prefer customTitle from chatSessions, then first user message, then sessionId
+    let title = extract_custom_title_from_chatsession(&session_id, path)
+        .or_else(|| {
+            messages.iter()
+                .find(|m| m.role == "user")
+                .map(|m| m.content.chars().take(80).collect::<String>())
+        });
+
+    let started_at = messages.first().and_then(|m| m.timestamp);
+    let last_message_at = messages.last().and_then(|m| m.timestamp).or(last_ts);
+
+    let conv = Conversation {
+        id: conv_id.clone(),
+        workspace_id: workspace_id.to_string(),
+        project_id: project_id.map(|s| s.to_string()),
+        source: ConversationSource::VSCodeCopilot,
+        source_external_id: Some(session_id),
+        source_path: Some(path.to_string_lossy().into_owned()),
+        title,
+        message_count: messages.len() as u32,
+        content_hash,
+        started_at,
+        last_message_at,
+        imported_at: Utc::now(),
+        last_imported_at: Some(Utc::now()),
+    };
+    storage.save_conversation(&conv)?;
+
+    let imported = messages.len() as u32;
+    for msg in messages {
+        storage.save_conversation_message(&msg)?;
+    }
+
+    Ok(Some(ConversationImportResult {
+        run_id: conv_id.clone(),
+        conversation_id: Some(conv_id),
+        messages_imported: imported,
+        messages_skipped: 0,
+        markers_detected: 0,
+    }))
+}
+
 /// Import all available sources for a workspace.
 pub fn import_all_sources(
     storage: &Storage,
     workspace_id: &str,
     project_id: Option<&str>,
 ) -> Result<Vec<ConversationImportResult>> {
-    let sources = detect_sources();
-    let mut results = Vec::new();
+    // VS Code chatSessions: use specialized importer that accumulates patches into full messages
+    let mut vscode = import_vscode_chat_sessions(storage, workspace_id, project_id)?;
 
+    // Detected generic sources (legacy or non-VS-Code formats): use generic importer
+    let sources = detect_sources();
     for src in &sources {
+        // Skip VS Code sources already handled above
+        if src.source == ConversationSource::VSCodeCopilot {
+            continue;
+        }
         let path = PathBuf::from(&src.path);
         match import_jsonl_transcript(storage, workspace_id, project_id, &path) {
-            Ok(result) => results.push(result),
+            Ok(result) => vscode.push(result),
             Err(e) => {
                 eprintln!("Error importing {}: {e}", src.path);
             }
         }
     }
 
-    Ok(results)
+    Ok(vscode)
 }
 
 // ---------------------------------------------------------------------------

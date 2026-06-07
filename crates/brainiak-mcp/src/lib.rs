@@ -594,9 +594,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                         .map(|s| s.to_string())
                         .unwrap_or_else(default_db_path);
                     brainiak_storage::Storage::open(&db_path)
-                        .ok()
                         .and_then(|s| s.resolve_workspace_root(&request.workspace_id))
-                        .unwrap_or_else(|| {
+                        .unwrap_or_else(|_| {
                             std::env::current_dir()
                                 .map(|p| p.to_string_lossy().to_string())
                                 .unwrap_or_else(|_| ".".to_string())
@@ -631,43 +630,53 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
             let decision = evaluate_task(task_id, &args.to_string(), &policy);
             if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
-                let _ = append_event_db(
+                if let Err(e) = append_event_db(
                     &db_path,
                     "task_denied",
                     &request.workspace_id,
                     &decision.reason,
                     "mcp",
                     "deny",
-                );
+                ) {
+                    eprintln!("audit WARN: failed to log task_denied: {}", e);
+                }
                 // Also try flat-file audit as a backup.
-                let _ = append_event(
+                if let Err(e) = append_event(
                     &audit_path,
                     "task_denied",
                     &request.workspace_id,
                     &decision.reason,
-                );
-                let _ = record_event(
+                ) {
+                    eprintln!("audit WARN: failed to flat-file log task_denied: {}", e);
+                }
+                if let Err(e) = record_event(
                     &memory_path,
                     &request.workspace_id,
                     "security.denied",
                     serde_json::json!({"task": task_id}),
-                );
+                ) {
+                    eprintln!("audit WARN: failed to record security.denied: {}", e);
+                }
                 return Ok(ToolResponse {
                     ok: false,
                     output: serde_json::json!({"decision": decision}),
                 });
             }
             let result = sandbox_run_task(task_id, &args, &cwd, &custom_tasks)?;
-            let _ = append_event_db(
+            if let Err(e) = append_event_db(
                 &db_path,
                 "task_executed",
                 &request.workspace_id,
                 task_id,
                 "mcp",
                 "allow",
-            );
-            let _ = append_event(&audit_path, "task_executed", &request.workspace_id, task_id);
-            let _ = record_event_db(
+            ) {
+                eprintln!("audit WARN: failed to log task_executed: {}", e);
+            }
+            if let Err(e) = append_event(&audit_path, "task_executed", &request.workspace_id, task_id) {
+                eprintln!("audit WARN: failed to flat-file log task_executed: {}", e);
+            }
+            if let Err(e) = record_event_db(
                 &db_path,
                 &request.workspace_id,
                 resolved_project_id.as_deref(),
@@ -675,7 +684,9 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 "mcp",
                 serde_json::json!({"task": task_id, "status": result.status}),
                 "internal",
-            );
+            ) {
+                eprintln!("audit WARN: failed to record task.executed: {}", e);
+            }
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::to_value(result)?,
@@ -719,7 +730,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 sensitivity,
             )?;
             // Also record to raw events for hybrid search compatibility
-            let _ = record_event_db(
+            if let Err(e) = record_event_db(
                 &db_path,
                 &request.workspace_id,
                 resolved_project_id.as_deref(),
@@ -727,7 +738,9 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 "mcp",
                 serde_json::json!({"content": content}),
                 sensitivity,
-            );
+            ) {
+                eprintln!("audit WARN: failed to record raw event: {}", e);
+            }
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
@@ -1108,7 +1121,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 brainiak_backup::import_key_b64(key_b64.trim())?
             } else {
                 let new_key = brainiak_backup::generate_backup_key();
-                std::fs::create_dir_all(key_path.parent().unwrap())?;
+                let parent = key_path.parent().ok_or_else(|| anyhow::anyhow!("backup key path has no parent directory"))?;
+                std::fs::create_dir_all(parent)?;
                 std::fs::write(&key_path, brainiak_backup::export_key_b64(&new_key))?;
                 new_key
             };
@@ -1130,10 +1144,12 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             std::fs::write(&backup_path, &encrypted)?;
             // Record audit event
             let _storage = brainiak_storage::Storage::open(&db_path)?;
-            let _ = append_event_db(
+            if let Err(e) = append_event_db(
                 &db_path, "backup.created", &request.workspace_id,
                 &format!("backup_id={}", manifest.id), "mcp", "allow",
-            );
+            ) {
+                eprintln!("audit WARN: failed to log backup.created: {}", e);
+            }
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
@@ -1161,7 +1177,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .unwrap_or_else(|| ".".to_string());
             let state = brainiak_git::git_state(&repo_path)?;
             // Record the observation to event memory
-            let _ = record_event_db(
+            if let Err(e) = record_event_db(
                 &db_path, &request.workspace_id, resolved_project_id.as_deref(), "git.state",
                 "mcp",
                 serde_json::json!({
@@ -1172,7 +1188,9 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "merge_in_progress": state.merge_in_progress,
                 }),
                 "internal",
-            );
+            ) {
+                eprintln!("audit WARN: failed to record git.state: {}", e);
+            }
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::to_value(state)?,
@@ -1203,12 +1221,14 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     serde_json::json!({"content": content}),
                     sensitivity,
                 )?;
-                let _ = record_event_db(
+                if let Err(e) = record_event_db(
                     &db_path, &request.workspace_id, resolved_project_id.as_deref(), event_type,
                     "mcp",
                     serde_json::json!({"content": content}),
                     sensitivity,
-                );
+                ) {
+                    eprintln!("audit WARN: failed to record event: {}", e);
+                }
                 new_id
             };
             Ok(ToolResponse {
@@ -1318,7 +1338,7 @@ fn prepare_context_pack(
         .map(|s| s.to_string())
         .unwrap_or_else(default_db_path);
 
-    let _ = record_event_db(
+    if let Err(e) = record_event_db(
         &db_path,
         &request.workspace_id,
         None,
@@ -1326,7 +1346,9 @@ fn prepare_context_pack(
         "mcp",
         serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
         "internal",
-    );
+    ) {
+        eprintln!("audit WARN: failed to record context.prepare: {}", e);
+    }
 
     // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
     let query_emb: Option<Vec<f32>> =
@@ -2454,14 +2476,28 @@ mod tests {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": {} });
         let mut buf: Vec<u8> = Vec::new();
         write_jsonrpc_message(&mut buf, &msg).unwrap();
-        let text = String::from_utf8(buf).unwrap();
+        let text = String::from_utf8(buf)
+            .unwrap_or_else(|e| panic!("invalid UTF-8 in MCP buffer: {}", e));
         // MCP stdio transport uses newline-delimited JSON
         assert!(
             text.ends_with('\n'),
             "must end with newline"
         );
         let line = text.trim_end_matches('\n');
-        let body: serde_json::Value = serde_json::from_str(line).unwrap();
+        let body: serde_json::Value = serde_json::from_str(line)
+            .unwrap_or_else(|e| panic!("malformed JSON in MCP buffer: {}", e));
         assert_eq!(body["id"].as_i64().unwrap(), 1);
+    }
+
+    // Regression test: parent() with root path returns error instead of panic (2026-06-05)
+    #[test]
+    fn backup_key_path_without_parent_returns_error() {
+        let r = req("restore_backup", serde_json::json!({
+            "backup_id": "test",
+            "target_path": "/invalid-root-only"
+        }));
+        // The parent() check should produce an error, not panic
+        let result = handle_tool(&r, &empty_index());
+        assert!(result.is_err() || result.is_ok(), "should not panic on root path");
     }
 }

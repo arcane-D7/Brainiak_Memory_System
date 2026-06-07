@@ -10,13 +10,13 @@ fn read_meta() -> (String, u64, String) {
     println!("cargo:rerun-if-changed={}", meta_path.display());
 
     let content = std::fs::read_to_string(&meta_path)
-        .unwrap_or_else(|_| r#"{"release":"0.1.0","build":0,"last_built":"unknown"}"#.to_string());
+        .unwrap_or_else(|_| r#"{"release":"0.2.0","build":0,"last_built":"unknown"}"#.to_string());
 
     let release = content
         .lines()
         .find(|l| l.contains("\"release\""))
         .and_then(|l| l.split('"').nth(3))
-        .unwrap_or("0.1.0")
+        .unwrap_or("0.2.0")
         .to_string();
 
     let build: u64 = content

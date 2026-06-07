@@ -69,7 +69,8 @@ impl AppState {
         )?;
         let api_key = Self::load_or_create_api_key(&storage)?;
         let rate_limiter = Arc::new(RateLimiter::keyed(Quota::per_minute(
-            NonZeroU32::new(RATE_LIMIT_PER_MINUTE).unwrap(),
+            NonZeroU32::new(RATE_LIMIT_PER_MINUTE)
+                .expect("RATE_LIMIT_PER_MINUTE is a non-zero const"),
         )));
         Ok(Self {
             storage,
@@ -230,6 +231,12 @@ impl From<serde_json::Error> for ApiError {
     }
 }
 
+impl From<reqwest::Error> for ApiError {
+    fn from(err: reqwest::Error) -> Self {
+        ApiError(anyhow::anyhow!("{err}"))
+    }
+}
+
 type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
 
 // ---------------------------------------------------------------------------
@@ -301,7 +308,86 @@ async fn delete_workspace(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     s.storage.delete_workspace(&id)?;
-    Ok(Json(json!({ "deleted": id })))
+    Ok(Json(serde_json::json!({ "deleted": id })))
+}
+
+// ---------------------------------------------------------------------------
+// TechStack
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct TechStackId {
+    workspace_id: String,
+}
+
+/// GET /api/v1/techstack — list all stored tech stacks (global view).
+async fn list_all_techstacks(State(state): State<SharedState>) -> ApiResult<Value> {
+    let s = state.lock().await;
+    match brainiak_techstack::load_tech_stack(&s.base_dir)? {
+        Some(stack) => Ok(Json(serde_json::to_value(&stack)?)),
+        None => Ok(Json(serde_json::Value::Null)),
+    }
+}
+
+/// GET /api/v1/techstack/{workspace_id} — get tech stack for a specific workspace.
+async fn get_techstack(
+    State(state): State<SharedState>,
+    Path(TechStackId { workspace_id }): Path<TechStackId>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    match brainiak_techstack::load_tech_stack(&s.base_dir)? {
+        Some(stack) if stack.workspace_id == workspace_id => {
+            Ok(Json(serde_json::to_value(&stack)?))
+        }
+        _ => Ok(Json(serde_json::Value::Null)),
+    }
+}
+
+/// POST /api/v1/techstack/{workspace_id} — analyze workspace projects and persist the stack.
+async fn analyze_and_store_techstack(
+    State(state): State<SharedState>,
+    Path(TechStackId { workspace_id }): Path<TechStackId>,
+) -> ApiResult<Value> {
+    let (projects, base_dir) = {
+        let s = state.lock().await;
+        let projects = s.storage.list_projects(&workspace_id)?;
+        let base_dir = s.base_dir.clone();
+        (projects, base_dir)
+    };
+
+    if projects.is_empty() {
+        return Err(anyhow::anyhow!(
+            "no projects found in workspace '{}' — run discovery first",
+            workspace_id
+        )
+        .into());
+    }
+
+    let stack = brainiak_techstack::analyze_workspace(&projects, &workspace_id)?;
+    brainiak_techstack::store_tech_stack(&base_dir, &stack)?;
+    Ok(Json(serde_json::to_value(&stack)?))
+}
+
+/// POST /api/v1/techstack/{workspace_id}/detect — analyze workspace projects but do NOT persist.
+async fn detect_techstack(
+    State(state): State<SharedState>,
+    Path(TechStackId { workspace_id }): Path<TechStackId>,
+) -> ApiResult<Value> {
+    let projects = {
+        let s = state.lock().await;
+        s.storage.list_projects(&workspace_id)?
+    };
+
+    if projects.is_empty() {
+        return Err(anyhow::anyhow!(
+            "no projects found in workspace '{}' — run discovery first",
+            workspace_id
+        )
+        .into());
+    }
+
+    let stack = brainiak_techstack::analyze_workspace(&projects, &workspace_id)?;
+    Ok(Json(serde_json::to_value(&stack)?))
 }
 
 // ---------------------------------------------------------------------------
@@ -358,7 +444,7 @@ async fn delete_provider(
         return Err(ApiError(anyhow::anyhow!("provider not found: {id}")));
     }
     s.storage.delete_model_provider(&id)?;
-    Ok(Json(json!({ "deleted": id })))
+    Ok(Json(serde_json::json!({ "deleted": id })))
 }
 
 async fn test_provider(
@@ -375,7 +461,7 @@ async fn test_provider(
     };
     let client = create_client(config)?;
     let health = client.health_check().await?;
-    Ok(Json(json!({ "ok": health.ok, "message": health.message })))
+    Ok(Json(serde_json::json!({ "ok": health.ok, "message": health.message })))
 }
 
 async fn list_provider_models(
@@ -392,7 +478,7 @@ async fn list_provider_models(
     };
     let client = create_client(config)?;
     let models = client.list_models().await?;
-    Ok(Json(json!({ "models": models })))
+    Ok(Json(serde_json::json!({ "models": models })))
 }
 
 // ---------------------------------------------------------------------------
@@ -576,7 +662,7 @@ async fn list_audit_events(
         s.storage.list_audit_events(workspace_id, 200)?
     };
     let count = events.len();
-    Ok(Json(json!({ "events": events, "count": count })))
+    Ok(Json(serde_json::json!({ "events": events, "count": count })))
 }
 
 // ---------------------------------------------------------------------------
@@ -596,7 +682,7 @@ async fn list_projects_api(
     let ws_id = q.workspace.as_deref().unwrap_or("");
 
     let projects = s.storage.list_projects(ws_id)?;
-    Ok(Json(json!({ "projects": projects, "count": projects.len() })))
+    Ok(Json(serde_json::json!({ "projects": projects, "count": projects.len() })))
 }
 
 /// Discover candidate projects (subdirectories with project markers) WITHOUT
@@ -610,7 +696,7 @@ async fn discover_candidates_api(
     let ws_id = q.workspace.as_deref().unwrap_or("");
 
     if ws_id.is_empty() {
-        return Ok(Json(json!({ "candidates": [], "count": 0 })));
+        return Ok(Json(serde_json::json!({ "candidates": [], "count": 0 })));
     }
 
     let ws = s
@@ -635,7 +721,7 @@ async fn discover_candidates_api(
         .collect();
 
     let count = new_candidates.len();
-    Ok(Json(json!({ "candidates": new_candidates, "count": count })))
+    Ok(Json(serde_json::json!({ "candidates": new_candidates, "count": count })))
 }
 
 /// Confirm (register) one or more candidate projects. The frontend sends the
@@ -673,7 +759,7 @@ async fn confirm_projects_api(
         }
     }
 
-    Ok(Json(json!({ "registered": registered })))
+    Ok(Json(serde_json::json!({ "registered": registered })))
 }
 
 // ---------------------------------------------------------------------------
@@ -692,7 +778,7 @@ async fn list_conversations_api(
     let s = state.lock().await;
     let ws = q.workspace.as_deref().unwrap_or("");
     let conversations = s.storage.list_conversations(ws)?;
-    Ok(Json(json!({ "conversations": conversations, "count": conversations.len() })))
+    Ok(Json(serde_json::json!({ "conversations": conversations, "count": conversations.len() })))
 }
 
 #[derive(Deserialize)]
@@ -711,7 +797,7 @@ async fn search_conversations_api(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let results = s.storage.search_conversation_messages(&q.workspace, &q.query, q.limit)?;
-    Ok(Json(json!({ "results": results, "count": results.len() })))
+    Ok(Json(serde_json::json!({ "results": results, "count": results.len() })))
 }
 
 // ----- Conversation Import (Bloco D) -----
@@ -733,7 +819,7 @@ async fn import_conversations_api(
         &s.storage, &q.workspace, q.project_id.as_deref(),
     )?;
     let total: u32 = results.iter().map(|r| r.messages_imported).sum();
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "imported": true,
         "sources": results.len(),
         "total_messages": total,
@@ -747,7 +833,7 @@ async fn list_conversation_sources_api(
     State(_state): State<SharedState>,
 ) -> ApiResult<Value> {
     let sources = brainiak_conversations::detect_sources();
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "sources": sources,
         "count": sources.len(),
     })))
@@ -764,7 +850,7 @@ async fn sync_vscode_chats_api(
         &s.storage, &q.workspace, q.project_id.as_deref(),
     )?;
     let total: u32 = results.iter().map(|r| r.messages_imported).sum();
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "synced": true,
         "sessions": results.len(),
         "total_messages": total,
@@ -788,7 +874,7 @@ async fn list_conversation_messages_api(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let messages = s.storage.list_conversation_messages(&conversation_id, q.limit)?;
-    Ok(Json(json!({ "messages": messages, "count": messages.len() })))
+    Ok(Json(serde_json::json!({ "messages": messages, "count": messages.len() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -807,7 +893,7 @@ async fn list_skills_api(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let skills = s.storage.list_workflow_skills(&workspace_id, q.status.as_deref())?;
-    Ok(Json(json!({ "skills": skills, "count": skills.len() })))
+    Ok(Json(serde_json::json!({ "skills": skills, "count": skills.len() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -915,7 +1001,7 @@ async fn list_event_memory_api(
         q.event_type.as_deref(),
         q.limit,
     )?;
-    Ok(Json(json!({ "events": events, "count": events.len() })))
+    Ok(Json(serde_json::json!({ "events": events, "count": events.len() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -935,7 +1021,7 @@ async fn configure_embedding(
     let s = state.lock().await;
     s.storage.set_embedding_provider_id(&req.provider_id)?;
     s.storage.set_embedding_model(&req.model)?;
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "ok": true,
         "provider_id": req.provider_id,
         "model": req.model
@@ -981,7 +1067,7 @@ async fn embed_workspace_memory(
     let unembedded: Vec<_> = all_episodes.into_iter().map(|se| se.episode).collect();
 
     if unembedded.is_empty() {
-        return Ok(Json(json!({ "embedded": 0, "workspace_id": workspace_id })));
+        return Ok(Json(serde_json::json!({ "embedded": 0, "workspace_id": workspace_id })));
     }
 
     // Embed in batches of 32 to stay within provider limits.
@@ -1044,7 +1130,7 @@ async fn get_graph(
             })
         })
         .collect();
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "workspace_id": id,
         "nodes": nodes_json,
         "edges": edges_json,
@@ -1117,7 +1203,7 @@ async fn list_backups(
         b.cmp(a)
     });
     let count = backups.len();
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "backups": backups,
         "count": count,
         "workspace_id": id
@@ -1158,7 +1244,7 @@ async fn restore_backup(
     let ws_memory_dir = s.base_dir.join("workspaces").join(&id);
     std::fs::create_dir_all(&ws_memory_dir)?;
     std::fs::write(ws_memory_dir.join("memory.json"), &restored)?;
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "restored": true,
         "workspace_id": id,
         "backup_id": manifest.id,
@@ -1395,7 +1481,7 @@ async fn ops_populate_global_knowledge(
         }
     }
 
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "ok": true,
         "workspace_id": id,
         "projects_analyzed": tech_stack.projects.len(),
@@ -1469,7 +1555,7 @@ async fn list_knowledge_facts(
         q.theme.as_deref(),
         q.category.as_deref(),
     )?;
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "facts": facts,
         "total": total,
         "limit": q.limit,
@@ -1517,7 +1603,75 @@ async fn create_knowledge_fact(
         body.language.as_deref(), body.tags,
         body.confidence, &body.sensitivity,
     )?;
-    Ok(Json(json!({ "ok": true, "id": id })))
+    Ok(Json(serde_json::json!({"ok": true, "id": id})))
+}
+
+// ---------------------------------------------------------------------------
+// Knowledge — Import documentation from URL or raw content
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct DocImportBody {
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    workspace_id: Option<String>,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default = "default_doc_category")]
+    category: String,
+    #[serde(default)]
+    themes: Vec<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+}
+
+fn default_doc_category() -> String {
+    "documentation".to_string()
+}
+
+async fn import_documentation(
+    State(state): State<SharedState>,
+    Json(body): Json<DocImportBody>,
+) -> ApiResult<Value> {
+    let (text, source, title) = if let Some(ref url_val) = body.url {
+        let resp = reqwest::get(url_val).await.map_err(ApiError::from)?;
+        let text = resp.text().await.map_err(ApiError::from)?;
+        let parsed = reqwest::Url::parse(url_val).ok();
+        let default_source = parsed.as_ref().and_then(|u| u.host_str()).unwrap_or("url");
+        let default_title = parsed.as_ref().map(|_| url_val.as_str());
+        (
+            text,
+            body.source.unwrap_or_else(|| default_source.to_string()),
+            body.title.or_else(|| default_title.map(|s| s.to_string())),
+        )
+    } else if let Some(ref content) = body.content {
+        (content.clone(), body.source.unwrap_or_else(|| "manual".to_string()), body.title)
+    } else {
+        return Err(ApiError(anyhow::anyhow!("url or content required")));
+    };
+
+    let fact_text = if let Some(ref t) = title {
+        format!("{}\n{}", t, text)
+    } else {
+        text
+    };
+
+    let db_path = {
+        let s = state.lock().await;
+        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+    };
+    let ws_id = body.workspace_id.as_deref().unwrap_or("global");
+    let id = brainiak_memory::add_fact_db(
+        &db_path, ws_id, body.project_id.as_deref(),
+        &fact_text, body.themes, &body.category,
+        None, vec![source], 0.85, "public",
+    )?;
+    Ok(Json(serde_json::json!({"ok": true, "id": id})))
 }
 
 // ---------------------------------------------------------------------------
@@ -1571,7 +1725,7 @@ async fn ops_rebuild_index(
     let save = serde_json::to_vec_pretty(&json!({ "index": output }))?;
     std::fs::write(&index_path, save)?;
 
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "ok": true,
         "workspace_id": id,
         "files": file_count,
@@ -1644,7 +1798,7 @@ async fn ops_rebuild_graph(
         }
     }
 
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "ok": true,
         "workspace_id": workspace_id,
         "nodes": node_count,
@@ -1693,7 +1847,7 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
 
     let all_ok = checks.iter().all(|c| c["ok"].as_bool().unwrap_or(false));
 
-    Ok(Json(json!({
+    Ok(Json(serde_json::json!({
         "status": if all_ok { "healthy" } else { "degraded" },
         "checks": checks,
         "workspace_count": workspaces.len(),
@@ -1811,7 +1965,7 @@ async fn list_ide_agent_files() -> ApiResult<Value> {
     }
 
     files.sort_by(|a, b| a.ide.cmp(&b.ide).then(a.path.cmp(&b.path)));
-    Ok(Json(json!({ "files": files, "count": files.len() })))
+    Ok(Json(serde_json::json!({ "files": files, "count": files.len() })))
 }
 
 #[derive(Deserialize)]
@@ -1833,7 +1987,7 @@ async fn read_ide_agent_file(
         return Err(ApiError(anyhow::anyhow!("file not found: {}", q.path)));
     }
     let content = std::fs::read_to_string(&path)?;
-    Ok(Json(json!({ "path": q.path, "content": content })))
+    Ok(Json(serde_json::json!({ "path": q.path, "content": content })))
 }
 
 #[derive(Deserialize)]
@@ -1856,7 +2010,7 @@ async fn write_ide_agent_file(
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&path, &req.content)?;
-    Ok(Json(json!({ "ok": true, "path": req.path, "bytes": req.content.len() })))
+    Ok(Json(serde_json::json!({ "ok": true, "path": req.path, "bytes": req.content.len() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1939,7 +2093,7 @@ async fn save_settings(
         s.storage.put_config("setting.tray_enabled", if v { "true" } else { "false" })?;
     }
 
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 // ---------------------------------------------------------------------------
@@ -2029,6 +2183,14 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/doctor", get(ops_doctor))
         .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
         .route("/api/v1/knowledge", get(list_knowledge_facts).post(create_knowledge_fact))
+        .route("/api/v1/knowledge/import/docs", post(import_documentation))
+        // TechStack
+        .route("/api/v1/techstack", get(list_all_techstacks))
+        .route(
+            "/api/v1/techstack/{workspace_id}",
+            get(get_techstack).post(analyze_and_store_techstack),
+        )
+        .route("/api/v1/techstack/{workspace_id}/detect", post(detect_techstack))
         // Projects (Phase 8)
         .route("/api/v1/projects", get(list_projects_api))
         .route("/api/v1/projects/discover", get(discover_candidates_api))

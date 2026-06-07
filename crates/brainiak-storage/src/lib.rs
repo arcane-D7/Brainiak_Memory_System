@@ -427,12 +427,18 @@ impl Storage {
     /// Add a column to a table if it does not already exist.
     /// Safe to call on every startup — idempotent.
     fn add_column_if_not_exists(&self, table: &str, column: &str, col_type: &str) -> Result<()> {
+        // Validate identifiers to prevent SQL injection.
+        // table/column: strict alphanum + underscore only.
+        if !table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || !column.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(anyhow::anyhow!("invalid SQL identifier (table={table:?}, column={column:?})"));
+        }
         let exists: bool = {
             let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
             let names: Vec<String> = stmt
                 .query_map([], |row| row.get::<_, String>(1))?
-                .filter_map(|r| r.ok())
-                .collect();
+                .collect::<Result<Vec<_>, _>>()?;
             names.iter().any(|n| n == column)
         };
         if !exists {
@@ -662,7 +668,8 @@ impl Storage {
                 timeout_secs: row.get(3)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        let rows: Vec<brainiak_sandbox::CustomTask> = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 
     // --- mcp_clients ---
@@ -693,7 +700,7 @@ impl Storage {
                 last_seen_at: row.get(5)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- model_providers ---
@@ -759,7 +766,7 @@ impl Storage {
                 updated_at: row.get(9)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn delete_model_provider(&self, id: &str) -> Result<()> {
@@ -816,7 +823,7 @@ impl Storage {
                 updated_at: row.get(5)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn list_subagent_profiles(&self, workspace_id: &str) -> Result<Vec<StoredSubagentProfile>> {
@@ -833,7 +840,7 @@ impl Storage {
                 updated_at: row.get(5)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- audit_events ---
@@ -875,7 +882,7 @@ impl Storage {
                 created_at: row.get(6)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- graph_nodes ---
@@ -920,7 +927,7 @@ impl Storage {
         } else {
             stmt.query_map(params![workspace_id], map_graph_node)?
         };
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- graph_edges ---
@@ -958,7 +965,7 @@ impl Storage {
         } else {
             stmt.query_map(params![workspace_id], map_graph_edge)?
         };
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- memory (raw events / episodes / facts) ---
@@ -971,14 +978,14 @@ impl Storage {
         source: &str,
         payload_json: &str,
         sensitivity: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let now = Utc::now().to_rfc3339();
-        self.conn.execute(
+        let rows_affected = self.conn.execute(
             "INSERT INTO memory_raw_events(id,workspace_id,event_type,source,payload,sensitivity,created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
             params![id, workspace_id, event_type, source, payload_json, sensitivity, now],
         )?;
-        Ok(())
+        Ok(rows_affected > 0)
     }
 
     pub fn save_episode(
@@ -989,14 +996,14 @@ impl Storage {
         summary: &str,
         themes_json: &str,
         sensitivity: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let now = Utc::now().to_rfc3339();
-        self.conn.execute(
+        let rows_affected = self.conn.execute(
             "INSERT INTO memory_episodes(id,workspace_id,title,summary,themes,sensitivity,created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
             params![id, workspace_id, title, summary, themes_json, sensitivity, now],
         )?;
-        Ok(())
+        Ok(rows_affected > 0)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1012,14 +1019,14 @@ impl Storage {
         tags_json: &str,
         confidence: f64,
         sensitivity: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let now = Utc::now().to_rfc3339();
-        self.conn.execute(
+        let rows_affected = self.conn.execute(
             "INSERT INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO NOTHING",
             params![id, workspace_id, project_id, fact, themes_json, category, language, tags_json, confidence, sensitivity, now],
         )?;
-        Ok(())
+        Ok(rows_affected > 0)
     }
 
     /// List facts for a workspace, ordered by most recent first.
@@ -1098,7 +1105,7 @@ impl Storage {
                 created_at: row.get(10)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Count facts matching optional filters.
@@ -1196,7 +1203,7 @@ impl Storage {
                 finished_at: row.get(9)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Get a single agent run by ID.
@@ -1358,21 +1365,21 @@ impl Storage {
                     .unwrap_or_else(|_| Utc::now()),
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Return the root directory of a workspace by looking up any project
-    /// registered under it. Falls back to `None` when no projects exist.
-    pub fn resolve_workspace_root(&self, workspace_id: &str) -> Option<String> {
+    /// registered under it. Returns `Err` when no projects exist.
+    pub fn resolve_workspace_root(&self, workspace_id: &str) -> Result<String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT root_path FROM projects WHERE workspace_id=?1 LIMIT 1")
-            .ok()?;
-        let mut rows = stmt.query(params![workspace_id]).ok()?;
-        rows.next()
-            .ok()
-            .flatten()
-            .and_then(|row| row.get::<_, String>(0).ok())
+            .prepare("SELECT root_path FROM projects WHERE workspace_id=?1 LIMIT 1")?;
+        let mut rows = stmt.query(params![workspace_id])?;
+        if let Some(row) = rows.next()? {
+            Ok(row.get::<_, String>(0)?)
+        } else {
+            Err(anyhow::anyhow!("no projects registered for workspace {} — cannot resolve root", workspace_id))
+        }
     }
 
     pub fn get_project(&self, project_id: &str) -> Result<Option<Project>> {
@@ -1540,7 +1547,7 @@ impl Storage {
                     .unwrap_or_else(|_| Utc::now()),
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn delete_project_relation(&self, relation_id: &str) -> Result<()> {
@@ -1606,7 +1613,7 @@ impl Storage {
                 last_imported_at: row.get::<_, Option<String>>(12)?.and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc))),
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn save_conversation_message(&self, msg: &ConversationMessage) -> Result<()> {
@@ -1653,7 +1660,7 @@ impl Storage {
                 metadata_json: row.get(7)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn search_conversation_messages(
@@ -1683,7 +1690,7 @@ impl Storage {
                 metadata_json: row.get(7)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn save_compaction_marker(&self, marker: &CompactionMarker) -> Result<()> {
@@ -1729,7 +1736,7 @@ impl Storage {
                 created_at: row.get::<_, String>(7)?.parse().ok().unwrap_or_else(Utc::now),
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn save_import_run(&self, run: &ConversationImportRun) -> Result<()> {
@@ -1886,7 +1893,7 @@ impl Storage {
                 })
             },
         )?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     // --- workflow_skills (Phase 7) ---
@@ -1944,7 +1951,7 @@ impl Storage {
              ORDER BY confidence DESC",
         )?;
         let rows = stmt.query_map(params![workspace_id, st], map_workflow_skill)?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub fn get_workflow_skill(&self, id: &str) -> Result<Option<WorkflowSkill>> {
@@ -2184,5 +2191,117 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert!(versions.contains(&99), "inserted migration version should be tracked");
+    }
+
+    // Regression tests for the security fixes applied in 2026-06-05
+    #[test]
+    fn test_save_memory_event_returns_bool() {
+        let s = in_memory();
+        let created = s.save_memory_event(
+            "evt_test", "ws1", "test_event", "source",
+            "{}", "normal",
+        ).unwrap();
+        assert!(created, "first insert should return true (new row)");
+
+        let duplicate = s.save_memory_event(
+            "evt_test", "ws1", "test_event", "source",
+            "{}", "normal",
+        ).unwrap();
+        assert!(!duplicate, "duplicate insert should return false (ignored by ON CONFLICT)");
+    }
+
+    #[test]
+    fn test_save_episode_returns_bool() {
+        let s = in_memory();
+        let created = s.save_episode(
+            "ep_test", "ws1", "Test Title", "Test Summary",
+            "[\"theme1\"]", "normal",
+        ).unwrap();
+        assert!(created, "first insert should return true");
+
+        let duplicate = s.save_episode(
+            "ep_test", "ws1", "Test Title", "Test Summary",
+            "[\"theme1\"]", "normal",
+        ).unwrap();
+        assert!(!duplicate, "duplicate insert should return false (ignored)");
+    }
+
+    #[test]
+    fn test_save_fact_returns_bool() {
+        let s = in_memory();
+        let created = s.save_fact(
+            "fact_test", "ws1", None, "fact content",
+            "[]", "general", None, "[\"tag1\"]", 0.5, "normal",
+        ).unwrap();
+        assert!(created, "first insert should return true");
+
+        let duplicate = s.save_fact(
+            "fact_test", "ws1", None, "fact content",
+            "[]", "general", None, "[\"tag1\"]", 0.5, "normal",
+        ).unwrap();
+        assert!(!duplicate, "duplicate insert should return false (ignored)");
+    }
+
+    #[test]
+    fn test_resolve_workspace_root_requires_project() {
+        let s = in_memory();
+        let ws = Workspace {
+            id: "ws1".to_string(),
+            name: "Test".to_string(),
+            roots: vec!["/tmp/test".to_string()],
+            storage_mode: StorageMode::LocalOnly,
+            runtime_mode: brainiak_core::RuntimeMode::ExternalIdeSubagent,
+            created_at: Utc::now(),
+        };
+        s.create_workspace(&ws).unwrap();
+
+        // No projects registered → should fail with clear error
+        let result = s.resolve_workspace_root("ws1");
+        assert!(result.is_err(), "resolve_workspace_root should fail when no projects exist");
+    }
+
+    #[test]
+    fn test_resolve_workspace_root_with_project() {
+        let s = in_memory();
+        let ws = Workspace {
+            id: "ws1".to_string(),
+            name: "Test".to_string(),
+            roots: vec!["/tmp/test".to_string()],
+            storage_mode: StorageMode::LocalOnly,
+            runtime_mode: brainiak_core::RuntimeMode::ExternalIdeSubagent,
+            created_at: Utc::now(),
+        };
+        s.create_workspace(&ws).unwrap();
+        let proj = Project {
+            id: "p1".to_string(),
+            workspace_id: "ws1".to_string(),
+            name: "test".to_string(),
+            root_path: "/tmp/project".to_string(),
+            relative_label: String::new(),
+            repo_url: None,
+            git_remote: None,
+            git_branch: None,
+            git_commit: None,
+            role: brainiak_core::ProjectRole::Unknown,
+            language_stack_json: None,
+            frameworks_json: None,
+            package_manager: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        s.create_project(&proj).unwrap();
+
+        let root = s.resolve_workspace_root("ws1").unwrap();
+        assert_eq!(root, "/tmp/project", "should resolve to project root_path");
+    }
+
+    #[test]
+    fn test_add_column_sql_injection_rejected() {
+        let s = in_memory();
+        let result = s.add_column_if_not_exists(
+            "malicious; DROP TABLE schema_migrations; --",
+            "test_col", "TEXT",
+        );
+        assert!(result.is_err(), "SQL injection in table name should be rejected");
     }
 }

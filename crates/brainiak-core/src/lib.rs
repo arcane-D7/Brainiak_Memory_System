@@ -3,6 +3,40 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_mode_serde_roundtrip() {
+        let modes = vec![
+            StorageMode::LocalOnly,
+            StorageMode::LocalPlusBackup,
+            StorageMode::OnlineOnly,
+        ];
+        for mode in modes {
+            let json = serde_json::to_string(&mode).unwrap();
+            let parsed: StorageMode = serde_json::from_str(&json).unwrap();
+            assert_eq!(parsed, mode);
+        }
+    }
+
+    #[test]
+    fn runtime_mode_serde_roundtrip() {
+        let modes = vec![
+            RuntimeMode::DeterministicOnly,
+            RuntimeMode::ExternalIdeSubagent,
+            RuntimeMode::LocalMicroAgent,
+            RuntimeMode::Hybrid,
+        ];
+        for mode in modes {
+            let json = serde_json::to_string(&mode).unwrap();
+            let parsed: RuntimeMode = serde_json::from_str(&json).unwrap();
+            assert_eq!(parsed, mode);
+        }
+    }
+}
+
 pub type WorkspaceId = String;
 pub type ProjectId = String;
 pub type RepoId = String;
