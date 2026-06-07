@@ -804,6 +804,60 @@ pub fn hybrid_search_facts(
         .collect())
 }
 
+/// List all distinct session_ids for a workspace.
+pub fn list_sessions_db(db_path: &str, workspace_id: &str) -> Result<Vec<(String, String, usize)>> {
+    let conn = open_db(db_path)?;
+    let mut stmt = conn.prepare(
+        "SELECT session_id, MAX(created_at) as last_created, COUNT(*) as fact_count
+         FROM memory_facts
+         WHERE workspace_id=?1 AND session_id IS NOT NULL
+         GROUP BY session_id
+         ORDER BY last_created DESC",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![workspace_id], |row| {
+        let sid: String = row.get(0)?;
+        let last: String = row.get(1)?;
+        let count: i64 = row.get(2)?;
+        Ok((sid, last, count as usize))
+    })?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Get facts for a specific session.
+pub fn get_session_facts_db(
+    db_path: &str,
+    workspace_id: &str,
+    session_id: &str,
+) -> Result<Vec<SemanticFact>> {
+    let conn = open_db(db_path)?;
+    let mut stmt = conn.prepare(
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity
+         FROM memory_facts
+         WHERE workspace_id=?1 AND session_id=?2
+         ORDER BY created_at DESC",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![workspace_id, session_id], |row| {
+        let evidence_raw: String = row.get(4)?;
+        let themes_raw: String = row.get(5)?;
+        let tags_raw: String = row.get(8)?;
+        Ok(SemanticFact {
+            id: row.get(0)?,
+            workspace_id: row.get(1)?,
+            project_id: row.get(2)?,
+            fact: row.get(3)?,
+            evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
+            themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+            category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+            language: row.get(7)?,
+            tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+            confidence: row.get(9)?,
+            sensitivity: row.get(10)?,
+            session_id: Some(session_id.to_string()),
+        })
+    })?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------

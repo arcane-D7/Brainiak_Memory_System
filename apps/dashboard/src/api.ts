@@ -363,10 +363,40 @@ export const api = {
 			tags?: string[];
 			confidence?: number;
 			sensitivity?: string;
+			session_id?: string;
 		}) =>
 			apiFetch("/knowledge", {
 				method: "POST",
 				body: JSON.stringify(body),
 			}) as Promise<{ ok: boolean; id: string }>,
+		sessions: (workspace?: string) =>
+			apiFetch(
+				workspace
+					? `/knowledge/sessions?workspace=${encodeURIComponent(workspace)}`
+					: "/knowledge/sessions",
+			) as Promise<{
+				sessions: Array<{
+					session_id: string;
+					updated_at: string;
+					fact_count: number;
+				}>;
+			}>,
+		sessionFacts: (sessionId: string, workspace?: string) =>
+			apiFetch(
+				workspace
+					? `/knowledge/sessions/${encodeURIComponent(sessionId)}?workspace=${encodeURIComponent(workspace)}`
+					: `/knowledge/sessions/${encodeURIComponent(sessionId)}`,
+			) as Promise<{
+				session_id: string;
+				workspace_id: string;
+				facts: Array<{
+					id: string;
+					fact: string;
+					themes: string[];
+					category: string;
+					confidence: number;
+					session_id: string | null;
+				}>;
+			}>,
 	},
 };
