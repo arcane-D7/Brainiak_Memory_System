@@ -1355,6 +1355,8 @@ fn main() -> Result<()> {
                             fact.tags.clone(),
                             fact.confidence as f64,
                             &fact.sensitivity,
+                            None,
+                            None,
                         )
                         .is_ok()
                         {
@@ -2033,6 +2035,8 @@ fn main() -> Result<()> {
                         vec![],
                         confidence,
                         "low",
+                        None,
+                        None,
                     )?;
                     println!("fact_created:{id}");
                 }
