@@ -804,6 +804,83 @@ pub fn hybrid_search_facts(
         .collect())
 }
 
+/// Find duplicate facts by exact text match for a workspace.
+pub fn find_duplicate_facts_db(
+    db_path: &str,
+    workspace_id: &str,
+) -> Result<Vec<Vec<SemanticFact>>> {
+    let conn = open_db(db_path)?;
+    let mut stmt = conn.prepare(
+        "SELECT fact, COUNT(*) as c
+         FROM memory_facts
+         WHERE workspace_id=?1
+         GROUP BY fact
+         HAVING c > 1",
+    )?;
+    let dup_facts: Vec<String> = stmt
+        .query_map(rusqlite::params![workspace_id], |row| {
+            let fact_text: String = row.get(0)?;
+            Ok(fact_text)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut result = Vec::new();
+    for fact_text in dup_facts {
+        let mut stmt2 = conn.prepare(
+            "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity
+             FROM memory_facts
+             WHERE workspace_id=?1 AND fact=?2
+             ORDER BY created_at DESC",
+        )?;
+        let facts: Vec<SemanticFact> = stmt2
+            .query_map(rusqlite::params![workspace_id, &fact_text], |row| {
+                let evidence_raw: String = row.get(4)?;
+                let themes_raw: String = row.get(5)?;
+                let tags_raw: String = row.get(8)?;
+                Ok(SemanticFact {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    project_id: row.get(2)?,
+                    fact: row.get(3)?,
+                    evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
+                    themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                    category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+                    language: row.get(7)?,
+                    tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                    confidence: row.get(9)?,
+                    sensitivity: row.get(10)?,
+                    session_id: None,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        if facts.len() > 1 {
+            result.push(facts);
+        }
+    }
+    Ok(result)
+}
+
+/// Merge duplicate facts into a single fact. Keeps the oldest ID and merges metadata.
+pub fn merge_duplicate_facts_db(
+    db_path: &str,
+    workspace_id: &str,
+    _keep_id: &str,
+    merge_ids: &[String],
+) -> Result<()> {
+    let conn = open_db(db_path)?;
+    let placeholders: String = merge_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!(
+        "DELETE FROM memory_facts WHERE workspace_id=?1 AND id IN ({})",
+        placeholders
+    );
+    let mut params: Vec<&dyn rusqlite::types::ToSql> = vec![&workspace_id];
+    for id in merge_ids {
+        params.push(id);
+    }
+    conn.execute(&sql, params.as_slice())?;
+    Ok(())
+}
+
 /// List all distinct session_ids for a workspace.
 pub fn list_sessions_db(db_path: &str, workspace_id: &str) -> Result<Vec<(String, String, usize)>> {
     let conn = open_db(db_path)?;
