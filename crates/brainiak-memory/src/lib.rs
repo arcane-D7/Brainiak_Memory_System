@@ -43,6 +43,7 @@ pub struct SemanticFact {
     pub confidence: f32,
     pub sensitivity: String,
     pub session_id: Option<String>,
+    pub source_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,6 +136,7 @@ pub fn add_fact(path: &str, workspace_id: &str, fact: &str, themes: Vec<String>)
         confidence: 0.8,
         sensitivity: "internal".to_string(),
         session_id: None,
+        source_url: None,
     });
     save_graph(path, &graph)?;
     Ok(id)
@@ -231,14 +233,15 @@ pub fn add_fact_db(
     confidence: f64,
     sensitivity: &str,
     session_id: Option<&str>,
+    source_url: Option<&str>,
 ) -> Result<String> {
     let conn = open_db(db_path)?;
     let id = format!("fact_{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     conn.execute(
-        "INSERT OR IGNORE INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at, session_id)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-        rusqlite::params![id, workspace_id, project_id, fact, serde_json::to_string(&themes)?, category, language, serde_json::to_string(&tags)?, confidence, sensitivity, now, session_id, ],
+        "INSERT OR IGNORE INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at, session_id, source_url)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        rusqlite::params![id, workspace_id, project_id, fact, serde_json::to_string(&themes)?, category, language, serde_json::to_string(&tags)?, confidence, sensitivity, now, session_id, source_url, ],
     )?;
     Ok(id)
 }
@@ -372,7 +375,7 @@ pub fn search_global_knowledge_db(
     let conn = open_db(db_path)?;
     let q = format!("%{}%", query.to_lowercase());
     let mut stmt = conn.prepare(
-        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity,source_url
          FROM memory_facts
          WHERE workspace_id=?1 AND LOWER(fact) LIKE ?2
          ORDER BY confidence DESC LIMIT ?3",
@@ -394,6 +397,7 @@ pub fn search_global_knowledge_db(
             confidence: row.get(9)?,
             sensitivity: row.get(10)?,
             session_id: None,
+            source_url: row.get(11).ok(),
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -447,7 +451,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
 
     // Facts
     let mut stmt3 = conn.prepare(
-        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity FROM memory_facts WHERE workspace_id=?1 ORDER BY confidence DESC",
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity,source_url FROM memory_facts WHERE workspace_id=?1 ORDER BY confidence DESC",
     )?;
     let facts: Vec<SemanticFact> = stmt3
         .query_map(rusqlite::params![workspace_id], |row| {
@@ -467,6 +471,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 confidence: row.get(9)?,
                 sensitivity: row.get(10)?,
                 session_id: None,
+                source_url: row.get(11).ok(),
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -720,7 +725,7 @@ pub fn hybrid_search_facts(
 
     let mut stmt = conn.prepare(
         "SELECT id, workspace_id, project_id, fact, evidence, themes, \
-                category, language, tags, confidence, sensitivity, embedding \
+                category, language, tags, confidence, sensitivity, embedding, source_url \
          FROM memory_facts \
          WHERE workspace_id=?1 \
          ORDER BY confidence DESC LIMIT 500",
@@ -746,6 +751,7 @@ pub fn hybrid_search_facts(
                     confidence: row.get(9)?,
                     sensitivity: row.get(10)?,
                     session_id: None,
+                    source_url: row.get(12).ok(),
                 },
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
@@ -827,7 +833,7 @@ pub fn find_duplicate_facts_db(
     let mut result = Vec::new();
     for fact_text in dup_facts {
         let mut stmt2 = conn.prepare(
-            "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity
+            "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity,source_url
              FROM memory_facts
              WHERE workspace_id=?1 AND fact=?2
              ORDER BY created_at DESC",
@@ -850,6 +856,7 @@ pub fn find_duplicate_facts_db(
                     confidence: row.get(9)?,
                     sensitivity: row.get(10)?,
                     session_id: None,
+                    source_url: row.get(11).ok(),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -908,7 +915,7 @@ pub fn get_session_facts_db(
 ) -> Result<Vec<SemanticFact>> {
     let conn = open_db(db_path)?;
     let mut stmt = conn.prepare(
-        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity,source_url
          FROM memory_facts
          WHERE workspace_id=?1 AND session_id=?2
          ORDER BY created_at DESC",
@@ -930,6 +937,7 @@ pub fn get_session_facts_db(
             confidence: row.get(9)?,
             sensitivity: row.get(10)?,
             session_id: Some(session_id.to_string()),
+            source_url: row.get(11).ok(),
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)

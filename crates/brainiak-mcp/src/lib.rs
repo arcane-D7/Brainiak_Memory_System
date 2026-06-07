@@ -832,6 +832,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                         0.9,
                         sensitivity,
                         None,
+                        None,
                     );
                     facts_created += 1;
                 }

@@ -1294,7 +1294,7 @@ async fn ops_populate_global_knowledge(
 
     // Helper to add a fact
     let add = |pid: Option<&str>, fact_text: &str, themes: Vec<String>, cat: &str, lang: Option<&str>, tags: Vec<String>, conf: f64| {
-        add_fact_db(&db_path_str, "global", pid, fact_text, themes, cat, lang, tags, conf, "public", None)
+        add_fact_db(&db_path_str, "global", pid, fact_text, themes, cat, lang, tags, conf, "public", None, None)
     };
 
     // 4. Collect unique dependencies across all projects (deduped by name+source)
@@ -1586,6 +1586,8 @@ struct CreateFactBody {
     sensitivity: String,
     #[serde(default)]
     session_id: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
 }
 fn default_category() -> String { "general".to_string() }
 fn default_confidence() -> f64 { 0.8 }
@@ -1606,6 +1608,7 @@ async fn create_knowledge_fact(
         body.language.as_deref(), body.tags,
         body.confidence, &body.sensitivity,
         body.session_id.as_deref(),
+        body.source_url.as_deref(),
     )?;
     Ok(Json(serde_json::json!({"ok": true, "id": id})))
 }
@@ -1674,7 +1677,7 @@ async fn import_documentation(
         &db_path, ws_id, body.project_id.as_deref(),
         &fact_text, body.themes, &body.category,
         None, vec![source], 0.85, "public",
-        None,
+        None, body.url.as_deref(),
     )?;
     Ok(Json(serde_json::json!({"ok": true, "id": id})))
 }
