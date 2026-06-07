@@ -15,6 +15,7 @@ use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
     hybrid_search_episodes, load_graph_db, record_event_db, search_workspace_memory_db,
     store_episode_embedding, add_fact_db, list_sessions_db, get_session_facts_db,
+    find_duplicate_facts_db, merge_duplicate_facts_db,
 };
 use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
 use brainiak_storage::{
@@ -1877,6 +1878,73 @@ async fn ops_rebuild_graph(
     })))
 }
 
+// ---------------------------------------------------------------------------
+// Knowledge deduplication
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct DedupQuery {
+    #[serde(default)]
+    workspace: Option<String>,
+}
+
+async fn find_knowledge_duplicates(
+    State(state): State<SharedState>,
+    Query(q): Query<DedupQuery>,
+) -> ApiResult<Value> {
+    let db_path = {
+        let s = state.lock().await;
+        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+    };
+    let ws_id = q.workspace.as_deref().unwrap_or("global");
+    let groups = find_duplicate_facts_db(&db_path, ws_id)?;
+    let groups_json: Vec<Value> = groups
+        .into_iter()
+        .map(|facts| {
+            let ids: Vec<String> = facts.iter().map(|f| f.id.clone()).collect();
+            let items: Vec<Value> = facts.into_iter().map(|f| {
+                json!({
+                    "id": f.id,
+                    "fact": f.fact,
+                    "themes": f.themes,
+                    "category": f.category,
+                    "confidence": f.confidence,
+                })
+            }).collect();
+            json!({
+                "fact_text": items.first().map(|i| i["fact"].as_str().unwrap_or("").to_string()).unwrap_or_default(),
+                "ids": ids,
+                "items": items,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "workspace_id": ws_id,
+        "duplicate_groups": groups_json,
+        "group_count": groups_json.len(),
+    })))
+}
+
+#[derive(Deserialize)]
+struct MergeDedupBody {
+    workspace: Option<String>,
+    keep_id: String,
+    merge_ids: Vec<String>,
+}
+
+async fn merge_knowledge_duplicates(
+    State(state): State<SharedState>,
+    Json(body): Json<MergeDedupBody>,
+) -> ApiResult<Value> {
+    let db_path = {
+        let s = state.lock().await;
+        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+    };
+    let ws_id = body.workspace.as_deref().unwrap_or("global");
+    merge_duplicate_facts_db(&db_path, ws_id, &body.keep_id, &body.merge_ids)?;
+    Ok(Json(json!({"ok": true, "merged": body.merge_ids.len()})))
+}
+
 async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
     let s = state.lock().await;
     let workspaces = s.storage.list_workspaces().unwrap_or_default();
@@ -2298,6 +2366,8 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/knowledge/import/docs", post(import_documentation))
         .route("/api/v1/knowledge/sessions", get(list_knowledge_sessions))
         .route("/api/v1/knowledge/sessions/{session_id}", get(get_knowledge_session))
+        .route("/api/v1/knowledge/dedup/find", get(find_knowledge_duplicates))
+        .route("/api/v1/knowledge/dedup/merge", post(merge_knowledge_duplicates))
         // TechStack
         .route("/api/v1/techstack", get(list_all_techstacks))
         .route(
