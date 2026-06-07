@@ -14,7 +14,7 @@ use base64::Engine as _;
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
     hybrid_search_episodes, load_graph_db, record_event_db, search_workspace_memory_db,
-    store_episode_embedding, add_fact_db,
+    store_episode_embedding, add_fact_db, list_sessions_db, get_session_facts_db,
 };
 use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
 use brainiak_storage::{
@@ -1679,6 +1679,73 @@ async fn import_documentation(
 }
 
 // ---------------------------------------------------------------------------
+// Knowledge — Sessions
+// ---------------------------------------------------------------------------
+
+async fn list_knowledge_sessions(
+    State(state): State<SharedState>,
+    Query(ws): Query<WorkspaceQuery>,
+) -> ApiResult<Value> {
+    let db_path = {
+        let s = state.lock().await;
+        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+    };
+    let workspace_id = ws.workspace.as_deref().unwrap_or("global");
+    let sessions = list_sessions_db(&db_path, workspace_id)?;
+    let items: Vec<Value> = sessions
+        .into_iter()
+        .map(|(id, updated_at, count)| {
+            serde_json::json!({
+                "session_id": id,
+                "updated_at": updated_at,
+                "fact_count": count,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({"workspace_id": workspace_id, "sessions": items })))
+}
+
+#[derive(Deserialize)]
+struct WorkspaceQuery {
+    #[serde(default)]
+    workspace: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SessionPath { session_id: String }
+
+async fn get_knowledge_session(
+    State(state): State<SharedState>,
+    Path(SessionPath { session_id }): Path<SessionPath>,
+    Query(ws): Query<WorkspaceQuery>,
+) -> ApiResult<Value> {
+    let db_path = {
+        let s = state.lock().await;
+        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+    };
+    let workspace_id = ws.workspace.as_deref().unwrap_or("global");
+    let facts = get_session_facts_db(&db_path, workspace_id, &session_id)?;
+    let items: Vec<Value> = facts
+        .into_iter()
+        .map(|f| {
+            serde_json::json!({
+                "id": f.id,
+                "fact": f.fact,
+                "themes": f.themes,
+                "category": f.category,
+                "confidence": f.confidence,
+                "session_id": f.session_id,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "session_id": session_id,
+        "workspace_id": workspace_id,
+        "facts": items,
+    })))
+}
+
+// ---------------------------------------------------------------------------
 // Ops — Index rebuild, Graph rebuild, Doctor
 // ---------------------------------------------------------------------------
 
@@ -2188,6 +2255,8 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
         .route("/api/v1/knowledge", get(list_knowledge_facts).post(create_knowledge_fact))
         .route("/api/v1/knowledge/import/docs", post(import_documentation))
+        .route("/api/v1/knowledge/sessions", get(list_knowledge_sessions))
+        .route("/api/v1/knowledge/sessions/{session_id}", get(get_knowledge_session))
         // TechStack
         .route("/api/v1/techstack", get(list_all_techstacks))
         .route(
