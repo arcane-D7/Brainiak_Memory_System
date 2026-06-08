@@ -6,3 +6,4 @@
 
 pub mod search;
 pub mod files;
+pub mod memory;
