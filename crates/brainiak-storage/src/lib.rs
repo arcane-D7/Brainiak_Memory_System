@@ -409,6 +409,12 @@ impl Storage {
 
         // Additive migrations: add new columns to existing tables if they
         // don't yet exist (safe to run every startup — idempotent).
+        self.add_column_if_not_exists("event_memory", "dedupe_key", "TEXT")?;
+        // Create composite unique index for deduplication if it doesn't exist.
+        self.conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_event_memory_dedupe ON event_memory(workspace_id,dedupe_key,event_type,sensitivity)",
+            [],
+        )?;
         self.add_column_if_not_exists("memory_episodes", "embedding", "BLOB")?;
         self.add_column_if_not_exists("memory_episodes", "embedding_model", "TEXT")?;
         self.add_column_if_not_exists("memory_facts", "embedding", "BLOB")?;
@@ -1796,6 +1802,10 @@ impl Storage {
     // --- event_memory (Phase 6) ---
 
     /// Convenience: record an event to event_memory with auto-generated ID and timestamp.
+    ///
+    /// If `dedupe_key` is provided and an event with the same composite key
+    /// (`workspace_id`, `dedupe_key`, `event_type`, `sensitivity`) already
+    /// exists, the existing row is returned instead of inserting a new one.
     #[allow(clippy::too_many_arguments)]
     pub fn record_event_memory(
         &self,
@@ -1809,14 +1819,16 @@ impl Storage {
         context_pack_id: Option<&str>,
         payload: serde_json::Value,
         sensitivity: &str,
+        dedupe_key: Option<&str>,
     ) -> Result<String> {
         let id = format!("evt_{}", uuid::Uuid::new_v4());
         let now = Utc::now().to_rfc3339();
         let payload_json = serde_json::to_string(&payload).unwrap_or_default();
         self.conn.execute(
             "INSERT INTO event_memory(id,workspace_id,event_type,source,project_id,
-               file_path,conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+               file_path,conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at,dedupe_key)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+             ON CONFLICT(workspace_id,dedupe_key,event_type,sensitivity) DO NOTHING",
             params![
                 id,
                 workspace_id,
@@ -1830,8 +1842,22 @@ impl Storage {
                 payload_json,
                 sensitivity,
                 now,
+                dedupe_key,
             ],
         )?;
+        // If dedupe_key was provided and insert did nothing, retrieve the existing id.
+        if dedupe_key.is_some()
+            && self.conn.changes() == 0
+            && let Ok(existing) = self.conn.query_row(
+                "SELECT id FROM event_memory
+                 WHERE workspace_id=?1 AND dedupe_key=?2 AND event_type=?3 AND sensitivity=?4
+                 LIMIT 1",
+                params![workspace_id, dedupe_key.unwrap_or(""), event_type, sensitivity],
+                |row| row.get::<_, String>(0),
+            )
+        {
+            return Ok(existing);
+        }
         Ok(id)
     }
 

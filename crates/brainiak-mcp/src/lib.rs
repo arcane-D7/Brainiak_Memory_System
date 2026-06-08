@@ -436,15 +436,22 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
     ) {
         Ok(pid) => pid,
         Err(amb) => {
-            return Ok(ToolResponse {
-                ok: false,
-                output: serde_json::json!({
-                    "error": "project_ambiguity",
-                    "message": amb.error,
-                    "available_projects": amb.available_projects,
-                    "hint": "Set project_id in the tool request to scope to a specific project."
-                }),
-            });
+            // If no storage (new install / test), gracefully degrade to no project scope
+            // rather than blocking every tool call.
+            if amb.available_projects.is_empty() {
+                eprintln!("brainiak-mcp: no projects for workspace {}, running unscoped", request.workspace_id);
+                None
+            } else {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "project_ambiguity",
+                        "message": amb.error,
+                        "available_projects": amb.available_projects,
+                        "hint": "Set project_id in the tool request to scope to a specific project."
+                    }),
+                });
+            }
         }
     };
 
@@ -1189,6 +1196,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 None,
                 serde_json::json!({"content": scrubbed_content}),
                 sensitivity,
+                dedupe_key,
             )?;
             // Also record to raw events for hybrid search compatibility
             if let Err(e) = record_event_db(
@@ -1716,6 +1724,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                     None, None, None, None,
                     serde_json::json!({"content": content}),
                     sensitivity,
+                    None,
                 )?;
                 if let Err(e) = record_event_db(
                     &db_path, &request.workspace_id, resolved_project_id.as_deref(), event_type,
