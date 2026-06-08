@@ -23,7 +23,12 @@ fn read_meta() -> (String, u64, String) {
         .lines()
         .find(|l| l.contains("\"build\""))
         .and_then(|l| l.split(':').nth(1))
-        .and_then(|v| v.trim().trim_end_matches([',', '}', '\n', '\r', ' ']).parse().ok())
+        .and_then(|v| {
+            v.trim()
+                .trim_end_matches([',', '}', '\n', '\r', ' '])
+                .parse()
+                .ok()
+        })
         .unwrap_or(0);
 
     let last_built = content

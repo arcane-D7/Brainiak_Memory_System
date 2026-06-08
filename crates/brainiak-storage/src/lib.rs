@@ -1,8 +1,8 @@
 use anyhow::Result;
 use brainiak_core::{
-    CompactionMarker, Conversation, ConversationImportRun, ConversationMessage,
-    ConversationSource, EventMemory, Project, ProjectIndexStatus, ProjectRelation,
-    RemoteModelProviderConfig, RuntimeMode, SkillStatus, StorageMode, WorkflowSkill, Workspace,
+    CompactionMarker, Conversation, ConversationImportRun, ConversationMessage, ConversationSource,
+    EventMemory, Project, ProjectIndexStatus, ProjectRelation, RemoteModelProviderConfig,
+    RuntimeMode, SkillStatus, StorageMode, WorkflowSkill, Workspace,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
@@ -404,7 +404,7 @@ impl Storage {
               created_at TEXT NOT NULL,
               PRIMARY KEY (workspace_id, id)
             );
-            "
+            ",
         )?;
 
         // Additive migrations: add new columns to existing tables if they
@@ -420,7 +420,11 @@ impl Storage {
         self.add_column_if_not_exists("memory_facts", "embedding", "BLOB")?;
         self.add_column_if_not_exists("memory_facts", "embedding_model", "TEXT")?;
         self.add_column_if_not_exists("memory_facts", "project_id", "TEXT")?;
-        self.add_column_if_not_exists("memory_facts", "category", "TEXT NOT NULL DEFAULT 'general'")?;
+        self.add_column_if_not_exists(
+            "memory_facts",
+            "category",
+            "TEXT NOT NULL DEFAULT 'general'",
+        )?;
         self.add_column_if_not_exists("memory_facts", "language", "TEXT")?;
         self.add_column_if_not_exists("memory_facts", "tags", "TEXT NOT NULL DEFAULT '[]'")?;
         self.add_column_if_not_exists("memory_raw_events", "embedding", "BLOB")?;
@@ -437,9 +441,13 @@ impl Storage {
         // Validate identifiers to prevent SQL injection.
         // table/column: strict alphanum + underscore only.
         if !table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            || !column.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || !column
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
         {
-            return Err(anyhow::anyhow!("invalid SQL identifier (table={table:?}, column={column:?})"));
+            return Err(anyhow::anyhow!(
+                "invalid SQL identifier (table={table:?}, column={column:?})"
+            ));
         }
         let exists: bool = {
             let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
@@ -646,7 +654,14 @@ impl Storage {
     // --- custom_tasks ---
 
     /// Save (insert or replace) a custom task definition.
-    pub fn save_custom_task(&self, workspace_id: &str, id: &str, command: &str, args_json: &str, timeout_secs: Option<u64>) -> Result<()> {
+    pub fn save_custom_task(
+        &self,
+        workspace_id: &str,
+        id: &str,
+        command: &str,
+        args_json: &str,
+        timeout_secs: Option<u64>,
+    ) -> Result<()> {
         let now = chrono::Utc::now().to_rfc3339();
         self.conn.execute(
             "INSERT INTO custom_tasks(id,workspace_id,command,args_json,timeout_secs,created_at)
@@ -661,7 +676,10 @@ impl Storage {
     }
 
     /// Load all custom tasks for a workspace.
-    pub fn load_custom_tasks(&self, workspace_id: &str) -> Result<Vec<brainiak_sandbox::CustomTask>> {
+    pub fn load_custom_tasks(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Vec<brainiak_sandbox::CustomTask>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,command,args_json,timeout_secs FROM custom_tasks WHERE workspace_id=?1",
         )?;
@@ -1052,7 +1070,8 @@ impl Storage {
             "SELECT id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at
              FROM memory_facts WHERE workspace_id=?1"
         );
-        let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(workspace_id.to_string())];
+        let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> =
+            vec![Box::new(workspace_id.to_string())];
 
         if let Some(pid) = project_id {
             sql.push_str(&format!(" AND project_id=?{}", params_vec.len() + 1));
@@ -1063,7 +1082,9 @@ impl Storage {
             && !q.is_empty()
         {
             let idx = params_vec.len() + 1;
-            sql.push_str(&format!(" AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"));
+            sql.push_str(&format!(
+                " AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"
+            ));
             params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
         }
 
@@ -1094,7 +1115,8 @@ impl Storage {
         params_vec.push(Box::new(offset as i64));
 
         let mut stmt = self.conn.prepare(&sql)?;
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
+        let param_refs: Vec<&dyn rusqlite::types::ToSql> =
+            params_vec.iter().map(|p| p.as_ref()).collect();
         let rows = stmt.query_map(param_refs.as_slice(), |row| {
             let themes_raw: String = row.get(4)?;
             let tags_raw: String = row.get(7)?;
@@ -1124,10 +1146,9 @@ impl Storage {
         theme: Option<&str>,
         category: Option<&str>,
     ) -> Result<usize> {
-        let mut sql = String::from(
-            "SELECT COUNT(*) FROM memory_facts WHERE workspace_id=?1"
-        );
-        let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(workspace_id.to_string())];
+        let mut sql = String::from("SELECT COUNT(*) FROM memory_facts WHERE workspace_id=?1");
+        let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> =
+            vec![Box::new(workspace_id.to_string())];
 
         if let Some(pid) = project_id {
             let idx = params_vec.len() + 1;
@@ -1139,7 +1160,9 @@ impl Storage {
             && !q.is_empty()
         {
             let idx = params_vec.len() + 1;
-            sql.push_str(&format!(" AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"));
+            sql.push_str(&format!(
+                " AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"
+            ));
             params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
         }
 
@@ -1159,8 +1182,11 @@ impl Storage {
             params_vec.push(Box::new(c.to_string()));
         }
 
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
-        let count: i64 = self.conn.query_row(&sql, param_refs.as_slice(), |row| row.get(0))?;
+        let param_refs: Vec<&dyn rusqlite::types::ToSql> =
+            params_vec.iter().map(|p| p.as_ref()).collect();
+        let count: i64 = self
+            .conn
+            .query_row(&sql, param_refs.as_slice(), |row| row.get(0))?;
         Ok(count as usize)
     }
 
@@ -1212,11 +1238,7 @@ impl Storage {
     }
 
     /// List agent runs for a workspace, most recent first.
-    pub fn list_agent_runs(
-        &self,
-        workspace_id: &str,
-        limit: usize,
-    ) -> Result<Vec<StoredAgentRun>> {
+    pub fn list_agent_runs(&self, workspace_id: &str, limit: usize) -> Result<Vec<StoredAgentRun>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,agent_id,workspace_id,task,steps_json,final_response,success,error,started_at,finished_at
              FROM agent_runs WHERE workspace_id=?1 ORDER BY finished_at DESC LIMIT ?2",
@@ -1273,12 +1295,21 @@ impl Storage {
                language_stack_json,frameworks_json,package_manager,created_at,updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
-                project.id, project.workspace_id, project.name, project.root_path,
-                project.relative_label, project.repo_url, project.git_remote,
-                project.git_branch, project.git_commit, role_str,
-                project.language_stack_json, project.frameworks_json,
+                project.id,
+                project.workspace_id,
+                project.name,
+                project.root_path,
+                project.relative_label,
+                project.repo_url,
+                project.git_remote,
+                project.git_branch,
+                project.git_commit,
+                role_str,
+                project.language_stack_json,
+                project.frameworks_json,
                 project.package_manager,
-                project.created_at.to_rfc3339(), project.updated_at.to_rfc3339(),
+                project.created_at.to_rfc3339(),
+                project.updated_at.to_rfc3339(),
             ],
         )?;
         Ok(())
@@ -1385,7 +1416,8 @@ impl Storage {
                 git_remote: row.get(6)?,
                 git_branch: row.get(7)?,
                 git_commit: row.get(8)?,
-                role: serde_json::from_str(&role_str).unwrap_or(brainiak_core::ProjectRole::Unknown),
+                role: serde_json::from_str(&role_str)
+                    .unwrap_or(brainiak_core::ProjectRole::Unknown),
                 language_stack_json: row.get(10)?,
                 frameworks_json: row.get(11)?,
                 package_manager: row.get(12)?,
@@ -1410,7 +1442,10 @@ impl Storage {
         if let Some(row) = rows.next()? {
             Ok(row.get::<_, String>(0)?)
         } else {
-            Err(anyhow::anyhow!("no projects registered for workspace {} — cannot resolve root", workspace_id))
+            Err(anyhow::anyhow!(
+                "no projects registered for workspace {} — cannot resolve root",
+                workspace_id
+            ))
         }
     }
 
@@ -1436,7 +1471,8 @@ impl Storage {
                 git_remote: row.get(6)?,
                 git_branch: row.get(7)?,
                 git_commit: row.get(8)?,
-                role: serde_json::from_str(&role_str).unwrap_or(brainiak_core::ProjectRole::Unknown),
+                role: serde_json::from_str(&role_str)
+                    .unwrap_or(brainiak_core::ProjectRole::Unknown),
                 language_stack_json: row.get(10)?,
                 frameworks_json: row.get(11)?,
                 package_manager: row.get(12)?,
@@ -1453,7 +1489,8 @@ impl Storage {
     }
 
     pub fn delete_project(&self, project_id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM projects WHERE id=?1", params![project_id])?;
+        self.conn
+            .execute("DELETE FROM projects WHERE id=?1", params![project_id])?;
         Ok(())
     }
 
@@ -1479,21 +1516,23 @@ impl Storage {
                index_version=excluded.index_version,
                index_hash=excluded.index_hash",
             params![
-                status.workspace_id, status.project_id, last_indexed,
-                status.file_count as i64, status.symbol_count as i64,
+                status.workspace_id,
+                status.project_id,
+                last_indexed,
+                status.file_count as i64,
+                status.symbol_count as i64,
                 status.dependency_count as i64,
-                status.git_branch, status.git_commit,
-                status.dirty_state as i32, status.index_version as i32,
+                status.git_branch,
+                status.git_commit,
+                status.dirty_state as i32,
+                status.index_version as i32,
                 status.index_hash,
             ],
         )?;
         Ok(())
     }
 
-    pub fn get_project_index_status(
-        &self,
-        project_id: &str,
-    ) -> Result<Option<ProjectIndexStatus>> {
+    pub fn get_project_index_status(&self, project_id: &str) -> Result<Option<ProjectIndexStatus>> {
         let mut stmt = self.conn.prepare(
             "SELECT workspace_id,project_id,last_indexed_at,file_count,symbol_count,
                dependency_count,git_branch,git_commit,dirty_state,index_version,index_hash
@@ -1540,19 +1579,23 @@ impl Storage {
                evidence_json=excluded.evidence_json,
                updated_at=excluded.updated_at",
             params![
-                rel.id, rel.workspace_id, rel.from_project_id, rel.to_project_id,
-                rel.relation_type, rel.reason, rel.source,
-                rel.confidence, rel.evidence_json,
-                rel.created_at.to_rfc3339(), now,
+                rel.id,
+                rel.workspace_id,
+                rel.from_project_id,
+                rel.to_project_id,
+                rel.relation_type,
+                rel.reason,
+                rel.source,
+                rel.confidence,
+                rel.evidence_json,
+                rel.created_at.to_rfc3339(),
+                now,
             ],
         )?;
         Ok(())
     }
 
-    pub fn list_project_relations(
-        &self,
-        workspace_id: &str,
-    ) -> Result<Vec<ProjectRelation>> {
+    pub fn list_project_relations(&self, workspace_id: &str) -> Result<Vec<ProjectRelation>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,workspace_id,from_project_id,to_project_id,
                relation_type,reason,source,confidence,evidence_json,created_at,updated_at
@@ -1583,8 +1626,10 @@ impl Storage {
     }
 
     pub fn delete_project_relation(&self, relation_id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM project_relations WHERE id=?1", params![relation_id])?;
+        self.conn.execute(
+            "DELETE FROM project_relations WHERE id=?1",
+            params![relation_id],
+        )?;
         Ok(())
     }
 
@@ -1633,16 +1678,33 @@ impl Storage {
                 id: row.get(0)?,
                 workspace_id: row.get(1)?,
                 project_id: row.get(2)?,
-                source: serde_json::from_str(&source_str).unwrap_or(ConversationSource::GenericChat),
+                source: serde_json::from_str(&source_str)
+                    .unwrap_or(ConversationSource::GenericChat),
                 source_external_id: row.get(4)?,
                 source_path: row.get(5)?,
                 title: row.get(6)?,
                 message_count: row.get::<_, i64>(7)? as u32,
                 content_hash: row.get(8)?,
-                started_at: row.get::<_, Option<String>>(9)?.and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc))),
-                last_message_at: row.get::<_, Option<String>>(10)?.and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc))),
-                imported_at: row.get::<_, String>(11)?.parse().ok().unwrap_or_else(Utc::now),
-                last_imported_at: row.get::<_, Option<String>>(12)?.and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc))),
+                started_at: row.get::<_, Option<String>>(9)?.and_then(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .ok()
+                        .map(|d| d.with_timezone(&Utc))
+                }),
+                last_message_at: row.get::<_, Option<String>>(10)?.and_then(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .ok()
+                        .map(|d| d.with_timezone(&Utc))
+                }),
+                imported_at: row
+                    .get::<_, String>(11)?
+                    .parse()
+                    .ok()
+                    .unwrap_or_else(Utc::now),
+                last_imported_at: row.get::<_, Option<String>>(12)?.and_then(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .ok()
+                        .map(|d| d.with_timezone(&Utc))
+                }),
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -1688,7 +1750,11 @@ impl Storage {
                 role: row.get(3)?,
                 content: row.get(4)?,
                 tool_calls_json: row.get(5)?,
-                timestamp: row.get::<_, Option<String>>(6)?.and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc))),
+                timestamp: row.get::<_, Option<String>>(6)?.and_then(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .ok()
+                        .map(|d| d.with_timezone(&Utc))
+                }),
                 metadata_json: row.get(7)?,
             })
         })?;
@@ -1718,7 +1784,11 @@ impl Storage {
                 role: row.get(3)?,
                 content: row.get(4)?,
                 tool_calls_json: row.get(5)?,
-                timestamp: row.get::<_, Option<String>>(6)?.and_then(|s| DateTime::parse_from_rfc3339(&s).ok().map(|d| d.with_timezone(&Utc))),
+                timestamp: row.get::<_, Option<String>>(6)?.and_then(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .ok()
+                        .map(|d| d.with_timezone(&Utc))
+                }),
                 metadata_json: row.get(7)?,
             })
         })?;
@@ -1747,10 +1817,7 @@ impl Storage {
         Ok(())
     }
 
-    pub fn list_compaction_markers(
-        &self,
-        conversation_id: &str,
-    ) -> Result<Vec<CompactionMarker>> {
+    pub fn list_compaction_markers(&self, conversation_id: &str) -> Result<Vec<CompactionMarker>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,conversation_id,message_index,marker_type,label,summary,
                detected_automatically,created_at
@@ -1765,7 +1832,11 @@ impl Storage {
                 label: row.get(4)?,
                 summary: row.get(5)?,
                 detected_automatically: row.get::<_, i32>(6)? != 0,
-                created_at: row.get::<_, String>(7)?.parse().ok().unwrap_or_else(Utc::now),
+                created_at: row
+                    .get::<_, String>(7)?
+                    .parse()
+                    .ok()
+                    .unwrap_or_else(Utc::now),
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -1852,7 +1923,12 @@ impl Storage {
                 "SELECT id FROM event_memory
                  WHERE workspace_id=?1 AND dedupe_key=?2 AND event_type=?3 AND sensitivity=?4
                  LIMIT 1",
-                params![workspace_id, dedupe_key.unwrap_or(""), event_type, sensitivity],
+                params![
+                    workspace_id,
+                    dedupe_key.unwrap_or(""),
+                    event_type,
+                    sensitivity
+                ],
                 |row| row.get::<_, String>(0),
             )
         {
@@ -1941,7 +2017,11 @@ impl Storage {
                     context_pack_id: row.get(8)?,
                     payload_json: row.get(9)?,
                     sensitivity: row.get(10)?,
-                    created_at: row.get::<_, String>(11)?.parse().ok().unwrap_or_else(Utc::now),
+                    created_at: row
+                        .get::<_, String>(11)?
+                        .parse()
+                        .ok()
+                        .unwrap_or_else(Utc::now),
                 })
             },
         )?;
@@ -1955,7 +2035,8 @@ impl Storage {
         let tools = serde_json::to_string(&skill.recommended_tools).unwrap_or_default();
         let convs = serde_json::to_string(&skill.source_conversations).unwrap_or_default();
         let events = serde_json::to_string(&skill.source_events).unwrap_or_default();
-        let status_str = serde_json::to_string(&skill.status).unwrap_or_else(|_| "\"candidate\"".to_string());
+        let status_str =
+            serde_json::to_string(&skill.status).unwrap_or_else(|_| "\"candidate\"".to_string());
         self.conn.execute(
             "INSERT INTO workflow_skills(id,workspace_id,name,description,
                trigger_conditions_json,recommended_tools_json,instructions,
@@ -2064,8 +2145,16 @@ fn map_workflow_skill(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkflowSkill
         source_events: serde_json::from_str(&events_str).unwrap_or_default(),
         confidence: row.get(9)?,
         status: serde_json::from_str(&status_str).unwrap_or(SkillStatus::Candidate),
-        created_at: row.get::<_, String>(11)?.parse().ok().unwrap_or_else(Utc::now),
-        updated_at: row.get::<_, String>(12)?.parse().ok().unwrap_or_else(Utc::now),
+        created_at: row
+            .get::<_, String>(11)?
+            .parse()
+            .ok()
+            .unwrap_or_else(Utc::now),
+        updated_at: row
+            .get::<_, String>(12)?
+            .parse()
+            .ok()
+            .unwrap_or_else(Utc::now),
     })
 }
 
@@ -2219,11 +2308,9 @@ mod tests {
         // schema_migrations table was created by migrate() during open()
         let count: i64 = s
             .conn
-            .query_row(
-                "SELECT COUNT(*) FROM schema_migrations",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         // At least one migration should be tracked after open()
         assert!(count >= 0, "schema_migrations table should be queryable");
@@ -2242,55 +2329,91 @@ mod tests {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        assert!(versions.contains(&99), "inserted migration version should be tracked");
+        assert!(
+            versions.contains(&99),
+            "inserted migration version should be tracked"
+        );
     }
 
     // Regression tests for the security fixes applied in 2026-06-05
     #[test]
     fn test_save_memory_event_returns_bool() {
         let s = in_memory();
-        let created = s.save_memory_event(
-            "evt_test", "ws1", "test_event", "source",
-            "{}", "normal",
-        ).unwrap();
+        let created = s
+            .save_memory_event("evt_test", "ws1", "test_event", "source", "{}", "normal")
+            .unwrap();
         assert!(created, "first insert should return true (new row)");
 
-        let duplicate = s.save_memory_event(
-            "evt_test", "ws1", "test_event", "source",
-            "{}", "normal",
-        ).unwrap();
-        assert!(!duplicate, "duplicate insert should return false (ignored by ON CONFLICT)");
+        let duplicate = s
+            .save_memory_event("evt_test", "ws1", "test_event", "source", "{}", "normal")
+            .unwrap();
+        assert!(
+            !duplicate,
+            "duplicate insert should return false (ignored by ON CONFLICT)"
+        );
     }
 
     #[test]
     fn test_save_episode_returns_bool() {
         let s = in_memory();
-        let created = s.save_episode(
-            "ep_test", "ws1", "Test Title", "Test Summary",
-            "[\"theme1\"]", "normal",
-        ).unwrap();
+        let created = s
+            .save_episode(
+                "ep_test",
+                "ws1",
+                "Test Title",
+                "Test Summary",
+                "[\"theme1\"]",
+                "normal",
+            )
+            .unwrap();
         assert!(created, "first insert should return true");
 
-        let duplicate = s.save_episode(
-            "ep_test", "ws1", "Test Title", "Test Summary",
-            "[\"theme1\"]", "normal",
-        ).unwrap();
+        let duplicate = s
+            .save_episode(
+                "ep_test",
+                "ws1",
+                "Test Title",
+                "Test Summary",
+                "[\"theme1\"]",
+                "normal",
+            )
+            .unwrap();
         assert!(!duplicate, "duplicate insert should return false (ignored)");
     }
 
     #[test]
     fn test_save_fact_returns_bool() {
         let s = in_memory();
-        let created = s.save_fact(
-            "fact_test", "ws1", None, "fact content",
-            "[]", "general", None, "[\"tag1\"]", 0.5, "normal",
-        ).unwrap();
+        let created = s
+            .save_fact(
+                "fact_test",
+                "ws1",
+                None,
+                "fact content",
+                "[]",
+                "general",
+                None,
+                "[\"tag1\"]",
+                0.5,
+                "normal",
+            )
+            .unwrap();
         assert!(created, "first insert should return true");
 
-        let duplicate = s.save_fact(
-            "fact_test", "ws1", None, "fact content",
-            "[]", "general", None, "[\"tag1\"]", 0.5, "normal",
-        ).unwrap();
+        let duplicate = s
+            .save_fact(
+                "fact_test",
+                "ws1",
+                None,
+                "fact content",
+                "[]",
+                "general",
+                None,
+                "[\"tag1\"]",
+                0.5,
+                "normal",
+            )
+            .unwrap();
         assert!(!duplicate, "duplicate insert should return false (ignored)");
     }
 
@@ -2309,7 +2432,10 @@ mod tests {
 
         // No projects registered → should fail with clear error
         let result = s.resolve_workspace_root("ws1");
-        assert!(result.is_err(), "resolve_workspace_root should fail when no projects exist");
+        assert!(
+            result.is_err(),
+            "resolve_workspace_root should fail when no projects exist"
+        );
     }
 
     #[test]
@@ -2352,8 +2478,12 @@ mod tests {
         let s = in_memory();
         let result = s.add_column_if_not_exists(
             "malicious; DROP TABLE schema_migrations; --",
-            "test_col", "TEXT",
+            "test_col",
+            "TEXT",
         );
-        assert!(result.is_err(), "SQL injection in table name should be rejected");
+        assert!(
+            result.is_err(),
+            "SQL injection in table name should be rejected"
+        );
     }
 }

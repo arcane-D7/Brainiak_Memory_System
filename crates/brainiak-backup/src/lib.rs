@@ -592,10 +592,8 @@ mod tests {
         let nonce1 = generate_nonce();
         let nonce2 = generate_nonce();
 
-        let (manifest1, encrypted1) =
-            create_backup_payload("ws1", data, &key1, &nonce1).unwrap();
-        let (manifest2, encrypted2) =
-            create_backup_payload("ws1", data, &key2, &nonce2).unwrap();
+        let (manifest1, encrypted1) = create_backup_payload("ws1", data, &key1, &nonce1).unwrap();
+        let (manifest2, encrypted2) = create_backup_payload("ws1", data, &key2, &nonce2).unwrap();
 
         // Same manifest shape but different actual nonces
         assert_ne!(manifest1.nonce_b64, manifest2.nonce_b64);
@@ -702,10 +700,7 @@ impl S3Provider {
         if let Some(ep) = &self.endpoint {
             format!("{}/{}", ep.trim_end_matches('/'), self.bucket)
         } else {
-            format!(
-                "https://{}.s3.{}.amazonaws.com",
-                self.bucket, self.region
-            )
+            format!("https://{}.s3.{}.amazonaws.com", self.bucket, self.region)
         }
     }
 
@@ -717,8 +712,8 @@ impl S3Provider {
     fn sigv4_auth(
         &self,
         method: &str,
-        path: &str,          // URL path (no host, no query)
-        query: &str,         // URL query string (already sorted)
+        path: &str,               // URL path (no host, no query)
+        query: &str,              // URL query string (already sorted)
         headers: &[(&str, &str)], // (lowercase-name, value) — must include "host" and "x-amz-date"
         payload: &[u8],
     ) -> String {
@@ -733,11 +728,7 @@ impl S3Provider {
             .iter()
             .map(|(k, v)| format!("{k}:{}\n", v.trim()))
             .collect();
-        let signed_headers: String = sorted
-            .iter()
-            .map(|(k, _)| *k)
-            .collect::<Vec<_>>()
-            .join(";");
+        let signed_headers: String = sorted.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(";");
 
         let payload_hash = sha256_hex(payload);
 
@@ -1043,7 +1034,7 @@ impl BackupProvider for R2Provider {
 pub struct AzureBlobProvider {
     pub storage_account: String,
     pub container: String,
-    pub sas_token: String,  // query string without leading '?'
+    pub sas_token: String, // query string without leading '?'
     client: reqwest::Client,
 }
 
@@ -1102,10 +1093,7 @@ impl BackupProvider for AzureBlobProvider {
         let mf_bytes = serde_json::to_vec(manifest)?;
         let mf_resp = self
             .client
-            .put(self.blob_url(
-                workspace_id,
-                &format!("{}.manifest.json", manifest.id),
-            ))
+            .put(self.blob_url(workspace_id, &format!("{}.manifest.json", manifest.id)))
             .header("x-ms-blob-type", "BlockBlob")
             .header("content-type", "application/json")
             .body(mf_bytes)
@@ -1146,11 +1134,7 @@ impl BackupProvider for AzureBlobProvider {
     }
 
     async fn list(&self, workspace_id: &str) -> Result<Vec<BackupManifest>> {
-        let resp = self
-            .client
-            .get(self.list_url(workspace_id))
-            .send()
-            .await?;
+        let resp = self.client.get(self.list_url(workspace_id)).send().await?;
         if !resp.status().is_success() {
             return Ok(vec![]);
         }
@@ -1201,10 +1185,7 @@ pub struct GcsProvider {
 }
 
 impl GcsProvider {
-    pub fn new(
-        bucket: impl Into<String>,
-        access_token: impl Into<String>,
-    ) -> Self {
+    pub fn new(bucket: impl Into<String>, access_token: impl Into<String>) -> Self {
         Self {
             bucket: bucket.into(),
             access_token: access_token.into(),
@@ -1342,7 +1323,10 @@ impl BackupProvider for GcsProvider {
             .unwrap_or_default();
         let mut manifests = Vec::new();
         for item in &items {
-            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or_default();
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
             if !name.ends_with(".manifest.json") {
                 continue;
             }
@@ -1432,30 +1416,78 @@ pub fn create_backup_provider(cfg: &BackupProviderConfig) -> Result<Box<dyn Back
             Ok(Box::new(SupabaseStorageProvider::new(url, token, bucket)))
         }
         "s3" => {
-            let region = cfg.s3_region.clone().unwrap_or_else(|| "us-east-1".to_string());
-            let bucket = cfg.s3_bucket.clone().ok_or_else(|| anyhow!("s3_bucket required"))?;
-            let ak = cfg.s3_access_key.clone().ok_or_else(|| anyhow!("s3_access_key required"))?;
-            let sk = cfg.s3_secret_key.clone().ok_or_else(|| anyhow!("s3_secret_key required"))?;
-            Ok(Box::new(S3Provider::new(region, bucket, ak, sk, cfg.s3_endpoint.clone())))
+            let region = cfg
+                .s3_region
+                .clone()
+                .unwrap_or_else(|| "us-east-1".to_string());
+            let bucket = cfg
+                .s3_bucket
+                .clone()
+                .ok_or_else(|| anyhow!("s3_bucket required"))?;
+            let ak = cfg
+                .s3_access_key
+                .clone()
+                .ok_or_else(|| anyhow!("s3_access_key required"))?;
+            let sk = cfg
+                .s3_secret_key
+                .clone()
+                .ok_or_else(|| anyhow!("s3_secret_key required"))?;
+            Ok(Box::new(S3Provider::new(
+                region,
+                bucket,
+                ak,
+                sk,
+                cfg.s3_endpoint.clone(),
+            )))
         }
         "r2" => {
-            let account = cfg.r2_account_id.clone().ok_or_else(|| anyhow!("r2_account_id required"))?;
-            let bucket = cfg.r2_bucket.clone().ok_or_else(|| anyhow!("r2_bucket required"))?;
-            let ak = cfg.r2_access_key.clone().ok_or_else(|| anyhow!("r2_access_key required"))?;
-            let sk = cfg.r2_secret_key.clone().ok_or_else(|| anyhow!("r2_secret_key required"))?;
+            let account = cfg
+                .r2_account_id
+                .clone()
+                .ok_or_else(|| anyhow!("r2_account_id required"))?;
+            let bucket = cfg
+                .r2_bucket
+                .clone()
+                .ok_or_else(|| anyhow!("r2_bucket required"))?;
+            let ak = cfg
+                .r2_access_key
+                .clone()
+                .ok_or_else(|| anyhow!("r2_access_key required"))?;
+            let sk = cfg
+                .r2_secret_key
+                .clone()
+                .ok_or_else(|| anyhow!("r2_secret_key required"))?;
             Ok(Box::new(R2Provider::new(account, bucket, ak, sk)))
         }
         "azure" => {
-            let account = cfg.azure_account.clone().ok_or_else(|| anyhow!("azure_account required"))?;
-            let container = cfg.azure_container.clone().ok_or_else(|| anyhow!("azure_container required"))?;
-            let sas = cfg.azure_sas_token.clone().ok_or_else(|| anyhow!("azure_sas_token required"))?;
+            let account = cfg
+                .azure_account
+                .clone()
+                .ok_or_else(|| anyhow!("azure_account required"))?;
+            let container = cfg
+                .azure_container
+                .clone()
+                .ok_or_else(|| anyhow!("azure_container required"))?;
+            let sas = cfg
+                .azure_sas_token
+                .clone()
+                .ok_or_else(|| anyhow!("azure_sas_token required"))?;
             Ok(Box::new(AzureBlobProvider::new(account, container, sas)))
         }
         "gcs" => {
-            let bucket = cfg.gcs_bucket.clone().ok_or_else(|| anyhow!("gcs_bucket required"))?;
-            let token = cfg.gcs_access_token.clone().ok_or_else(|| anyhow!("gcs_access_token required"))?;
+            let bucket = cfg
+                .gcs_bucket
+                .clone()
+                .ok_or_else(|| anyhow!("gcs_bucket required"))?;
+            let token = cfg
+                .gcs_access_token
+                .clone()
+                .ok_or_else(|| anyhow!("gcs_access_token required"))?;
             Ok(Box::new(GcsProvider::new(bucket, token)))
         }
-        other => Err(anyhow!("unknown backup provider: '{}'\nValid: local, supabase, s3, r2, azure, gcs", other)),
+        other => Err(anyhow!(
+            "unknown backup provider: '{}'\nValid: local, supabase, s3, r2, azure, gcs",
+            other
+        )),
     }
 }

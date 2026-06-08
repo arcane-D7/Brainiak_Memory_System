@@ -13,14 +13,13 @@ use axum::{
 use base64::Engine as _;
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
-    hybrid_search_episodes, load_graph_db, record_event_db, search_workspace_memory_db,
-    store_episode_embedding, add_fact_db, list_sessions_db, get_session_facts_db,
-    find_duplicate_facts_db, merge_duplicate_facts_db,
+    add_fact_db, find_duplicate_facts_db, get_session_facts_db, hybrid_search_episodes,
+    list_sessions_db, load_graph_db, merge_duplicate_facts_db, record_event_db,
+    search_workspace_memory_db, store_episode_embedding,
 };
 use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
 use brainiak_storage::{
-    Storage, StoredModelProvider,
-    provider_config_to_stored, stored_to_provider_config,
+    Storage, StoredModelProvider, provider_config_to_stored, stored_to_provider_config,
 };
 use chrono::Utc;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
@@ -462,7 +461,9 @@ async fn test_provider(
     };
     let client = create_client(config)?;
     let health = client.health_check().await?;
-    Ok(Json(serde_json::json!({ "ok": health.ok, "message": health.message })))
+    Ok(Json(
+        serde_json::json!({ "ok": health.ok, "message": health.message }),
+    ))
 }
 
 async fn list_provider_models(
@@ -586,7 +587,8 @@ async fn prepare_context(
         };
         (index, tool_req)
     };
-    let resp = brainiak_mcp::handle_tool(&tool_req, &index).await
+    let resp = brainiak_mcp::handle_tool(&tool_req, &index)
+        .await
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?;
     Ok(Json(resp.output))
 }
@@ -662,7 +664,9 @@ async fn list_audit_events(
         s.storage.list_audit_events(workspace_id, 200)?
     };
     let count = events.len();
-    Ok(Json(serde_json::json!({ "events": events, "count": count })))
+    Ok(Json(
+        serde_json::json!({ "events": events, "count": count }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -682,7 +686,9 @@ async fn list_projects_api(
     let ws_id = q.workspace.as_deref().unwrap_or("");
 
     let projects = s.storage.list_projects(ws_id)?;
-    Ok(Json(serde_json::json!({ "projects": projects, "count": projects.len() })))
+    Ok(Json(
+        serde_json::json!({ "projects": projects, "count": projects.len() }),
+    ))
 }
 
 /// Discover candidate projects (subdirectories with project markers) WITHOUT
@@ -721,7 +727,9 @@ async fn discover_candidates_api(
         .collect();
 
     let count = new_candidates.len();
-    Ok(Json(serde_json::json!({ "candidates": new_candidates, "count": count })))
+    Ok(Json(
+        serde_json::json!({ "candidates": new_candidates, "count": count }),
+    ))
 }
 
 /// Confirm (register) one or more candidate projects. The frontend sends the
@@ -778,7 +786,9 @@ async fn list_conversations_api(
     let s = state.lock().await;
     let ws = q.workspace.as_deref().unwrap_or("");
     let conversations = s.storage.list_conversations(ws)?;
-    Ok(Json(serde_json::json!({ "conversations": conversations, "count": conversations.len() })))
+    Ok(Json(
+        serde_json::json!({ "conversations": conversations, "count": conversations.len() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -789,15 +799,21 @@ struct ConversationSearchQuery {
     limit: u32,
 }
 
-fn default_limit() -> u32 { 10 }
+fn default_limit() -> u32 {
+    10
+}
 
 async fn search_conversations_api(
     State(state): State<SharedState>,
     Query(q): Query<ConversationSearchQuery>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let results = s.storage.search_conversation_messages(&q.workspace, &q.query, q.limit)?;
-    Ok(Json(serde_json::json!({ "results": results, "count": results.len() })))
+    let results = s
+        .storage
+        .search_conversation_messages(&q.workspace, &q.query, q.limit)?;
+    Ok(Json(
+        serde_json::json!({ "results": results, "count": results.len() }),
+    ))
 }
 
 // ----- Conversation Import (Bloco D) -----
@@ -816,7 +832,9 @@ async fn import_conversations_api(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let results = brainiak_conversations::import_all_sources(
-        &s.storage, &q.workspace, q.project_id.as_deref(),
+        &s.storage,
+        &q.workspace,
+        q.project_id.as_deref(),
     )?;
     let total: u32 = results.iter().map(|r| r.messages_imported).sum();
     Ok(Json(serde_json::json!({
@@ -829,9 +847,7 @@ async fn import_conversations_api(
 
 /// GET /api/v1/conversations/sources
 /// Lists detected chat sources (VS Code, Copilot, etc.) without importing.
-async fn list_conversation_sources_api(
-    State(_state): State<SharedState>,
-) -> ApiResult<Value> {
+async fn list_conversation_sources_api(State(_state): State<SharedState>) -> ApiResult<Value> {
     let sources = brainiak_conversations::detect_sources();
     Ok(Json(serde_json::json!({
         "sources": sources,
@@ -847,7 +863,9 @@ async fn sync_vscode_chats_api(
 ) -> ApiResult<Value> {
     let s = state.lock().await;
     let results = brainiak_conversations::import_vscode_chat_sessions(
-        &s.storage, &q.workspace, q.project_id.as_deref(),
+        &s.storage,
+        &q.workspace,
+        q.project_id.as_deref(),
     )?;
     let total: u32 = results.iter().map(|r| r.messages_imported).sum();
     Ok(Json(serde_json::json!({
@@ -865,7 +883,9 @@ struct MessagesQuery {
     #[serde(default = "default_messages_limit")]
     limit: u32,
 }
-fn default_messages_limit() -> u32 { 500 }
+fn default_messages_limit() -> u32 {
+    500
+}
 
 async fn list_conversation_messages_api(
     State(state): State<SharedState>,
@@ -873,8 +893,12 @@ async fn list_conversation_messages_api(
     Query(q): Query<MessagesQuery>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let messages = s.storage.list_conversation_messages(&conversation_id, q.limit)?;
-    Ok(Json(serde_json::json!({ "messages": messages, "count": messages.len() })))
+    let messages = s
+        .storage
+        .list_conversation_messages(&conversation_id, q.limit)?;
+    Ok(Json(
+        serde_json::json!({ "messages": messages, "count": messages.len() }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -892,8 +916,12 @@ async fn list_skills_api(
     Query(q): Query<SkillQuery>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let skills = s.storage.list_workflow_skills(&workspace_id, q.status.as_deref())?;
-    Ok(Json(serde_json::json!({ "skills": skills, "count": skills.len() })))
+    let skills = s
+        .storage
+        .list_workflow_skills(&workspace_id, q.status.as_deref())?;
+    Ok(Json(
+        serde_json::json!({ "skills": skills, "count": skills.len() }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,7 +1029,9 @@ async fn list_event_memory_api(
         q.event_type.as_deref(),
         q.limit,
     )?;
-    Ok(Json(serde_json::json!({ "events": events, "count": events.len() })))
+    Ok(Json(
+        serde_json::json!({ "events": events, "count": events.len() }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1067,7 +1097,9 @@ async fn embed_workspace_memory(
     let unembedded: Vec<_> = all_episodes.into_iter().map(|se| se.episode).collect();
 
     if unembedded.is_empty() {
-        return Ok(Json(serde_json::json!({ "embedded": 0, "workspace_id": workspace_id })));
+        return Ok(Json(
+            serde_json::json!({ "embedded": 0, "workspace_id": workspace_id }),
+        ));
     }
 
     // Embed in batches of 32 to stay within provider limits.
@@ -1272,7 +1304,11 @@ async fn ops_populate_global_knowledge(
     };
 
     if projects.is_empty() {
-        return Err(anyhow::anyhow!("no projects found in workspace '{}'. Run POST /api/v1/projects/discover first.", id).into());
+        return Err(anyhow::anyhow!(
+            "no projects found in workspace '{}'. Run POST /api/v1/projects/discover first.",
+            id
+        )
+        .into());
     }
 
     // 1. Run tech stack analysis
@@ -1292,12 +1328,32 @@ async fn ops_populate_global_knowledge(
     let mut facts_inserted = 0usize;
 
     // Helper to add a fact
-    let add = |pid: Option<&str>, fact_text: &str, themes: Vec<String>, cat: &str, lang: Option<&str>, tags: Vec<String>, conf: f64| {
-        add_fact_db(&db_path_str, "global", pid, fact_text, themes, cat, lang, tags, conf, "public", None, None)
+    let add = |pid: Option<&str>,
+               fact_text: &str,
+               themes: Vec<String>,
+               cat: &str,
+               lang: Option<&str>,
+               tags: Vec<String>,
+               conf: f64| {
+        add_fact_db(
+            &db_path_str,
+            "global",
+            pid,
+            fact_text,
+            themes,
+            cat,
+            lang,
+            tags,
+            conf,
+            "public",
+            None,
+            None,
+        )
     };
 
     // 4. Collect unique dependencies across all projects (deduped by name+source)
-    let mut seen_deps: std::collections::HashMap<(String, String), String> = std::collections::HashMap::new();
+    let mut seen_deps: std::collections::HashMap<(String, String), String> =
+        std::collections::HashMap::new();
     for proj in &tech_stack.projects {
         for dep in &proj.dependencies {
             seen_deps
@@ -1320,7 +1376,17 @@ async fn ops_populate_global_knowledge(
         for rf in rich_facts {
             let mut tags = rf.tags.clone();
             tags.push(format!("hash:{}", enricher::fact_hash(&rf.content)));
-            if add(None, &rf.content, rf.themes, rf.category, None, tags, rf.confidence).is_ok() {
+            if add(
+                None,
+                &rf.content,
+                rf.themes,
+                rf.category,
+                None,
+                tags,
+                rf.confidence,
+            )
+            .is_ok()
+            {
                 facts_inserted += 1;
             }
         }
@@ -1330,7 +1396,11 @@ async fn ops_populate_global_knowledge(
     // 6. Extract knowledge from local documentation files per project
     for proj in &tech_stack.projects {
         let pid = Some(proj.project_name.as_str());
-        let proj_lang = if proj.language.is_empty() { None } else { Some(proj.language.as_str()) };
+        let proj_lang = if proj.language.is_empty() {
+            None
+        } else {
+            Some(proj.language.as_str())
+        };
 
         if let Ok(root) = std::fs::canonicalize(&proj.root_path) {
             // ── README: section headings with full paragraph bodies + code snippets ──
@@ -1345,24 +1415,40 @@ async fn ops_populate_global_knowledge(
                         let trimmed = line.trim();
                         if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
                             if let Some(ref heading) = current_heading
-                                && section_count < 8 && !current_body.is_empty() {
-                                let body_text: String = current_body.iter()
+                                && section_count < 8
+                                && !current_body.is_empty()
+                            {
+                                let body_text: String = current_body
+                                    .iter()
                                     .filter(|l| !l.trim().is_empty())
                                     .cloned()
                                     .collect::<Vec<_>>()
                                     .join(" ");
                                 let excerpt: String = body_text.chars().take(400).collect();
                                 if excerpt.len() > 20 {
-                                    add(pid,
-                                        &format!("Docs ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
-                                        vec!["documentation".to_string(), "project".to_string(), proj.project_name.clone()],
-                                        "documentation", proj_lang,
-                                        vec![proj.project_name.clone(), "readme".to_string()], 0.8).ok();
+                                    add(
+                                        pid,
+                                        &format!(
+                                            "Docs ({}) — **{}**\n{}",
+                                            proj.project_name, heading, excerpt
+                                        ),
+                                        vec![
+                                            "documentation".to_string(),
+                                            "project".to_string(),
+                                            proj.project_name.clone(),
+                                        ],
+                                        "documentation",
+                                        proj_lang,
+                                        vec![proj.project_name.clone(), "readme".to_string()],
+                                        0.8,
+                                    )
+                                    .ok();
                                     facts_inserted += 1;
                                     section_count += 1;
                                 }
                             }
-                            current_heading = Some(trimmed.trim_start_matches('#').trim().to_string());
+                            current_heading =
+                                Some(trimmed.trim_start_matches('#').trim().to_string());
                             current_body.clear();
                         } else if current_heading.is_some() {
                             current_body.push(line);
@@ -1380,13 +1466,28 @@ async fn ops_populate_global_knowledge(
                                 if !block_lines.is_empty() && snippet_count < 3 {
                                     let code = block_lines.join("\n");
                                     let preview: String = code.chars().take(300).collect();
-                                    let bl = if block_lang.is_empty() { "code".to_string() } else { block_lang.clone() };
-                                    add(pid,
-                                        &format!("Snippet ({}) — {} example:\n```{}\n{}\n```",
-                                            proj.project_name, bl, bl, preview),
-                                        vec!["snippet".to_string(), "project".to_string(), proj.project_name.clone()],
-                                        "snippet", proj_lang,
-                                        vec![proj.project_name.clone(), bl.clone()], 0.75).ok();
+                                    let bl = if block_lang.is_empty() {
+                                        "code".to_string()
+                                    } else {
+                                        block_lang.clone()
+                                    };
+                                    add(
+                                        pid,
+                                        &format!(
+                                            "Snippet ({}) — {} example:\n```{}\n{}\n```",
+                                            proj.project_name, bl, bl, preview
+                                        ),
+                                        vec![
+                                            "snippet".to_string(),
+                                            "project".to_string(),
+                                            proj.project_name.clone(),
+                                        ],
+                                        "snippet",
+                                        proj_lang,
+                                        vec![proj.project_name.clone(), bl.clone()],
+                                        0.75,
+                                    )
+                                    .ok();
                                     facts_inserted += 1;
                                     snippet_count += 1;
                                 }
@@ -1400,7 +1501,9 @@ async fn ops_populate_global_knowledge(
                         } else if in_block {
                             block_lines.push(line);
                         }
-                        if snippet_count >= 3 { break; }
+                        if snippet_count >= 3 {
+                            break;
+                        }
                     }
                     break; // only process first found README
                 }
@@ -1415,23 +1518,41 @@ async fn ops_populate_global_knowledge(
                     let mut version_count = 0usize;
                     for line in content.lines() {
                         let trimmed = line.trim();
-                        let is_version_heading = (trimmed.starts_with("## ") || trimmed.starts_with("# "))
-                            && (trimmed.contains('[') || trimmed.chars().any(|c| c.is_ascii_digit()));
+                        let is_version_heading = (trimmed.starts_with("## ")
+                            || trimmed.starts_with("# "))
+                            && (trimmed.contains('[')
+                                || trimmed.chars().any(|c| c.is_ascii_digit()));
                         if is_version_heading {
                             if let Some(ref ver) = current_version
-                                && version_count < 3 && !current_body.is_empty() {
+                                && version_count < 3
+                                && !current_body.is_empty()
+                            {
                                 let body_text = current_body.join("\n");
                                 let (cat, conf) = categorize_changelog_body(&body_text);
                                 let excerpt: String = body_text.chars().take(600).collect();
-                                add(pid,
-                                    &format!("Changelog ({}) — {}\n{}", proj.project_name, ver, excerpt),
-                                    vec!["changelog".to_string(), "project".to_string(), proj.project_name.clone(), cat.to_string()],
-                                    cat, proj_lang,
-                                    vec![proj.project_name.clone(), "changelog".to_string()], conf).ok();
+                                add(
+                                    pid,
+                                    &format!(
+                                        "Changelog ({}) — {}\n{}",
+                                        proj.project_name, ver, excerpt
+                                    ),
+                                    vec![
+                                        "changelog".to_string(),
+                                        "project".to_string(),
+                                        proj.project_name.clone(),
+                                        cat.to_string(),
+                                    ],
+                                    cat,
+                                    proj_lang,
+                                    vec![proj.project_name.clone(), "changelog".to_string()],
+                                    conf,
+                                )
+                                .ok();
                                 facts_inserted += 1;
                                 version_count += 1;
                             }
-                            current_version = Some(trimmed.trim_start_matches('#').trim().to_string());
+                            current_version =
+                                Some(trimmed.trim_start_matches('#').trim().to_string());
                             current_body.clear();
                         } else if current_version.is_some() && !trimmed.is_empty() {
                             current_body.push(line.to_string());
@@ -1452,24 +1573,40 @@ async fn ops_populate_global_knowledge(
                         let trimmed = line.trim();
                         if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
                             if let Some(ref heading) = current_heading
-                                && section_count < 6 && !current_body.is_empty() {
-                                let body_text: String = current_body.iter()
+                                && section_count < 6
+                                && !current_body.is_empty()
+                            {
+                                let body_text: String = current_body
+                                    .iter()
                                     .filter(|l| !l.trim().is_empty())
                                     .cloned()
                                     .collect::<Vec<_>>()
                                     .join(" ");
                                 let excerpt: String = body_text.chars().take(400).collect();
                                 if excerpt.len() > 20 {
-                                    add(pid,
-                                        &format!("Architecture ({}) — **{}**\n{}", proj.project_name, heading, excerpt),
-                                        vec!["architecture".to_string(), "project".to_string(), proj.project_name.clone()],
-                                        "architecture", proj_lang,
-                                        vec![proj.project_name.clone(), "architecture".to_string()], 0.85).ok();
+                                    add(
+                                        pid,
+                                        &format!(
+                                            "Architecture ({}) — **{}**\n{}",
+                                            proj.project_name, heading, excerpt
+                                        ),
+                                        vec![
+                                            "architecture".to_string(),
+                                            "project".to_string(),
+                                            proj.project_name.clone(),
+                                        ],
+                                        "architecture",
+                                        proj_lang,
+                                        vec![proj.project_name.clone(), "architecture".to_string()],
+                                        0.85,
+                                    )
+                                    .ok();
                                     facts_inserted += 1;
                                     section_count += 1;
                                 }
                             }
-                            current_heading = Some(trimmed.trim_start_matches('#').trim().to_string());
+                            current_heading =
+                                Some(trimmed.trim_start_matches('#').trim().to_string());
                             current_body.clear();
                         } else if current_heading.is_some() {
                             current_body.push(line);
@@ -1494,13 +1631,21 @@ async fn ops_populate_global_knowledge(
 /// Classify a changelog body section and return (category, confidence).
 fn categorize_changelog_body(body: &str) -> (&'static str, f64) {
     let lo = body.to_lowercase();
-    if lo.contains("breaking") || lo.contains("migration") || lo.contains("removed") || lo.contains("deprecated") {
+    if lo.contains("breaking")
+        || lo.contains("migration")
+        || lo.contains("removed")
+        || lo.contains("deprecated")
+    {
         ("breaking_change", 0.88)
     } else if lo.contains("security") || lo.contains("vulnerability") || lo.contains("cve") {
         ("security", 0.92)
     } else if lo.contains("fix") || lo.contains("bug") || lo.contains("patch") {
         ("known_bug", 0.78)
-    } else if lo.contains("perf") || lo.contains("optim") || lo.contains("faster") || lo.contains("speed") {
+    } else if lo.contains("perf")
+        || lo.contains("optim")
+        || lo.contains("faster")
+        || lo.contains("speed")
+    {
         ("performance", 0.78)
     } else {
         ("documentation", 0.75)
@@ -1529,7 +1674,9 @@ struct KnowledgeQuery {
     offset: usize,
 }
 
-fn default_knowledge_limit() -> usize { 50 }
+fn default_knowledge_limit() -> usize {
+    50
+}
 
 async fn list_knowledge_facts(
     State(state): State<SharedState>,
@@ -1588,9 +1735,15 @@ struct CreateFactBody {
     #[serde(default)]
     source_url: Option<String>,
 }
-fn default_category() -> String { "general".to_string() }
-fn default_confidence() -> f64 { 0.8 }
-fn default_fact_sensitivity() -> String { "public".to_string() }
+fn default_category() -> String {
+    "general".to_string()
+}
+fn default_confidence() -> f64 {
+    0.8
+}
+fn default_fact_sensitivity() -> String {
+    "public".to_string()
+}
 
 async fn create_knowledge_fact(
     State(state): State<SharedState>,
@@ -1602,10 +1755,16 @@ async fn create_knowledge_fact(
     };
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
     let id = brainiak_memory::add_fact_db(
-        &db_path, ws_id, body.project_id.as_deref(),
-        &body.fact, body.themes, &body.category,
-        body.language.as_deref(), body.tags,
-        body.confidence, &body.sensitivity,
+        &db_path,
+        ws_id,
+        body.project_id.as_deref(),
+        &body.fact,
+        body.themes,
+        &body.category,
+        body.language.as_deref(),
+        body.tags,
+        body.confidence,
+        &body.sensitivity,
         body.session_id.as_deref(),
         body.source_url.as_deref(),
     )?;
@@ -1656,7 +1815,11 @@ async fn import_documentation(
             body.title.or_else(|| default_title.map(|s| s.to_string())),
         )
     } else if let Some(ref content) = body.content {
-        (content.clone(), body.source.unwrap_or_else(|| "manual".to_string()), body.title)
+        (
+            content.clone(),
+            body.source.unwrap_or_else(|| "manual".to_string()),
+            body.title,
+        )
     } else {
         return Err(ApiError(anyhow::anyhow!("url or content required")));
     };
@@ -1673,10 +1836,18 @@ async fn import_documentation(
     };
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
     let id = brainiak_memory::add_fact_db(
-        &db_path, ws_id, body.project_id.as_deref(),
-        &fact_text, body.themes, &body.category,
-        None, vec![source], 0.85, "public",
-        None, body.url.as_deref(),
+        &db_path,
+        ws_id,
+        body.project_id.as_deref(),
+        &fact_text,
+        body.themes,
+        &body.category,
+        None,
+        vec![source],
+        0.85,
+        "public",
+        None,
+        body.url.as_deref(),
     )?;
     Ok(Json(serde_json::json!({"ok": true, "id": id})))
 }
@@ -1705,7 +1876,9 @@ async fn list_knowledge_sessions(
             })
         })
         .collect();
-    Ok(Json(serde_json::json!({"workspace_id": workspace_id, "sessions": items })))
+    Ok(Json(
+        serde_json::json!({"workspace_id": workspace_id, "sessions": items }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1715,7 +1888,9 @@ struct WorkspaceQuery {
 }
 
 #[derive(Deserialize)]
-struct SessionPath { session_id: String }
+struct SessionPath {
+    session_id: String,
+}
 
 async fn get_knowledge_session(
     State(state): State<SharedState>,
@@ -1764,11 +1939,7 @@ async fn ops_rebuild_index(
             .into_iter()
             .find(|w| w.id == id)
             .ok_or_else(|| ApiError(anyhow::anyhow!("workspace not found: {id}")))?;
-        let index_path = s
-            .base_dir
-            .join("workspaces")
-            .join(&id)
-            .join("index.json");
+        let index_path = s.base_dir.join("workspaces").join(&id).join("index.json");
         let cache_path = s
             .base_dir
             .join("workspaces")
@@ -1782,11 +1953,12 @@ async fn ops_rebuild_index(
         brainiak_ignore: true,
     };
 
-    let output =
-        tokio::task::spawn_blocking(move || brainiak_indexer::build_index_with_options(&roots, &opts))
-            .await
-            .map_err(|e| ApiError(anyhow::anyhow!("index task panicked: {e}")))?
-            .map_err(ApiError::from)?;
+    let output = tokio::task::spawn_blocking(move || {
+        brainiak_indexer::build_index_with_options(&roots, &opts)
+    })
+    .await
+    .map_err(|e| ApiError(anyhow::anyhow!("index task panicked: {e}")))?
+    .map_err(ApiError::from)?;
 
     let file_count = output.files.len();
     let symbol_count = output.symbols.len();
@@ -1813,11 +1985,7 @@ async fn ops_rebuild_graph(
 ) -> ApiResult<Value> {
     let (index, db_path, workspace_id) = {
         let s = state.lock().await;
-        let idx_path = s
-            .base_dir
-            .join("workspaces")
-            .join(&id)
-            .join("index.json");
+        let idx_path = s.base_dir.join("workspaces").join(&id).join("index.json");
         let index = if idx_path.exists() {
             let raw = std::fs::read_to_string(&idx_path)?;
             let val: Value = serde_json::from_str(&raw)?;
@@ -1979,7 +2147,11 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
     }));
 
     // Count providers
-    let provider_count = s.storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
+    let provider_count = s
+        .storage
+        .list_model_providers()
+        .map(|v| v.len())
+        .unwrap_or(0);
     checks.push(json!({
         "check": "model_providers",
         "ok": provider_count > 0,
@@ -2000,31 +2172,39 @@ async fn ops_audit_knowledge(State(state): State<SharedState>) -> ApiResult<Valu
     let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
     let storage = Storage::open(&db_path)?;
 
-    let total_facts: i64 = storage.query_one(
-        "SELECT COUNT(*) FROM memory_facts", &[],
-    ).unwrap_or(0);
+    let total_facts: i64 = storage
+        .query_one("SELECT COUNT(*) FROM memory_facts", &[])
+        .unwrap_or(0);
 
-    let facts_without_themes: i64 = storage.query_one(
-        "SELECT COUNT(*) FROM memory_facts WHERE themes='[]' OR themes IS NULL", &[],
-    ).unwrap_or(0);
+    let facts_without_themes: i64 = storage
+        .query_one(
+            "SELECT COUNT(*) FROM memory_facts WHERE themes='[]' OR themes IS NULL",
+            &[],
+        )
+        .unwrap_or(0);
 
-    let facts_no_workspace: i64 = storage.query_one(
-        "SELECT COUNT(*) FROM memory_facts WHERE workspace_id='' OR workspace_id IS NULL", &[],
-    ).unwrap_or(0);
+    let facts_no_workspace: i64 = storage
+        .query_one(
+            "SELECT COUNT(*) FROM memory_facts WHERE workspace_id='' OR workspace_id IS NULL",
+            &[],
+        )
+        .unwrap_or(0);
 
     let dup_facts: i64 = storage.query_one(
         "SELECT COUNT(*) FROM (SELECT fact FROM memory_facts GROUP BY fact HAVING COUNT(*) > 1)", &[],
     ).unwrap_or(0);
 
-    let categories = storage.query_map(
-        "SELECT category, COUNT(*) as c FROM memory_facts GROUP BY category",
-        &[],
-        |row| {
-            let cat: String = row.get(0)?;
-            let count: i64 = row.get(1)?;
-            Ok(json!({"category": cat, "count": count}))
-        },
-    ).unwrap_or_default();
+    let categories = storage
+        .query_map(
+            "SELECT category, COUNT(*) as c FROM memory_facts GROUP BY category",
+            &[],
+            |row| {
+                let cat: String = row.get(0)?;
+                let count: i64 = row.get(1)?;
+                Ok(json!({"category": cat, "count": count}))
+            },
+        )
+        .unwrap_or_default();
 
     Ok(Json(json!({
         "total_facts": total_facts,
@@ -2066,7 +2246,12 @@ fn safe_agent_dirs() -> Vec<std::path::PathBuf> {
                 .join("prompts"),
         );
         // Linux/macOS paths
-        dirs.push(home.join(".config").join("Code").join("User").join("prompts"));
+        dirs.push(
+            home.join(".config")
+                .join("Code")
+                .join("User")
+                .join("prompts"),
+        );
         dirs.push(
             home.join(".config")
                 .join("Code - Insiders")
@@ -2132,11 +2317,7 @@ async fn list_ide_agent_files() -> ApiResult<Value> {
                             .unwrap_or_default()
                             .to_string_lossy()
                             .to_string(),
-                        dir: path
-                            .parent()
-                            .unwrap_or(path)
-                            .to_string_lossy()
-                            .to_string(),
+                        dir: path.parent().unwrap_or(path).to_string_lossy().to_string(),
                         size: entry.metadata().map(|m| m.len()).unwrap_or(0),
                         ide,
                     });
@@ -2146,7 +2327,9 @@ async fn list_ide_agent_files() -> ApiResult<Value> {
     }
 
     files.sort_by(|a, b| a.ide.cmp(&b.ide).then(a.path.cmp(&b.path)));
-    Ok(Json(serde_json::json!({ "files": files, "count": files.len() })))
+    Ok(Json(
+        serde_json::json!({ "files": files, "count": files.len() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -2154,9 +2337,7 @@ struct FilePathQuery {
     path: String,
 }
 
-async fn read_ide_agent_file(
-    Query(q): Query<FilePathQuery>,
-) -> ApiResult<Value> {
+async fn read_ide_agent_file(Query(q): Query<FilePathQuery>) -> ApiResult<Value> {
     let path = std::path::PathBuf::from(&q.path);
     if !is_safe_path(&path) {
         return Err(ApiError(anyhow::anyhow!(
@@ -2168,7 +2349,9 @@ async fn read_ide_agent_file(
         return Err(ApiError(anyhow::anyhow!("file not found: {}", q.path)));
     }
     let content = std::fs::read_to_string(&path)?;
-    Ok(Json(serde_json::json!({ "path": q.path, "content": content })))
+    Ok(Json(
+        serde_json::json!({ "path": q.path, "content": content }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -2177,9 +2360,7 @@ struct WriteFileRequest {
     content: String,
 }
 
-async fn write_ide_agent_file(
-    Json(req): Json<WriteFileRequest>,
-) -> ApiResult<Value> {
+async fn write_ide_agent_file(Json(req): Json<WriteFileRequest>) -> ApiResult<Value> {
     let path = std::path::PathBuf::from(&req.path);
     if !is_safe_path(&path) {
         return Err(ApiError(anyhow::anyhow!(
@@ -2191,7 +2372,9 @@ async fn write_ide_agent_file(
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&path, &req.content)?;
-    Ok(Json(serde_json::json!({ "ok": true, "path": req.path, "bytes": req.content.len() })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "path": req.path, "bytes": req.content.len() }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -2271,7 +2454,8 @@ async fn save_settings(
         s.storage.put_config("setting.backup_schedule", v)?;
     }
     if let Some(v) = req.tray_enabled {
-        s.storage.put_config("setting.tray_enabled", if v { "true" } else { "false" })?;
+        s.storage
+            .put_config("setting.tray_enabled", if v { "true" } else { "false" })?;
     }
 
     Ok(Json(serde_json::json!({ "ok": true })))
@@ -2363,37 +2547,76 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
         .route("/api/v1/ops/knowledge/audit", get(ops_audit_knowledge))
-        .route("/api/v1/ops/knowledge/populate/{id}", post(ops_populate_global_knowledge))
-        .route("/api/v1/knowledge", get(list_knowledge_facts).post(create_knowledge_fact))
+        .route(
+            "/api/v1/ops/knowledge/populate/{id}",
+            post(ops_populate_global_knowledge),
+        )
+        .route(
+            "/api/v1/knowledge",
+            get(list_knowledge_facts).post(create_knowledge_fact),
+        )
         .route("/api/v1/knowledge/import/docs", post(import_documentation))
         .route("/api/v1/knowledge/sessions", get(list_knowledge_sessions))
-        .route("/api/v1/knowledge/sessions/{session_id}", get(get_knowledge_session))
-        .route("/api/v1/knowledge/dedup/find", get(find_knowledge_duplicates))
-        .route("/api/v1/knowledge/dedup/merge", post(merge_knowledge_duplicates))
+        .route(
+            "/api/v1/knowledge/sessions/{session_id}",
+            get(get_knowledge_session),
+        )
+        .route(
+            "/api/v1/knowledge/dedup/find",
+            get(find_knowledge_duplicates),
+        )
+        .route(
+            "/api/v1/knowledge/dedup/merge",
+            post(merge_knowledge_duplicates),
+        )
         // TechStack
         .route("/api/v1/techstack", get(list_all_techstacks))
         .route(
             "/api/v1/techstack/{workspace_id}",
             get(get_techstack).post(analyze_and_store_techstack),
         )
-        .route("/api/v1/techstack/{workspace_id}/detect", post(detect_techstack))
+        .route(
+            "/api/v1/techstack/{workspace_id}/detect",
+            post(detect_techstack),
+        )
         // Projects (Phase 8)
         .route("/api/v1/projects", get(list_projects_api))
         .route("/api/v1/projects/discover", get(discover_candidates_api))
         .route("/api/v1/projects/confirm", post(confirm_projects_api))
         // Conversations (Phase 8)
-        .route("/api/v1/event-memory/{workspace_id}", get(list_event_memory_api))
+        .route(
+            "/api/v1/event-memory/{workspace_id}",
+            get(list_event_memory_api),
+        )
         .route("/api/v1/conversations", get(list_conversations_api))
-        .route("/api/v1/conversations/search", get(search_conversations_api))
-        .route("/api/v1/conversations/import", post(import_conversations_api))
-        .route("/api/v1/conversations/sources", get(list_conversation_sources_api))
-        .route("/api/v1/conversations/sync-vscode", post(sync_vscode_chats_api))
-        .route("/api/v1/conversations/{conversation_id}/messages", get(list_conversation_messages_api))
+        .route(
+            "/api/v1/conversations/search",
+            get(search_conversations_api),
+        )
+        .route(
+            "/api/v1/conversations/import",
+            post(import_conversations_api),
+        )
+        .route(
+            "/api/v1/conversations/sources",
+            get(list_conversation_sources_api),
+        )
+        .route(
+            "/api/v1/conversations/sync-vscode",
+            post(sync_vscode_chats_api),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/messages",
+            get(list_conversation_messages_api),
+        )
         // Skills (Phase 8)
         .route("/api/v1/skills/{workspace_id}", get(list_skills_api))
         // Subagents — IDE file browser
         .route("/api/v1/subagents/ide-files", get(list_ide_agent_files))
-        .route("/api/v1/subagents/ide-file", get(read_ide_agent_file).put(write_ide_agent_file))
+        .route(
+            "/api/v1/subagents/ide-file",
+            get(read_ide_agent_file).put(write_ide_agent_file),
+        )
         // Settings
         .route("/api/v1/settings", get(get_settings).put(save_settings))
         .layer(middleware::from_fn_with_state(

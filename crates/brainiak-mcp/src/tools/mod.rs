@@ -4,6 +4,7 @@
 //! During the ongoing modularization sprint, handlers are being moved here
 //! from the monolithic `lib.rs`.
 
-pub mod search;
+pub mod audit;
 pub mod files;
 pub mod memory;
+pub mod search;

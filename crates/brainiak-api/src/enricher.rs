@@ -47,13 +47,22 @@ pub async fn enrich_npm(client: &reqwest::Client, name: &str, used_version: &str
     else {
         return vec![];
     };
-    let Ok(body) = resp.json::<Value>().await else { return vec![] };
+    let Ok(body) = resp.json::<Value>().await else {
+        return vec![];
+    };
 
     let mut facts = Vec::new();
     let pkg_name = body["name"].as_str().unwrap_or(name);
-    let description = body["description"].as_str().unwrap_or("").trim().to_string();
+    let description = body["description"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let homepage = body["homepage"].as_str().unwrap_or("").to_string();
-    let latest = body["dist-tags"]["latest"].as_str().unwrap_or("").to_string();
+    let latest = body["dist-tags"]["latest"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     let license = body["license"].as_str().unwrap_or("").to_string();
     let bugs_url = body["bugs"]["url"].as_str().unwrap_or("").to_string();
     let repo_url = body["repository"]["url"].as_str().unwrap_or("").to_string();
@@ -61,17 +70,37 @@ pub async fn enrich_npm(client: &reqwest::Client, name: &str, used_version: &str
     // ── Main overview fact ──
     if !description.is_empty() {
         let mut content = format!("**{}** (npm) — {}", pkg_name, description);
-        if !latest.is_empty() && !used_version.is_empty() && latest != used_version.trim_start_matches('^').trim_start_matches('~') {
-            content.push_str(&format!("\nUsed: `{}` · Latest: `{}`", used_version, latest));
+        if !latest.is_empty()
+            && !used_version.is_empty()
+            && latest != used_version.trim_start_matches('^').trim_start_matches('~')
+        {
+            content.push_str(&format!(
+                "\nUsed: `{}` · Latest: `{}`",
+                used_version, latest
+            ));
         }
-        if !homepage.is_empty() { content.push_str(&format!("\nDocs: {}", homepage)); }
-        if !license.is_empty() { content.push_str(&format!("\nLicense: {}", license)); }
-        if !bugs_url.is_empty() { content.push_str(&format!("\nIssues: {}", bugs_url)); }
+        if !homepage.is_empty() {
+            content.push_str(&format!("\nDocs: {}", homepage));
+        }
+        if !license.is_empty() {
+            content.push_str(&format!("\nLicense: {}", license));
+        }
+        if !bugs_url.is_empty() {
+            content.push_str(&format!("\nIssues: {}", bugs_url));
+        }
         facts.push(RichFact {
             content,
-            themes: vec![pkg_name.to_string(), "npm".to_string(), "dependency".to_string()],
+            themes: vec![
+                pkg_name.to_string(),
+                "npm".to_string(),
+                "dependency".to_string(),
+            ],
             category: "dependency",
-            tags: vec![pkg_name.to_string(), used_version.to_string(), "npm".to_string()],
+            tags: vec![
+                pkg_name.to_string(),
+                used_version.to_string(),
+                "npm".to_string(),
+            ],
             confidence: 0.95,
         });
     }
@@ -119,25 +148,42 @@ pub async fn enrich_npm(client: &reqwest::Client, name: &str, used_version: &str
 // ---------------------------------------------------------------------------
 
 /// Fetch and enrich a single Cargo crate.
-pub async fn enrich_crate(client: &reqwest::Client, name: &str, used_version: &str) -> Vec<RichFact> {
+pub async fn enrich_crate(
+    client: &reqwest::Client,
+    name: &str,
+    used_version: &str,
+) -> Vec<RichFact> {
     let url = format!("https://crates.io/api/v1/crates/{}", name);
     let Ok(resp) = client
         .get(&url)
-        .header("User-Agent", "brainiak-memory-system/0.1 (knowledge enricher)")
+        .header(
+            "User-Agent",
+            "brainiak-memory-system/0.1 (knowledge enricher)",
+        )
         .timeout(std::time::Duration::from_secs(8))
         .send()
         .await
     else {
         return vec![];
     };
-    let Ok(body) = resp.json::<Value>().await else { return vec![] };
+    let Ok(body) = resp.json::<Value>().await else {
+        return vec![];
+    };
 
     let krate = &body["crate"];
     let mut facts = Vec::new();
 
     let crate_name = krate["id"].as_str().unwrap_or(name);
-    let description = krate["description"].as_str().unwrap_or("").trim().to_string();
-    let homepage = krate["homepage"].as_str().or_else(|| krate["documentation"].as_str()).unwrap_or("").to_string();
+    let description = krate["description"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let homepage = krate["homepage"]
+        .as_str()
+        .or_else(|| krate["documentation"].as_str())
+        .unwrap_or("")
+        .to_string();
     let repository = krate["repository"].as_str().unwrap_or("").to_string();
     let latest = krate["newest_version"].as_str().unwrap_or("").to_string();
     let downloads = krate["downloads"].as_u64().unwrap_or(0);
@@ -147,17 +193,37 @@ pub async fn enrich_crate(client: &reqwest::Client, name: &str, used_version: &s
         if !latest.is_empty() && !used_version.is_empty() {
             let used_clean = used_version.trim_start_matches('^');
             if latest != used_clean {
-                content.push_str(&format!("\nUsed: `{}` · Latest: `{}`", used_version, latest));
+                content.push_str(&format!(
+                    "\nUsed: `{}` · Latest: `{}`",
+                    used_version, latest
+                ));
             }
         }
-        if !homepage.is_empty() { content.push_str(&format!("\nDocs: {}", homepage)); }
-        if !repository.is_empty() { content.push_str(&format!("\nRepo: {}", repository)); }
-        if downloads > 0 { content.push_str(&format!("\nTotal downloads: {}", format_large_num(downloads))); }
+        if !homepage.is_empty() {
+            content.push_str(&format!("\nDocs: {}", homepage));
+        }
+        if !repository.is_empty() {
+            content.push_str(&format!("\nRepo: {}", repository));
+        }
+        if downloads > 0 {
+            content.push_str(&format!(
+                "\nTotal downloads: {}",
+                format_large_num(downloads)
+            ));
+        }
         facts.push(RichFact {
             content,
-            themes: vec![crate_name.to_string(), "cargo".to_string(), "dependency".to_string()],
+            themes: vec![
+                crate_name.to_string(),
+                "cargo".to_string(),
+                "dependency".to_string(),
+            ],
             category: "dependency",
-            tags: vec![crate_name.to_string(), used_version.to_string(), "cargo".to_string()],
+            tags: vec![
+                crate_name.to_string(),
+                used_version.to_string(),
+                "cargo".to_string(),
+            ],
             confidence: 0.95,
         });
     }
@@ -206,7 +272,10 @@ async fn fetch_github_release_notes(
     pkg_name: &str,
     source: &str,
 ) -> Vec<RichFact> {
-    let url = format!("https://api.github.com/repos/{}/releases?per_page=3", owner_repo);
+    let url = format!(
+        "https://api.github.com/repos/{}/releases?per_page=3",
+        owner_repo
+    );
     let Ok(resp) = client
         .get(&url)
         .header("User-Agent", "brainiak-memory-system/0.1")
@@ -223,7 +292,9 @@ async fn fetch_github_release_notes(
         return vec![];
     }
 
-    let Ok(releases) = resp.json::<Value>().await else { return vec![] };
+    let Ok(releases) = resp.json::<Value>().await else {
+        return vec![];
+    };
     let releases = releases.as_array().cloned().unwrap_or_default();
     let mut facts = Vec::new();
 
@@ -235,8 +306,12 @@ async fn fetch_github_release_notes(
         let published = release["published_at"].as_str().unwrap_or("");
         let prerelease = release["prerelease"].as_bool().unwrap_or(false);
 
-        if body.is_empty() { continue; }
-        if prerelease { continue; }
+        if body.is_empty() {
+            continue;
+        }
+        if prerelease {
+            continue;
+        }
 
         // Take first 800 chars of body — truncate at last sentence boundary
         let excerpt = smart_truncate(body, 800);
@@ -247,21 +322,34 @@ async fn fetch_github_release_notes(
                 pkg_name,
                 name,
                 tag,
-                if !published.is_empty() { format!(" · {}", &published[..10]) } else { String::new() },
+                if !published.is_empty() {
+                    format!(" · {}", &published[..10])
+                } else {
+                    String::new()
+                },
                 excerpt,
                 url
             ),
-            themes: vec![pkg_name.to_string(), source.to_string(), "changelog".to_string(), "release".to_string()],
+            themes: vec![
+                pkg_name.to_string(),
+                source.to_string(),
+                "changelog".to_string(),
+                "release".to_string(),
+            ],
             category: "documentation",
             tags: vec![pkg_name.to_string(), tag.to_string()],
             confidence: 0.9,
         });
 
         // Extract breaking-change lines from the release body
-        let breaking: Vec<&str> = body.lines()
+        let breaking: Vec<&str> = body
+            .lines()
             .filter(|l| {
                 let lo = l.to_lowercase();
-                lo.contains("breaking") || lo.contains("removed") || lo.contains("deprecated") || lo.contains("migration")
+                lo.contains("breaking")
+                    || lo.contains("removed")
+                    || lo.contains("deprecated")
+                    || lo.contains("migration")
             })
             .take(5)
             .collect();
@@ -269,10 +357,15 @@ async fn fetch_github_release_notes(
             facts.push(RichFact {
                 content: format!(
                     "**{}** `{}` — Breaking / migration notes:\n{}",
-                    pkg_name, tag,
+                    pkg_name,
+                    tag,
                     breaking.join("\n")
                 ),
-                themes: vec![pkg_name.to_string(), "breaking-change".to_string(), "migration".to_string()],
+                themes: vec![
+                    pkg_name.to_string(),
+                    "breaking-change".to_string(),
+                    "migration".to_string(),
+                ],
                 category: "breaking_change",
                 tags: vec![pkg_name.to_string(), tag.to_string()],
                 confidence: 0.92,
@@ -303,9 +396,15 @@ fn smart_truncate(s: &str, max: usize) -> String {
 }
 
 fn format_large_num(n: u64) -> String {
-    if n >= 1_000_000_000 { return format!("{:.1}B", n as f64 / 1_000_000_000.0); }
-    if n >= 1_000_000     { return format!("{:.1}M", n as f64 / 1_000_000.0); }
-    if n >= 1_000         { return format!("{:.1}K", n as f64 / 1_000.0); }
+    if n >= 1_000_000_000 {
+        return format!("{:.1}B", n as f64 / 1_000_000_000.0);
+    }
+    if n >= 1_000_000 {
+        return format!("{:.1}M", n as f64 / 1_000_000.0);
+    }
+    if n >= 1_000 {
+        return format!("{:.1}K", n as f64 / 1_000.0);
+    }
     n.to_string()
 }
 

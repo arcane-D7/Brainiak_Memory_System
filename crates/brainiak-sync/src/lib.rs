@@ -110,11 +110,7 @@ pub trait SyncProvider: Send + Sync {
     async fn push(&self, workspace_id: &str, data: &SyncPayload) -> Result<SyncStats>;
 
     /// Pull remote data updated since `since` (RFC3339).  Pass `None` for full pull.
-    async fn pull(
-        &self,
-        workspace_id: &str,
-        since: Option<&str>,
-    ) -> Result<SyncPayload>;
+    async fn pull(&self, workspace_id: &str, since: Option<&str>) -> Result<SyncPayload>;
 
     /// Check remote reachability.
     async fn status(&self, workspace_id: &str) -> Result<SyncStatus>;
@@ -128,7 +124,9 @@ fn resolve_secret(ref_str: &str) -> Result<String> {
     if let Some(var) = ref_str.strip_prefix("env:") {
         std::env::var(var).map_err(|_| anyhow!("env var '{}' not set", var))
     } else if ref_str.starts_with("keychain:") {
-        Err(anyhow!("keychain: secret refs require the brainiak-auth crate"))
+        Err(anyhow!(
+            "keychain: secret refs require the brainiak-auth crate"
+        ))
     } else {
         Ok(ref_str.to_string())
     }
@@ -185,7 +183,11 @@ impl SyncProvider for SupabaseSync {
         let [ak, auth] = self.auth_headers();
 
         for (table, items, pushed) in [
-            ("brainiak_episodes", &data.episodes, &mut stats.pushed_episodes),
+            (
+                "brainiak_episodes",
+                &data.episodes,
+                &mut stats.pushed_episodes,
+            ),
             ("brainiak_facts", &data.facts, &mut stats.pushed_facts),
             ("brainiak_events", &data.events, &mut stats.pushed_events),
         ] {
@@ -356,9 +358,15 @@ impl SyncProvider for TursoSync {
         for ep in &data.episodes {
             let id = ep.get("id").and_then(|v| v.as_str()).unwrap_or_default();
             let title = ep.get("title").and_then(|v| v.as_str()).unwrap_or_default();
-            let summary = ep.get("summary").and_then(|v| v.as_str()).unwrap_or_default();
+            let summary = ep
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
             let themes = ep.get("themes").map(|v| v.to_string()).unwrap_or_default();
-            let sensitivity = ep.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let sensitivity = ep
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             stmts.push(serde_json::json!({
                 "type": "execute",
                 "stmt": {
@@ -371,10 +379,22 @@ impl SyncProvider for TursoSync {
 
         for fact in &data.facts {
             let id = fact.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let f = fact.get("fact").and_then(|v| v.as_str()).unwrap_or_default();
-            let themes = fact.get("themes").map(|v| v.to_string()).unwrap_or_default();
-            let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
-            let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let f = fact
+                .get("fact")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let themes = fact
+                .get("themes")
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            let confidence = fact
+                .get("confidence")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5);
+            let sensitivity = fact
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             stmts.push(serde_json::json!({
                 "type": "execute",
                 "stmt": {
@@ -387,10 +407,19 @@ impl SyncProvider for TursoSync {
 
         for ev in &data.events {
             let id = ev.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let et = ev.get("event_type").and_then(|v| v.as_str()).unwrap_or_default();
-            let source = ev.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
+            let et = ev
+                .get("event_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let source = ev
+                .get("source")
+                .and_then(|v| v.as_str())
+                .unwrap_or("brainiak");
             let payload = ev.get("payload").map(|v| v.to_string()).unwrap_or_default();
-            let sensitivity = ev.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let sensitivity = ev
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             stmts.push(serde_json::json!({
                 "type": "execute",
                 "stmt": {
@@ -536,9 +565,18 @@ impl SyncProvider for NeonSync {
         for ep in &data.episodes {
             let id = ep.get("id").and_then(|v| v.as_str()).unwrap_or_default();
             let title = ep.get("title").and_then(|v| v.as_str()).unwrap_or_default();
-            let summary = ep.get("summary").and_then(|v| v.as_str()).unwrap_or_default();
-            let themes = ep.get("themes").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
-            let sensitivity = ep.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let summary = ep
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let themes = ep
+                .get("themes")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "[]".to_string());
+            let sensitivity = ep
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             let res = self.sql(
                 "INSERT INTO brainiak_episodes(id,workspace_id,title,summary,themes,sensitivity) \
                  VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(id) DO UPDATE SET \
@@ -549,14 +587,28 @@ impl SyncProvider for NeonSync {
                     serde_json::json!(themes), serde_json::json!(sensitivity),
                 ],
             ).await;
-            if res.is_ok() { stats.pushed_episodes += 1; }
+            if res.is_ok() {
+                stats.pushed_episodes += 1;
+            }
         }
         for fact in &data.facts {
             let id = fact.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let f = fact.get("fact").and_then(|v| v.as_str()).unwrap_or_default();
-            let themes = fact.get("themes").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
-            let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
-            let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let f = fact
+                .get("fact")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let themes = fact
+                .get("themes")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "[]".to_string());
+            let confidence = fact
+                .get("confidence")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5);
+            let sensitivity = fact
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             let res = self.sql(
                 "INSERT INTO brainiak_facts(id,workspace_id,fact,themes,confidence,sensitivity) \
                  VALUES($1,$2,$3,$4::jsonb,$5,$6) ON CONFLICT(id) DO UPDATE SET fact=EXCLUDED.fact",
@@ -566,14 +618,25 @@ impl SyncProvider for NeonSync {
                     serde_json::json!(confidence), serde_json::json!(sensitivity),
                 ],
             ).await;
-            if res.is_ok() { stats.pushed_facts += 1; }
+            if res.is_ok() {
+                stats.pushed_facts += 1;
+            }
         }
         for ev in &data.events {
             let id = ev.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let et = ev.get("event_type").and_then(|v| v.as_str()).unwrap_or_default();
-            let source = ev.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
+            let et = ev
+                .get("event_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let source = ev
+                .get("source")
+                .and_then(|v| v.as_str())
+                .unwrap_or("brainiak");
             let payload_s = ev.get("payload").map(|v| v.to_string()).unwrap_or_default();
-            let sensitivity = ev.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let sensitivity = ev
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             let res = self.sql(
                 "INSERT INTO brainiak_events(id,workspace_id,event_type,source,payload,sensitivity) \
                  VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(id) DO NOTHING",
@@ -583,7 +646,9 @@ impl SyncProvider for NeonSync {
                     serde_json::json!(payload_s), serde_json::json!(sensitivity),
                 ],
             ).await;
-            if res.is_ok() { stats.pushed_events += 1; }
+            if res.is_ok() {
+                stats.pushed_events += 1;
+            }
         }
         Ok(stats)
     }
@@ -599,9 +664,24 @@ impl SyncProvider for NeonSync {
             .unwrap_or_default();
 
         for (sql, dest) in [
-            (format!("SELECT row_to_json(t) FROM brainiak_episodes t WHERE workspace_id=$1{since_clause}"), &mut payload.episodes),
-            (format!("SELECT row_to_json(t) FROM brainiak_facts t WHERE workspace_id=$1{since_clause}"), &mut payload.facts),
-            (format!("SELECT row_to_json(t) FROM brainiak_events t WHERE workspace_id=$1{since_clause}"), &mut payload.events),
+            (
+                format!(
+                    "SELECT row_to_json(t) FROM brainiak_episodes t WHERE workspace_id=$1{since_clause}"
+                ),
+                &mut payload.episodes,
+            ),
+            (
+                format!(
+                    "SELECT row_to_json(t) FROM brainiak_facts t WHERE workspace_id=$1{since_clause}"
+                ),
+                &mut payload.facts,
+            ),
+            (
+                format!(
+                    "SELECT row_to_json(t) FROM brainiak_events t WHERE workspace_id=$1{since_clause}"
+                ),
+                &mut payload.events,
+            ),
         ] {
             if let Ok(result) = self.sql(&sql, vec![serde_json::json!(workspace_id)]).await
                 && let Some(rows) = result.get("rows").and_then(|v| v.as_array())
@@ -664,7 +744,11 @@ impl PlanetScaleSync {
     }
 
     /// Execute a single SQL statement via PlanetScale's gRPC-web HTTP endpoint.
-    async fn execute(&self, query: &str, args: Vec<serde_json::Value>) -> Result<serde_json::Value> {
+    async fn execute(
+        &self,
+        query: &str,
+        args: Vec<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
         let body = serde_json::json!({
             "query": query,
             "session": null,
@@ -700,9 +784,18 @@ impl SyncProvider for PlanetScaleSync {
         for ep in &data.episodes {
             let id = ep.get("id").and_then(|v| v.as_str()).unwrap_or_default();
             let title = ep.get("title").and_then(|v| v.as_str()).unwrap_or_default();
-            let summary = ep.get("summary").and_then(|v| v.as_str()).unwrap_or_default();
-            let themes = ep.get("themes").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
-            let sensitivity = ep.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let summary = ep
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let themes = ep
+                .get("themes")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "[]".to_string());
+            let sensitivity = ep
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             let res = self.execute(
                 "INSERT INTO brainiak_episodes(id,workspace_id,title,summary,themes,sensitivity) \
                  VALUES(?,?,?,?,?,?) AS new \
@@ -714,16 +807,30 @@ impl SyncProvider for PlanetScaleSync {
                     serde_json::json!(themes), serde_json::json!(sensitivity),
                 ],
             ).await;
-            if res.is_ok() { stats.pushed_episodes += 1; }
+            if res.is_ok() {
+                stats.pushed_episodes += 1;
+            }
         }
 
         // Facts
         for fact in &data.facts {
             let id = fact.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let f = fact.get("fact").and_then(|v| v.as_str()).unwrap_or_default();
-            let themes = fact.get("themes").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
-            let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
-            let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let f = fact
+                .get("fact")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let themes = fact
+                .get("themes")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "[]".to_string());
+            let confidence = fact
+                .get("confidence")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5);
+            let sensitivity = fact
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             let res = self.execute(
                 "INSERT INTO brainiak_facts(id,workspace_id,fact,themes,confidence,sensitivity) \
                  VALUES(?,?,?,?,?,?) AS new \
@@ -734,16 +841,27 @@ impl SyncProvider for PlanetScaleSync {
                     serde_json::json!(confidence), serde_json::json!(sensitivity),
                 ],
             ).await;
-            if res.is_ok() { stats.pushed_facts += 1; }
+            if res.is_ok() {
+                stats.pushed_facts += 1;
+            }
         }
 
         // Events — idempotent via ON DUPLICATE KEY UPDATE
         for ev in &data.events {
             let id = ev.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let et = ev.get("event_type").and_then(|v| v.as_str()).unwrap_or_default();
-            let source = ev.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
+            let et = ev
+                .get("event_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let source = ev
+                .get("source")
+                .and_then(|v| v.as_str())
+                .unwrap_or("brainiak");
             let payload_s = ev.get("payload").map(|v| v.to_string()).unwrap_or_default();
-            let sensitivity = ev.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
+            let sensitivity = ev
+                .get("sensitivity")
+                .and_then(|v| v.as_str())
+                .unwrap_or("normal");
             let res = self.execute(
                 "INSERT INTO brainiak_events(id,workspace_id,event_type,source,payload,sensitivity) \
                  VALUES(?,?,?,?,?,?) AS new \
@@ -754,7 +872,9 @@ impl SyncProvider for PlanetScaleSync {
                     serde_json::json!(payload_s), serde_json::json!(sensitivity),
                 ],
             ).await;
-            if res.is_ok() { stats.pushed_events += 1; }
+            if res.is_ok() {
+                stats.pushed_events += 1;
+            }
         }
 
         Ok(stats)
@@ -771,38 +891,64 @@ impl SyncProvider for PlanetScaleSync {
             .unwrap_or_default();
 
         for (query, dest) in [
-            (format!(
-                "SELECT id, workspace_id, title, summary, themes, sensitivity, created_at \
+            (
+                format!(
+                    "SELECT id, workspace_id, title, summary, themes, sensitivity, created_at \
                  FROM brainiak_episodes WHERE workspace_id=?{since_clause} LIMIT 1000"
-            ), &mut payload.episodes),
-            (format!(
-                "SELECT id, workspace_id, fact, themes, confidence, sensitivity, created_at \
+                ),
+                &mut payload.episodes,
+            ),
+            (
+                format!(
+                    "SELECT id, workspace_id, fact, themes, confidence, sensitivity, created_at \
                  FROM brainiak_facts WHERE workspace_id=?{since_clause} LIMIT 1000"
-            ), &mut payload.facts),
-            (format!(
-                "SELECT id, workspace_id, event_type, source, payload, sensitivity, created_at \
+                ),
+                &mut payload.facts,
+            ),
+            (
+                format!(
+                    "SELECT id, workspace_id, event_type, source, payload, sensitivity, created_at \
                  FROM brainiak_events WHERE workspace_id=?{since_clause} LIMIT 1000"
-            ), &mut payload.events),
+                ),
+                &mut payload.events,
+            ),
         ] {
-            if let Ok(result) = self.execute(&query, vec![serde_json::json!(workspace_id)]).await
-                && let Some(rows) = result.get("result").and_then(|v| v.get("rows")).and_then(|v| v.as_array())
+            if let Ok(result) = self
+                .execute(&query, vec![serde_json::json!(workspace_id)])
+                .await
+                && let Some(rows) = result
+                    .get("result")
+                    .and_then(|v| v.get("rows"))
+                    .and_then(|v| v.as_array())
             {
                 // PlanetScale gRPC-web rows come as array of arrays; map them back to JSON objects
                 let fields: Vec<String> = result
                     .get("result")
                     .and_then(|v| v.get("fields"))
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|f| f.get("name").and_then(|v| v.as_str()).map(String::from)).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|f| {
+                                f.get("name").and_then(|v| v.as_str()).map(String::from)
+                            })
+                            .collect()
+                    })
                     .unwrap_or_default();
 
-                let mapped: Vec<serde_json::Value> = rows.iter().filter_map(|row| {
-                    let arr = row.as_array()?;
-                    let mut obj = serde_json::Map::new();
-                    for (i, field) in fields.iter().enumerate() {
-                        obj.insert(field.clone(), arr.get(i).cloned().unwrap_or(serde_json::Value::Null));
-                    }
-                    Some(serde_json::Value::Object(obj))
-                }).collect();
+                let mapped: Vec<serde_json::Value> = rows
+                    .iter()
+                    .filter_map(|row| {
+                        let arr = row.as_array()?;
+                        let mut obj = serde_json::Map::new();
+                        for (i, field) in fields.iter().enumerate() {
+                            obj.insert(
+                                field.clone(),
+                                arr.get(i).cloned().unwrap_or(serde_json::Value::Null),
+                            );
+                        }
+                        Some(serde_json::Value::Object(obj))
+                    })
+                    .collect();
                 *dest = mapped;
             }
         }
@@ -850,7 +996,12 @@ impl MongoAtlasSync {
         })
     }
 
-    async fn action(&self, action: &str, collection: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+    async fn action(
+        &self,
+        action: &str,
+        collection: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value> {
         // Build the envelope and merge caller-supplied fields into it.
         let mut envelope = serde_json::json!({
             "dataSource": "Cluster0",
@@ -888,26 +1039,41 @@ impl SyncProvider for MongoAtlasSync {
     async fn push(&self, workspace_id: &str, data: &SyncPayload) -> Result<SyncStats> {
         let mut stats = SyncStats::default();
         for (collection, items, pushed) in [
-            ("brainiak_episodes", &data.episodes, &mut stats.pushed_episodes),
+            (
+                "brainiak_episodes",
+                &data.episodes,
+                &mut stats.pushed_episodes,
+            ),
             ("brainiak_facts", &data.facts, &mut stats.pushed_facts),
             ("brainiak_events", &data.events, &mut stats.pushed_events),
         ] {
-            if items.is_empty() { continue; }
-            let docs: Vec<serde_json::Value> = items.iter().map(|v| {
-                let mut d = v.clone();
-                if let Some(obj) = d.as_object_mut() {
-                    obj.insert("workspace_id".to_string(), serde_json::json!(workspace_id));
-                }
-                d
-            }).collect();
+            if items.is_empty() {
+                continue;
+            }
+            let docs: Vec<serde_json::Value> = items
+                .iter()
+                .map(|v| {
+                    let mut d = v.clone();
+                    if let Some(obj) = d.as_object_mut() {
+                        obj.insert("workspace_id".to_string(), serde_json::json!(workspace_id));
+                    }
+                    d
+                })
+                .collect();
             // Use updateMany with upsert for idempotency
             for doc in &docs {
                 let id = doc.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-                let _ = self.action("updateOne", collection, serde_json::json!({
-                    "filter": {"id": id, "workspace_id": workspace_id},
-                    "update": {"$set": doc},
-                    "upsert": true
-                })).await;
+                let _ = self
+                    .action(
+                        "updateOne",
+                        collection,
+                        serde_json::json!({
+                            "filter": {"id": id, "workspace_id": workspace_id},
+                            "update": {"$set": doc},
+                            "upsert": true
+                        }),
+                    )
+                    .await;
                 *pushed += 1;
             }
         }
@@ -931,7 +1097,13 @@ impl SyncProvider for MongoAtlasSync {
             ("brainiak_facts", &mut payload.facts),
             ("brainiak_events", &mut payload.events),
         ] {
-            if let Ok(result) = self.action("find", collection, serde_json::json!({"filter": filter, "limit": 1000})).await
+            if let Ok(result) = self
+                .action(
+                    "find",
+                    collection,
+                    serde_json::json!({"filter": filter, "limit": 1000}),
+                )
+                .await
                 && let Some(docs) = result.get("documents").and_then(|v| v.as_array())
             {
                 *dest = docs.clone();
@@ -941,10 +1113,17 @@ impl SyncProvider for MongoAtlasSync {
     }
 
     async fn status(&self, workspace_id: &str) -> Result<SyncStatus> {
-        let reachable = self.action("find", "brainiak_episodes", serde_json::json!({
-            "filter": {"workspace_id": workspace_id},
-            "limit": 1
-        })).await.is_ok();
+        let reachable = self
+            .action(
+                "find",
+                "brainiak_episodes",
+                serde_json::json!({
+                    "filter": {"workspace_id": workspace_id},
+                    "limit": 1
+                }),
+            )
+            .await
+            .is_ok();
         Ok(SyncStatus {
             provider: "mongo_atlas".to_string(),
             workspace_id: workspace_id.to_string(),
@@ -1176,7 +1355,9 @@ mod tests {
             database_name: "postgres".to_string(),
             conflict_strategy: "last_write_wins".to_string(),
         };
-        unsafe { std::env::set_var("SUPABASE_KEY", "test-key"); }
+        unsafe {
+            std::env::set_var("SUPABASE_KEY", "test-key");
+        }
         let provider = create_sync_provider(&cfg);
         assert!(provider.is_ok());
         assert_eq!(provider.unwrap().name(), "supabase");
@@ -1191,7 +1372,9 @@ mod tests {
             database_name: "testdb".to_string(),
             conflict_strategy: "last_write_wins".to_string(),
         };
-        unsafe { std::env::set_var("PLANETSCALE_TOKEN", "org:token123"); }
+        unsafe {
+            std::env::set_var("PLANETSCALE_TOKEN", "org:token123");
+        }
         let provider = create_sync_provider(&cfg);
         assert!(provider.is_ok());
         let provider = provider.unwrap();
@@ -1207,7 +1390,9 @@ mod tests {
             database_name: "test".to_string(),
             conflict_strategy: "last_write_wins".to_string(),
         };
-        unsafe { std::env::set_var("UNKNOWN", "test"); }
+        unsafe {
+            std::env::set_var("UNKNOWN", "test");
+        }
         let provider = create_sync_provider(&cfg);
         assert!(provider.is_err());
         let err = match provider {

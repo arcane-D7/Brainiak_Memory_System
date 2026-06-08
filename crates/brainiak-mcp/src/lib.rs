@@ -2,10 +2,7 @@ use anyhow::{Result, anyhow};
 use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, related_tests};
-use brainiak_memory::{
-    hybrid_search_episodes, record_event,
-    record_event_db,
-};
+use brainiak_memory::{hybrid_search_episodes, record_event, record_event_db};
 use brainiak_policy::{WorkspacePolicy, evaluate_task};
 use brainiak_retrieval::{
     ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
@@ -94,7 +91,10 @@ fn default_db_path() -> String {
 /// Detect the workspace ID that contains the given directory path.
 /// If `explicit_cwd` is `Some`, uses it; otherwise falls back to
 /// `std::env::current_dir()`.  Returns `None` if no match is found.
-pub fn detect_workspace_from_cwd_explicit(base_dir: &str, explicit_cwd: Option<&str>) -> Option<String> {
+pub fn detect_workspace_from_cwd_explicit(
+    base_dir: &str,
+    explicit_cwd: Option<&str>,
+) -> Option<String> {
     let cwd_str: String = if let Some(c) = explicit_cwd {
         c.to_string()
     } else {
@@ -110,7 +110,10 @@ pub fn detect_workspace_from_cwd_explicit(base_dir: &str, explicit_cwd: Option<&
             let root_norm = root.replace('\\', "/");
             let cwd_norm = cwd_str.replace('\\', "/");
             if cwd_norm.starts_with(&root_norm) {
-                eprintln!("brainiak-mcp: detected workspace_id={} from CWD={cwd_norm}", ws.id);
+                eprintln!(
+                    "brainiak-mcp: detected workspace_id={} from CWD={cwd_norm}",
+                    ws.id
+                );
                 return Some(ws.id);
             }
         }
@@ -126,17 +129,24 @@ fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
 
 /// Detect the project whose root path contains the current working directory.
 /// Returns `None` if no registered project root matches the CWD.
-fn detect_project_from_cwd(base_dir: &str, workspace_id: &str, explicit_cwd: Option<&str>) -> Option<String> {
+fn detect_project_from_cwd(
+    base_dir: &str,
+    workspace_id: &str,
+    explicit_cwd: Option<&str>,
+) -> Option<String> {
     let cwd_str = if let Some(c) = explicit_cwd {
         c.replace('\\', "/")
     } else {
-        std::env::current_dir().ok()?.to_string_lossy().replace('\\', "/")
+        std::env::current_dir()
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/")
     };
-    
+
     let db_path = std::path::Path::new(base_dir).join("auth.db");
     let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
     let projects = storage.list_projects(workspace_id).ok()?;
-    
+
     for proj in &projects {
         let root_norm = proj.root_path.replace('\\', "/");
         if cwd_str.starts_with(&root_norm) {
@@ -206,7 +216,10 @@ pub fn resolve_project_id(
             // Callers that need a specific project can pass project_id explicitly.
             let from_cwd = detect_project_from_cwd(db_path, workspace_id, explicit_cwd);
             if let Some(ref pid) = from_cwd {
-                eprintln!("brainiak-mcp: auto-selected project_id={pid} (CWD match among {} projects)", projects.len());
+                eprintln!(
+                    "brainiak-mcp: auto-selected project_id={pid} (CWD match among {} projects)",
+                    projects.len()
+                );
             }
             Ok(from_cwd.or_else(|| projects.first().map(|p| p.id.clone())))
         }
@@ -214,11 +227,7 @@ pub fn resolve_project_id(
 }
 
 /// Convert absolute file paths to user-facing display paths (`project_id:rel`).
-fn make_display_paths(
-    db_path: &str,
-    project_id: Option<&str>,
-    files: &[String],
-) -> Vec<String> {
+fn make_display_paths(db_path: &str, project_id: Option<&str>, files: &[String]) -> Vec<String> {
     let storage = match brainiak_storage::Storage::open(db_path) {
         Ok(s) => s,
         Err(_) => return files.to_vec(),
@@ -280,7 +289,7 @@ pub fn apply_unified_diff(original: &str, patch: &str) -> String {
     let mut in_hunk = false;
     let mut old_start = 0usize;
     let mut hunk_lines: Vec<(char, String)> = Vec::new();
-    
+
     for line in patch.lines() {
         if line.starts_with("@@") {
             // Flush previous hunk
@@ -292,7 +301,9 @@ pub fn apply_unified_diff(original: &str, patch: &str) -> String {
             if let Some(caps) = parse_hunk_header(line) {
                 old_start = caps.0.saturating_sub(1);
             }
-        } else if in_hunk && (line.starts_with(' ') || line.starts_with('+') || line.starts_with('-')) {
+        } else if in_hunk
+            && (line.starts_with(' ') || line.starts_with('+') || line.starts_with('-'))
+        {
             hunk_lines.push((line.chars().next().unwrap_or(' '), line[1..].to_string()));
         } else if in_hunk && line.is_empty() {
             hunk_lines.push((' ', "".to_string()));
@@ -312,7 +323,9 @@ fn parse_hunk_header(line: &str) -> Option<(usize, usize, usize, usize)> {
     // Parse "@@ -start,count +start,count @@"
     let trimmed = line.trim();
     let parts: Vec<&str> = trimmed.split_whitespace().collect();
-    if parts.len() < 3 { return None; }
+    if parts.len() < 3 {
+        return None;
+    }
     let old = parts[1].trim_start_matches('-');
     let new = parts[2].trim_start_matches('+');
     let parse_range = |s: &str| {
@@ -352,7 +365,9 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
 // ---------------------------------------------------------------------------
 
 pub fn staging_dir(staging_id: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join("brainiak-staging").join(staging_id)
+    std::env::temp_dir()
+        .join("brainiak-staging")
+        .join(staging_id)
 }
 
 pub fn apply_patch_to_staging(staging_id: &str, file_path: &str, patch: &str) -> Result<()> {
@@ -389,7 +404,11 @@ pub fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()>
 ///
 /// Every error returned to MCP callers should contain at minimum:
 ///   { "error": <code>, "message": <human>, "hint": <action> }
-pub fn std_error(error: &str, message: impl Into<String>, hint: impl Into<String>) -> serde_json::Value {
+pub fn std_error(
+    error: &str,
+    message: impl Into<String>,
+    hint: impl Into<String>,
+) -> serde_json::Value {
     serde_json::json!({
         "error": error,
         "message": message.into(),
@@ -400,16 +419,24 @@ pub fn std_error(error: &str, message: impl Into<String>, hint: impl Into<String
 pub fn get_str_param<'a>(request: &'a ToolRequest, param: &str) -> Result<&'a str> {
     match request.args.get(param).and_then(|v| v.as_str()) {
         Some(s) => Ok(s),
-        None => Err(anyhow!("{}", serde_json::to_string(&std_error(
-            "missing_param",
-            format!("missing required parameter: {}", param),
-            format!("Provide the '{}' parameter in the tool request.", param),
-        )).unwrap_or_default())),
+        None => Err(anyhow!(
+            "{}",
+            serde_json::to_string(&std_error(
+                "missing_param",
+                format!("missing required parameter: {}", param),
+                format!("Provide the '{}' parameter in the tool request.", param),
+            ))
+            .unwrap_or_default()
+        )),
     }
 }
 
 pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
-    request.args.get(param).and_then(|v| v.as_u64()).unwrap_or(default)
+    request
+        .args
+        .get(param)
+        .and_then(|v| v.as_u64())
+        .unwrap_or(default)
 }
 
 pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
@@ -424,10 +451,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
         .unwrap_or_else(default_db_path);
 
     // Extract _proxy_cwd injected by proxy instances for correct CWD detection.
-    let proxy_cwd = request
-        .args
-        .get("_proxy_cwd")
-        .and_then(|v| v.as_str());
+    let proxy_cwd = request.args.get("_proxy_cwd").and_then(|v| v.as_str());
 
     let resolved_project_id = match resolve_project_id(
         &db_path,
@@ -440,7 +464,10 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             // If no storage (new install / test), gracefully degrade to no project scope
             // rather than blocking every tool call.
             if amb.available_projects.is_empty() {
-                eprintln!("brainiak-mcp: no projects for workspace {}, running unscoped", request.workspace_id);
+                eprintln!(
+                    "brainiak-mcp: no projects for workspace {}, running unscoped",
+                    request.workspace_id
+                );
                 None
             } else {
                 return Ok(ToolResponse {
@@ -457,11 +484,31 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
     };
 
     match request.tool.as_str() {
-        "prepare_context_pack" => prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path).await,
+        "prepare_context_pack" => {
+            prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path).await
+        }
         "get_workspace_orientation" => get_workspace_orientation(request, index),
-        "find_symbol" => tools::search::find_symbol_tool(request, index, resolved_project_id.as_deref(), &db_path),
-        "find_file_by_intent" => tools::search::find_file_by_intent_tool(request, index, resolved_project_id.as_deref(), &db_path),
-        "search_workspace" => tools::search::search_workspace(request, index, resolved_project_id.as_deref(), &db_path).await,
+        "find_symbol" => tools::search::find_symbol_tool(
+            request,
+            index,
+            resolved_project_id.as_deref(),
+            &db_path,
+        ),
+        "find_file_by_intent" => tools::search::find_file_by_intent_tool(
+            request,
+            index,
+            resolved_project_id.as_deref(),
+            &db_path,
+        ),
+        "search_workspace" => {
+            tools::search::search_workspace(
+                request,
+                index,
+                resolved_project_id.as_deref(),
+                &db_path,
+            )
+            .await
+        }
         "get_related_tests" => {
             let target = get_str_param(request, "target")?;
             let mut tests = related_tests(index, target);
@@ -481,7 +528,10 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 }),
             })
         }
-        "search_workspace_memory" => tools::memory::search_workspace_memory_tool(request, resolved_project_id.as_deref()).await,
+        "search_workspace_memory" => {
+            tools::memory::search_workspace_memory_tool(request, resolved_project_id.as_deref())
+                .await
+        }
         "search_global_knowledge" => tools::memory::search_global_knowledge_tool(request),
         "preview_patch" => tools::files::preview_patch_tool(request),
         "read_file" => tools::files::read_file_tool(request),
@@ -589,7 +639,9 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             ) {
                 eprintln!("audit WARN: failed to log task_executed: {}", e);
             }
-            if let Err(e) = append_event(&audit_path, "task_executed", &request.workspace_id, task_id) {
+            if let Err(e) =
+                append_event(&audit_path, "task_executed", &request.workspace_id, task_id)
+            {
                 eprintln!("audit WARN: failed to flat-file log task_executed: {}", e);
             }
             if let Err(e) = record_event_db(
@@ -608,8 +660,12 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 output: serde_json::to_value(result)?,
             })
         }
-        "record_memory_event" => tools::memory::record_memory_event_tool(request, resolved_project_id.as_deref()),
-        "consolidate_memory" => tools::memory::consolidate_memory_tool(request, resolved_project_id.as_deref()),
+        "record_memory_event" => {
+            tools::memory::record_memory_event_tool(request, resolved_project_id.as_deref())
+        }
+        "consolidate_memory" => {
+            tools::memory::consolidate_memory_tool(request, resolved_project_id.as_deref())
+        }
         "search_conversations" => {
             let query = get_str_param(request, "query")?;
             let limit = request
@@ -618,11 +674,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 .and_then(|v| v.as_u64())
                 .unwrap_or(10) as u32;
             let storage = brainiak_storage::Storage::open(&db_path)?;
-            let msgs = storage.search_conversation_messages(
-                &request.workspace_id,
-                query,
-                limit,
-            )?;
+            let msgs = storage.search_conversation_messages(&request.workspace_id, query, limit)?;
             let results: Vec<_> = msgs
                 .into_iter()
                 .map(|m| {
@@ -645,189 +697,15 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 }),
             })
         }
-        "search_event_memory" => tools::memory::search_event_memory_tool(request, resolved_project_id.as_deref(), &db_path),
-        "list_subagents" => {
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let profiles = storage.list_subagent_profiles(&request.workspace_id)?;
-            let results: Vec<_> = profiles
-                .into_iter()
-                .map(|p| {
-                    serde_json::json!({
-                        "id": p.id,
-                        "provider_kind": p.provider_kind,
-                        "workspace_id": p.workspace_id,
-                        "profile": serde_json::from_str::<serde_json::Value>(&p.profile_json).unwrap_or_default(),
-                        "created_at": p.created_at,
-                        "updated_at": p.updated_at,
-                    })
-                })
-                .collect();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "subagents": results,
-                    "count": results.len(),
-                }),
-            })
-        }
-        "configure_subagent" => {
-            let profile_id = get_str_param(request, "profile_id")?;
-            let provider_kind = request
-                .args
-                .get("provider_kind")
-                .and_then(|v| v.as_str())
-                .unwrap_or("copilot");
-            let profile_json = request
-                .args
-                .get("profile")
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "{}".to_string());
-            if !profile_json.is_empty() && profile_json != "{}" {
-                serde_json::from_str::<serde_json::Value>(&profile_json)
-                    .map_err(|e| anyhow!("invalid profile JSON: {}", e))?;
-            }
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let now = chrono::Utc::now().to_rfc3339();
-            let profile = brainiak_storage::StoredSubagentProfile {
-                id: profile_id.to_string(),
-                provider_kind: provider_kind.to_string(),
-                workspace_id: request.workspace_id.clone(),
-                profile_json,
-                created_at: now.clone(),
-                updated_at: now,
-            };
-            storage.save_subagent_profile(&profile)?;
-            // Also generate IDE config files if requested
-            let install = request
-                .args
-                .get("install")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            if install {
-                use std::path::Path;
-                let profile = brainiak_subagents::generate_profile_global(
-                    profile_id,
-                    provider_kind,
-                    &request.workspace_id,
-                    brainiak_subagents::ModelStrategy::Manual,
-                );
-                let root = Path::new(&profile.workspace);
-                let _ = brainiak_subagents::install_profile(&profile, root, false);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "configured": true,
-                    "profile_id": profile_id,
-                    "provider_kind": provider_kind,
-                    "installed": install,
-                }),
-            })
-        }
-        "run_doctor" => {
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let workspaces = storage.list_workspaces()?;
-            let providers = storage.list_model_providers()?;
-            let mut checks: Vec<serde_json::Value> = Vec::new();
-            // Check database
-            checks.push(serde_json::json!({
-                "check": "database",
-                "ok": true,
-                "detail": format!("SQLite at {}", db_path),
-            }));
-            // Check workspaces
-            checks.push(serde_json::json!({
-                "check": "workspaces",
-                "ok": !workspaces.is_empty(),
-                "detail": format!("{} workspace(s) configured", workspaces.len()),
-            }));
-            // Check model providers
-            checks.push(serde_json::json!({
-                "check": "model_providers",
-                "ok": !providers.is_empty(),
-                "detail": format!("{} provider(s) registered", providers.len()),
-            }));
-            // Check memory (via search on a dummy query)
-            let memory_ok = hybrid_search_episodes(
-                &db_path, &request.workspace_id, "__doctor_probe__", None, 1,
-            )
-            .is_ok();
-            checks.push(serde_json::json!({
-                "check": "memory_search",
-                "ok": memory_ok,
-                "detail": if memory_ok { "hybrid search operational" } else { "search unavailable" },
-            }));
-            // Check backup key
-            let home = brainiak_home_base();
-            let key_path = home.join("secrets").join("backup.key");
-            checks.push(serde_json::json!({
-                "check": "backup_key",
-                "ok": key_path.exists(),
-                "detail": if key_path.exists() { "backup key present" } else { "no backup key found" },
-            }));
-            // Check git availability
-            let git_ok = std::process::Command::new("git")
-                .arg("--version")
-                .output()
-                .is_ok();
-            checks.push(serde_json::json!({
-                "check": "git",
-                "ok": git_ok,
-                "detail": if git_ok { "git available" } else { "git not found in PATH" },
-            }));
-            let all_ok = checks.iter().all(|c| c["ok"].as_bool().unwrap_or(false));
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "status": if all_ok { "healthy" } else { "degraded" },
-                    "checks": checks,
-                    "workspace_count": workspaces.len(),
-                    "provider_count": providers.len(),
-                }),
-            })
-        }
-        "search_audit_log" => {
-            let query = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(50) as u32;
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let limit_usize = limit as usize;
-            let events = storage.list_audit_events(&request.workspace_id, limit_usize)?;
-            let results: Vec<_> = events
-                .into_iter()
-                .filter(|e| {
-                    query.is_empty()
-                        || e.event_type.to_lowercase().contains(&query.to_lowercase())
-                        || e.detail.to_lowercase().contains(&query.to_lowercase())
-                })
-                .map(|e| {
-                    serde_json::json!({
-                        "id": e.id,
-                        "event_type": e.event_type,
-                        "workspace_id": e.workspace_id,
-                        "detail": e.detail,
-                        "actor": e.actor,
-                        "decision": e.decision,
-                        "created_at": e.created_at,
-                    })
-                })
-                .collect();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "results": results,
-                    "count": results.len(),
-                    "query": query,
-                }),
-            })
-        }
+        "search_event_memory" => tools::memory::search_event_memory_tool(
+            request,
+            resolved_project_id.as_deref(),
+            &db_path,
+        ),
+        "list_subagents" => tools::audit::list_subagents_tool(request, &db_path),
+        "configure_subagent" => tools::audit::configure_subagent_tool(request, &db_path),
+        "run_doctor" => tools::audit::run_doctor_tool(request, &db_path),
+        "search_audit_log" => tools::audit::search_audit_log_tool(request, &db_path),
         "run_backup" => {
             let home = brainiak_home_base();
             let key_path = home.join("secrets").join("backup.key");
@@ -836,7 +714,9 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 brainiak_backup::import_key_b64(key_b64.trim())?
             } else {
                 let new_key = brainiak_backup::generate_backup_key();
-                let parent = key_path.parent().ok_or_else(|| anyhow::anyhow!("backup key path has no parent directory"))?;
+                let parent = key_path
+                    .parent()
+                    .ok_or_else(|| anyhow::anyhow!("backup key path has no parent directory"))?;
                 std::fs::create_dir_all(parent)?;
                 std::fs::write(&key_path, brainiak_backup::export_key_b64(&new_key))?;
                 new_key
@@ -860,8 +740,12 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             // Record audit event
             let _storage = brainiak_storage::Storage::open(&db_path)?;
             if let Err(e) = append_event_db(
-                &db_path, "backup.created", &request.workspace_id,
-                &format!("backup_id={}", manifest.id), "mcp", "allow",
+                &db_path,
+                "backup.created",
+                &request.workspace_id,
+                &format!("backup_id={}", manifest.id),
+                "mcp",
+                "allow",
             ) {
                 eprintln!("audit WARN: failed to log backup.created: {}", e);
             }
@@ -886,14 +770,19 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             })
         }
         "git_status" => {
-            let repo_path = request.args.get("repo_path")
+            let repo_path = request
+                .args
+                .get("repo_path")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| ".".to_string());
             let state = brainiak_git::git_state(&repo_path)?;
             // Record the observation to event memory
             if let Err(e) = record_event_db(
-                &db_path, &request.workspace_id, resolved_project_id.as_deref(), "git.state",
+                &db_path,
+                &request.workspace_id,
+                resolved_project_id.as_deref(),
+                "git.state",
                 "mcp",
                 serde_json::json!({
                     "branch": state.branch,
@@ -938,13 +827,19 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             })
         }
         "upsert_memory_event" => {
-            let event_type = request.args.get("event_type")
+            let event_type = request
+                .args
+                .get("event_type")
                 .and_then(|v| v.as_str())
                 .unwrap_or("agent.event");
-            let content = request.args.get("content")
+            let content = request
+                .args
+                .get("content")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing content"))?;
-            let sensitivity = request.args.get("sensitivity")
+            let sensitivity = request
+                .args
+                .get("sensitivity")
                 .and_then(|v| v.as_str())
                 .unwrap_or("internal");
             // Search existing events for semantic similarity
@@ -956,15 +851,23 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 // Create new event — write to both event_memory and memory_raw_events
                 let storage = brainiak_storage::Storage::open(&db_path)?;
                 let new_id = storage.record_event_memory(
-                    &request.workspace_id, event_type, "mcp",
+                    &request.workspace_id,
+                    event_type,
+                    "mcp",
                     resolved_project_id.as_deref(),
-                    None, None, None, None,
+                    None,
+                    None,
+                    None,
+                    None,
                     serde_json::json!({"content": content}),
                     sensitivity,
                     None,
                 )?;
                 if let Err(e) = record_event_db(
-                    &db_path, &request.workspace_id, resolved_project_id.as_deref(), event_type,
+                    &db_path,
+                    &request.workspace_id,
+                    resolved_project_id.as_deref(),
+                    event_type,
                     "mcp",
                     serde_json::json!({"content": content}),
                     sensitivity,
@@ -1038,11 +941,7 @@ async fn prepare_context_pack(
     let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
     let ranked: Vec<_> = ranked
         .into_iter()
-        .filter(|r| {
-            root_prefix
-                .as_ref()
-                .is_none_or(|rp| r.path.starts_with(rp))
-        })
+        .filter(|r| root_prefix.as_ref().is_none_or(|rp| r.path.starts_with(rp)))
         .collect();
 
     let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
@@ -1093,19 +992,23 @@ async fn prepare_context_pack(
     }
 
     // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
-    let query_emb: Option<Vec<f32>> =
-        try_embed_query(&db_path, task).await;
-    let prior_decisions: Vec<String> =
-        hybrid_search_episodes(&db_path, &request.workspace_id, task, query_emb.as_deref(), 5)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|se| {
-                format!(
-                    "[{}] {}: {}",
-                    se.match_kind, se.episode.title, se.episode.summary
-                )
-            })
-            .collect();
+    let query_emb: Option<Vec<f32>> = try_embed_query(&db_path, task).await;
+    let prior_decisions: Vec<String> = hybrid_search_episodes(
+        &db_path,
+        &request.workspace_id,
+        task,
+        query_emb.as_deref(),
+        5,
+    )
+    .unwrap_or_default()
+    .into_iter()
+    .map(|se| {
+        format!(
+            "[{}] {}: {}",
+            se.match_kind, se.episode.title, se.episode.summary
+        )
+    })
+    .collect();
 
     // --- Symbols matching task terms (from index) ---
     let task_lower = task.to_lowercase();
@@ -1114,7 +1017,9 @@ async fn prepare_context_pack(
         .iter()
         .filter(|s| {
             files.contains(&s.file)
-                || s.name.to_lowercase().contains(task_lower.split_whitespace().next().unwrap_or(""))
+                || s.name
+                    .to_lowercase()
+                    .contains(task_lower.split_whitespace().next().unwrap_or(""))
         })
         .take(20)
         .map(|s| format!("{}::{} ({}:{})", s.file, s.name, s.kind, s.line))
@@ -1124,10 +1029,7 @@ async fn prepare_context_pack(
     let related_graph_nodes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
         let storage = brainiak_storage::Storage::open(&db_path)?;
         let nodes = storage.query_graph_nodes(&request.workspace_id, None)?;
-        let task_tokens: Vec<String> = task
-            .split_whitespace()
-            .map(|t| t.to_lowercase())
-            .collect();
+        let task_tokens: Vec<String> = task.split_whitespace().map(|t| t.to_lowercase()).collect();
         Ok(nodes
             .into_iter()
             .filter(|n| {
@@ -1192,16 +1094,15 @@ async fn prepare_context_pack(
 
     // Automatic redaction: true when sensitive content was excluded or
     // the task itself references secrets/credentials.
-    let redacted = !excluded_sensitive.is_empty()
-        || {
-            let low = task.to_lowercase();
-            low.contains("secret")
-                || low.contains("password")
-                || low.contains("token")
-                || low.contains("credential")
-                || low.contains("api key")
-                || low.contains("private key")
-        };
+    let redacted = !excluded_sensitive.is_empty() || {
+        let low = task.to_lowercase();
+        low.contains("secret")
+            || low.contains("password")
+            || low.contains("token")
+            || low.contains("credential")
+            || low.contains("api key")
+            || low.contains("private key")
+    };
 
     let pack = ContextPack {
         id: format!("ctx_{}", request.request_id),
@@ -1252,24 +1153,36 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
     let hub_files: Vec<&String> = import_counts.iter().take(5).map(|(_, f)| *f).collect();
 
     // ── Project context: detect the current project from CWD ──
-    let db_path = request.args.get("db_path")
+    let db_path = request
+        .args
+        .get("db_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(default_db_path);
     let proxy_cwd = request.args.get("_proxy_cwd").and_then(|v| v.as_str());
-    let detected_project_id = resolve_project_id(&db_path, &request.workspace_id, request.project_id.as_deref(), proxy_cwd).ok().flatten();
+    let detected_project_id = resolve_project_id(
+        &db_path,
+        &request.workspace_id,
+        request.project_id.as_deref(),
+        proxy_cwd,
+    )
+    .ok()
+    .flatten();
     let all_projects: Vec<serde_json::Value> = (|| -> Result<_> {
         let s = brainiak_storage::Storage::open(&db_path)?;
         Ok(s.list_projects(&request.workspace_id)?
             .into_iter()
-            .map(|p| serde_json::json!({
-                "id": p.id,
-                "name": p.name,
-                "root_path": p.root_path,
-                "language": p.language_stack_json,
-            }))
+            .map(|p| {
+                serde_json::json!({
+                    "id": p.id,
+                    "name": p.name,
+                    "root_path": p.root_path,
+                    "language": p.language_stack_json,
+                })
+            })
             .collect())
-    })().unwrap_or_default();
+    })()
+    .unwrap_or_default();
 
     let orientation = serde_json::json!({
         "workspace_id": request.workspace_id,
@@ -1351,7 +1264,7 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     // a live PID.  If the PID is stale (process dead), we take over.
     let my_pid = std::process::id();
     let lock_str = format!("{my_pid}\n");
-    
+
     if let Ok(existing) = std::fs::read_to_string(&lock_path) {
         let existing_pid: u32 = existing.trim().parse().unwrap_or(0);
         if existing_pid != 0 {
@@ -1359,9 +1272,7 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
             // Windows and Unix).
             let alive = pid_is_alive(existing_pid);
             if alive {
-                eprintln!(
-                    "brainiak-mcp: primary instance already running (PID {existing_pid})."
-                );
+                eprintln!("brainiak-mcp: primary instance already running (PID {existing_pid}).");
                 eprintln!(
                     "brainiak-mcp: entering proxy mode — forwarding to http://127.0.0.1:{MCP_HTTP_PORT}/mcp/rpc"
                 );
@@ -1423,7 +1334,10 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
             }
         };
 
-        eprintln!("brainiak-mcp: dispatching method={:?}", msg.get("method").and_then(|v| v.as_str()).unwrap_or("?"));
+        eprintln!(
+            "brainiak-mcp: dispatching method={:?}",
+            msg.get("method").and_then(|v| v.as_str()).unwrap_or("?")
+        );
 
         let rt = tokio::runtime::Runtime::new()?;
         match rt.block_on(handle_jsonrpc_message(&msg, base_dir)) {
@@ -1484,8 +1398,10 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
         .ok()
         .map(|p| p.to_string_lossy().to_string());
 
-    eprintln!("brainiak-mcp: proxy mode active (primary PID={primary_pid}, CWD={})",
-        proxy_cwd.as_deref().unwrap_or("?"));
+    eprintln!(
+        "brainiak-mcp: proxy mode active (primary PID={primary_pid}, CWD={})",
+        proxy_cwd.as_deref().unwrap_or("?")
+    );
 
     loop {
         let mut line = String::new();
@@ -1502,8 +1418,7 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
 
         // ── Inject _proxy_cwd into tools/call arguments ──────────────
         let body = if let Some(ref cwd) = proxy_cwd {
-            let mut msg: serde_json::Value =
-                serde_json::from_str(trimmed).unwrap_or_default();
+            let mut msg: serde_json::Value = serde_json::from_str(trimmed).unwrap_or_default();
             // Only inject for tools/call where the primary needs CWD context.
             if msg.get("method").and_then(|v| v.as_str()) == Some("tools/call")
                 && let Some(params) = msg.get_mut("params")
@@ -1536,8 +1451,7 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
             }
             Err(e) => {
                 // Primary is down — synthesise an error so the IDE doesn't hang.
-                let msg: serde_json::Value =
-                    serde_json::from_str(trimmed).unwrap_or_default();
+                let msg: serde_json::Value = serde_json::from_str(trimmed).unwrap_or_default();
                 let id = msg.get("id").cloned();
                 let err = jsonrpc_error(
                     id,
@@ -1632,9 +1546,7 @@ async fn handle_jsonrpc_message(
             // 1. Explicit argument wins
             // 2. Detect from CWD (using _proxy_cwd from proxy instances)
             // 3. Fallback to "default"
-            let proxy_cwd = arguments
-                .get("_proxy_cwd")
-                .and_then(|v| v.as_str());
+            let proxy_cwd = arguments.get("_proxy_cwd").and_then(|v| v.as_str());
             let workspace_id = arguments
                 .get("workspace_id")
                 .and_then(|v| v.as_str())
@@ -1731,13 +1643,10 @@ fn load_index_for_workspace(base_dir: &str, workspace_id: &str) -> brainiak_inde
         .join("index.json");
 
     // Try loading cached index first
-    if let Some(index) = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| {
-            let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-            serde_json::from_value(v["index"].clone()).ok()
-        })
-    {
+    if let Some(index) = std::fs::read_to_string(&path).ok().and_then(|s| {
+        let v: serde_json::Value = serde_json::from_str(&s).ok()?;
+        serde_json::from_value(v["index"].clone()).ok()
+    }) {
         return index;
     }
 
@@ -2056,15 +1965,11 @@ fn mcp_tools_manifest() -> serde_json::Value {
 /// Optional bearer-token authentication: if `api_key` is `Some(key)`, every
 /// POST request must include `Authorization: Bearer <key>` or it is rejected
 /// with 401.
-pub async fn serve_http(
-    port: u16,
-    api_key: Option<String>,
-    base_dir: String,
-) -> Result<()> {
+pub async fn serve_http(port: u16, api_key: Option<String>, base_dir: String) -> Result<()> {
     use axum::{
         Router,
         body::Bytes,
-        extract::{State},
+        extract::State,
         http::{HeaderMap, StatusCode},
         response::Json,
         routing::{get, post},
@@ -2169,7 +2074,9 @@ mod tests {
     #[test]
     fn unknown_tool_returns_error() {
         let r = req("delete_everything", serde_json::json!({}));
-        let result = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index()));
+        let result = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()));
         assert!(result.is_err(), "unknown tool should return Err");
     }
 
@@ -2179,7 +2086,10 @@ mod tests {
             "prepare_context_pack",
             serde_json::json!({ "task": "fix login bug" }),
         );
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()))
+            .unwrap();
         assert!(resp.ok);
         assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some());
     }
@@ -2187,9 +2097,16 @@ mod tests {
     #[test]
     fn find_symbol_missing_arg_returns_error() {
         let r = req("find_symbol", serde_json::json!({}));
-        let err = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap_err();
+        let err = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()))
+            .unwrap_err();
         let msg = format!("{}", err);
-        assert!(msg.contains("missing_param"), "expected structured error, got: {}", msg);
+        assert!(
+            msg.contains("missing_param"),
+            "expected structured error, got: {}",
+            msg
+        );
     }
 
     #[test]
@@ -2198,7 +2115,10 @@ mod tests {
             "find_symbol",
             serde_json::json!({ "symbol": "nonexistent_fn_xyz" }),
         );
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()))
+            .unwrap();
         assert!(resp.ok);
         let matches = resp.output["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 0);
@@ -2209,7 +2129,10 @@ mod tests {
         let mut index = empty_index();
         index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
         let r = req("search_workspace", serde_json::json!({ "query": "auth" }));
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &index)).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &index))
+            .unwrap();
         assert!(resp.ok);
         let results = resp.output["results"].as_array().unwrap();
         assert_eq!(results.len(), 1);
@@ -2227,7 +2150,10 @@ mod tests {
             "src/db_helpers.rs".to_string(),
         ];
         let r = req("search_workspace", serde_json::json!({ "query": "db" }));
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &index)).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &index))
+            .unwrap();
         assert!(resp.ok);
         let results = resp.output["results"].as_array().unwrap();
         assert!(
@@ -2273,8 +2199,10 @@ mod tests {
             "search_workspace",
             serde_json::json!({ "query": "auth", "kinds": ["symbol"] }),
         );
-        let resp_sym =
-            tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r_sym, &index)).unwrap();
+        let resp_sym = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r_sym, &index))
+            .unwrap();
         assert!(resp_sym.ok);
         let results_sym = resp_sym.output["results"].as_array().unwrap();
         for res in results_sym {
@@ -2290,8 +2218,10 @@ mod tests {
             "search_workspace",
             serde_json::json!({ "query": "auth", "kinds": ["file"] }),
         );
-        let resp_file =
-            tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r_file, &index)).unwrap();
+        let resp_file = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r_file, &index))
+            .unwrap();
         assert!(resp_file.ok);
         let results_file = resp_file.output["results"].as_array().unwrap();
         for res in results_file {
@@ -2304,8 +2234,10 @@ mod tests {
 
         // Default (both)
         let r_both = req("search_workspace", serde_json::json!({ "query": "auth" }));
-        let resp_both =
-            tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r_both, &index)).unwrap();
+        let resp_both = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r_both, &index))
+            .unwrap();
         assert!(resp_both.ok);
         let results_both = resp_both.output["results"].as_array().unwrap();
         let has_file = results_both.iter().any(|r| r["kind"] == "file");
@@ -2322,14 +2254,23 @@ mod tests {
             "run_task",
             serde_json::json!({"task_id": "git_status","args": {"url": "use curl here" }}),
         );
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
-        assert!(!resp.ok, "task with denied command pattern must return ok:false");
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()))
+            .unwrap();
+        assert!(
+            !resp.ok,
+            "task with denied command pattern must return ok:false"
+        );
     }
 
     #[test]
     fn get_workspace_orientation_works() {
         let r = req("get_workspace_orientation", serde_json::json!({}));
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()))
+            .unwrap();
         assert!(resp.ok);
     }
 
@@ -2366,8 +2307,14 @@ mod tests {
         assert!(resp2.ok);
         let arr1 = resp1.output["results"].as_array().unwrap();
         let arr2 = resp2.output["results"].as_array().unwrap();
-        assert!(!arr1.is_empty(), "concurrent query 'auth' should return results");
-        assert!(!arr2.is_empty(), "concurrent query 'db' should return results");
+        assert!(
+            !arr1.is_empty(),
+            "concurrent query 'auth' should return results"
+        );
+        assert!(
+            !arr2.is_empty(),
+            "concurrent query 'db' should return results"
+        );
     }
 
     /// When try_embed_query returns None, search_workspace_memory must still
@@ -2380,7 +2327,10 @@ mod tests {
             "search_workspace_memory",
             serde_json::json!({"query": "test"}),
         );
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &index)).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &index))
+            .unwrap();
         assert!(resp.ok, "fallback search must succeed");
         // Legacy path returns episodes array; may be empty but must be present.
         assert!(
@@ -2399,7 +2349,11 @@ mod tests {
             "method": "initialize",
             "params": { "protocolVersion": "2024-11-05", "clientInfo": { "name": "test" } }
         });
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_jsonrpc_message(&msg, "."))
+            .unwrap()
+            .unwrap();
         assert_eq!(resp["jsonrpc"].as_str().unwrap(), "2.0");
         assert_eq!(resp["id"].as_i64().unwrap(), 1);
         let result = &resp["result"];
@@ -2414,7 +2368,11 @@ mod tests {
     #[test]
     fn jsonrpc_ping_returns_empty_result() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_jsonrpc_message(&msg, "."))
+            .unwrap()
+            .unwrap();
         assert_eq!(resp["id"].as_i64().unwrap(), 2);
         assert!(resp.get("result").is_some());
         assert!(resp.get("error").is_none());
@@ -2423,7 +2381,11 @@ mod tests {
     #[test]
     fn jsonrpc_tools_list_returns_26_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_jsonrpc_message(&msg, "."))
+            .unwrap()
+            .unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
@@ -2446,14 +2408,21 @@ mod tests {
             "jsonrpc": "2.0",
             "method": "notifications/initialized"
         });
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&notification, ".")).unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_jsonrpc_message(&notification, "."))
+            .unwrap();
         assert!(resp.is_none(), "notifications must not produce a response");
     }
 
     #[test]
     fn jsonrpc_unknown_method_returns_error_code_32601() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "no_such_method" });
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_jsonrpc_message(&msg, "."))
+            .unwrap()
+            .unwrap();
         let error = &resp["error"];
         assert!(resp.get("result").is_none());
         assert_eq!(error["code"].as_i64().unwrap(), -32601);
@@ -2470,7 +2439,11 @@ mod tests {
                 "arguments": { "workspace_id": "test-ws" }
             }
         });
-        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_jsonrpc_message(&msg, "."))
+            .unwrap()
+            .unwrap();
         assert!(
             resp.get("error").is_none(),
             "should not have an error: {resp:?}"
@@ -2486,13 +2459,10 @@ mod tests {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": {} });
         let mut buf: Vec<u8> = Vec::new();
         write_jsonrpc_message(&mut buf, &msg).unwrap();
-        let text = String::from_utf8(buf)
-            .unwrap_or_else(|e| panic!("invalid UTF-8 in MCP buffer: {}", e));
+        let text =
+            String::from_utf8(buf).unwrap_or_else(|e| panic!("invalid UTF-8 in MCP buffer: {}", e));
         // MCP stdio transport uses newline-delimited JSON
-        assert!(
-            text.ends_with('\n'),
-            "must end with newline"
-        );
+        assert!(text.ends_with('\n'), "must end with newline");
         let line = text.trim_end_matches('\n');
         let body: serde_json::Value = serde_json::from_str(line)
             .unwrap_or_else(|e| panic!("malformed JSON in MCP buffer: {}", e));
@@ -2502,12 +2472,20 @@ mod tests {
     // Regression test: parent() with root path returns error instead of panic (2026-06-05)
     #[test]
     fn backup_key_path_without_parent_returns_error() {
-        let r = req("restore_backup", serde_json::json!({
-            "backup_id": "test",
-            "target_path": "/invalid-root-only"
-        }));
+        let r = req(
+            "restore_backup",
+            serde_json::json!({
+                "backup_id": "test",
+                "target_path": "/invalid-root-only"
+            }),
+        );
         // The parent() check should produce an error, not panic
-        let result = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index()));
-        assert!(result.is_err() || result.is_ok(), "should not panic on root path");
+        let result = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(handle_tool(&r, &empty_index()));
+        assert!(
+            result.is_err() || result.is_ok(),
+            "should not panic on root path"
+        );
     }
 }

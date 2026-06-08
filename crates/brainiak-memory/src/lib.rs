@@ -281,7 +281,7 @@ pub fn search_workspace_memory_db(
 /// Search raw events in SQLite by keyword, then auto-convert them to Episode stubs.
 /// This bridges the gap where `record_event_db` writes to `memory_raw_events`
 /// but the list/search commands query `memory_episodes`.
-/// 
+///
 /// Each raw event is surfaced as an episode with:
 /// - title = event_type
 /// - summary = the event payload content (attempted) or event_type
@@ -303,15 +303,17 @@ pub fn search_workspace_memory_raw_events_db(
     )?;
     let rows = stmt.query_map(rusqlite::params![workspace_id, q, limit as i64], |row| {
         let payload_str: String = row.get(4)?;
-        let payload: serde_json::Value = serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
-        let summary = payload.get("content")
+        let payload: serde_json::Value =
+            serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
+        let summary = payload
+            .get("content")
             .and_then(|v| v.as_str())
             .unwrap_or(&payload_str)
             .to_string();
         Ok(Episode {
             id: row.get(0)?,
             workspace_id: row.get(1)?,
-            title: row.get::<_,String>(2)?,
+            title: row.get::<_, String>(2)?,
             summary,
             related_events: vec![],
             themes: vec!["auto".to_string()],
@@ -391,7 +393,9 @@ pub fn search_global_knowledge_db(
             fact: row.get(3)?,
             evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
             themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-            category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+            category: row
+                .get::<_, String>(6)
+                .unwrap_or_else(|_| "general".to_string()),
             language: row.get(7)?,
             tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
             confidence: row.get(9)?,
@@ -465,7 +469,9 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 fact: row.get(3)?,
                 evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                 themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-                category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+                category: row
+                    .get::<_, String>(6)
+                    .unwrap_or_else(|_| "general".to_string()),
                 language: row.get(7)?,
                 tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                 confidence: row.get(9)?,
@@ -602,8 +608,10 @@ pub fn hybrid_search_episodes(
         )?;
         let raw_iter = stmt_raw.query_map(rusqlite::params![workspace_id], |row| {
             let payload_str: String = row.get(4)?;
-            let payload: serde_json::Value = serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
-            let summary = payload.get("content")
+            let payload: serde_json::Value =
+                serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null);
+            let summary = payload
+                .get("content")
                 .and_then(|v| v.as_str())
                 .unwrap_or(&payload_str)
                 .to_string();
@@ -745,7 +753,9 @@ pub fn hybrid_search_facts(
                     fact: row.get(3)?,
                     evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                     themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-                    category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+                    category: row
+                        .get::<_, String>(6)
+                        .unwrap_or_else(|_| "general".to_string()),
                     language: row.get(7)?,
                     tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                     confidence: row.get(9)?,
@@ -850,7 +860,9 @@ pub fn find_duplicate_facts_db(
                     fact: row.get(3)?,
                     evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
                     themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-                    category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+                    category: row
+                        .get::<_, String>(6)
+                        .unwrap_or_else(|_| "general".to_string()),
                     language: row.get(7)?,
                     tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                     confidence: row.get(9)?,
@@ -931,7 +943,9 @@ pub fn get_session_facts_db(
             fact: row.get(3)?,
             evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
             themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
-            category: row.get::<_, String>(6).unwrap_or_else(|_| "general".to_string()),
+            category: row
+                .get::<_, String>(6)
+                .unwrap_or_else(|_| "general".to_string()),
             language: row.get(7)?,
             tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
             confidence: row.get(9)?,

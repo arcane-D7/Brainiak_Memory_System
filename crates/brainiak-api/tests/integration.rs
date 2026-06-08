@@ -157,7 +157,10 @@ async fn test_workspaces_crud() {
         .unwrap();
     let list: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].get("id").and_then(|v| v.as_str()).unwrap(), "ws-test");
+    assert_eq!(
+        list[0].get("id").and_then(|v| v.as_str()).unwrap(),
+        "ws-test"
+    );
 
     // 4. Get by id.
     let response = router
@@ -348,7 +351,12 @@ async fn test_backup_list_empty() {
         .await
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(json.get("backups").and_then(|v| v.as_array()).unwrap().is_empty());
+    assert!(
+        json.get("backups")
+            .and_then(|v| v.as_array())
+            .unwrap()
+            .is_empty()
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -373,9 +381,7 @@ async fn test_settings_empty() {
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert!(json.is_object());
-    assert!(
-        !json.get("password_set").and_then(|v| v.as_bool()).unwrap()
-    );
+    assert!(!json.get("password_set").and_then(|v| v.as_bool()).unwrap());
 }
 
 #[tokio::test]
@@ -401,7 +407,7 @@ async fn test_settings_save_and_get() {
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {}", api_key))
                 .body(Body::from(save.to_string()))
-                .unwrap()
+                .unwrap(),
         )
         .await
         .unwrap();
@@ -450,7 +456,11 @@ async fn test_audit_empty() {
     assert!(json.is_object());
     assert!(json.get("events").and_then(|v| v.as_array()).is_some());
     assert_eq!(
-        json.get("count").and_then(|v| v.as_number()).unwrap().as_i64().unwrap(),
+        json.get("count")
+            .and_then(|v| v.as_number())
+            .unwrap()
+            .as_i64()
+            .unwrap(),
         0
     );
 }
@@ -479,7 +489,11 @@ async fn test_knowledge_empty() {
     assert!(json.is_object());
     assert!(json.get("facts").and_then(|v| v.as_array()).is_some());
     assert_eq!(
-        json.get("total").and_then(|v| v.as_number()).unwrap().as_i64().unwrap(),
+        json.get("total")
+            .and_then(|v| v.as_number())
+            .unwrap()
+            .as_i64()
+            .unwrap(),
         0
     );
 }
