@@ -347,6 +347,40 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Staging tree helpers — validate-before-apply flow
+// ---------------------------------------------------------------------------
+
+fn staging_dir(staging_id: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join("brainiak-staging").join(staging_id)
+}
+
+fn apply_patch_to_staging(staging_id: &str, file_path: &str, patch: &str) -> Result<()> {
+    let dir = staging_dir(staging_id);
+    let full = dir.join(file_path);
+    let original = fs::read_to_string(&full).unwrap_or_default();
+    let patched = apply_unified_diff(&original, patch);
+    fs::write(full, patched)?;
+    Ok(())
+}
+
+fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()> {
+    let dir = staging_dir(staging_id);
+    for file in files {
+        let staged = dir.join(file);
+        let real = std::path::Path::new(file);
+        if staged.exists() {
+            if let Some(parent) = real.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(&staged, real)?;
+        }
+    }
+    // Cleanup
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
     // Resolve project_id early so all tool handlers below can use it.
     // If ambiguity is detected, return a structured error so callers know
@@ -635,14 +669,10 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             }
         }
         "preview_patch" => {
-            let patch = request
-                .args
-                .get("patch")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            // Parse the unified diff to extract real metadata.
-            let mut files_affected: Vec<serde_json::Value> = Vec::new();
-            let mut current_file: Option<String> = None;
+            let patch = request.args.get("patch").and_then(|v| v.as_str()).unwrap_or("");
+
+            // Extract files from patch
+            let mut files_in_patch: Vec<String> = Vec::new();
             let mut additions = 0usize;
             let mut deletions = 0usize;
             let mut is_destructive = false;
@@ -650,38 +680,19 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
 
             for line in patch.lines() {
                 if let Some(rest) = line.strip_prefix("+++ b/") {
-                    // New file path from unified diff header
                     let fname = rest.to_string();
-                    current_file = Some(fname);
+                    files_in_patch.push(fname);
                 } else if line.starts_with("+++ /dev/null") {
-                    // File is being deleted
                     is_destructive = true;
-                } else if line.starts_with("--- /dev/null") {
-                    // File is being created — not destructive
-                } else if line.starts_with("new file mode") || line.starts_with("deleted file mode")
-                {
-                    is_destructive = line.starts_with("deleted file mode");
+                } else if line.starts_with("deleted file mode") {
+                    is_destructive = true;
                 } else if line.starts_with("rename from ") || line.starts_with("rename to ") {
                     is_destructive = true;
                 } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
                     let lower = line.to_lowercase();
-                    if lower.contains(".env")
-                        || lower.contains("/.ssh/")
-                        || lower.contains(".key")
-                        || lower.contains(".pem")
-                        || lower.contains("cargo.lock")
-                        || lower.contains("package-lock.json")
-                        || lower.contains("pnpm-lock.yaml")
-                    {
+                    if lower.contains(".env") || lower.contains("/.ssh/") || lower.contains(".key") || lower.contains(".pem")
+                        || lower.contains("cargo.lock") || lower.contains("package-lock") || lower.contains("pnpm-lock") {
                         protected_paths_affected = true;
-                    }
-                } else if line.starts_with('@') {
-                    // @@ hunk header — commit current file tally and reset
-                    if let Some(ref f) = current_file {
-                        // Check if we already have an entry for this file
-                        if !files_affected.iter().any(|e| e["file"].as_str() == Some(f)) {
-                            files_affected.push(serde_json::json!({ "file": f }));
-                        }
                     }
                 } else if line.starts_with('+') && !line.starts_with("+++") {
                     additions += 1;
@@ -690,24 +701,59 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 }
             }
 
-            // Flag large deletions as requiring extra attention
+            // Generate staging_id
+            let staging_id = format!("staging-{}", chrono::Utc::now().timestamp_millis());
+            let staging_path = staging_dir(&staging_id);
+            fs::create_dir_all(&staging_path)?;
+
+            // Copy original files to staging
+            for file in &files_in_patch {
+                let original = fs::read_to_string(file).unwrap_or_default();
+                let staged = staging_path.join(file);
+                if let Some(parent) = staged.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                fs::write(&staged, original)?;
+            }
+
+            // Apply patch in staging
+            for file in &files_in_patch {
+                if let Err(e) = apply_patch_to_staging(&staging_id, file, patch) {
+                    eprintln!("staging WARN: failed to apply patch to {}: {}", file, e);
+                }
+            }
+
+            // Detect project type and suggest health checks
+            let mut health_checks: Vec<serde_json::Value> = Vec::new();
+            let has_cargo = files_in_patch.iter().any(|f| f.contains("Cargo.toml")) || fs::metadata(staging_path.join("Cargo.toml")).is_ok();
+            let has_package = fs::metadata(staging_path.join("package.json")).is_ok();
+
+            if has_cargo {
+                health_checks.push(serde_json::json!({"name": "cargo_check", "command": "cargo check"}));
+                health_checks.push(serde_json::json!({"name": "cargo_test_no_run", "command": "cargo test --no-run"}));
+            } else if has_package {
+                let tool = if fs::metadata(staging_path.join("pnpm-lock.yaml")).is_ok() { "pnpm" } else { "npm" };
+                health_checks.push(serde_json::json!({"name": "typecheck", "command": format!("{} typecheck", tool)}));
+                health_checks.push(serde_json::json!({"name": "lint", "command": format!("{} lint", tool)}));
+            }
+
             let requires_approval = is_destructive || protected_paths_affected || deletions > 50;
 
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
-                    "files_affected": files_affected,
+                    "staging_id": staging_id,
+                    "staging_path": staging_path.to_string_lossy(),
+                    "files_affected": files_in_patch,
                     "additions": additions,
                     "deletions": deletions,
                     "is_destructive": is_destructive,
                     "requires_approval": requires_approval,
                     "protected_paths_affected": protected_paths_affected,
+                    "health_checks": health_checks,
                     "line_count": patch.lines().count(),
-                    "summary": format!(
-                        "{} file(s) affected, +{} -{} lines{}",
-                        files_affected.len(), additions, deletions,
-                        if is_destructive { " [DESTRUCTIVE]" } else { "" }
-                    )
+                    "summary": format!("{} file(s) staged, +{} -{} lines{}", files_in_patch.len(), additions, deletions,
+                        if is_destructive { " [DESTRUCTIVE]" } else { "" }),
                 }),
             })
         }
@@ -865,7 +911,63 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     }),
                 });
             }
-            // For now: simple patch apply — read file, apply hunk by hunk, write back
+
+            // Health token validation
+            let health_token = request.args.get("health_token").and_then(|v| v.as_str());
+            if let Some(token) = health_token {
+                if !token.starts_with("health-") {
+                    return Ok(ToolResponse {
+                        ok: false,
+                        output: serde_json::json!({
+                            "error": "invalid_health_token",
+                            "message": "health_token must start with 'health-'"
+                        }),
+                    });
+                }
+                let ts_str = &token["health-".len()..];
+                if let Ok(ts) = ts_str.parse::<i64>() {
+                    let now = chrono::Utc::now().timestamp();
+                    if (now - ts).abs() > 3600 {
+                        return Ok(ToolResponse {
+                            ok: false,
+                            output: serde_json::json!({
+                                "error": "expired_health_token",
+                                "message": "health_token expired (>3600s)"
+                            }),
+                        });
+                    }
+                }
+            }
+
+            // Staging-based promotion
+            let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
+            if let Some(sid) = staging_id {
+                let files = vec![file_path.to_string()];
+                match promote_staging_to_real(sid, &files) {
+                    Ok(_) => {
+                        return Ok(ToolResponse {
+                            ok: true,
+                            output: serde_json::json!({
+                                "applied": true,
+                                "file_path": file_path,
+                                "staging_id": sid,
+                                "promoted": true,
+                            }),
+                        });
+                    }
+                    Err(e) => {
+                        return Ok(ToolResponse {
+                            ok: false,
+                            output: serde_json::json!({
+                                "error": "promotion_failed",
+                                "message": format!("failed to promote staging to real: {}", e)
+                            }),
+                        });
+                    }
+                }
+            }
+
+            // Fallback: direct patch apply
             let original = match fs::read_to_string(file_path) {
                 Ok(c) => c,
                 Err(e) => {
@@ -904,23 +1006,24 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("task_id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing task_id"))?;
-            let cwd = request
-                .args
-                .get("cwd")
-                .and_then(|v| v.as_str())
-                .unwrap_or(".");
+            let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
+            let cwd: String = if let Some(sid) = staging_id {
+                staging_dir(sid).to_string_lossy().into_owned()
+            } else {
+                request.args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".").to_string()
+            };
             let mut results = Vec::new();
             
             // Detect project type and run appropriate health checks
-            let has_cargo_toml = Path::new(cwd).join("Cargo.toml").exists();
-            let has_package_json = Path::new(cwd).join("package.json").exists();
-            let _has_pyproject = Path::new(cwd).join("pyproject.toml").exists() || Path::new(cwd).join("setup.py").exists();
-            let _has_go_mod = Path::new(cwd).join("go.mod").exists();
+            let has_cargo_toml = Path::new(&cwd).join("Cargo.toml").exists();
+            let has_package_json = Path::new(&cwd).join("package.json").exists();
+            let _has_pyproject = Path::new(&cwd).join("pyproject.toml").exists() || Path::new(&cwd).join("setup.py").exists();
+            let _has_go_mod = Path::new(&cwd).join("go.mod").exists();
             
             if has_cargo_toml {
                 let checks = vec![("cargo_check", vec!["check"]), ("cargo_test", vec!["test", "--no-run"])];
                 for (name, args) in checks {
-                    let output = Command::new("cargo").args(&args).current_dir(cwd).output();
+                    let output = Command::new("cargo").args(&args).current_dir(&cwd).output();
                     match output {
                         Ok(o) => results.push(serde_json::json!({
                             "check": name,
@@ -936,16 +1039,16 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 }
             } else if has_package_json {
                 // Detect package manager
-                let tool = if Path::new(cwd).join("pnpm-workspace.yaml").exists() || Path::new(cwd).join("pnpm-lock.yaml").exists() {
+                let tool = if Path::new(&cwd).join("pnpm-workspace.yaml").exists() || Path::new(&cwd).join("pnpm-lock.yaml").exists() {
                     "pnpm"
-                } else if Path::new(cwd).join("package-lock.json").exists() {
+                } else if Path::new(&cwd).join("package-lock.json").exists() {
                     "npm"
                 } else {
                     "npm"
                 };
                 let checks = vec![("typecheck", vec!["typecheck"]), ("lint", vec!["lint"])];
                 for (name, args) in checks {
-                    let output = Command::new(tool).args(&args).current_dir(cwd).output();
+                    let output = Command::new(tool).args(&args).current_dir(&cwd).output();
                     match output {
                         Ok(o) => results.push(serde_json::json!({
                             "check": format!("{}_{}", tool, name),
@@ -971,6 +1074,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "checks": results,
                     "all_pass": all_pass,
                     "health_token": health_token,
+                    "cwd": cwd,
+                    "staging_id": staging_id,
                 }),
             })
         }
@@ -2667,7 +2772,7 @@ fn mcp_tools_manifest() -> serde_json::Value {
         },
         {
             "name": "preview_patch",
-            "description": "Previews a diff/patch showing lines affected before applying it to the workspace.",
+            "description": "Previews a diff/patch showing lines affected before applying it to the workspace. Returns staging_id and suggested health_checks for validate-before-apply flow.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2707,26 +2812,29 @@ fn mcp_tools_manifest() -> serde_json::Value {
         },
         {
             "name": "apply_patch",
-            "description": "Apply a unified diff patch to a specific file. Supports insertions and deletions.",
+            "description": "Apply a unified diff patch to a specific file. Supports insertions and deletions. Optionally use health_token and staging_id for validate-before-apply flow.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "workspace_id": { "type": "string" },
                     "file_path": { "type": "string", "description": "Relative file path to patch" },
-                    "patch": { "type": "string", "description": "Unified diff string to apply" }
+                    "patch": { "type": "string", "description": "Unified diff string to apply" },
+                    "health_token": { "type": "string", "description": "Optional health token from a passing run_health_checks call" },
+                    "staging_id": { "type": "string", "description": "Optional staging ID to promote from staging instead of direct apply" }
                 },
                 "required": ["workspace_id", "file_path", "patch"]
             }
         },
         {
             "name": "run_health_checks",
-            "description": "Run language-specific health checks (cargo check, npm typecheck, etc.) in the workspace.",
+            "description": "Run language-specific health checks (cargo check, npm typecheck, etc.) in the workspace. Supports staging_id to run checks against a preview_patch staging tree.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "workspace_id": { "type": "string" },
                     "task_id": { "type": "string", "description": "Identifier for the check run" },
-                    "cwd": { "type": "string", "description": "Working directory for checks (default .)" }
+                    "cwd": { "type": "string", "description": "Working directory for checks (default .)" },
+                    "staging_id": { "type": "string", "description": "Staging ID from preview_patch to run checks in staging tree" }
                 },
                 "required": ["workspace_id", "task_id"]
             }
