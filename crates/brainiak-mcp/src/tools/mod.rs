@@ -5,3 +5,4 @@
 //! from the monolithic `lib.rs`.
 
 pub mod search;
+pub mod files;
