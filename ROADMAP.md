@@ -49,3 +49,32 @@
 - [x] Componentize dashboard (Atomic Design + Zustand + lazy loading)
 - [x] PlanetScale sync provider (`PlanetScaleSync` with MySQL HTTP API gRPC-web, tests passing)
 - [x] Implemented sync providers are complete (Supabase, Turso, Neon, PlanetScale, Mongo Atlas all done)
+
+## MCP Improvements (June 2026)
+
+See [`docs/mcp-action-plan-2026-06-08.md`](docs/mcp-action-plan-2026-06-08.md) for the full action plan.
+
+**Completed:**
+- [x] `preview_patch` — destructive detection: rename ops, protected paths (`.env`, `.ssh/`, lockfiles)
+- [x] Search tools — parametrizar `limit` (`search_workspace`, `search_workspace_memory`, `search_global_knowledge`, `find_file_by_intent`)
+- [x] `get_workspace_orientation` — add `index_status` block
+- [x] `get_related_tests` — add `project_id` filter + document heuristic
+- [x] `search_workspace_memory` — eliminate `block_on` deadlock risk (use `block_in_place` fallback)
+- [x] `record_memory_event` — validate `event_type` enum, add `dedupe_key`, server-side secret scrub
+- [x] `consolidate_memory` — add `dry_run` param
+- [x] `configure_subagent` — validate `profile_json` is valid JSON
+- [x] `run_task` — add `list_allowed_tasks` helper tool
+- [x] `read_file` / `write_file` / `apply_patch` — new file primitives with path security
+- [x] `run_health_checks` — detect project type, run `cargo check`/`typecheck`/`test --no-run`
+- [x] Sync `mcp_tools_manifest` — advertise all 26 tools (15 public + 11 internal)
+- [x] `MCP_TOOLS.md` — full rewrite with all 26 tools
+- [x] `docs/MCP_TOOLS_UNSTABLE.md` — documentation for 11 internal tools
+
+**Remaining post-audit:**
+- [ ] `search_workspace` — migrate to BM25/FTS backend (currently O(n) linear scan)
+- [ ] `search_workspace_memory` — fully async embedding (requires `handle_tool` async refactor)
+- [ ] `record_memory_event` — full deduplication via `save_memory_event` ON CONFLICT
+- [ ] `preview_patch` → staging tree → `run_health_checks` → `apply_patch` (validate-before-apply flow)
+- [ ] Standardize all error responses to `{error, message, hint}` structure
+- [ ] ToolRegistry macro/struct — single source of truth for manifest + dispatch
+- [ ] Modularize `lib.rs` into `tools/*.rs`

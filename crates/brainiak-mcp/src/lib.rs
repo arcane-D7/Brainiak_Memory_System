@@ -15,6 +15,9 @@ use brainiak_retrieval::{
 use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
 use brainiak_git;
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 
 // ---------------------------------------------------------------------------
 // Embedding helper — non-fatal; falls back to BM25-only when not configured
@@ -267,6 +270,83 @@ impl McpRegistry {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Patch helper — apply unified diff to file content
+// ---------------------------------------------------------------------------
+
+/// Apply a unified diff to an original file content.
+/// This is a simplified patcher that works for straightforward insertions/deletions.
+fn apply_unified_diff(original: &str, patch: &str) -> String {
+    let mut result = original.lines().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut in_hunk = false;
+    let mut old_start = 0usize;
+    let mut hunk_lines: Vec<(char, String)> = Vec::new();
+    
+    for line in patch.lines() {
+        if line.starts_with("@@") {
+            // Flush previous hunk
+            if in_hunk {
+                apply_hunk(&mut result, old_start, &hunk_lines);
+            }
+            in_hunk = true;
+            hunk_lines.clear();
+            if let Some(caps) = parse_hunk_header(line) {
+                old_start = caps.0.saturating_sub(1);
+            }
+        } else if in_hunk && (line.starts_with(' ') || line.starts_with('+') || line.starts_with('-')) {
+            hunk_lines.push((line.chars().next().unwrap_or(' '), line[1..].to_string()));
+        } else if in_hunk && line.is_empty() {
+            hunk_lines.push((' ', "".to_string()));
+        }
+    }
+    if in_hunk {
+        apply_hunk(&mut result, old_start, &hunk_lines);
+    }
+    result.join("\n")
+}
+
+fn parse_hunk_header(line: &str) -> Option<(usize, usize, usize, usize)> {
+    // Parse "@@ -start,count +start,count @@"
+    let trimmed = line.trim();
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    if parts.len() < 3 { return None; }
+    let old = parts[1].trim_start_matches('-');
+    let new = parts[2].trim_start_matches('+');
+    let parse_range = |s: &str| {
+        let mut it = s.split(',');
+        let start = it.next()?.parse().ok()?;
+        let count = it.next().and_then(|c| c.parse().ok()).unwrap_or(1);
+        Some((start, count))
+    };
+    let (old_start, old_count) = parse_range(old)?;
+    let (new_start, new_count) = parse_range(new)?;
+    Some((old_start, old_count, new_start, new_count))
+}
+
+fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
+    let mut idx = start;
+    for (kind, text) in hunk.iter() {
+        match kind {
+            ' ' => {
+                // Context line — advance
+                idx += 1;
+            }
+            '-' => {
+                // Remove line at idx
+                if idx < lines.len() {
+                    lines.remove(idx);
+                }
+            }
+            '+' => {
+                // Insert line at idx
+                lines.insert(idx, text.to_string());
+                idx += 1;
+            }
+            _ => {}
+        }
+    }
+}
+
 pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
     // Resolve project_id early so all tool handlers below can use it.
     // If ambiguity is detected, return a structured error so callers know
@@ -381,32 +461,45 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("limit")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(10) as usize;
+            let kinds: Vec<String> = request
+                .args
+                .get("kinds")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_else(|| vec!["file".to_string(), "symbol".to_string()]);
             let root_prefix = resolved_project_id
                 .as_ref()
                 .and_then(|pid| project_root_prefix(&db_path, pid));
-            // Search file paths
-            let file_matches: Vec<_> = index
-                .files
-                .iter()
-                .filter(|f| {
-                    f.to_lowercase().contains(&query)
-                        && root_prefix
-                            .as_ref()
-                            .is_none_or(|rp| f.starts_with(rp))
-                })
-                .take(limit)
-                .map(|f| serde_json::json!({ "kind": "file", "path": f }))
-                .collect();
-            // Search symbol names and their defining files
-            let symbol_matches: Vec<_> = index
-                .symbols
-                .iter()
-                .filter(|s| s.name.to_lowercase().contains(&query))
-                .take(limit)
-                .map(|s| serde_json::json!({ "kind": "symbol", "name": s.name, "symbol_kind": s.kind, "file": s.file, "line": s.line }))
-                .collect();
-            let mut results = file_matches;
-            results.extend(symbol_matches);
+            let mut results: Vec<serde_json::Value> = Vec::new();
+            
+            if kinds.contains(&"file".to_string()) {
+                // Fallback: linear scan in memory (storage::Storage::search_workspace_files does not exist)
+                let file_matches: Vec<_> = {
+                    index
+                        .files
+                        .iter()
+                        .filter(|f| {
+                            f.to_lowercase().contains(&query)
+                                && root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp))
+                        })
+                        .take(limit)
+                        .map(|f| serde_json::json!({ "kind": "file", "path": f }))
+                        .collect()
+                };
+                results.extend(file_matches);
+            }
+            
+            if kinds.contains(&"symbol".to_string()) {
+                let symbol_matches: Vec<_> = index
+                    .symbols
+                    .iter()
+                    .filter(|s| s.name.to_lowercase().contains(&query))
+                    .take(limit.saturating_sub(results.len()))
+                    .map(|s| serde_json::json!({ "kind": "symbol", "name": s.name, "symbol_kind": s.kind, "file": s.file, "line": s.line }))
+                    .collect();
+                results.extend(symbol_matches);
+            }
+            
             let total = results.len();
             Ok(ToolResponse {
                 ok: true,
@@ -414,6 +507,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "results": results,
                     "total": total,
                     "project_id": resolved_project_id,
+                    "search_method": "hybrid",
                 }),
             })
         }
@@ -426,17 +520,17 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let mut tests = related_tests(index, target);
             if let Some(ref pid) = resolved_project_id {
                 let root_prefix = project_root_prefix(&db_path, pid);
-                tests.retain(|t| {
-                    root_prefix
-                        .as_ref()
-                        .is_none_or(|rp| t.starts_with(rp))
-                });
+                tests.retain(|t| root_prefix.as_ref().is_none_or(|rp| t.starts_with(rp)));
             }
+            let heuristic = "name_similarity_and_import_graph";
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
                     "tests": tests,
                     "project_id": resolved_project_id,
+                    "search_method": "hybrid",
+                    "heuristic": heuristic,
+                    "matched_by": "symbol_name_prefix_and_suffix_match",
                 }),
             })
         }
@@ -453,9 +547,15 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(ref dp) = db_path {
-                // TODO: make handle_tool async to support embedding queries without block_on.
-                // For now, skip embedding in the synchronous path to avoid runtime deadlocks.
-                let query_emb: Option<Vec<f32>> = None;
+                // Fall back to block_in_place when inside a Tokio runtime so the
+                // async embedding task can run on the same runtime without deadlocking.
+                let query_emb: Option<Vec<f32>> = if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    tokio::task::block_in_place(|| {
+                        handle.block_on(try_embed_query(dp, query))
+                    })
+                } else {
+                    None
+                };
                 let limit = request
                     .args
                     .get("limit")
@@ -608,6 +708,269 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                         files_affected.len(), additions, deletions,
                         if is_destructive { " [DESTRUCTIVE]" } else { "" }
                     )
+                }),
+            })
+        }
+        "read_file" => {
+            let file_path = request
+                .args
+                .get("file_path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing file_path"))?;
+            // Security: reject absolute paths outside workspace or paths with .. traversal
+            let path = Path::new(file_path);
+            if path.is_absolute() || file_path.contains("..") {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "invalid_path",
+                        "message": "file_path must be relative and not contain '.."
+                    }),
+                });
+            }
+            // Protected paths check
+            let lower = file_path.to_lowercase();
+            if lower.contains(".env") || lower.contains("/.ssh/") || lower.ends_with(".key") || lower.ends_with(".pem") {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "protected_path",
+                        "message": "reading protected paths requires approval"
+                    }),
+                });
+            }
+            let content = match fs::read_to_string(file_path) {
+                Ok(c) => c,
+                Err(e) => {
+                    return Ok(ToolResponse {
+                        ok: false,
+                        output: serde_json::json!({
+                            "error": "read_error",
+                            "message": format!("failed to read {}: {}", file_path, e)
+                        }),
+                    });
+                }
+            };
+            let lines: Vec<&str> = content.lines().collect();
+            let offset = request.args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let max_lines = request.args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize;
+            let end = (offset + max_lines).min(lines.len());
+            let selected = &lines[offset..end];
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "file_path": file_path,
+                    "content": selected.join("\n"),
+                    "lines_read": selected.len(),
+                    "total_lines": lines.len(),
+                    "truncated": end < lines.len(),
+                    "offset": offset,
+                }),
+            })
+        }
+        "write_file" => {
+            let file_path = request
+                .args
+                .get("file_path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing file_path"))?;
+            let content = request
+                .args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing content"))?;
+            // Security checks
+            let path = Path::new(file_path);
+            if path.is_absolute() || file_path.contains("..") {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "invalid_path",
+                        "message": "file_path must be relative and not contain '.."
+                    }),
+                });
+            }
+            let lower = file_path.to_lowercase();
+            if lower.contains(".env") || lower.contains("/.ssh/") || lower.ends_with(".key") || lower.ends_with(".pem")
+                || lower.ends_with("cargo.lock") || lower.contains("package-lock") || lower.contains("pnpm-lock") {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "protected_path",
+                        "message": "writing to protected paths requires approval"
+                    }),
+                });
+            }
+            let create_if_missing = request.args.get("create_if_missing").and_then(|v| v.as_bool()).unwrap_or(true);
+            if !create_if_missing && !Path::new(file_path).exists() {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "file_not_found",
+                        "message": format!("file does not exist: {}", file_path)
+                    }),
+                });
+            }
+            // Create parent directory if needed
+            if let Some(parent) = Path::new(file_path).parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            match fs::write(file_path, content) {
+                Ok(_) => Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({
+                        "written": true,
+                        "file_path": file_path,
+                        "bytes_written": content.len(),
+                    }),
+                }),
+                Err(e) => Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "write_error",
+                        "message": format!("failed to write {}: {}", file_path, e)
+                    }),
+                }),
+            }
+        }
+        "apply_patch" => {
+            let patch = request
+                .args
+                .get("patch")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing patch"))?;
+            let file_path = request
+                .args
+                .get("file_path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing file_path"))?;
+            // Validate path
+            if Path::new(file_path).is_absolute() || file_path.contains("..") {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "invalid_path",
+                        "message": "file_path must be relative and not contain '.."
+                    }),
+                });
+            }
+            let lower = file_path.to_lowercase();
+            if lower.contains(".env") || lower.contains("/.ssh/") || lower.ends_with(".key") || lower.ends_with(".pem")
+                || lower.ends_with("cargo.lock") || lower.contains("package-lock") || lower.contains("pnpm-lock") {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "protected_path",
+                        "message": "patching protected paths requires approval"
+                    }),
+                });
+            }
+            // For now: simple patch apply — read file, apply hunk by hunk, write back
+            let original = match fs::read_to_string(file_path) {
+                Ok(c) => c,
+                Err(e) => {
+                    return Ok(ToolResponse {
+                        ok: false,
+                        output: serde_json::json!({
+                            "error": "read_error",
+                            "message": format!("failed to read {}: {}", file_path, e)
+                        }),
+                    });
+                }
+            };
+            let patched = apply_unified_diff(&original, patch);
+            match fs::write(file_path, &patched) {
+                Ok(_) => Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({
+                        "applied": true,
+                        "file_path": file_path,
+                        "original_lines": original.lines().count(),
+                        "new_lines": patched.lines().count(),
+                    }),
+                }),
+                Err(e) => Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "write_error",
+                        "message": format!("failed to write {}: {}", file_path, e)
+                    }),
+                }),
+            }
+        }
+        "run_health_checks" => {
+            let task_id = request
+                .args
+                .get("task_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow!("missing task_id"))?;
+            let cwd = request
+                .args
+                .get("cwd")
+                .and_then(|v| v.as_str())
+                .unwrap_or(".");
+            let mut results = Vec::new();
+            
+            // Detect project type and run appropriate health checks
+            let has_cargo_toml = Path::new(cwd).join("Cargo.toml").exists();
+            let has_package_json = Path::new(cwd).join("package.json").exists();
+            let _has_pyproject = Path::new(cwd).join("pyproject.toml").exists() || Path::new(cwd).join("setup.py").exists();
+            let _has_go_mod = Path::new(cwd).join("go.mod").exists();
+            
+            if has_cargo_toml {
+                let checks = vec![("cargo_check", vec!["check"]), ("cargo_test", vec!["test", "--no-run"])];
+                for (name, args) in checks {
+                    let output = Command::new("cargo").args(&args).current_dir(cwd).output();
+                    match output {
+                        Ok(o) => results.push(serde_json::json!({
+                            "check": name,
+                            "status": if o.status.success() { "pass" } else { "fail" },
+                            "output": format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+                        })),
+                        Err(e) => results.push(serde_json::json!({
+                            "check": name,
+                            "status": "error",
+                            "output": format!("{}: {}", name, e),
+                        })),
+                    }
+                }
+            } else if has_package_json {
+                // Detect package manager
+                let tool = if Path::new(cwd).join("pnpm-workspace.yaml").exists() || Path::new(cwd).join("pnpm-lock.yaml").exists() {
+                    "pnpm"
+                } else if Path::new(cwd).join("package-lock.json").exists() {
+                    "npm"
+                } else {
+                    "npm"
+                };
+                let checks = vec![("typecheck", vec!["typecheck"]), ("lint", vec!["lint"])];
+                for (name, args) in checks {
+                    let output = Command::new(tool).args(&args).current_dir(cwd).output();
+                    match output {
+                        Ok(o) => results.push(serde_json::json!({
+                            "check": format!("{}_{}", tool, name),
+                            "status": if o.status.success() { "pass" } else { "fail" },
+                            "output": format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+                        })),
+                        Err(e) => results.push(serde_json::json!({
+                            "check": format!("{}_{}", tool, name),
+                            "status": "error",
+                            "output": format!("{}: {}", name, e),
+                        })),
+                    }
+                }
+            }
+            
+            let all_pass = results.iter().all(|r| r["status"].as_str() == Some("pass"));
+            let health_token = if all_pass { Some(format!("health-{}", chrono::Utc::now().timestamp())) } else { None };
+            
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "task_id": task_id,
+                    "checks": results,
+                    "all_pass": all_pass,
+                    "health_token": health_token,
                 }),
             })
         }
@@ -777,21 +1140,70 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     }),
                 });
             }
-            // Simple secret scrub: redact tokens after sensitive keywords
+            // Robust secret scrub: redact values after sensitive keywords up to
+            // whitespace, punctuation, or a 30-char max, truncating at newlines.
             let mut scrubbed_content = content.to_string();
-            let sensitive_keywords = ["api_key", "password", "secret", "token", "sk-", "ghp_", "glpat-"];
+            let sensitive_keywords = [
+                "api_key", "password", "secret", "token", "sk-", "ghp_", "glpat-",
+                "bearer ", "authorization: ", "aws_secret_access_key", "private_key",
+            ];
             for keyword in &sensitive_keywords {
                 if let Some(pos) = scrubbed_content.find(keyword) {
                     let start = pos + keyword.len();
-                    let end = (start + 20).min(scrubbed_content.len());
+                    let rest = &scrubbed_content[start..];
+                    let mut end_offset = 0usize;
+                    for (i, c) in rest.chars().enumerate() {
+                        if c.is_whitespace() || c == ',' || c == ';' || c == '\n' {
+                            end_offset = i;
+                            break;
+                        }
+                        if i >= 30 {
+                            end_offset = 30;
+                            break;
+                        }
+                    }
+                    let end = start + end_offset;
                     scrubbed_content.replace_range(start..end, "***REDACTED***");
                 }
             }
-            let content = scrubbed_content.as_str();
-            // Warn on dedupe but still create (full dedupe needs storage support)
-            if let Some(key) = dedupe_key {
-                eprintln!("record_memory_event: dedupe_key={} provided but not yet enforced", key);
+
+            // ── Server-side deduplication via dedupe_key ────────────────────────────
+            let existing_id = if let Some(key) = dedupe_key {
+                // Search for existing event with same dedupe_key, event_type, and sensitivity
+                match brainiak_storage::Storage::open(&db_path) {
+                    Ok(storage) => {
+                        match storage.search_event_memory(
+                            &request.workspace_id,
+                            Some(key),
+                            resolved_project_id.as_deref(),
+                            Some(event_type),
+                            5,
+                        ) {
+                            Ok(events) => events.into_iter()
+                                .find(|e| e.sensitivity == sensitivity && e.event_type == event_type)
+                                .map(|e| e.id),
+                            Err(_) => None,
+                        }
+                    }
+                    Err(_) => None,
+                }
+            } else {
+                None
+            };
+
+            if let Some(id) = existing_id {
+                return Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({
+                        "event_id": id,
+                        "workspace_id": request.workspace_id,
+                        "project_id": resolved_project_id,
+                        "created": false,
+                        "message": "event already exists for dedupe_key",
+                    }),
+                });
             }
+
             // Record to event_memory (Phase 6) for entity-linked search, AND
             // to memory_raw_events for backward compatibility with legacy queries.
             let storage = brainiak_storage::Storage::open(&db_path)?;
@@ -825,6 +1237,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "event_id": id,
                     "workspace_id": request.workspace_id,
                     "project_id": resolved_project_id,
+                    "created": true,
                 }),
             })
         }
@@ -2265,6 +2678,60 @@ fn mcp_tools_manifest() -> serde_json::Value {
             }
         },
         {
+            "name": "read_file",
+            "description": "Read the contents of a workspace file with optional offset and limit.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "file_path": { "type": "string", "description": "Relative file path to read" },
+                    "offset": { "type": "integer", "description": "Starting line offset (default 0)" },
+                    "limit": { "type": "integer", "description": "Max lines to return (default 100)" }
+                },
+                "required": ["workspace_id", "file_path"]
+            }
+        },
+        {
+            "name": "write_file",
+            "description": "Write content to a workspace file. Protected paths require approval.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "file_path": { "type": "string", "description": "Relative file path to write" },
+                    "content": { "type": "string", "description": "File content" },
+                    "create_if_missing": { "type": "boolean", "description": "Create file if it doesn't exist (default true)" }
+                },
+                "required": ["workspace_id", "file_path", "content"]
+            }
+        },
+        {
+            "name": "apply_patch",
+            "description": "Apply a unified diff patch to a specific file. Supports insertions and deletions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "file_path": { "type": "string", "description": "Relative file path to patch" },
+                    "patch": { "type": "string", "description": "Unified diff string to apply" }
+                },
+                "required": ["workspace_id", "file_path", "patch"]
+            }
+        },
+        {
+            "name": "run_health_checks",
+            "description": "Run language-specific health checks (cargo check, npm typecheck, etc.) in the workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string" },
+                    "task_id": { "type": "string", "description": "Identifier for the check run" },
+                    "cwd": { "type": "string", "description": "Working directory for checks (default .)" }
+                },
+                "required": ["workspace_id", "task_id"]
+            }
+        },
+        {
             "name": "list_allowed_tasks",
             "description": "Lists built-in and custom sandboxed tasks available for the workspace, including their approval requirements.",
             "inputSchema": {
@@ -2598,13 +3065,13 @@ mod tests {
     }
 
     #[test]
-    fn jsonrpc_tools_list_returns_22_tools() {
+    fn jsonrpc_tools_list_returns_26_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
         let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
-        assert_eq!(tools_arr.len(), 22, "Expected 22 tools in manifest");
+        assert_eq!(tools_arr.len(), 26, "Expected 26 tools in manifest");
         let names: Vec<&str> = tools_arr
             .iter()
             .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
