@@ -5,6 +5,9 @@
 //! from the monolithic `lib.rs`.
 
 pub mod audit;
+pub mod backup;
 pub mod files;
+pub mod git;
 pub mod memory;
 pub mod search;
+pub mod tasks;
