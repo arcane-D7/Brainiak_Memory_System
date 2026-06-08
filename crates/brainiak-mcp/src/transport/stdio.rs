@@ -3,7 +3,7 @@
 //! `serve_stdio` reads JSON-RPC messages from stdin and writes responses to stdout.
 
 use crate::transport::{handle_jsonrpc_message, jsonrpc_error, write_jsonrpc_message};
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 /// Default port for the shared MCP HTTP server that proxy instances connect to.
 pub const MCP_HTTP_PORT: u16 = 7748;
