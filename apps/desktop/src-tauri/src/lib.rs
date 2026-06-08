@@ -1,11 +1,11 @@
-use std::sync::Arc;
 use std::io::Write;
-use tokio::sync::Mutex;
+use std::sync::Arc;
 use tauri::{
     Manager,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tokio::sync::Mutex;
 
 // Default Brainiak API port (aligned with CLI and dashboard).
 const API_ADDR: &str = "127.0.0.1:7747";
@@ -27,7 +27,9 @@ fn check_existing_instance() -> bool {
                 b"GET /api/v1/ping?action=show HTTP/1.0\r\nHost: 127.0.0.1:7747\r\n\r\n",
             );
             let _ = stream.flush();
-            eprintln!("brainiak-desktop: another instance is already running — showing its window instead.");
+            eprintln!(
+                "brainiak-desktop: another instance is already running — showing its window instead."
+            );
             true
         }
         Err(_) => false,
@@ -55,7 +57,9 @@ fn set_process_app_id() {
         .chain(std::iter::once(0u16))
         .collect();
     // SAFETY: wide is a valid null-terminated UTF-16 string.
-    unsafe { let _ = win_shell::SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()); }
+    unsafe {
+        let _ = win_shell::SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
 }
 
 /// Locate `~/.brainiak/` the same way the CLI does.
@@ -164,11 +168,13 @@ pub fn run() {
         .setup(|app| {
             // ── System tray ───────────────────────────────────────────────────
             let show_item = MenuItem::with_id(app, "show", "Show Dashboard", true, None::<&str>)?;
-            let devtools_item = MenuItem::with_id(app, "devtools", "Open DevTools", true, None::<&str>)?;
+            let devtools_item =
+                MenuItem::with_id(app, "devtools", "Open DevTools", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Brainiak", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &devtools_item, &quit_item])?;
 
-            let icon = app.default_window_icon()
+            let icon = app
+                .default_window_icon()
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("no default window icon"))?;
 

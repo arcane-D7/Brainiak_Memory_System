@@ -229,7 +229,9 @@ pub fn git_state(repo_path: &str) -> Result<GitState> {
 
 /// Check if a merge just completed (MERGE_HEAD no longer exists but HEAD moved).
 pub fn detect_merge_completed(repo_path: &str, previous_head: &str) -> Option<String> {
-    let merge_head_path = std::path::Path::new(repo_path).join(".git").join("MERGE_HEAD");
+    let merge_head_path = std::path::Path::new(repo_path)
+        .join(".git")
+        .join("MERGE_HEAD");
     if merge_head_path.exists() {
         return None;
     }

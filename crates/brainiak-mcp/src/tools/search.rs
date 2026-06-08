@@ -8,11 +8,11 @@
 //! Future additions (get_related_tests, search_workspace_memory, etc.) may be
 //! moved here from `lib.rs` as part of the ongoing modularization effort.
 
+use crate::{get_str_param, project_root_prefix};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol};
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
-use crate::{get_str_param, project_root_prefix};
 
 /// `search_workspace` – BM25-ranked search across files and symbols.
 ///
@@ -39,10 +39,13 @@ pub async fn search_workspace(
         .args
         .get("kinds")
         .and_then(|v| v.as_array())
-        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
         .unwrap_or_else(|| vec!["file".to_string(), "symbol".to_string()]);
-    let root_prefix = resolved_project_id
-        .and_then(|pid| project_root_prefix(db_path, pid));
+    let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
 
     // Build unified document list for BM25
     let mut all_docs: Vec<SearchDoc> = Vec::new();

@@ -8,13 +8,13 @@
 //!   - `search_event_memory`     – Search the event memory table
 //!   - `upsert_memory_event`     – Upsert with semantic similarity dedup
 
+use crate::{default_db_path, default_global_memory_path, default_memory_path, get_str_param};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_memory::{
-    hybrid_search_episodes, record_event_db, search_global_knowledge,
-    search_global_knowledge_db, search_workspace_memory,
+    hybrid_search_episodes, record_event_db, search_global_knowledge, search_global_knowledge_db,
+    search_workspace_memory,
 };
-use crate::{get_str_param, default_db_path, default_memory_path, default_global_memory_path};
 
 /// `search_workspace_memory` – Searches past decisions, summaries, and episodes.
 ///
@@ -35,15 +35,19 @@ pub async fn search_workspace_memory_tool(
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
     if let Some(ref dp) = db_path {
-        let query_emb: Option<Vec<f32>> =
-            crate::try_embed_query(dp, query).await;
+        let query_emb: Option<Vec<f32>> = crate::try_embed_query(dp, query).await;
         let limit = request
             .args
             .get("limit")
             .and_then(|v| v.as_u64())
             .unwrap_or(20) as usize;
-        let scored =
-            hybrid_search_episodes(dp, &request.workspace_id, query, query_emb.as_deref(), limit)?;
+        let scored = hybrid_search_episodes(
+            dp,
+            &request.workspace_id,
+            query,
+            query_emb.as_deref(),
+            limit,
+        )?;
         let episodes: Vec<_> = scored
             .iter()
             .map(|se| {
@@ -126,8 +130,12 @@ pub fn record_memory_event_tool(
     resolved_project_id: Option<&str>,
 ) -> Result<ToolResponse> {
     const VALID_EVENT_TYPES: &[&str] = &[
-        "decision", "observation", "blocker", "codebase_state",
-        "reverse_engineering", "project_registration",
+        "decision",
+        "observation",
+        "blocker",
+        "codebase_state",
+        "reverse_engineering",
+        "project_registration",
     ];
     let event_type = request
         .args
@@ -140,10 +148,7 @@ pub fn record_memory_event_tool(
         .get("sensitivity")
         .and_then(|v| v.as_str())
         .unwrap_or("internal");
-    let dedupe_key = request
-        .args
-        .get("dedupe_key")
-        .and_then(|v| v.as_str());
+    let dedupe_key = request.args.get("dedupe_key").and_then(|v| v.as_str());
     let db_path = request
         .args
         .get("db_path")
@@ -165,8 +170,17 @@ pub fn record_memory_event_tool(
     // Robust secret scrub
     let mut scrubbed_content = content.to_string();
     let sensitive_keywords = [
-        "api_key", "password", "secret", "token", "sk-", "ghp_", "glpat-",
-        "bearer ", "authorization: ", "aws_secret_access_key", "private_key",
+        "api_key",
+        "password",
+        "secret",
+        "token",
+        "sk-",
+        "ghp_",
+        "glpat-",
+        "bearer ",
+        "authorization: ",
+        "aws_secret_access_key",
+        "private_key",
     ];
     for keyword in &sensitive_keywords {
         if let Some(pos) = scrubbed_content.find(keyword) {
@@ -199,7 +213,8 @@ pub fn record_memory_event_tool(
                     Some(event_type),
                     5,
                 ) {
-                    Ok(events) => events.into_iter()
+                    Ok(events) => events
+                        .into_iter()
                         .find(|e| e.sensitivity == sensitivity && e.event_type == event_type)
                         .map(|e| e.id),
                     Err(_) => None,
@@ -299,24 +314,26 @@ pub fn consolidate_memory_tool(
     let mut by_type: std::collections::HashMap<String, Vec<&brainiak_memory::RawEvent>> =
         std::collections::HashMap::new();
     for ev in events.iter().take(limit) {
-        by_type.entry(ev.event_type.clone())
-            .or_default()
-            .push(ev);
+        by_type.entry(ev.event_type.clone()).or_default().push(ev);
     }
     let mut episodes_created = 0usize;
     let mut facts_created = 0usize;
     for (event_type, evs) in &by_type {
         let title = format!("{} ({})", event_type, evs.len());
-        let summary = evs.iter()
+        let summary = evs
+            .iter()
             .map(|e| {
-                let content = e.payload.get("content")
+                let content = e
+                    .payload
+                    .get("content")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
                 format!("• {}", content)
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let themes: Vec<String> = evs.iter()
+        let themes: Vec<String> = evs
+            .iter()
             .filter_map(|e| e.payload.get("themes"))
             .filter_map(|v| v.as_array())
             .flatten()
@@ -325,7 +342,8 @@ pub fn consolidate_memory_tool(
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
             .collect();
-        let sensitivity = evs.iter()
+        let sensitivity = evs
+            .iter()
             .map(|e| e.sensitivity.as_str())
             .find(|s| *s != "public")
             .unwrap_or("internal");
@@ -343,7 +361,12 @@ pub fn consolidate_memory_tool(
                     &db_path,
                     &request.workspace_id,
                     resolved_project_id,
-                    &format!("Consolidated {} {} events into episode {}", evs.len(), event_type, ep_id),
+                    &format!(
+                        "Consolidated {} {} events into episode {}",
+                        evs.len(),
+                        event_type,
+                        ep_id
+                    ),
                     themes,
                     "consolidation",
                     None,
@@ -391,13 +414,8 @@ pub fn search_event_memory_tool(
         .and_then(|v| v.as_u64())
         .unwrap_or(20) as u32;
     let storage = brainiak_storage::Storage::open(db_path)?;
-    let events = storage.search_event_memory(
-        &request.workspace_id,
-        query,
-        project_id,
-        event_type,
-        limit,
-    )?;
+    let events =
+        storage.search_event_memory(&request.workspace_id, query, project_id, event_type, limit)?;
     let results: Vec<_> = events
         .into_iter()
         .map(|e| {
@@ -430,13 +448,19 @@ pub fn upsert_memory_event_tool(
     resolved_project_id: Option<&str>,
     db_path: &str,
 ) -> Result<ToolResponse> {
-    let event_type = request.args.get("event_type")
+    let event_type = request
+        .args
+        .get("event_type")
         .and_then(|v| v.as_str())
         .unwrap_or("agent.event");
-    let content = request.args.get("content")
+    let content = request
+        .args
+        .get("content")
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow::anyhow!("missing content"))?;
-    let sensitivity = request.args.get("sensitivity")
+    let sensitivity = request
+        .args
+        .get("sensitivity")
         .and_then(|v| v.as_str())
         .unwrap_or("internal");
     let existing = storage_small_search(db_path, &request.workspace_id, content)?;
@@ -445,15 +469,23 @@ pub fn upsert_memory_event_tool(
     } else {
         let storage = brainiak_storage::Storage::open(db_path)?;
         let new_id = storage.record_event_memory(
-            &request.workspace_id, event_type, "mcp",
+            &request.workspace_id,
+            event_type,
+            "mcp",
             resolved_project_id,
-            None, None, None, None,
+            None,
+            None,
+            None,
+            None,
             serde_json::json!({"content": content}),
             sensitivity,
             None,
         )?;
         if let Err(e) = record_event_db(
-            db_path, &request.workspace_id, resolved_project_id, event_type,
+            db_path,
+            &request.workspace_id,
+            resolved_project_id,
+            event_type,
             "mcp",
             serde_json::json!({"content": content}),
             sensitivity,

@@ -47,10 +47,7 @@ pub struct ToolMeta {
 /// The `'static` bound on the returned Future allows the registry to store
 /// handlers without lifetime coupling to the call site.
 pub type ToolHandler = Box<
-    dyn Fn(
-            &ToolRequest,
-            &IndexOutput,
-        ) -> Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
+    dyn Fn(&ToolRequest, &IndexOutput) -> Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
         + Send
         + Sync,
 >;
@@ -95,25 +92,23 @@ impl ToolRegistry {
             input_schema,
             public,
         };
-        let boxed: ToolHandler = Box::new(
-            move |req: &ToolRequest, idx: &IndexOutput| {
-                // SAFETY: we clone the references into owned data before handing
-                // to the async block, avoiding lifetime issues.
-                let req_owned = ToolRequest {
-                    workspace_id: req.workspace_id.clone(),
-                    project_id: req.project_id.clone(),
-                    tool: req.tool.clone(),
-                    args: req.args.clone(),
-                    request_id: req.request_id.clone(),
-                };
-                let idx_owned = IndexOutput::clone(idx);
-                let fut = handler(
-                    Box::leak(Box::new(req_owned)),
-                    Box::leak(Box::new(idx_owned)),
-                );
-                Box::pin(fut) as Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
-            },
-        );
+        let boxed: ToolHandler = Box::new(move |req: &ToolRequest, idx: &IndexOutput| {
+            // SAFETY: we clone the references into owned data before handing
+            // to the async block, avoiding lifetime issues.
+            let req_owned = ToolRequest {
+                workspace_id: req.workspace_id.clone(),
+                project_id: req.project_id.clone(),
+                tool: req.tool.clone(),
+                args: req.args.clone(),
+                request_id: req.request_id.clone(),
+            };
+            let idx_owned = IndexOutput::clone(idx);
+            let fut = handler(
+                Box::leak(Box::new(req_owned)),
+                Box::leak(Box::new(idx_owned)),
+            );
+            Box::pin(fut) as Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
+        });
         self.tools.insert(n, (meta, boxed));
     }
 
@@ -261,7 +256,10 @@ mod tests {
             args: json!({ "text": "hello" }),
             request_id: "r1".to_string(),
         };
-        let resp = reg.dispatch("echo", &req, &IndexOutput::default()).await.unwrap();
+        let resp = reg
+            .dispatch("echo", &req, &IndexOutput::default())
+            .await
+            .unwrap();
         assert!(resp.ok);
         assert_eq!(resp.output["echo"].as_str().unwrap(), "hello");
     }
@@ -281,7 +279,11 @@ mod tests {
             .await
             .unwrap_err();
         let msg = format!("{}", err);
-        assert!(msg.contains("unknown_tool"), "expected structured error: {}", msg);
+        assert!(
+            msg.contains("unknown_tool"),
+            "expected structured error: {}",
+            msg
+        );
     }
 
     #[test]

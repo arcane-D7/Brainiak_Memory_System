@@ -360,14 +360,21 @@ pub fn suggest_policy_updates(
         std::collections::HashMap::new();
     let mut tool_deny_counts: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
-    let mut provider_call_ids: std::collections::HashSet<String> =
-        std::collections::HashSet::new();
+    let mut provider_call_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut total_provider_calls: usize = 0;
     let mut sensitive_paths_accessed: Vec<String> = Vec::new();
 
     let sensitive_path_markers = [
-        ".env", ".pem", "id_rsa", "id_ed25519", ".ssh", ".aws",
-        "secret", "private_key", "access_token", ".config/gcloud",
+        ".env",
+        ".pem",
+        "id_rsa",
+        "id_ed25519",
+        ".ssh",
+        ".aws",
+        "secret",
+        "private_key",
+        "access_token",
+        ".config/gcloud",
     ];
 
     for ev in audit_events {
@@ -399,7 +406,11 @@ pub fn suggest_policy_updates(
             && !policy.tool_allowlist.iter().any(|t| t == tool)
             && !policy.tool_denylist.iter().any(|t| t == tool)
         {
-            let confidence = if *count >= 10 { HIGH_CONFIDENCE } else { MEDIUM_CONFIDENCE };
+            let confidence = if *count >= 10 {
+                HIGH_CONFIDENCE
+            } else {
+                MEDIUM_CONFIDENCE
+            };
             suggestions.push(PolicySuggestion {
                 kind: "allow_tool".to_string(),
                 target: tool.clone(),
@@ -460,7 +471,10 @@ pub fn suggest_policy_updates(
     if !provider_call_ids.is_empty() {
         for provider_id in &provider_call_ids {
             if !policy.approved_model_providers.is_empty()
-                && !policy.approved_model_providers.iter().any(|p| p == provider_id)
+                && !policy
+                    .approved_model_providers
+                    .iter()
+                    .any(|p| p == provider_id)
             {
                 suggestions.push(PolicySuggestion {
                     kind: "allow_provider".to_string(),

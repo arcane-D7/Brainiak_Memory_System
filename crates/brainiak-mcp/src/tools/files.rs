@@ -7,16 +7,22 @@
 //!   - `apply_patch`         – Apply a unified diff patch to a file
 //!   - `run_health_checks`   – Run language-specific health checks
 
+use crate::{
+    apply_patch_to_staging, apply_unified_diff, get_str_param, promote_staging_to_real, staging_dir,
+};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
-use crate::{get_str_param, staging_dir, apply_patch_to_staging, promote_staging_to_real, apply_unified_diff};
 use std::{fs, path::Path, process::Command};
 
 /// `preview_patch` – Previews a diff/patch showing lines affected before applying.
 ///
 /// Returns a `staging_id` and suggested `health_checks` for validate-before-apply flow.
 pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
-    let patch = request.args.get("patch").and_then(|v| v.as_str()).unwrap_or("");
+    let patch = request
+        .args
+        .get("patch")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
 
     // Extract files from patch
     let mut files_in_patch: Vec<String> = Vec::new();
@@ -37,8 +43,14 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
             is_destructive = true;
         } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
             let lower = line.to_lowercase();
-            if lower.contains(".env") || lower.contains("/.ssh/") || lower.contains(".key") || lower.contains(".pem")
-                || lower.contains("cargo.lock") || lower.contains("package-lock") || lower.contains("pnpm-lock") {
+            if lower.contains(".env")
+                || lower.contains("/.ssh/")
+                || lower.contains(".key")
+                || lower.contains(".pem")
+                || lower.contains("cargo.lock")
+                || lower.contains("package-lock")
+                || lower.contains("pnpm-lock")
+            {
                 protected_paths_affected = true;
             }
         } else if line.starts_with('+') && !line.starts_with("+++") {
@@ -72,16 +84,26 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
 
     // Detect project type and suggest health checks
     let mut health_checks: Vec<serde_json::Value> = Vec::new();
-    let has_cargo = files_in_patch.iter().any(|f| f.contains("Cargo.toml")) || fs::metadata(staging_path.join("Cargo.toml")).is_ok();
+    let has_cargo = files_in_patch.iter().any(|f| f.contains("Cargo.toml"))
+        || fs::metadata(staging_path.join("Cargo.toml")).is_ok();
     let has_package = fs::metadata(staging_path.join("package.json")).is_ok();
 
     if has_cargo {
         health_checks.push(serde_json::json!({"name": "cargo_check", "command": "cargo check"}));
-        health_checks.push(serde_json::json!({"name": "cargo_test_no_run", "command": "cargo test --no-run"}));
+        health_checks.push(
+            serde_json::json!({"name": "cargo_test_no_run", "command": "cargo test --no-run"}),
+        );
     } else if has_package {
-        let tool = if fs::metadata(staging_path.join("pnpm-lock.yaml")).is_ok() { "pnpm" } else { "npm" };
-        health_checks.push(serde_json::json!({"name": "typecheck", "command": format!("{} typecheck", tool)}));
-        health_checks.push(serde_json::json!({"name": "lint", "command": format!("{} lint", tool)}));
+        let tool = if fs::metadata(staging_path.join("pnpm-lock.yaml")).is_ok() {
+            "pnpm"
+        } else {
+            "npm"
+        };
+        health_checks.push(
+            serde_json::json!({"name": "typecheck", "command": format!("{} typecheck", tool)}),
+        );
+        health_checks
+            .push(serde_json::json!({"name": "lint", "command": format!("{} lint", tool)}));
     }
 
     let requires_approval = is_destructive || protected_paths_affected || deletions > 50;
@@ -121,7 +143,11 @@ pub fn read_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
     }
     // Protected paths check
     let lower = file_path.to_lowercase();
-    if lower.contains(".env") || lower.contains("/.ssh/") || lower.ends_with(".key") || lower.ends_with(".pem") {
+    if lower.contains(".env")
+        || lower.contains("/.ssh/")
+        || lower.ends_with(".key")
+        || lower.ends_with(".pem")
+    {
         return Ok(ToolResponse {
             ok: false,
             output: serde_json::json!({
@@ -143,8 +169,16 @@ pub fn read_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
     let lines: Vec<&str> = content.lines().collect();
-    let offset = request.args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let max_lines = request.args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize;
+    let offset = request
+        .args
+        .get("offset")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let max_lines = request
+        .args
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(100) as usize;
     let end = (offset + max_lines).min(lines.len());
     let selected = &lines[offset..end];
     Ok(ToolResponse {
@@ -176,8 +210,14 @@ pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
     let lower = file_path.to_lowercase();
-    if lower.contains(".env") || lower.contains("/.ssh/") || lower.ends_with(".key") || lower.ends_with(".pem")
-        || lower.ends_with("cargo.lock") || lower.contains("package-lock") || lower.contains("pnpm-lock") {
+    if lower.contains(".env")
+        || lower.contains("/.ssh/")
+        || lower.ends_with(".key")
+        || lower.ends_with(".pem")
+        || lower.ends_with("cargo.lock")
+        || lower.contains("package-lock")
+        || lower.contains("pnpm-lock")
+    {
         return Ok(ToolResponse {
             ok: false,
             output: serde_json::json!({
@@ -186,7 +226,11 @@ pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
             }),
         });
     }
-    let create_if_missing = request.args.get("create_if_missing").and_then(|v| v.as_bool()).unwrap_or(true);
+    let create_if_missing = request
+        .args
+        .get("create_if_missing")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
     if !create_if_missing && !Path::new(file_path).exists() {
         return Ok(ToolResponse {
             ok: false,
@@ -237,8 +281,14 @@ pub fn apply_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
     let lower = file_path.to_lowercase();
-    if lower.contains(".env") || lower.contains("/.ssh/") || lower.ends_with(".key") || lower.ends_with(".pem")
-        || lower.ends_with("cargo.lock") || lower.contains("package-lock") || lower.contains("pnpm-lock") {
+    if lower.contains(".env")
+        || lower.contains("/.ssh/")
+        || lower.ends_with(".key")
+        || lower.ends_with(".pem")
+        || lower.ends_with("cargo.lock")
+        || lower.contains("package-lock")
+        || lower.contains("pnpm-lock")
+    {
         return Ok(ToolResponse {
             ok: false,
             output: serde_json::json!({
@@ -346,18 +396,27 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let cwd: String = if let Some(sid) = staging_id {
         staging_dir(sid).to_string_lossy().into_owned()
     } else {
-        request.args.get("cwd").and_then(|v| v.as_str()).unwrap_or(".").to_string()
+        request
+            .args
+            .get("cwd")
+            .and_then(|v| v.as_str())
+            .unwrap_or(".")
+            .to_string()
     };
     let mut results = Vec::new();
-    
+
     // Detect project type and run appropriate health checks
     let has_cargo_toml = Path::new(&cwd).join("Cargo.toml").exists();
     let has_package_json = Path::new(&cwd).join("package.json").exists();
-    let _has_pyproject = Path::new(&cwd).join("pyproject.toml").exists() || Path::new(&cwd).join("setup.py").exists();
+    let _has_pyproject = Path::new(&cwd).join("pyproject.toml").exists()
+        || Path::new(&cwd).join("setup.py").exists();
     let _has_go_mod = Path::new(&cwd).join("go.mod").exists();
-    
+
     if has_cargo_toml {
-        let checks = vec![("cargo_check", vec!["check"]), ("cargo_test", vec!["test", "--no-run"])];
+        let checks = vec![
+            ("cargo_check", vec!["check"]),
+            ("cargo_test", vec!["test", "--no-run"]),
+        ];
         for (name, args) in checks {
             let output = Command::new("cargo").args(&args).current_dir(&cwd).output();
             match output {
@@ -399,10 +458,14 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
             }
         }
     }
-    
+
     let all_pass = results.iter().all(|r| r["status"].as_str() == Some("pass"));
-    let health_token = if all_pass { Some(format!("health-{}", chrono::Utc::now().timestamp())) } else { None };
-    
+    let health_token = if all_pass {
+        Some(format!("health-{}", chrono::Utc::now().timestamp()))
+    } else {
+        None
+    };
+
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({

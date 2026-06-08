@@ -6,8 +6,7 @@
 
 use anyhow::Result;
 use brainiak_core::{
-    CompactionMarker, Conversation, ConversationImportRun, ConversationMessage,
-    ConversationSource,
+    CompactionMarker, Conversation, ConversationImportRun, ConversationMessage, ConversationSource,
 };
 use brainiak_storage::Storage;
 use chrono::Utc;
@@ -61,10 +60,7 @@ pub fn detect_sources() -> Vec<DetectedSource> {
                 .filter_map(|e| e.ok())
             {
                 if entry.file_type().is_file()
-                    && entry
-                        .file_name()
-                        .to_string_lossy()
-                        .ends_with(".jsonl")
+                    && entry.file_name().to_string_lossy().ends_with(".jsonl")
                     && entry.path().to_string_lossy().contains("transcripts")
                 {
                     sources.push(DetectedSource {
@@ -279,10 +275,14 @@ pub fn import_vscode_chat_sessions(
             for file_entry in dir_entries.filter_map(|e| e.ok()) {
                 let path = file_entry.path();
                 if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
-                    match import_single_vscode_transcript(storage, workspace_id, project_id, &path) {
+                    match import_single_vscode_transcript(storage, workspace_id, project_id, &path)
+                    {
                         Ok(Some(result)) => results.push(result),
                         Ok(None) => {}
-                        Err(e) => eprintln!("[brainiak-conversations] error importing {}: {e}", path.display()),
+                        Err(e) => eprintln!(
+                            "[brainiak-conversations] error importing {}: {e}",
+                            path.display()
+                        ),
                     }
                 }
             }
@@ -293,7 +293,7 @@ pub fn import_vscode_chat_sessions(
 }
 
 /// Parse and import a single VS Code chatSessions JSONL file.
-/// 
+///
 /// VS Code writes sessions incrementally as patches:
 /// - kind=0: base state with initial requests array
 /// - kind=2, k=["requests"]: full array replacement (rare, usually just 1 request)
@@ -316,7 +316,8 @@ fn import_single_vscode_chat_session(
     let mut base_v: Option<serde_json::Value> = None;
     let mut custom_title: Option<String> = None;
     // Map of request index → request value, accumulated from all patches
-    let mut requests_map: std::collections::BTreeMap<usize, serde_json::Value> = std::collections::BTreeMap::new();
+    let mut requests_map: std::collections::BTreeMap<usize, serde_json::Value> =
+        std::collections::BTreeMap::new();
     // Track if we got any full-array updates
     let _got_full_array = false;
 
@@ -325,14 +326,17 @@ fn import_single_vscode_chat_session(
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else { continue };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
 
         let kind = val.get("kind").and_then(|v| v.as_i64()).unwrap_or(-1);
         match kind {
             0 => {
                 base_v = val.get("v").cloned();
                 // Extract initial requests
-                if let Some(reqs) = base_v.as_ref()
+                if let Some(reqs) = base_v
+                    .as_ref()
                     .and_then(|v| v.get("requests"))
                     .and_then(|v| v.as_array())
                 {
@@ -341,7 +345,8 @@ fn import_single_vscode_chat_session(
                     }
                 }
                 // Extract initial customTitle
-                if let Some(t) = base_v.as_ref()
+                if let Some(t) = base_v
+                    .as_ref()
                     .and_then(|v| v.get("customTitle"))
                     .and_then(|v| v.as_str())
                 {
@@ -349,7 +354,8 @@ fn import_single_vscode_chat_session(
                 }
             }
             1 | 2 => {
-                let keys = val.get("k")
+                let keys = val
+                    .get("k")
                     .and_then(|v| v.as_array())
                     .cloned()
                     .unwrap_or_default();
@@ -373,19 +379,22 @@ fn import_single_vscode_chat_session(
                     } else if keys.len() >= 3 {
                         // Patch: ["requests", "N", "response"] or ["requests", "N", "completionTokens"]
                         if let Ok(req_idx) = keys[1].as_str().unwrap_or("0").parse::<usize>() {
-                            let patch_value = val.get("v").cloned().unwrap_or(serde_json::Value::Null);
+                            let patch_value =
+                                val.get("v").cloned().unwrap_or(serde_json::Value::Null);
                             let field = keys[2].as_str().unwrap_or("");
-                            
+
                             // Get or create the request entry
-                            let mut req = requests_map.get(&req_idx).cloned().unwrap_or_else(|| {
-                                serde_json::json!({})
-                            });
-                            
+                            let mut req = requests_map
+                                .get(&req_idx)
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::json!({}));
+
                             if field == "response" {
                                 // response patches come as arrays of parts or objects
                                 if let Some(arr) = patch_value.as_array() {
                                     // Merge response parts
-                                    let existing = req.get("response")
+                                    let existing = req
+                                        .get("response")
                                         .and_then(|v| v.as_array())
                                         .cloned()
                                         .unwrap_or_default();
@@ -394,7 +403,10 @@ fn import_single_vscode_chat_session(
                                         merged.push(part.clone());
                                     }
                                     if let Some(obj) = req.as_object_mut() {
-                                        obj.insert("response".to_string(), serde_json::Value::Array(merged));
+                                        obj.insert(
+                                            "response".to_string(),
+                                            serde_json::Value::Array(merged),
+                                        );
                                     }
                                 } else if !patch_value.is_null() {
                                     // Single value patch
@@ -408,7 +420,7 @@ fn import_single_vscode_chat_session(
                                     obj.insert(field.to_string(), patch_value);
                                 }
                             }
-                            
+
                             requests_map.insert(req_idx, req);
                         }
                     }
@@ -428,7 +440,8 @@ fn import_single_vscode_chat_session(
         }
     }
 
-    let session_id = state.get("sessionId")
+    let session_id = state
+        .get("sessionId")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
@@ -444,7 +457,8 @@ fn import_single_vscode_chat_session(
     hasher.update(content.as_bytes());
     let content_hash = hex::encode(hasher.finalize());
 
-    let creation_ts = state.get("creationDate")
+    let creation_ts = state
+        .get("creationDate")
         .and_then(|v| v.as_i64())
         .and_then(|ms| {
             chrono::DateTime::from_timestamp(ms / 1000, ((ms % 1000) * 1_000_000) as u32)
@@ -453,7 +467,8 @@ fn import_single_vscode_chat_session(
     let title = custom_title
         .or_else(|| {
             // Try to infer title from first user message
-            requests.first()
+            requests
+                .first()
                 .and_then(|r| r.get("message"))
                 .and_then(|m| m.get("text"))
                 .and_then(|t| t.as_str())
@@ -473,14 +488,20 @@ fn import_single_vscode_chat_session(
             last_ts = ts;
         }
 
-        let model_id = req.get("modelId")
+        let model_id = req
+            .get("modelId")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        let model_short = model_id.split('/').next_back().unwrap_or(&model_id).to_string();
+        let model_short = model_id
+            .split('/')
+            .next_back()
+            .unwrap_or(&model_id)
+            .to_string();
 
         // User message
-        let user_text = req.get("message")
+        let user_text = req
+            .get("message")
             .and_then(|m| m.get("text"))
             .and_then(|t| t.as_str())
             .unwrap_or("")
@@ -500,18 +521,21 @@ fn import_single_vscode_chat_session(
         }
 
         // Assistant response — collect text parts
-        let response_parts = req.get("response")
+        let response_parts = req
+            .get("response")
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
 
-        let text_content: String = response_parts.iter()
+        let text_content: String = response_parts
+            .iter()
             .filter(|p| p.get("kind").and_then(|v| v.as_str()) == Some("text"))
             .filter_map(|p| p.get("value").and_then(|v| v.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
 
-        let thinking: String = response_parts.iter()
+        let thinking: String = response_parts
+            .iter()
             .filter(|p| p.get("kind").and_then(|v| v.as_str()) == Some("thinking"))
             .filter_map(|p| p.get("value").and_then(|v| v.as_str()))
             .collect::<Vec<_>>()
@@ -576,7 +600,10 @@ fn import_single_vscode_chat_session(
 }
 
 /// Extract the `customTitle` from a VS Code chatSessions JSONL file, if present.
-fn extract_custom_title_from_chatsession(session_id: &str, transcript_path: &Path) -> Option<String> {
+fn extract_custom_title_from_chatsession(
+    session_id: &str,
+    transcript_path: &Path,
+) -> Option<String> {
     // transcript is at .../workspaceStorage/{id}/GitHub.copilot-chat/transcripts/{session}.jsonl
     // chatSession is at .../workspaceStorage/{id}/chatSessions/{session}.jsonl
     // Need to go up 3 levels from transcript to reach workspaceStorage/{id}
@@ -597,7 +624,8 @@ fn extract_custom_title_from_chatsession(session_id: &str, transcript_path: &Pat
         let val = serde_json::from_str::<serde_json::Value>(trimmed).ok()?;
         let kind = val.get("kind").and_then(|v| v.as_i64()).unwrap_or(-1);
         if kind == 1 {
-            let keys = val.get("k")
+            let keys = val
+                .get("k")
                 .and_then(|v| v.as_array())
                 .cloned()
                 .unwrap_or_default();
@@ -631,7 +659,8 @@ fn import_single_vscode_transcript(
         return Ok(None);
     }
 
-    let session_id = path.file_stem()
+    let session_id = path
+        .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_string();
@@ -650,11 +679,17 @@ fn import_single_vscode_transcript(
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else { continue };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
 
         let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let ts_str = val.get("timestamp").and_then(|v| v.as_str());
-        let ts = ts_str.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc)));
+        let ts = ts_str.and_then(|s| {
+            chrono::DateTime::parse_from_rfc3339(s)
+                .ok()
+                .map(|d| d.with_timezone(&Utc))
+        });
         if ts.is_some() {
             last_ts = ts;
         }
@@ -675,7 +710,8 @@ fn import_single_vscode_transcript(
                     });
                     msg_idx += 1;
                 }
-                if let Some(text) = val.get("data")
+                if let Some(text) = val
+                    .get("data")
                     .and_then(|d| d.get("content"))
                     .and_then(|c| c.as_str())
                 {
@@ -712,12 +748,19 @@ fn import_single_vscode_transcript(
                     .and_then(|m| m.as_str())
                     .unwrap_or("")
                     .to_string();
-                let model_short = model_id.split('/').next_back().unwrap_or(&model_id).to_string();
+                let model_short = model_id
+                    .split('/')
+                    .next_back()
+                    .unwrap_or(&model_id)
+                    .to_string();
 
                 let meta = if model_short.is_empty() {
                     None
                 } else {
-                    Some(serde_json::json!({ "model": model_short, "model_id": model_id }).to_string())
+                    Some(
+                        serde_json::json!({ "model": model_short, "model_id": model_id })
+                            .to_string(),
+                    )
                 };
 
                 // Only store non-empty assistant messages, or if there are toolRequests
@@ -732,8 +775,14 @@ fn import_single_vscode_transcript(
                         conversation_id: format!("vsc_{}", session_id.replace('-', "")),
                         message_index: msg_idx,
                         role: "assistant".to_string(),
-                        content: if text_content.is_empty() { "[tool calls]".to_string() } else { text_content },
-                        tool_calls_json: data.and_then(|d| d.get("toolRequests")).map(|t| t.to_string()),
+                        content: if text_content.is_empty() {
+                            "[tool calls]".to_string()
+                        } else {
+                            text_content
+                        },
+                        tool_calls_json: data
+                            .and_then(|d| d.get("toolRequests"))
+                            .map(|t| t.to_string()),
                         timestamp: ts,
                         metadata_json: meta,
                     });
@@ -768,12 +817,12 @@ fn import_single_vscode_transcript(
     let content_hash = hex::encode(hasher.finalize());
 
     // Title: prefer customTitle from chatSessions, then first user message, then sessionId
-    let title = extract_custom_title_from_chatsession(&session_id, path)
-        .or_else(|| {
-            messages.iter()
-                .find(|m| m.role == "user")
-                .map(|m| m.content.chars().take(80).collect::<String>())
-        });
+    let title = extract_custom_title_from_chatsession(&session_id, path).or_else(|| {
+        messages
+            .iter()
+            .find(|m| m.role == "user")
+            .map(|m| m.content.chars().take(80).collect::<String>())
+    });
 
     let started_at = messages.first().and_then(|m| m.timestamp);
     let last_message_at = messages.last().and_then(|m| m.timestamp).or(last_ts);
@@ -854,17 +903,11 @@ fn detect_compaction_markers(messages: &[ParsedMessage]) -> Vec<CompactionMarker
             || low.contains("summarized")
         {
             Some(("compaction", "Conversation compaction detected"))
-        } else if low.contains("checkpoint")
-            || low.contains("manual checkpoint")
-        {
+        } else if low.contains("checkpoint") || low.contains("manual checkpoint") {
             Some(("checkpoint", "Manual checkpoint"))
-        } else if low.contains("handoff")
-            || low.contains("handing off")
-        {
+        } else if low.contains("handoff") || low.contains("handing off") {
             Some(("handoff", "Agent handoff"))
-        } else if low.contains("context pack")
-            || low.contains("context_pack")
-        {
+        } else if low.contains("context pack") || low.contains("context_pack") {
             Some(("context_pack_generated", "Context pack generated"))
         } else if low.contains("decision") && msg.role == "assistant" {
             Some(("decision", "Decision recorded"))

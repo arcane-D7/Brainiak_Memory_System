@@ -14,18 +14,19 @@ use brainiak_graph::{
     build_workspace_graph, export_graph_json, find_god_nodes, generate_agent_report,
 };
 use brainiak_indexer::{IndexOptions, build_index_with_options};
-use brainiak_memory::{
-    add_fact_db, create_episode_db, load_graph_db, record_event_db,
-    search_workspace_memory_unified,
-};
 use brainiak_mcp::handle_tool;
+use brainiak_memory::{
+    add_fact_db, create_episode_db, load_graph_db, record_event_db, search_workspace_memory_unified,
+};
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_policy::WorkspacePolicy;
 use brainiak_search::{Doc, bm25_rank};
-use brainiak_storage::{Storage, StoredGraphEdge, StoredGraphNode, provider_config_to_stored, stored_to_provider_config};
+use brainiak_storage::{
+    Storage, StoredGraphEdge, StoredGraphNode, provider_config_to_stored, stored_to_provider_config,
+};
 use brainiak_subagents::{
-    InstallScope, ModelStrategy, generate_profile, generate_profile_global,
-    install_profile, known_profiles, provider_models, save_profile, supported_providers,
+    InstallScope, ModelStrategy, generate_profile, generate_profile_global, install_profile,
+    known_profiles, provider_models, save_profile, supported_providers,
 };
 use chrono::Utc;
 use clap::{Parser, Subcommand};
@@ -69,7 +70,9 @@ fn detect_project_workspace_confusion(_id: &str, paths: &[String]) -> Option<Str
                      The path '{}' contains project files.\n\
                      SUGGESTION: Use 'brainiak project add --workspace {} --id <project-id>' instead.\n\
                      Workspaces should contain MULTIPLE projects (e.g. --path 'C:/Users/{}/Documents/Projects').",
-                    p, parent_str, std::env::var("USERNAME").unwrap_or_else(|_| "<user>".into())
+                    p,
+                    parent_str,
+                    std::env::var("USERNAME").unwrap_or_else(|_| "<user>".into())
                 ));
             }
         }
@@ -912,11 +915,18 @@ fn main() -> Result<()> {
     // Handle -v / --version before clap (no subcommand required)
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        if args.first().map(|s| s == "-v" || s == "--version").unwrap_or(false) {
+        if args
+            .first()
+            .map(|s| s == "-v" || s == "--version")
+            .unwrap_or(false)
+        {
             const RELEASE: &str = env!("BRAINIAK_RELEASE");
-            const BUILD:   &str = env!("BRAINIAK_BUILD");
+            const BUILD: &str = env!("BRAINIAK_BUILD");
             const BUILT_AT: &str = env!("BRAINIAK_BUILT_AT");
-            let dev = args.get(1).map(|s| s == "--dev" || s == "-d").unwrap_or(false);
+            let dev = args
+                .get(1)
+                .map(|s| s == "--dev" || s == "-d")
+                .unwrap_or(false);
             if dev {
                 println!("brainiak {RELEASE}+dev.{BUILD}  (built {BUILT_AT})");
             } else {
@@ -932,14 +942,23 @@ fn main() -> Result<()> {
     let storage = Storage::open(db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?)?;
 
     match cli.command {
-        Commands::Init { password, create_mcp, global_linked } => {
+        Commands::Init {
+            password,
+            create_mcp,
+            global_linked,
+        } => {
             // ── Check if already initialized ─────────────────────────────────────
             let already_init = storage.get_config("config").ok().flatten().is_some();
             if already_init && !create_mcp {
-                println!("already_initialized: Brainiak is already set up at {}", base.display());
+                println!(
+                    "already_initialized: Brainiak is already set up at {}",
+                    base.display()
+                );
                 println!("  Use `brainiak api` or `brainiak dashboard` to start the server.");
                 println!("  Use `brainiak init --create-mcp` to write .vscode/mcp.json here.");
-                println!("  Use `brainiak init --create-mcp --global-linked` to write a PATH-relative mcp.json.");
+                println!(
+                    "  Use `brainiak init --create-mcp --global-linked` to write a PATH-relative mcp.json."
+                );
                 return Ok(());
             }
 
@@ -953,12 +972,17 @@ fn main() -> Result<()> {
                     let hash = hash_password(pwd)?;
                     let mut recovery_bytes = [0u8; 32];
                     rand::rng().fill_bytes(&mut recovery_bytes);
-                    let recovery_key: String = recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    let recovery_key: String =
+                        recovery_bytes.iter().map(|b| format!("{b:02x}")).collect();
                     storage.upsert_user(&hash, &recovery_key)?;
                     println!("recovery_key:{recovery_key}");
-                    println!("IMPORTANT: store this recovery key safely — it cannot be recovered later.");
+                    println!(
+                        "IMPORTANT: store this recovery key safely — it cannot be recovered later."
+                    );
                 } else {
-                    println!("no_password_set: you can configure a master password later via the dashboard");
+                    println!(
+                        "no_password_set: you can configure a master password later via the dashboard"
+                    );
                 }
                 println!("Brainiak initialized at {}", base.display());
             }
@@ -991,7 +1015,11 @@ fn main() -> Result<()> {
                     let existing = fs::read_to_string(&mcp_cfg_path).unwrap_or_default();
                     let mut obj: serde_json::Value = serde_json::from_str(&existing)
                         .unwrap_or_else(|_| serde_json::json!({"servers": {}}));
-                    if obj["servers"].as_object().map(|s| !s.contains_key("brainiak")).unwrap_or(true) {
+                    if obj["servers"]
+                        .as_object()
+                        .map(|s| !s.contains_key("brainiak"))
+                        .unwrap_or(true)
+                    {
                         obj["servers"]["brainiak"] = brainiak_entry.clone();
                         fs::write(&mcp_cfg_path, serde_json::to_vec_pretty(&obj)?)?;
                         println!("mcp_config_updated:{}", mcp_cfg_path.display());
@@ -1009,15 +1037,22 @@ fn main() -> Result<()> {
                 }
 
                 // Remove legacy "mcp" key from settings.json if present.
-                let ws_settings_path = std::env::current_dir()?.join(".vscode").join("settings.json");
+                let ws_settings_path = std::env::current_dir()?
+                    .join(".vscode")
+                    .join("settings.json");
                 if ws_settings_path.exists() {
                     let raw = fs::read_to_string(&ws_settings_path).unwrap_or_default();
                     if raw.contains("\"mcp\"")
                         && let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&raw)
-                        && v.as_object_mut().map(|o| o.remove("mcp").is_some()).unwrap_or(false)
+                        && v.as_object_mut()
+                            .map(|o| o.remove("mcp").is_some())
+                            .unwrap_or(false)
                     {
                         fs::write(&ws_settings_path, serde_json::to_vec_pretty(&v)?)?;
-                        println!("mcp_legacy_removed_from_settings:{}", ws_settings_path.display());
+                        println!(
+                            "mcp_legacy_removed_from_settings:{}",
+                            ws_settings_path.display()
+                        );
                     }
                 }
             }
@@ -1085,7 +1120,9 @@ fn main() -> Result<()> {
                     return Err(anyhow!("workspace '{}' not found", id));
                 }
                 if !force {
-                    println!("This will permanently delete workspace '{id}' and all its local data.");
+                    println!(
+                        "This will permanently delete workspace '{id}' and all its local data."
+                    );
                     println!("Re-run with --force to confirm.");
                     return Ok(());
                 }
@@ -1131,7 +1168,11 @@ fn main() -> Result<()> {
         Commands::Mcp { command } => {
             let clients_path = base.join("mcp_clients.json");
             match command {
-                McpCommands::Start { transport, port, api_key } => {
+                McpCommands::Start {
+                    transport,
+                    port,
+                    api_key,
+                } => {
                     storage.put_config("mcp_status", "running")?;
                     let base_str = base.to_str().ok_or_else(|| anyhow!("invalid base dir"))?;
                     match transport.as_str() {
@@ -1193,7 +1234,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"task": task, "memory_path": memory_path}),
                     request_id: "cli".to_string(),
                 };
-                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
+                let response = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
             ContextCommands::SearchMemory { workspace, query } => {
@@ -1209,7 +1252,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"query": query, "memory_path": memory_path}),
                     request_id: "cli".to_string(),
                 };
-                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
+                let response = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
             ContextCommands::SearchGlobal { query } => {
@@ -1222,7 +1267,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"query": query, "global_memory_path": global_memory.to_string_lossy()}),
                     request_id: "cli".to_string(),
                 };
-                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
+                let response = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
             ContextCommands::PreviewPatch { workspace, patch } => {
@@ -1234,7 +1281,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"patch": patch}),
                     request_id: "cli".to_string(),
                 };
-                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
+                let response = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
         },
@@ -1246,7 +1295,9 @@ fn main() -> Result<()> {
             let key_path = base.join("secrets").join("backup.key");
             match command {
                 BackupCommands::Setup { provider } => {
-                    let valid = ["local", "s3", "r2", "b2", "gcs", "azure", "gdrive", "custom"];
+                    let valid = [
+                        "local", "s3", "r2", "b2", "gcs", "azure", "gdrive", "custom",
+                    ];
                     if !valid.contains(&provider.as_str()) {
                         eprintln!(
                             "warning: '{}' is not a known provider. Valid: {}",
@@ -1284,8 +1335,7 @@ fn main() -> Result<()> {
                     let key = load_or_create_backup_key(&key_path)?;
                     let nonce = generate_nonce();
                     // Serialize the full memory graph FROM SQLite (episodes + facts + events).
-                    let memory_graph =
-                        brainiak_memory::load_graph_db(db_path_str, &workspace)?;
+                    let memory_graph = brainiak_memory::load_graph_db(db_path_str, &workspace)?;
                     let payload = serde_json::to_vec(&memory_graph)?;
                     let (manifest, encrypted) =
                         create_backup_payload(&workspace, &payload, &key, &nonce)?;
@@ -1391,18 +1441,17 @@ fn main() -> Result<()> {
                 BackupCommands::List => {
                     let mut entries: Vec<_> = fs::read_dir(&backup_dir)?
                         .filter_map(|e| e.ok())
-                        .filter(|e| {
-                            e.path()
-                                .extension()
-                                .is_some_and(|x| x == "json")
-                        })
+                        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
                         .collect();
                     entries.sort_by_key(|e| e.file_name());
                     if entries.is_empty() {
                         println!("no_backups");
                         return Ok(());
                     }
-                    println!("{:<36}  {:<20}  {:>8}  workspace", "id", "created_at", "size");
+                    println!(
+                        "{:<36}  {:<20}  {:>8}  workspace",
+                        "id", "created_at", "size"
+                    );
                     println!("{}", "-".repeat(80));
                     for entry in entries {
                         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -1420,7 +1469,13 @@ fn main() -> Result<()> {
                             .pointer("/manifest/created_at")
                             .and_then(|x| x.as_str())
                             .unwrap_or("?");
-                        println!("{:<36}  {:<20}  {:>6}KB  {}", bid, &ts[..ts.len().min(19)], size / 1024, ws);
+                        println!(
+                            "{:<36}  {:<20}  {:>6}KB  {}",
+                            bid,
+                            &ts[..ts.len().min(19)],
+                            size / 1024,
+                            ws
+                        );
                     }
                 }
             }
@@ -1433,7 +1488,9 @@ fn main() -> Result<()> {
                     println!("supported_providers:{}", supported_providers().join(","));
                     println!("known_profiles:{}", known_profiles().join(","));
                     println!();
-                    println!("Usage: brainiak subagent create <profile> --provider <provider> --workspace <ws> [--install] [--global]");
+                    println!(
+                        "Usage: brainiak subagent create <profile> --provider <provider> --workspace <ws> [--install] [--global]"
+                    );
                 }
                 SubagentCommands::Create {
                     profile,
@@ -1473,8 +1530,7 @@ fn main() -> Result<()> {
                                 .unwrap_or_else(|| ".".to_string());
                             std::path::PathBuf::from(ws_root)
                         };
-                        let installed =
-                            install_profile(&generated, &install_base, false)?;
+                        let installed = install_profile(&generated, &install_base, false)?;
                         println!(
                             "subagent_installed:{} scope:{} files:{}",
                             generated.id,
@@ -1482,8 +1538,15 @@ fn main() -> Result<()> {
                             installed.join(",")
                         );
                     } else {
-                        println!("subagent_created:{} scope:{}", generated.id,
-                            if matches!(generated.scope, InstallScope::Global) { "global" } else { "project" });
+                        println!(
+                            "subagent_created:{} scope:{}",
+                            generated.id,
+                            if matches!(generated.scope, InstallScope::Global) {
+                                "global"
+                            } else {
+                                "project"
+                            }
+                        );
                     }
                 }
                 SubagentCommands::Models { provider } => {
@@ -1566,21 +1629,19 @@ fn main() -> Result<()> {
                     println!("  level 5:   deny");
                     println!();
                     println!("note: sessions are in-process only — no persistent session store.");
-                    println!("      Use 'brainiak audit list --workspace <id>' to review activity.");
+                    println!(
+                        "      Use 'brainiak audit list --workspace <id>' to review activity."
+                    );
                 }
                 SecurityCommands::Unlock {
                     session_id,
                     minutes,
-                } => {
-                    match sessions.unlock_sensitive(&session_id, minutes) {
-                        Ok(_) => println!(
-                            "sensitive_unlocked:ok session:{session_id} duration_minutes:{minutes}"
-                        ),
-                        Err(e) => println!(
-                            "sensitive_unlock:failed session:{session_id} reason:{e}"
-                        ),
-                    }
-                }
+                } => match sessions.unlock_sensitive(&session_id, minutes) {
+                    Ok(_) => println!(
+                        "sensitive_unlocked:ok session:{session_id} duration_minutes:{minutes}"
+                    ),
+                    Err(e) => println!("sensitive_unlock:failed session:{session_id} reason:{e}"),
+                },
                 SecurityCommands::Clients => {
                     let clients =
                         fs::read_to_string(&clients_path).unwrap_or_else(|_| "[]".to_string());
@@ -1651,8 +1712,12 @@ fn main() -> Result<()> {
                     if providers.is_empty() {
                         println!("no_providers");
                         println!("Add a provider with:");
-                        println!("  brainiak model add --id my_provider --kind openai_compatible --base-url <url> [--api-key-env OPENAI_API_KEY]");
-                        println!("Then list available models: brainiak model models --id my_provider");
+                        println!(
+                            "  brainiak model add --id my_provider --kind openai_compatible --base-url <url> [--api-key-env OPENAI_API_KEY]"
+                        );
+                        println!(
+                            "Then list available models: brainiak model models --id my_provider"
+                        );
                     } else {
                         for p in &providers {
                             let base_url = &p.base_url;
@@ -1729,7 +1794,8 @@ fn main() -> Result<()> {
                         use std::io::Write;
                         let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(256);
                         let rt2 = tokio::runtime::Runtime::new()?;
-                        let handle = rt2.spawn(async move { client.stream_chat(request, tx).await });
+                        let handle =
+                            rt2.spawn(async move { client.stream_chat(request, tx).await });
                         while let Some(token) = rt.block_on(rx.recv()) {
                             print!("{token}");
                             std::io::stdout().flush()?;
@@ -1795,7 +1861,10 @@ fn main() -> Result<()> {
                 AgentCommands::List { workspace } => {
                     let agents = load_agents(&agents_dir);
                     let filtered: Vec<_> = if let Some(ref ws) = workspace {
-                        agents.into_iter().filter(|a| a.workspace_id == *ws).collect()
+                        agents
+                            .into_iter()
+                            .filter(|a| a.workspace_id == *ws)
+                            .collect()
                     } else {
                         agents
                     };
@@ -1810,7 +1879,9 @@ fn main() -> Result<()> {
                             println!("no_agents_for_workspace");
                         } else {
                             println!("no_agents");
-                            println!("Create one with: brainiak agent create --workspace <ws> --role <role> --provider <provider> --model <model>");
+                            println!(
+                                "Create one with: brainiak agent create --workspace <ws> --role <role> --provider <provider> --model <model>"
+                            );
                         }
                     }
                 }
@@ -1980,9 +2051,8 @@ fn main() -> Result<()> {
                     sensitivity,
                 } => {
                     let payload_str = if let Some(path) = payload_file {
-                        std::fs::read_to_string(&path).map_err(|e| {
-                            anyhow!("failed to read payload file '{}': {}", path, e)
-                        })?
+                        std::fs::read_to_string(&path)
+                            .map_err(|e| anyhow!("failed to read payload file '{}': {}", path, e))?
                     } else if payload.is_empty() {
                         return Err(anyhow!("--payload or --payload-file is required"));
                     } else {
@@ -2129,7 +2199,8 @@ fn main() -> Result<()> {
                         println!("no_god_nodes");
                     } else {
                         // Compute edge counts manually from graph edges
-                        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                        let mut counts: std::collections::HashMap<&str, usize> =
+                            std::collections::HashMap::new();
                         for e in &graph.edges {
                             *counts.entry(e.source_id.as_str()).or_insert(0) += 1;
                             *counts.entry(e.target_id.as_str()).or_insert(0) += 1;
@@ -2161,7 +2232,12 @@ fn main() -> Result<()> {
                         "personal" => brainiak_policy::PolicyPreset::Personal,
                         "team" => brainiak_policy::PolicyPreset::Team,
                         "company-strict" => brainiak_policy::PolicyPreset::CompanyStrict,
-                        other => return Err(anyhow!("unknown preset '{}' — valid: personal, team, company-strict", other)),
+                        other => {
+                            return Err(anyhow!(
+                                "unknown preset '{}' — valid: personal, team, company-strict",
+                                other
+                            ));
+                        }
                     };
                     let policy = WorkspacePolicy {
                         workspace_id: workspace.clone(),
@@ -2208,7 +2284,10 @@ fn main() -> Result<()> {
                     storage.save_workspace_policy(&workspace, &serde_json::to_string(&policy)?)?;
                     println!("tool_denied:{tool}");
                 }
-                PolicyCommands::AllowProvider { workspace, provider } => {
+                PolicyCommands::AllowProvider {
+                    workspace,
+                    provider,
+                } => {
                     let raw = storage
                         .load_workspace_policy(&workspace)?
                         .unwrap_or_else(|| {
@@ -2254,12 +2333,14 @@ fn main() -> Result<()> {
                     }
                     let summaries: Vec<AuditEventSummary> = agg
                         .into_iter()
-                        .map(|((event_type, detail, decision), count)| AuditEventSummary {
-                            event_type,
-                            detail,
-                            decision,
-                            count,
-                        })
+                        .map(
+                            |((event_type, detail, decision), count)| AuditEventSummary {
+                                event_type,
+                                detail,
+                                decision,
+                                count,
+                            },
+                        )
                         .collect();
 
                     let suggestions = suggest_policy_updates(&summaries, &policy);
@@ -2268,12 +2349,7 @@ fn main() -> Result<()> {
                     } else {
                         println!("Policy suggestions for workspace '{workspace}':\n");
                         for (i, s) in suggestions.iter().enumerate() {
-                            println!(
-                                "  [{}] {} — {}",
-                                i + 1,
-                                s.kind.to_uppercase(),
-                                s.target
-                            );
+                            println!("  [{}] {} — {}", i + 1, s.kind.to_uppercase(), s.target);
                             println!("      Reason: {}", s.reason);
                             println!(
                                 "      Confidence: {:.0}%  |  Current state: {}",
@@ -2286,40 +2362,38 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Commands::Audit { command } => {
-            match command {
-                AuditCommands::List { workspace, limit } => {
-                    let events = storage.list_audit_events(&workspace, limit)?;
-                    if events.is_empty() {
-                        println!("no_audit_events");
-                    } else {
+        Commands::Audit { command } => match command {
+            AuditCommands::List { workspace, limit } => {
+                let events = storage.list_audit_events(&workspace, limit)?;
+                if events.is_empty() {
+                    println!("no_audit_events");
+                } else {
+                    println!(
+                        "{:<36}  {:<20}  {:<16}  {:<16}  detail",
+                        "id", "created_at", "event_type", "actor"
+                    );
+                    println!("{}", "-".repeat(100));
+                    for ev in &events {
+                        let ts = &ev.created_at;
+                        let ts_short = &ts[..ts.len().min(19)];
                         println!(
-                            "{:<36}  {:<20}  {:<16}  {:<16}  detail",
-                            "id", "created_at", "event_type", "actor"
+                            "{:<36}  {:<20}  {:<16}  {:<16}  {}",
+                            ev.id, ts_short, ev.event_type, ev.actor, ev.detail
                         );
-                        println!("{}", "-".repeat(100));
-                        for ev in &events {
-                            let ts = &ev.created_at;
-                            let ts_short = &ts[..ts.len().min(19)];
-                            println!(
-                                "{:<36}  {:<20}  {:<16}  {:<16}  {}",
-                                ev.id, ts_short, ev.event_type, ev.actor, ev.detail
-                            );
-                        }
                     }
                 }
-                AuditCommands::Export { workspace } => {
-                    let events = storage.list_audit_events(&workspace, usize::MAX)?;
-                    let json = serde_json::to_string_pretty(&events)?;
-                    let out = base
-                        .join("workspaces")
-                        .join(&workspace)
-                        .join("audit_export.json");
-                    fs::write(&out, &json)?;
-                    println!("audit_exported:{} events:{}", out.display(), events.len());
-                }
             }
-        }
+            AuditCommands::Export { workspace } => {
+                let events = storage.list_audit_events(&workspace, usize::MAX)?;
+                let json = serde_json::to_string_pretty(&events)?;
+                let out = base
+                    .join("workspaces")
+                    .join(&workspace)
+                    .join("audit_export.json");
+                fs::write(&out, &json)?;
+                println!("audit_exported:{} events:{}", out.display(), events.len());
+            }
+        },
         Commands::Search {
             workspace,
             query,
@@ -2440,7 +2514,9 @@ fn main() -> Result<()> {
                     let key = format!("{SYNC_CFG_KEY}_{workspace}");
                     storage.put_config(&key, &serde_json::to_string(&cfg)?)?;
                     println!("sync_configured provider:{provider} workspace:{workspace}");
-                    println!("Run `brainiak sync schema --provider {provider}` to get the SQL to set up your database.");
+                    println!(
+                        "Run `brainiak sync schema --provider {provider}` to get the SQL to set up your database."
+                    );
                 }
                 SyncCommands::Push { workspace } => {
                     let key = format!("{SYNC_CFG_KEY}_{workspace}");
@@ -2452,9 +2528,21 @@ fn main() -> Result<()> {
                     // Load local memory as SyncPayload
                     let graph = brainiak_memory::load_graph_db(db_path_str, &workspace)?;
                     let payload = brainiak_sync::SyncPayload {
-                        episodes: graph.episodes.iter().map(|e| serde_json::to_value(e).unwrap_or_default()).collect(),
-                        facts: graph.facts.iter().map(|f| serde_json::to_value(f).unwrap_or_default()).collect(),
-                        events: graph.raw_events.iter().map(|e| serde_json::to_value(e).unwrap_or_default()).collect(),
+                        episodes: graph
+                            .episodes
+                            .iter()
+                            .map(|e| serde_json::to_value(e).unwrap_or_default())
+                            .collect(),
+                        facts: graph
+                            .facts
+                            .iter()
+                            .map(|f| serde_json::to_value(f).unwrap_or_default())
+                            .collect(),
+                        events: graph
+                            .raw_events
+                            .iter()
+                            .map(|e| serde_json::to_value(e).unwrap_or_default())
+                            .collect(),
                         synced_at: chrono::Utc::now().to_rfc3339(),
                         schema_version: 1,
                     };
@@ -2487,14 +2575,26 @@ fn main() -> Result<()> {
                             episode.get("title").and_then(|v| v.as_str()),
                             episode.get("summary").and_then(|v| v.as_str()),
                         ) {
-                            let themes: Vec<String> = episode.get("themes")
+                            let themes: Vec<String> = episode
+                                .get("themes")
                                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                                 .unwrap_or_default();
-                            let sensitivity = episode.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            match storage.save_episode(id, &workspace, title, summary,
-                                &serde_json::to_string(&themes)?, sensitivity) {
+                            let sensitivity = episode
+                                .get("sensitivity")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("normal");
+                            match storage.save_episode(
+                                id,
+                                &workspace,
+                                title,
+                                summary,
+                                &serde_json::to_string(&themes)?,
+                                sensitivity,
+                            ) {
                                 Ok(true) => ep += 1,
-                                Ok(false) => eprintln!("warn: episode {id} already exists — skipped"),
+                                Ok(false) => {
+                                    eprintln!("warn: episode {id} already exists — skipped")
+                                }
                                 Err(e) => eprintln!("error saving episode {id}: {e}"),
                             }
                         }
@@ -2504,13 +2604,30 @@ fn main() -> Result<()> {
                             fact.get("id").and_then(|v| v.as_str()),
                             fact.get("fact").and_then(|v| v.as_str()),
                         ) {
-                            let themes: Vec<String> = fact.get("themes")
+                            let themes: Vec<String> = fact
+                                .get("themes")
                                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                                 .unwrap_or_default();
-                            let confidence = fact.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.5);
-                            let sensitivity = fact.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            match storage.save_fact(id, &workspace, None, f,
-                                &serde_json::to_string(&themes)?, "general", None, "[]", confidence, sensitivity) {
+                            let confidence = fact
+                                .get("confidence")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.5);
+                            let sensitivity = fact
+                                .get("sensitivity")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("normal");
+                            match storage.save_fact(
+                                id,
+                                &workspace,
+                                None,
+                                f,
+                                &serde_json::to_string(&themes)?,
+                                "general",
+                                None,
+                                "[]",
+                                confidence,
+                                sensitivity,
+                            ) {
                                 Ok(true) => fa += 1,
                                 Ok(false) => eprintln!("warn: fact {id} already exists — skipped"),
                                 Err(e) => eprintln!("error saving fact {id}: {e}"),
@@ -2522,11 +2639,23 @@ fn main() -> Result<()> {
                             event.get("id").and_then(|v| v.as_str()),
                             event.get("event_type").and_then(|v| v.as_str()),
                         ) {
-                            let source = event.get("source").and_then(|v| v.as_str()).unwrap_or("brainiak");
+                            let source = event
+                                .get("source")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("brainiak");
                             let payload_val = event.get("payload").cloned().unwrap_or_default();
-                            let sensitivity = event.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("normal");
-                            match storage.save_memory_event(id, &workspace, et, source,
-                                &payload_val.to_string(), sensitivity) {
+                            let sensitivity = event
+                                .get("sensitivity")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("normal");
+                            match storage.save_memory_event(
+                                id,
+                                &workspace,
+                                et,
+                                source,
+                                &payload_val.to_string(),
+                                sensitivity,
+                            ) {
                                 Ok(true) => ev += 1,
                                 Ok(false) => eprintln!("warn: event {id} already exists — skipped"),
                                 Err(e) => eprintln!("error saving event {id}: {e}"),
@@ -2551,15 +2680,13 @@ fn main() -> Result<()> {
                         }
                     }
                 }
-                SyncCommands::Schema { provider } => {
-                    match schema_template(&provider) {
-                        Some(sql) => println!("{sql}"),
-                        None => eprintln!(
-                            "no schema template for '{}'. Valid: supabase, turso, neon, mongo_atlas",
-                            provider
-                        ),
-                    }
-                }
+                SyncCommands::Schema { provider } => match schema_template(&provider) {
+                    Some(sql) => println!("{sql}"),
+                    None => eprintln!(
+                        "no schema template for '{}'. Valid: supabase, turso, neon, mongo_atlas",
+                        provider
+                    ),
+                },
             }
         }
         Commands::Doctor => {
@@ -2705,7 +2832,9 @@ fn main() -> Result<()> {
                     }),
                     request_id: "smoke".to_string(),
                 };
-                let _ = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
+                let _ = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&req, &index))?;
             });
 
             // 5. Search workspace memory via MCP tool
@@ -2721,11 +2850,22 @@ fn main() -> Result<()> {
                     }),
                     request_id: "smoke".to_string(),
                 };
-                let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
-                let out = resp.output.as_object().ok_or_else(|| anyhow!("search output not an object"))?;
+                let resp = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&req, &index))?;
+                let out = resp
+                    .output
+                    .as_object()
+                    .ok_or_else(|| anyhow!("search output not an object"))?;
                 let empty_vec = vec![];
-                let episodes = out.get("episodes").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
-                anyhow::ensure!(!episodes.is_empty(), "search_workspace_memory returned 0 episodes after recording — memory retrieval bug");
+                let episodes = out
+                    .get("episodes")
+                    .and_then(|v| v.as_array())
+                    .unwrap_or(&empty_vec);
+                anyhow::ensure!(
+                    !episodes.is_empty(),
+                    "search_workspace_memory returned 0 episodes after recording — memory retrieval bug"
+                );
                 println!("       episodes_found={}", episodes.len());
             });
 
@@ -2739,7 +2879,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"task": "smoke test"}),
                     request_id: "smoke".to_string(),
                 };
-                let _ = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
+                let _ = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&req, &index))?;
             });
 
             // 7. MCP get_workspace_orientation
@@ -2752,7 +2894,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({}),
                     request_id: "smoke".to_string(),
                 };
-                let _ = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
+                let _ = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&req, &index))?;
             });
 
             // 8. Context pack shape validation
@@ -2765,7 +2909,9 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"task": "smoke test shape check"}),
                     request_id: "smoke-shape".to_string(),
                 };
-                let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
+                let resp = tokio::runtime::Runtime::new()
+                    .unwrap()
+                    .block_on(handle_tool(&req, &index))?;
                 let obj = resp
                     .output
                     .as_object()
@@ -2957,13 +3103,20 @@ fn main() -> Result<()> {
             }
         }
         Commands::Index { command } => match command {
-            IndexCommands::Rebuild { workspace, full, project: _ } => {
+            IndexCommands::Rebuild {
+                workspace,
+                full,
+                project: _,
+            } => {
                 let all = storage.list_workspaces()?;
                 let ws = all
                     .into_iter()
                     .find(|w| w.id == workspace)
                     .ok_or_else(|| anyhow!("workspace not found"))?;
-                let cache_path = base.join("workspaces").join(&workspace).join("file_hashes.json");
+                let cache_path = base
+                    .join("workspaces")
+                    .join(&workspace)
+                    .join("file_hashes.json");
                 let opts = IndexOptions {
                     cache_path: if full { None } else { Some(cache_path) },
                     brainiak_ignore: true,
@@ -2991,7 +3144,10 @@ fn main() -> Result<()> {
                     if full { "full" } else { "incremental" }
                 );
             }
-            IndexCommands::Status { workspace, project: _ } => {
+            IndexCommands::Status {
+                workspace,
+                project: _,
+            } => {
                 let out_path = base.join("workspaces").join(&workspace).join("index.json");
                 if !out_path.exists() {
                     println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
@@ -3000,18 +3156,12 @@ fn main() -> Result<()> {
                 let raw = fs::read_to_string(&out_path)?;
                 let v: serde_json::Value = serde_json::from_str(&raw)?;
                 let branch = v["branch"].as_str().unwrap_or("unknown");
-                let files = v["index"]["files"]
-                    .as_array()
-                    .map(|a| a.len())
-                    .unwrap_or(0);
+                let files = v["index"]["files"].as_array().map(|a| a.len()).unwrap_or(0);
                 let symbols = v["index"]["symbols"]
                     .as_array()
                     .map(|a| a.len())
                     .unwrap_or(0);
-                let tests = v["index"]["tests"]
-                    .as_array()
-                    .map(|a| a.len())
-                    .unwrap_or(0);
+                let tests = v["index"]["tests"].as_array().map(|a| a.len()).unwrap_or(0);
                 let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
                 println!("workspace:  {workspace}");
                 println!("branch:     {branch}");
@@ -3026,21 +3176,32 @@ fn main() -> Result<()> {
             let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
 
             match command {
-                ProjectCommands::Add { workspace: ws, id, path, name, role, repo_url, package_manager, framework } => {
+                ProjectCommands::Add {
+                    workspace: ws,
+                    id,
+                    path,
+                    name,
+                    role,
+                    repo_url,
+                    package_manager,
+                    framework,
+                } => {
                     let label = name.clone().unwrap_or_else(|| id.clone());
-                    let role_val: brainiak_core::ProjectRole = match role.unwrap_or_default().as_str() {
-                        "frontend" => brainiak_core::ProjectRole::Frontend,
-                        "backend" => brainiak_core::ProjectRole::Backend,
-                        "mobile" => brainiak_core::ProjectRole::Mobile,
-                        "shared_library" => brainiak_core::ProjectRole::SharedLibrary,
-                        "design_system" => brainiak_core::ProjectRole::DesignSystem,
-                        "database" => brainiak_core::ProjectRole::Database,
-                        "infra" => brainiak_core::ProjectRole::Infra,
-                        "docs" => brainiak_core::ProjectRole::Docs,
-                        "e2e_tests" => brainiak_core::ProjectRole::E2eTests,
-                        _ => brainiak_core::ProjectRole::Unknown,
-                    };
-                    let frameworks = framework.map(|f| serde_json::to_string(&vec![f]).unwrap_or_default());
+                    let role_val: brainiak_core::ProjectRole =
+                        match role.unwrap_or_default().as_str() {
+                            "frontend" => brainiak_core::ProjectRole::Frontend,
+                            "backend" => brainiak_core::ProjectRole::Backend,
+                            "mobile" => brainiak_core::ProjectRole::Mobile,
+                            "shared_library" => brainiak_core::ProjectRole::SharedLibrary,
+                            "design_system" => brainiak_core::ProjectRole::DesignSystem,
+                            "database" => brainiak_core::ProjectRole::Database,
+                            "infra" => brainiak_core::ProjectRole::Infra,
+                            "docs" => brainiak_core::ProjectRole::Docs,
+                            "e2e_tests" => brainiak_core::ProjectRole::E2eTests,
+                            _ => brainiak_core::ProjectRole::Unknown,
+                        };
+                    let frameworks =
+                        framework.map(|f| serde_json::to_string(&vec![f]).unwrap_or_default());
                     let now = Utc::now();
                     let project = brainiak_core::Project {
                         id,
@@ -3069,7 +3230,10 @@ fn main() -> Result<()> {
                     } else {
                         for p in &projects {
                             let role_str = format!("{:?}", p.role);
-                            println!("{:<20} {:<20} {}  role={role_str}", p.id, p.name, p.root_path);
+                            println!(
+                                "{:<20} {:<20} {}  role={role_str}",
+                                p.id, p.name, p.root_path
+                            );
                         }
                     }
                 }
@@ -3084,9 +3248,19 @@ fn main() -> Result<()> {
                     storage.delete_project(&id)?;
                     println!("project_deleted: id={id}");
                 }
-                ProjectCommands::Update { workspace: _ws, id, name, role, repo_url, package_manager } => {
+                ProjectCommands::Update {
+                    workspace: _ws,
+                    id,
+                    name,
+                    role,
+                    repo_url,
+                    package_manager,
+                } => {
                     if let Some(mut p) = storage.get_project(&id)? {
-                        if let Some(n) = name { p.name = n.clone(); p.relative_label = n; }
+                        if let Some(n) = name {
+                            p.name = n.clone();
+                            p.relative_label = n;
+                        }
                         if let Some(r) = role {
                             p.role = match r.as_str() {
                                 "frontend" => brainiak_core::ProjectRole::Frontend,
@@ -3101,8 +3275,12 @@ fn main() -> Result<()> {
                                 _ => brainiak_core::ProjectRole::Unknown,
                             };
                         }
-                        if let Some(u) = repo_url { p.repo_url = Some(u); }
-                        if let Some(pm) = package_manager { p.package_manager = Some(pm); }
+                        if let Some(u) = repo_url {
+                            p.repo_url = Some(u);
+                        }
+                        if let Some(pm) = package_manager {
+                            p.package_manager = Some(pm);
+                        }
                         p.updated_at = Utc::now();
                         storage.create_project(&p)?;
                         println!("project_updated: id={}", p.id);
@@ -3111,7 +3289,13 @@ fn main() -> Result<()> {
                     }
                 }
                 ProjectCommands::Relation { command } => match command {
-                    ProjectRelationCommands::Add { workspace: ws, from, to, r#type, reason } => {
+                    ProjectRelationCommands::Add {
+                        workspace: ws,
+                        from,
+                        to,
+                        r#type,
+                        reason,
+                    } => {
                         let rel = brainiak_core::ProjectRelation {
                             id: uuid::Uuid::new_v4().to_string(),
                             workspace_id: ws.clone(),
@@ -3134,31 +3318,53 @@ fn main() -> Result<()> {
                             println!("No project relations in workspace '{ws}'.");
                         } else {
                             for r in &rels {
-                                println!("{}  {} → {}  type={}  confidence={:.2}  source={}",
-                                    r.id, r.from_project_id, r.to_project_id,
-                                    r.relation_type, r.confidence, r.source);
+                                println!(
+                                    "{}  {} → {}  type={}  confidence={:.2}  source={}",
+                                    r.id,
+                                    r.from_project_id,
+                                    r.to_project_id,
+                                    r.relation_type,
+                                    r.confidence,
+                                    r.source
+                                );
                             }
                         }
                     }
-                    ProjectRelationCommands::Explain { workspace: ws, project } => {
+                    ProjectRelationCommands::Explain {
+                        workspace: ws,
+                        project,
+                    } => {
                         let rels = storage.list_project_relations(&ws)?;
-                        let related: Vec<_> = rels.iter()
+                        let related: Vec<_> = rels
+                            .iter()
                             .filter(|r| r.from_project_id == project || r.to_project_id == project)
                             .collect();
                         if related.is_empty() {
                             println!("No relations found for project '{project}'.");
                         } else {
                             for r in &related {
-                                let dir = if r.from_project_id == project { "→" } else { "←" };
-                                println!("{dir} {}  type={}  reason={}  confidence={:.2}",
-                                    if r.from_project_id == project { &r.to_project_id } else { &r.from_project_id },
-                                    r.relation_type, r.reason, r.confidence);
+                                let dir = if r.from_project_id == project {
+                                    "→"
+                                } else {
+                                    "←"
+                                };
+                                println!(
+                                    "{dir} {}  type={}  reason={}  confidence={:.2}",
+                                    if r.from_project_id == project {
+                                        &r.to_project_id
+                                    } else {
+                                        &r.from_project_id
+                                    },
+                                    r.relation_type,
+                                    r.reason,
+                                    r.confidence
+                                );
                             }
                         }
                     }
                 },
             }
-        },
+        }
         Commands::Conversations { command } => {
             let db_path = base.join("auth.db");
             let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
@@ -3175,7 +3381,11 @@ fn main() -> Result<()> {
                         println!("total: {} sources", sources.len());
                     }
                 }
-                ConversationCommands::Import { workspace, path, project } => {
+                ConversationCommands::Import {
+                    workspace,
+                    path,
+                    project,
+                } => {
                     let source_path = std::path::Path::new(&path);
                     let result = brainiak_conversations::import_jsonl_transcript(
                         &storage,
@@ -3183,9 +3393,14 @@ fn main() -> Result<()> {
                         project.as_deref(),
                         source_path,
                     )?;
-                    println!("import_complete: run_id={} conv_id={:?} imported={} skipped={} markers={}",
-                        result.run_id, result.conversation_id,
-                        result.messages_imported, result.messages_skipped, result.markers_detected);
+                    println!(
+                        "import_complete: run_id={} conv_id={:?} imported={} skipped={} markers={}",
+                        result.run_id,
+                        result.conversation_id,
+                        result.messages_imported,
+                        result.messages_skipped,
+                        result.markers_detected
+                    );
                 }
                 ConversationCommands::ImportAll { workspace, project } => {
                     let results = brainiak_conversations::import_all_sources(
@@ -3194,8 +3409,13 @@ fn main() -> Result<()> {
                         project.as_deref(),
                     )?;
                     for r in &results {
-                        println!("conv_id={:?} imported={} skipped={} markers={}",
-                            r.conversation_id, r.messages_imported, r.messages_skipped, r.markers_detected);
+                        println!(
+                            "conv_id={:?} imported={} skipped={} markers={}",
+                            r.conversation_id,
+                            r.messages_imported,
+                            r.messages_skipped,
+                            r.markers_detected
+                        );
                     }
                     println!("total_sources_processed: {}", results.len());
                 }
@@ -3205,27 +3425,47 @@ fn main() -> Result<()> {
                         println!("No conversations imported for workspace '{workspace}'.");
                     } else {
                         for c in &convs {
-                            println!("{:<36} title={:?} msgs={} source={:?} imported={}",
-                                c.id, c.title, c.message_count, c.source,
-                                c.imported_at.format("%Y-%m-%d %H:%M"));
+                            println!(
+                                "{:<36} title={:?} msgs={} source={:?} imported={}",
+                                c.id,
+                                c.title,
+                                c.message_count,
+                                c.source,
+                                c.imported_at.format("%Y-%m-%d %H:%M")
+                            );
                         }
                     }
                 }
-                ConversationCommands::Search { workspace, query, limit } => {
+                ConversationCommands::Search {
+                    workspace,
+                    query,
+                    limit,
+                } => {
                     let msgs = storage.search_conversation_messages(&workspace, &query, limit)?;
                     if msgs.is_empty() {
-                        println!("No conversation messages match '{}' in workspace '{workspace}'.", query);
+                        println!(
+                            "No conversation messages match '{}' in workspace '{workspace}'.",
+                            query
+                        );
                     } else {
                         for m in &msgs {
                             let preview: String = m.content.chars().take(200).collect();
-                            println!("[{}/{}] {}: {}",
+                            println!(
+                                "[{}/{}] {}: {}",
                                 m.conversation_id.chars().take(8).collect::<String>(),
-                                m.message_index, m.role, preview);
+                                m.message_index,
+                                m.role,
+                                preview
+                            );
                         }
                         println!("total_matches: {}", msgs.len());
                     }
                 }
-                ConversationCommands::MarkCompaction { conversation, message_index, label } => {
+                ConversationCommands::MarkCompaction {
+                    conversation,
+                    message_index,
+                    label,
+                } => {
                     let marker = brainiak_core::CompactionMarker {
                         id: uuid::Uuid::new_v4().to_string(),
                         conversation_id: conversation.clone(),
@@ -3237,10 +3477,12 @@ fn main() -> Result<()> {
                         created_at: Utc::now(),
                     };
                     storage.save_compaction_marker(&marker)?;
-                    println!("compaction_marker_created: conv={conversation} index={message_index}");
+                    println!(
+                        "compaction_marker_created: conv={conversation} index={message_index}"
+                    );
                 }
             }
-        },
+        }
         Commands::Skills { command } => {
             let db_path = base.join("auth.db");
             let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
@@ -3258,12 +3500,18 @@ fn main() -> Result<()> {
                     let triggers: Vec<String> = if trigger_conditions.is_empty() {
                         vec![]
                     } else {
-                        trigger_conditions.split(',').map(|s| s.trim().to_string()).collect()
+                        trigger_conditions
+                            .split(',')
+                            .map(|s| s.trim().to_string())
+                            .collect()
                     };
                     let tools: Vec<String> = if recommended_tools.is_empty() {
                         vec![]
                     } else {
-                        recommended_tools.split(',').map(|s| s.trim().to_string()).collect()
+                        recommended_tools
+                            .split(',')
+                            .map(|s| s.trim().to_string())
+                            .collect()
                     };
                     let now = Utc::now();
                     let skill = brainiak_core::WorkflowSkill {
@@ -3282,7 +3530,10 @@ fn main() -> Result<()> {
                         updated_at: now,
                     };
                     storage.save_workflow_skill(&skill)?;
-                    println!("skill_created: id={} name={} confidence={:.2}", skill.id, skill.name, confidence);
+                    println!(
+                        "skill_created: id={} name={} confidence={:.2}",
+                        skill.id, skill.name, confidence
+                    );
                 }
                 SkillCommands::List { workspace, status } => {
                     let skills = if let Some(ref ws) = workspace {
@@ -3291,7 +3542,8 @@ fn main() -> Result<()> {
                         // List skills across all workspaces (no filter)
                         let mut all = Vec::new();
                         for ws_entry in storage.list_workspaces()? {
-                            let mut ws_skills = storage.list_workflow_skills(&ws_entry.id, status.as_deref())?;
+                            let mut ws_skills =
+                                storage.list_workflow_skills(&ws_entry.id, status.as_deref())?;
                             all.append(&mut ws_skills);
                         }
                         all
@@ -3299,13 +3551,22 @@ fn main() -> Result<()> {
                     if skills.is_empty() {
                         println!("No workflow skills found.");
                         println!("Skills are auto-extracted from rich conversations.");
-                        println!("  1. Import conversations: brainiak conversations import-all --workspace <ws>");
+                        println!(
+                            "  1. Import conversations: brainiak conversations import-all --workspace <ws>"
+                        );
                         println!("  2. Skills will appear as candidates; approve with:");
                         println!("     brainiak skills approve --id <skill_id>");
                     } else {
                         for s in &skills {
-                            println!("{:<36} {:<30} ws={} status={:?} confidence={:.2} triggers={:?}",
-                                s.id, s.name, s.workspace_id, s.status, s.confidence, s.trigger_conditions);
+                            println!(
+                                "{:<36} {:<30} ws={} status={:?} confidence={:.2} triggers={:?}",
+                                s.id,
+                                s.name,
+                                s.workspace_id,
+                                s.status,
+                                s.confidence,
+                                s.trigger_conditions
+                            );
                         }
                     }
                 }
@@ -3332,13 +3593,16 @@ fn main() -> Result<()> {
                     }
                 }
             }
-        },
+        }
     }
 
     Ok(())
 }
 
-fn find_skill(storage: &brainiak_storage::Storage, id: &str) -> Option<brainiak_core::WorkflowSkill> {
+fn find_skill(
+    storage: &brainiak_storage::Storage,
+    id: &str,
+) -> Option<brainiak_core::WorkflowSkill> {
     storage.get_workflow_skill(id).ok().flatten()
 }
 

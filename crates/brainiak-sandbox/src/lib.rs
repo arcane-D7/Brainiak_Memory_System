@@ -126,9 +126,17 @@ pub fn run_task_with_custom(
             v.push("warnings".to_string());
             ("cargo", v)
         }
-        "build" => ("cargo", vec!["build".to_string(), "--workspace".to_string()]),
+        "build" => (
+            "cargo",
+            vec!["build".to_string(), "--workspace".to_string()],
+        ),
         "test" => ("cargo", vec!["test".to_string(), "--workspace".to_string()]),
-        _ => return Err(anyhow!("unknown task_id '{}': no built-in or custom task matches", task_id)),
+        _ => {
+            return Err(anyhow!(
+                "unknown task_id '{}': no built-in or custom task matches",
+                task_id
+            ));
+        }
     };
 
     spawn_task(task_id, cmd, &cmd_args, &effective_cwd, TASK_TIMEOUT_SECS)

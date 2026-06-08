@@ -83,10 +83,7 @@ pub fn detect_manifests(root: &PathBuf) -> Vec<(String, PathBuf)> {
     {
         let name = entry.file_name().to_string_lossy();
         if known_manifests.contains(&name.as_ref()) {
-            manifests.push((
-                name.into_owned(),
-                entry.path().to_path_buf(),
-            ));
+            manifests.push((name.into_owned(), entry.path().to_path_buf()));
         }
     }
     manifests
@@ -236,7 +233,10 @@ mod tests {
             updated_at: chrono::Utc::now(),
         }];
         let stack = analyze_workspace(&projects, "ws1").unwrap();
-        assert!(stack.projects.is_empty(), "missing projects should be skipped");
+        assert!(
+            stack.projects.is_empty(),
+            "missing projects should be skipped"
+        );
     }
 }
 
@@ -259,7 +259,9 @@ fn parse_cargo_toml(path: &PathBuf) -> Result<Vec<Dependency>> {
             in_deps = false;
             continue;
         }
-        if in_deps && !trimmed.is_empty() && !trimmed.starts_with('#')
+        if in_deps
+            && !trimmed.is_empty()
+            && !trimmed.starts_with('#')
             && let Some(name) = trimmed.split('=').next()
         {
             let name = name.trim().trim_matches('"');
@@ -276,46 +278,45 @@ fn parse_cargo_toml(path: &PathBuf) -> Result<Vec<Dependency>> {
 }
 
 /// Return type for `parse_package_json`: (deps, dev_deps, framework, test_framework).
-type PackageJsonResult = (Vec<Dependency>, Vec<Dependency>, Option<String>, Option<String>);
+type PackageJsonResult = (
+    Vec<Dependency>,
+    Vec<Dependency>,
+    Option<String>,
+    Option<String>,
+);
 
-fn parse_package_json(
-    path: &PathBuf,
-) -> Result<PackageJsonResult> {
+fn parse_package_json(path: &PathBuf) -> Result<PackageJsonResult> {
     let content = std::fs::read_to_string(path)?;
     let v: serde_json::Value = serde_json::from_str(&content)?;
 
     let deps = extract_json_deps(&v, "dependencies", "npm");
     let dev_deps = extract_json_deps(&v, "devDependencies", "npm");
 
-    let framework = v["dependencies"]
-        .as_object()
-        .and_then(|deps| {
-            if deps.contains_key("react") || deps.contains_key("next") {
-                Some("React".to_string())
-            } else if deps.contains_key("vue") {
-                Some("Vue".to_string())
-            } else if deps.contains_key("@angular/core") {
-                Some("Angular".to_string())
-            } else if deps.contains_key("svelte") {
-                Some("Svelte".to_string())
-            } else {
-                None
-            }
-        });
+    let framework = v["dependencies"].as_object().and_then(|deps| {
+        if deps.contains_key("react") || deps.contains_key("next") {
+            Some("React".to_string())
+        } else if deps.contains_key("vue") {
+            Some("Vue".to_string())
+        } else if deps.contains_key("@angular/core") {
+            Some("Angular".to_string())
+        } else if deps.contains_key("svelte") {
+            Some("Svelte".to_string())
+        } else {
+            None
+        }
+    });
 
-    let test_fw = v["devDependencies"]
-        .as_object()
-        .and_then(|deps| {
-            if deps.contains_key("jest") {
-                Some("Jest".to_string())
-            } else if deps.contains_key("vitest") {
-                Some("Vitest".to_string())
-            } else if deps.contains_key("mocha") {
-                Some("Mocha".to_string())
-            } else {
-                None
-            }
-        });
+    let test_fw = v["devDependencies"].as_object().and_then(|deps| {
+        if deps.contains_key("jest") {
+            Some("Jest".to_string())
+        } else if deps.contains_key("vitest") {
+            Some("Vitest".to_string())
+        } else if deps.contains_key("mocha") {
+            Some("Mocha".to_string())
+        } else {
+            None
+        }
+    });
 
     Ok((deps, dev_deps, framework, test_fw))
 }
@@ -336,7 +337,12 @@ fn parse_pyproject_toml(path: &PathBuf) -> Result<Vec<Dependency>> {
             continue;
         }
         if in_deps && trimmed.contains('=') {
-            let name = trimmed.split('=').next().unwrap_or("").trim().trim_matches('"');
+            let name = trimmed
+                .split('=')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"');
             if !name.is_empty() && !name.starts_with('#') {
                 deps.push(Dependency {
                     name: name.to_string(),

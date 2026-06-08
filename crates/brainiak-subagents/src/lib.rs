@@ -775,43 +775,70 @@ fn copilot_instructions_content(workspace: &str) -> String {
 fn chatmode_tools_for_profile(profile: &str) -> Vec<&'static str> {
     match profile {
         "context-librarian" => vec![
-            "search/codebase", "search/textSearch", "search/fileSearch",
-            "search/usages", "search/changes",
+            "search/codebase",
+            "search/textSearch",
+            "search/fileSearch",
+            "search/usages",
+            "search/changes",
         ],
-        "memory-keeper" => vec![
-            "search/codebase", "search/textSearch", "search/fileSearch",
-        ],
+        "memory-keeper" => vec!["search/codebase", "search/textSearch", "search/fileSearch"],
         "safe-coder" => vec![
-            "search/changes", "search/codebase", "edit/editFiles",
-            "newWorkspace", "read/problems",
-            "search/textSearch", "search/fileSearch",
-            "read/terminalLastCommand", "search/usages",
+            "search/changes",
+            "search/codebase",
+            "edit/editFiles",
+            "newWorkspace",
+            "read/problems",
+            "search/textSearch",
+            "search/fileSearch",
+            "read/terminalLastCommand",
+            "search/usages",
         ],
         "test-finder" => vec![
-            "search/codebase", "search/fileSearch",
-            "execute/createAndRunTask", "search/textSearch",
-            "execute/testFailure", "search/usages",
+            "search/codebase",
+            "search/fileSearch",
+            "execute/createAndRunTask",
+            "search/textSearch",
+            "execute/testFailure",
+            "search/usages",
         ],
         "patch-reviewer" => vec![
-            "search/changes", "search/codebase", "read/problems",
-            "search/textSearch", "search/fileSearch", "search/usages",
+            "search/changes",
+            "search/codebase",
+            "read/problems",
+            "search/textSearch",
+            "search/fileSearch",
+            "search/usages",
         ],
         "error-log-summarizer" => vec![
-            "search/codebase", "read/problems", "search/textSearch",
+            "search/codebase",
+            "read/problems",
+            "search/textSearch",
             "search/fileSearch",
-            "read/terminalLastCommand", "read/terminalSelection",
+            "read/terminalLastCommand",
+            "read/terminalSelection",
         ],
         "workspace-steward" => vec![
-            "search/codebase", "search/textSearch", "search/fileSearch",
+            "search/codebase",
+            "search/textSearch",
+            "search/fileSearch",
             "search/changes",
-            "vscode/extensions", "read/terminalLastCommand",
+            "vscode/extensions",
+            "read/terminalLastCommand",
         ],
         "subagent-doctor" => vec![
-            "search/changes", "search/codebase", "edit/editFiles",
-            "vscode/extensions", "web/fetch",
-            "search/fileSearch", "newWorkspace", "read/problems",
-            "vscode/runCommand", "search/textSearch",
-            "read/terminalLastCommand", "search/usages", "vscode/VSCodeAPI",
+            "search/changes",
+            "search/codebase",
+            "edit/editFiles",
+            "vscode/extensions",
+            "web/fetch",
+            "search/fileSearch",
+            "newWorkspace",
+            "read/problems",
+            "vscode/runCommand",
+            "search/textSearch",
+            "read/terminalLastCommand",
+            "search/usages",
+            "vscode/VSCodeAPI",
         ],
         _ => vec!["search/codebase", "search/textSearch", "search/fileSearch"],
     }
@@ -823,7 +850,11 @@ fn chatmode_tools_for_profile(profile: &str) -> Vec<&'static str> {
 fn copilot_agent_content(profile: &str, workspace: &str) -> String {
     let bp = blueprint_for_profile(profile);
     let tools = chatmode_tools_for_profile(profile);
-    let tools_yaml = tools.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ");
+    let tools_yaml = tools
+        .iter()
+        .map(|t| format!("'{t}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mcp_allowed = if bp.tools_required.is_empty() {
         "all brainiak MCP tools".to_string()
     } else {
@@ -832,7 +863,10 @@ fn copilot_agent_content(profile: &str, workspace: &str) -> String {
     let mcp_denied = if bp.tools_denied.is_empty() {
         String::new()
     } else {
-        format!("\n\n**MCP tools NEVER use:** {}\n", bp.tools_denied.join(", "))
+        format!(
+            "\n\n**MCP tools NEVER use:** {}\n",
+            bp.tools_denied.join(", ")
+        )
     };
     // Pick a sensible model placeholder per agent category
     let model_hint = match bp.category {
@@ -842,8 +876,9 @@ fn copilot_agent_content(profile: &str, workspace: &str) -> String {
         SubAgentCategory::SafeCoder
         | SubAgentCategory::TestFinder
         | SubAgentCategory::ErrorLogSummarizer => "GPT-5.2 (copilot)",
-        SubAgentCategory::ContextLibrarian
-        | SubAgentCategory::MemoryKeeper => "Claude Haiku 4.5 (copilot)",
+        SubAgentCategory::ContextLibrarian | SubAgentCategory::MemoryKeeper => {
+            "Claude Haiku 4.5 (copilot)"
+        }
     };
     format!(
         "---\n\
@@ -943,11 +978,20 @@ fn cursor_rules_content(profile: &str, workspace: &str) -> String {
         always = always_apply,
         name = bp.display_name,
         prompt = bp.system_prompt,
-        tools = bp.tools_required.iter().map(|t| format!("- `{t}`")).collect::<Vec<_>>().join("\n"),
+        tools = bp
+            .tools_required
+            .iter()
+            .map(|t| format!("- `{t}`"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         denied = if bp.tools_denied.is_empty() {
             "- none".to_string()
         } else {
-            bp.tools_denied.iter().map(|t| format!("- `{t}`")).collect::<Vec<_>>().join("\n")
+            bp.tools_denied
+                .iter()
+                .map(|t| format!("- `{t}`"))
+                .collect::<Vec<_>>()
+                .join("\n")
         },
     )
 }
@@ -996,7 +1040,10 @@ fn continue_config_content(profile: &str, workspace: &str) -> String {
         },
     );
     let models = provider_models("continue");
-    let model = models.first().map(|s| s.as_str()).unwrap_or("claude-sonnet-4-5");
+    let model = models
+        .first()
+        .map(|s| s.as_str())
+        .unwrap_or("claude-sonnet-4-5");
     serde_json::json!({
         "customInstructions": bp.system_prompt,
         "systemMessage": system_message,
@@ -1009,7 +1056,11 @@ fn continue_config_content(profile: &str, workspace: &str) -> String {
     .to_string()
 }
 
-fn generate_config_files(profile: &str, workspace: &str, provider: &str) -> Vec<GeneratedConfigFile> {
+fn generate_config_files(
+    profile: &str,
+    workspace: &str,
+    provider: &str,
+) -> Vec<GeneratedConfigFile> {
     let header_file = GeneratedConfigFile {
         path: ".github/copilot-instructions.md".to_string(),
         content: copilot_instructions_content(workspace),
@@ -1042,27 +1093,21 @@ fn generate_config_files(profile: &str, workspace: &str, provider: &str) -> Vec<
             },
             agents_file,
         ],
-        "cline" => vec![
-            GeneratedConfigFile {
-                path: ".clinerules".to_string(),
-                content: cline_rules_content(profile, workspace),
-                source_section: "cline".to_string(),
-            },
-        ],
-        "opencode" => vec![
-            GeneratedConfigFile {
-                path: ".opencode/AGENTS.md".to_string(),
-                content: opencode_instructions_content(profile, workspace),
-                source_section: "opencode".to_string(),
-            },
-        ],
-        "codex-cli" => vec![
-            GeneratedConfigFile {
-                path: "AGENTS.md".to_string(),
-                content: codex_instructions_content(profile, workspace),
-                source_section: "codex-cli".to_string(),
-            },
-        ],
+        "cline" => vec![GeneratedConfigFile {
+            path: ".clinerules".to_string(),
+            content: cline_rules_content(profile, workspace),
+            source_section: "cline".to_string(),
+        }],
+        "opencode" => vec![GeneratedConfigFile {
+            path: ".opencode/AGENTS.md".to_string(),
+            content: opencode_instructions_content(profile, workspace),
+            source_section: "opencode".to_string(),
+        }],
+        "codex-cli" => vec![GeneratedConfigFile {
+            path: "AGENTS.md".to_string(),
+            content: codex_instructions_content(profile, workspace),
+            source_section: "codex-cli".to_string(),
+        }],
         "continue" => vec![
             GeneratedConfigFile {
                 path: ".continue/config.json".to_string(),
@@ -1255,7 +1300,8 @@ mod tests {
     #[test]
     fn all_profiles_generate_files() {
         for p in known_profiles() {
-            let profile = generate_profile(p, "copilot", "test-ws", ModelStrategy::PreferFreeOrIncluded);
+            let profile =
+                generate_profile(p, "copilot", "test-ws", ModelStrategy::PreferFreeOrIncluded);
             assert!(
                 !profile.generated_files.is_empty(),
                 "profile {p} produced no files"
@@ -1266,84 +1312,201 @@ mod tests {
 
     #[test]
     fn copilot_has_routing_table() {
-        let p = generate_profile("context-librarian", "copilot", "my-ws", ModelStrategy::PreferFreeOrIncluded);
-        let file = p.generated_files.iter().find(|f| f.path.contains("copilot-instructions")).unwrap();
-        assert!(file.content.contains("SubAgent Routing"), "routing table missing");
-        assert!(file.content.contains("preview_patch"), "preview_patch rule missing");
+        let p = generate_profile(
+            "context-librarian",
+            "copilot",
+            "my-ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        let file = p
+            .generated_files
+            .iter()
+            .find(|f| f.path.contains("copilot-instructions"))
+            .unwrap();
+        assert!(
+            file.content.contains("SubAgent Routing"),
+            "routing table missing"
+        );
+        assert!(
+            file.content.contains("preview_patch"),
+            "preview_patch rule missing"
+        );
     }
 
     #[test]
     fn cursor_has_frontmatter() {
         let p = generate_profile("safe-coder", "cursor", "ws", ModelStrategy::PreferBalanced);
-        let file = p.generated_files.iter().find(|f| f.path.contains(".cursor/rules")).unwrap();
-        assert!(file.content.starts_with("---\n"), "cursor mdc missing frontmatter");
+        let file = p
+            .generated_files
+            .iter()
+            .find(|f| f.path.contains(".cursor/rules"))
+            .unwrap();
+        assert!(
+            file.content.starts_with("---\n"),
+            "cursor mdc missing frontmatter"
+        );
         assert!(file.content.contains("alwaysApply:"), "alwaysApply missing");
     }
 
     #[test]
     fn cursor_context_librarian_always_apply_true() {
-        let p = generate_profile("context-librarian", "cursor", "ws", ModelStrategy::PreferFreeOrIncluded);
-        let file = p.generated_files.iter().find(|f| f.path.contains(".cursor/rules")).unwrap();
-        assert!(file.content.contains("alwaysApply: true"), "context-librarian should always apply");
+        let p = generate_profile(
+            "context-librarian",
+            "cursor",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        let file = p
+            .generated_files
+            .iter()
+            .find(|f| f.path.contains(".cursor/rules"))
+            .unwrap();
+        assert!(
+            file.content.contains("alwaysApply: true"),
+            "context-librarian should always apply"
+        );
     }
 
     #[test]
     fn cursor_safe_coder_always_apply_false() {
-        let p = generate_profile("safe-coder", "cursor", "ws", ModelStrategy::PreferFreeOrIncluded);
-        let file = p.generated_files.iter().find(|f| f.path.contains(".cursor/rules")).unwrap();
-        assert!(file.content.contains("alwaysApply: false"), "safe-coder should not always apply");
+        let p = generate_profile(
+            "safe-coder",
+            "cursor",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        let file = p
+            .generated_files
+            .iter()
+            .find(|f| f.path.contains(".cursor/rules"))
+            .unwrap();
+        assert!(
+            file.content.contains("alwaysApply: false"),
+            "safe-coder should not always apply"
+        );
     }
 
     #[test]
     fn claude_code_has_allowed_paths() {
-        let p = generate_profile("patch-reviewer", "claude-code", "ws", ModelStrategy::PreferBest);
-        let file = p.generated_files.iter().find(|f| f.path == "CLAUDE.md").unwrap();
+        let p = generate_profile(
+            "patch-reviewer",
+            "claude-code",
+            "ws",
+            ModelStrategy::PreferBest,
+        );
+        let file = p
+            .generated_files
+            .iter()
+            .find(|f| f.path == "CLAUDE.md")
+            .unwrap();
         assert!(file.content.contains("Allowed Read Paths"));
         assert!(file.content.contains("Disallowed"));
     }
 
     #[test]
     fn doctor_has_all_tools() {
-        let p = generate_profile("subagent-doctor", "copilot", "ws", ModelStrategy::PreferBest);
-        assert!(p.tools_denied.is_empty(), "doctor should have no denied tools");
+        let p = generate_profile(
+            "subagent-doctor",
+            "copilot",
+            "ws",
+            ModelStrategy::PreferBest,
+        );
+        assert!(
+            p.tools_denied.is_empty(),
+            "doctor should have no denied tools"
+        );
         assert!(p.permissions.contains(&"doctor".to_string()));
         assert!(p.permissions.contains(&"web-search-allowed".to_string()));
     }
 
     #[test]
     fn doctor_content_mentions_web_search() {
-        let p = generate_profile("subagent-doctor", "copilot", "ws", ModelStrategy::PreferBest);
+        let p = generate_profile(
+            "subagent-doctor",
+            "copilot",
+            "ws",
+            ModelStrategy::PreferBest,
+        );
         assert!(p.instructions.contains("web search") || p.instructions.contains("Search the web"));
     }
 
     #[test]
     fn global_profile_has_different_paths() {
-        let project = generate_profile("context-librarian", "copilot", "ws", ModelStrategy::PreferFreeOrIncluded);
-        let global = generate_profile_global("context-librarian", "copilot", "ws", ModelStrategy::PreferFreeOrIncluded);
+        let project = generate_profile(
+            "context-librarian",
+            "copilot",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        let global = generate_profile_global(
+            "context-librarian",
+            "copilot",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
         assert_eq!(project.scope, InstallScope::Project);
         assert_eq!(global.scope, InstallScope::Global);
         // Claude Code global path differs from project path
-        let project_cc = generate_profile("context-librarian", "claude-code", "ws", ModelStrategy::PreferFreeOrIncluded);
-        let global_cc = generate_profile_global("context-librarian", "claude-code", "ws", ModelStrategy::PreferFreeOrIncluded);
-        assert_ne!(project_cc.install_target_paths, global_cc.install_target_paths);
+        let project_cc = generate_profile(
+            "context-librarian",
+            "claude-code",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        let global_cc = generate_profile_global(
+            "context-librarian",
+            "claude-code",
+            "ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        assert_ne!(
+            project_cc.install_target_paths,
+            global_cc.install_target_paths
+        );
     }
 
     #[test]
     fn provider_kind_ide_for_all_known_providers() {
         for p in supported_providers() {
-            assert_eq!(provider_kind(p), SubagentProviderKind::IdeProvider, "provider {p} should be IdeProvider");
+            assert_eq!(
+                provider_kind(p),
+                SubagentProviderKind::IdeProvider,
+                "provider {p} should be IdeProvider"
+            );
         }
     }
 
     #[test]
     fn continue_generates_config_json() {
-        let p = generate_profile("context-librarian", "continue", "my-ws", ModelStrategy::PreferFreeOrIncluded);
-        let file = p.generated_files.iter().find(|f| f.path == ".continue/config.json").expect("continue config missing");
-        assert!(file.content.contains("customInstructions"), "customInstructions missing");
-        assert!(file.content.contains("systemMessage"), "systemMessage missing");
-        assert!(file.content.contains("completionOptions"), "completionOptions missing");
+        let p = generate_profile(
+            "context-librarian",
+            "continue",
+            "my-ws",
+            ModelStrategy::PreferFreeOrIncluded,
+        );
+        let file = p
+            .generated_files
+            .iter()
+            .find(|f| f.path == ".continue/config.json")
+            .expect("continue config missing");
+        assert!(
+            file.content.contains("customInstructions"),
+            "customInstructions missing"
+        );
+        assert!(
+            file.content.contains("systemMessage"),
+            "systemMessage missing"
+        );
+        assert!(
+            file.content.contains("completionOptions"),
+            "completionOptions missing"
+        );
         // Verify valid JSON
-        let parsed: serde_json::Value = serde_json::from_str(&file.content).expect("invalid JSON in continue config");
-        assert!(parsed["completionOptions"]["model"].is_string(), "model should be a string");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&file.content).expect("invalid JSON in continue config");
+        assert!(
+            parsed["completionOptions"]["model"].is_string(),
+            "model should be a string"
+        );
     }
 }

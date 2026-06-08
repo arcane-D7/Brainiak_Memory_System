@@ -486,8 +486,12 @@ impl ModelClient for OpenAiCompatibleClient {
             "messages": request.messages,
             "stream": true,
         });
-        if let Some(t) = request.temperature { body["temperature"] = t.into(); }
-        if let Some(m) = request.max_tokens  { body["max_tokens"]  = m.into(); }
+        if let Some(t) = request.temperature {
+            body["temperature"] = t.into();
+        }
+        if let Some(m) = request.max_tokens {
+            body["max_tokens"] = m.into();
+        }
 
         let resp = self
             .build_post_builder(&url)
@@ -508,11 +512,21 @@ impl ModelClient for OpenAiCompatibleClient {
                 let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
                 let line = String::from_utf8_lossy(&line_bytes);
                 let line = line.trim();
-                if line.is_empty() { continue; }
-                let data = if let Some(d) = line.strip_prefix("data: ") { d } else { continue };
+                if line.is_empty() {
+                    continue;
+                }
+                let data = if let Some(d) = line.strip_prefix("data: ") {
+                    d
+                } else {
+                    continue;
+                };
                 if data == "[DONE]" {
                     return Ok(ChatResponse {
-                        content: if full_content.is_empty() { None } else { Some(full_content) },
+                        content: if full_content.is_empty() {
+                            None
+                        } else {
+                            Some(full_content)
+                        },
                         tool_calls: vec![],
                         usage: None,
                         raw: Value::Null,
@@ -534,7 +548,11 @@ impl ModelClient for OpenAiCompatibleClient {
             }
         }
         Ok(ChatResponse {
-            content: if full_content.is_empty() { None } else { Some(full_content) },
+            content: if full_content.is_empty() {
+                None
+            } else {
+                Some(full_content)
+            },
             tool_calls: vec![],
             usage: None,
             raw: Value::Null,
