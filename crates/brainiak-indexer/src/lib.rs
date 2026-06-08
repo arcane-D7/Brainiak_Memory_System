@@ -191,10 +191,10 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
         }
     }
 
-    if let Some(ref cp) = opts.cache_path {
-        if let Err(e) = save_hash_cache(cp, &cached) {
-            eprintln!("indexer WARN: failed to save hash cache: {}", e);
-        }
+    if let Some(ref cp) = opts.cache_path
+        && let Err(e) = save_hash_cache(cp, &cached)
+    {
+        eprintln!("indexer WARN: failed to save hash cache: {}", e);
     }
 
     Ok(output)
