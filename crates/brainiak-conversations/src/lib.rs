@@ -299,8 +299,9 @@ pub fn import_vscode_chat_sessions(
 /// - kind=2, k=["requests"]: full array replacement (rare, usually just 1 request)
 /// - kind=2, k=["requests","N","response"]: patch response into request N
 /// - kind=1, k=["requests","N","completionTokens"]: metadata patch for request N
-/// 
+///
 /// We accumulate all requests by applying patches chronologically.
+#[allow(dead_code)]
 fn import_single_vscode_chat_session(
     storage: &Storage,
     workspace_id: &str,
@@ -317,7 +318,7 @@ fn import_single_vscode_chat_session(
     // Map of request index → request value, accumulated from all patches
     let mut requests_map: std::collections::BTreeMap<usize, serde_json::Value> = std::collections::BTreeMap::new();
     // Track if we got any full-array updates
-    let mut got_full_array = false;
+    let _got_full_array = false;
 
     for line in content.lines() {
         let trimmed = line.trim();

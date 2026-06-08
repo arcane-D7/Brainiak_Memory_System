@@ -396,8 +396,8 @@ pub fn search_global_knowledge_db(
             tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
             confidence: row.get(9)?,
             sensitivity: row.get(10)?,
-            session_id: None,
-            source_url: row.get(11).ok(),
+            session_id: row.get(11).ok(),
+            source_url: row.get(12).ok(),
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -1061,7 +1061,7 @@ mod tests {
           confidence REAL NOT NULL DEFAULT 0.5, category TEXT NOT NULL DEFAULT 'general',
           language TEXT, tags TEXT NOT NULL DEFAULT '[]',
           sensitivity TEXT NOT NULL DEFAULT 'normal', created_at TEXT NOT NULL,
-          session_id TEXT,
+          session_id TEXT, source_url TEXT,
           embedding BLOB, embedding_model TEXT
         );
     ";

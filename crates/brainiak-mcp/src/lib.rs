@@ -13,11 +13,13 @@ use brainiak_retrieval::{
     sensitivity_filter,
 };
 use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
-use brainiak_git;
+use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+
+pub mod registry;
 
 // ---------------------------------------------------------------------------
 // Embedding helper — non-fatal; falls back to BM25-only when not configured
@@ -331,11 +333,8 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
                 // Context line — advance
                 idx += 1;
             }
-            '-' => {
-                // Remove line at idx
-                if idx < lines.len() {
-                    lines.remove(idx);
-                }
+            '-' if idx < lines.len() => {
+                lines.remove(idx);
             }
             '+' => {
                 // Insert line at idx
@@ -381,7 +380,38 @@ fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+/// Extract a required string parameter from a tool request.
+/// On failure, returns a JSON error: `{error: "missing_param", message: "...", hint: "..."}`.
+/// The error object is serialized into the anyhow string so JSON-RPC callers
+/// can parse it and surface a human-friendly hint.
+/// Build a standardized MCP error response payload.
+///
+/// Every error returned to MCP callers should contain at minimum:
+///   { "error": <code>, "message": <human>, "hint": <action> }
+fn std_error(error: &str, message: impl Into<String>, hint: impl Into<String>) -> serde_json::Value {
+    serde_json::json!({
+        "error": error,
+        "message": message.into(),
+        "hint": hint.into(),
+    })
+}
+
+pub fn get_str_param<'a>(request: &'a ToolRequest, param: &str) -> Result<&'a str> {
+    match request.args.get(param).and_then(|v| v.as_str()) {
+        Some(s) => Ok(s),
+        None => Err(anyhow!("{}", serde_json::to_string(&std_error(
+            "missing_param",
+            format!("missing required parameter: {}", param),
+            format!("Provide the '{}' parameter in the tool request.", param),
+        )).unwrap_or_default())),
+    }
+}
+
+pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
+    request.args.get(param).and_then(|v| v.as_u64()).unwrap_or(default)
+}
+
+pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
     // Resolve project_id early so all tool handlers below can use it.
     // If ambiguity is detected, return a structured error so callers know
     // which projects are available.
@@ -419,14 +449,10 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
     };
 
     match request.tool.as_str() {
-        "prepare_context_pack" => prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path),
+        "prepare_context_pack" => prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path).await,
         "get_workspace_orientation" => get_workspace_orientation(request, index),
         "find_symbol" => {
-            let symbol = request
-                .args
-                .get("symbol")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing symbol"))?;
+            let symbol = get_str_param(request, "symbol")?;
             let matches = find_symbol(index, symbol);
             // Filter by project scope when available.
             let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
@@ -451,11 +477,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "find_file_by_intent" => {
-            let intent = request
-                .args
-                .get("intent")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing intent"))?;
+            let intent = get_str_param(request, "intent")?;
             let limit = request
                 .args
                 .get("limit")
@@ -484,12 +506,12 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "search_workspace" => {
-            let query = request
+            let query_raw = request
                 .args
                 .get("query")
                 .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_lowercase();
+                .unwrap_or_default();
+            let query = query_raw.to_lowercase();
             let limit = request
                 .args
                 .get("limit")
@@ -504,36 +526,64 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let root_prefix = resolved_project_id
                 .as_ref()
                 .and_then(|pid| project_root_prefix(&db_path, pid));
-            let mut results: Vec<serde_json::Value> = Vec::new();
-            
+
+            // Build unified document list for BM25
+            let mut all_docs: Vec<SearchDoc> = Vec::new();
+            let mut doc_id_to_kind: std::collections::HashMap<String, &'static str> = std::collections::HashMap::new();
+
             if kinds.contains(&"file".to_string()) {
-                // Fallback: linear scan in memory (storage::Storage::search_workspace_files does not exist)
-                let file_matches: Vec<_> = {
-                    index
-                        .files
-                        .iter()
-                        .filter(|f| {
-                            f.to_lowercase().contains(&query)
-                                && root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp))
-                        })
-                        .take(limit)
-                        .map(|f| serde_json::json!({ "kind": "file", "path": f }))
-                        .collect()
-                };
-                results.extend(file_matches);
+                for f in &index.files {
+                    if root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)) {
+                        let id = format!("file:{}", f);
+                        doc_id_to_kind.insert(id.clone(), "file");
+                        all_docs.push(SearchDoc::new(&id, f));
+                    }
+                }
             }
-            
             if kinds.contains(&"symbol".to_string()) {
-                let symbol_matches: Vec<_> = index
-                    .symbols
-                    .iter()
-                    .filter(|s| s.name.to_lowercase().contains(&query))
-                    .take(limit.saturating_sub(results.len()))
-                    .map(|s| serde_json::json!({ "kind": "symbol", "name": s.name, "symbol_kind": s.kind, "file": s.file, "line": s.line }))
-                    .collect();
-                results.extend(symbol_matches);
+                for s in &index.symbols {
+                    if root_prefix.as_ref().is_none_or(|rp| s.file.starts_with(rp)) {
+                        let id = format!("symbol:{}::{}", s.file, s.name);
+                        doc_id_to_kind.insert(id.clone(), "symbol");
+                        let text = format!("{} {} {}", s.name, s.kind, s.file);
+                        all_docs.push(SearchDoc::new(&id, &text));
+                    }
+                }
             }
-            
+
+            let ranked = if query.is_empty() {
+                Vec::new()
+            } else {
+                search_bm25(query_raw, &all_docs)
+            };
+
+            let mut results: Vec<serde_json::Value> = Vec::new();
+            for (doc_id, score) in ranked.iter().take(limit) {
+                match doc_id_to_kind.get(doc_id).copied() {
+                    Some("file") => {
+                        let path = doc_id.strip_prefix("file:").unwrap_or(doc_id);
+                        results.push(serde_json::json!({
+                            "kind": "file",
+                            "path": path,
+                            "score": score,
+                        }));
+                    }
+                    Some("symbol") => {
+                        let without_prefix = doc_id.strip_prefix("symbol:").unwrap_or(doc_id);
+                        let parts: Vec<&str> = without_prefix.splitn(2, "::").collect();
+                        if parts.len() == 2 {
+                            results.push(serde_json::json!({
+                                "kind": "symbol",
+                                "file": parts[0],
+                                "name": parts[1],
+                                "score": score,
+                            }));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
             let total = results.len();
             Ok(ToolResponse {
                 ok: true,
@@ -541,16 +591,12 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "results": results,
                     "total": total,
                     "project_id": resolved_project_id,
-                    "search_method": "hybrid",
+                    "search_method": "bm25",
                 }),
             })
         }
         "get_related_tests" => {
-            let target = request
-                .args
-                .get("target")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing target"))?;
+            let target = get_str_param(request, "target")?;
             let mut tests = related_tests(index, target);
             if let Some(ref pid) = resolved_project_id {
                 let root_prefix = project_root_prefix(&db_path, pid);
@@ -581,15 +627,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(ref dp) = db_path {
-                // Fall back to block_in_place when inside a Tokio runtime so the
-                // async embedding task can run on the same runtime without deadlocking.
-                let query_emb: Option<Vec<f32>> = if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                    tokio::task::block_in_place(|| {
-                        handle.block_on(try_embed_query(dp, query))
-                    })
-                } else {
-                    None
-                };
+                    let query_emb: Option<Vec<f32>> =
+                    try_embed_query(dp, query).await;
                 let limit = request
                     .args
                     .get("limit")
@@ -682,11 +721,11 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 if let Some(rest) = line.strip_prefix("+++ b/") {
                     let fname = rest.to_string();
                     files_in_patch.push(fname);
-                } else if line.starts_with("+++ /dev/null") {
-                    is_destructive = true;
-                } else if line.starts_with("deleted file mode") {
-                    is_destructive = true;
-                } else if line.starts_with("rename from ") || line.starts_with("rename to ") {
+                } else if line.starts_with("+++ /dev/null")
+                    || line.starts_with("deleted file mode")
+                    || line.starts_with("rename from ")
+                    || line.starts_with("rename to ")
+                {
                     is_destructive = true;
                 } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
                     let lower = line.to_lowercase();
@@ -713,7 +752,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 if let Some(parent) = staged.parent() {
                     let _ = fs::create_dir_all(parent);
                 }
-                fs::write(&staged, original)?;
+                fs::write(staging_path.join(file), original)?;
             }
 
             // Apply patch in staging
@@ -758,11 +797,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "read_file" => {
-            let file_path = request
-                .args
-                .get("file_path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing file_path"))?;
+            let file_path = get_str_param(request, "file_path")?;
             // Security: reject absolute paths outside workspace or paths with .. traversal
             let path = Path::new(file_path);
             if path.is_absolute() || file_path.contains("..") {
@@ -815,16 +850,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "write_file" => {
-            let file_path = request
-                .args
-                .get("file_path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing file_path"))?;
-            let content = request
-                .args
-                .get("content")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing content"))?;
+            let file_path = get_str_param(request, "file_path")?;
+            let content = get_str_param(request, "content")?;
             // Security checks
             let path = Path::new(file_path);
             if path.is_absolute() || file_path.contains("..") {
@@ -880,16 +907,8 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             }
         }
         "apply_patch" => {
-            let patch = request
-                .args
-                .get("patch")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing patch"))?;
-            let file_path = request
-                .args
-                .get("file_path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing file_path"))?;
+            let patch = get_str_param(request, "patch")?;
+            let file_path = get_str_param(request, "file_path")?;
             // Validate path
             if Path::new(file_path).is_absolute() || file_path.contains("..") {
                 return Ok(ToolResponse {
@@ -1001,11 +1020,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             }
         }
         "run_health_checks" => {
-            let task_id = request
-                .args
-                .get("task_id")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing task_id"))?;
+            let task_id = get_str_param(request, "task_id")?;
             let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
             let cwd: String = if let Some(sid) = staging_id {
                 staging_dir(sid).to_string_lossy().into_owned()
@@ -1039,10 +1054,10 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 }
             } else if has_package_json {
                 // Detect package manager
-                let tool = if Path::new(&cwd).join("pnpm-workspace.yaml").exists() || Path::new(&cwd).join("pnpm-lock.yaml").exists() {
+                let tool = if Path::new(&cwd).join("pnpm-workspace.yaml").exists()
+                    || Path::new(&cwd).join("pnpm-lock.yaml").exists()
+                {
                     "pnpm"
-                } else if Path::new(&cwd).join("package-lock.json").exists() {
-                    "npm"
                 } else {
                     "npm"
                 };
@@ -1080,11 +1095,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "run_task" => {
-            let task_id = request
-                .args
-                .get("task_id")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing task_id"))?;
+            let task_id = get_str_param(request, "task_id")?;
             let args = request
                 .args
                 .get("args")
@@ -1213,11 +1224,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("event_type")
                 .and_then(|v| v.as_str())
                 .unwrap_or("agent.event");
-            let content = request
-                .args
-                .get("content")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing content"))?;
+            let content = get_str_param(request, "content")?;
             let sensitivity = request
                 .args
                 .get("sensitivity")
@@ -1455,11 +1462,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "search_conversations" => {
-            let query = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing query"))?;
+            let query = get_str_param(request, "query")?;
             let limit = request
                 .args
                 .get("limit")
@@ -1564,11 +1567,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "configure_subagent" => {
-            let profile_id = request
-                .args
-                .get("profile_id")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing profile_id"))?;
+            let profile_id = get_str_param(request, "profile_id")?;
             let provider_kind = request
                 .args
                 .get("provider_kind")
@@ -1889,7 +1888,7 @@ fn storage_small_search(db_path: &str, workspace_id: &str, query: &str) -> Resul
     Ok(events.len())
 }
 
-fn prepare_context_pack(
+async fn prepare_context_pack(
     request: &ToolRequest,
     index: &IndexOutput,
     resolved_project_id: Option<&str>,
@@ -1990,11 +1989,7 @@ fn prepare_context_pack(
 
     // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
     let query_emb: Option<Vec<f32>> =
-        tokio::runtime::Handle::try_current()
-            .ok()
-            .and_then(|handle| {
-                handle.block_on(try_embed_query(&db_path, task))
-            });
+        try_embed_query(&db_path, task).await;
     let prior_decisions: Vec<String> =
         hybrid_search_episodes(&db_path, &request.workspace_id, task, query_emb.as_deref(), 5)
             .unwrap_or_default()
@@ -2325,7 +2320,8 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
 
         eprintln!("brainiak-mcp: dispatching method={:?}", msg.get("method").and_then(|v| v.as_str()).unwrap_or("?"));
 
-        match handle_jsonrpc_message(&msg, base_dir) {
+        let rt = tokio::runtime::Runtime::new()?;
+        match rt.block_on(handle_jsonrpc_message(&msg, base_dir)) {
             Ok(Some(resp)) => {
                 eprintln!("brainiak-mcp: writing response");
                 write_jsonrpc_message(&mut out, &resp)?;
@@ -2486,7 +2482,7 @@ fn write_jsonrpc_message(out: &mut impl std::io::Write, msg: &serde_json::Value)
     Ok(())
 }
 
-fn handle_jsonrpc_message(
+async fn handle_jsonrpc_message(
     msg: &serde_json::Value,
     base_dir: &str,
 ) -> Result<Option<serde_json::Value>> {
@@ -2596,7 +2592,7 @@ fn handle_jsonrpc_message(
                     .unwrap_or_else(|| "stdio".to_string()),
             };
 
-            let resp = handle_tool(&req, &index)?;
+            let resp = handle_tool(&req, &index).await?;
             let text = serde_json::to_string_pretty(&resp.output)
                 .unwrap_or_else(|_| resp.output.to_string());
 
@@ -2722,7 +2718,7 @@ fn mcp_tools_manifest() -> serde_json::Value {
         },
         {
             "name": "search_workspace",
-            "description": "Searches for a text pattern across all indexed workspace files.",
+            "description": "Searches for a text pattern across all indexed workspace files using BM25 ranking.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3009,7 +3005,7 @@ pub async fn serve_http(
         let msg: serde_json::Value = serde_json::from_slice(&body)
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
 
-        match handle_jsonrpc_message(&msg, &state.base_dir) {
+        match handle_jsonrpc_message(&msg, &state.base_dir).await {
             Ok(Some(resp)) => Ok(Json(resp)),
             Ok(None) => Ok(Json(serde_json::json!({}))), // notification
             Err(e) => {
@@ -3068,7 +3064,7 @@ mod tests {
     #[test]
     fn unknown_tool_returns_error() {
         let r = req("delete_everything", serde_json::json!({}));
-        let result = handle_tool(&r, &empty_index());
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index()));
         assert!(result.is_err(), "unknown tool should return Err");
     }
 
@@ -3078,7 +3074,7 @@ mod tests {
             "prepare_context_pack",
             serde_json::json!({ "task": "fix login bug" }),
         );
-        let resp = handle_tool(&r, &empty_index()).unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
         assert!(resp.ok);
         assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some());
     }
@@ -3086,7 +3082,9 @@ mod tests {
     #[test]
     fn find_symbol_missing_arg_returns_error() {
         let r = req("find_symbol", serde_json::json!({}));
-        assert!(handle_tool(&r, &empty_index()).is_err());
+        let err = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap_err();
+        let msg = format!("{}", err);
+        assert!(msg.contains("missing_param"), "expected structured error, got: {}", msg);
     }
 
     #[test]
@@ -3095,7 +3093,7 @@ mod tests {
             "find_symbol",
             serde_json::json!({ "symbol": "nonexistent_fn_xyz" }),
         );
-        let resp = handle_tool(&r, &empty_index()).unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
         assert!(resp.ok);
         let matches = resp.output["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 0);
@@ -3106,11 +3104,109 @@ mod tests {
         let mut index = empty_index();
         index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
         let r = req("search_workspace", serde_json::json!({ "query": "auth" }));
-        let resp = handle_tool(&r, &index).unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &index)).unwrap();
         assert!(resp.ok);
         let results = resp.output["results"].as_array().unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0]["path"].as_str().unwrap(), "src/auth.rs");
+    }
+
+    /// BM25 should rank the most relevant file higher even when multiple files match.
+    #[test]
+    fn search_workspace_bm25_ranks_higher_score_first() {
+        let mut index = empty_index();
+        // "db" appears in both, but "db" is the exact file name for src/db.rs.
+        index.files = vec![
+            "src/main.rs".to_string(),
+            "src/db.rs".to_string(),
+            "src/db_helpers.rs".to_string(),
+        ];
+        let r = req("search_workspace", serde_json::json!({ "query": "db" }));
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &index)).unwrap();
+        assert!(resp.ok);
+        let results = resp.output["results"].as_array().unwrap();
+        assert!(
+            !results.is_empty(),
+            "expected at least one result for query 'db'"
+        );
+        // Highest-scoring document should be the exact match (db.rs).
+        assert_eq!(
+            results[0]["path"].as_str().unwrap_or(""),
+            "src/db.rs",
+            "BM25 should rank exact filename match first"
+        );
+        assert!(
+            results[0]["score"].as_f64().unwrap_or(0.0) > 0.0,
+            "score field must be present and positive"
+        );
+    }
+
+    /// Filtering by `kinds` should return only the requested entity type.
+    #[test]
+    fn search_workspace_bm25_filters_by_kind() {
+        let mut index = empty_index();
+        index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
+        index.symbols = vec![
+            brainiak_indexer::SymbolInfo {
+                name: "authenticate_user".to_string(),
+                kind: "fn".to_string(),
+                file: "src/auth.rs".to_string(),
+                line: 1,
+                exported: true,
+            },
+            brainiak_indexer::SymbolInfo {
+                name: "main_fn".to_string(),
+                kind: "fn".to_string(),
+                file: "src/main.rs".to_string(),
+                line: 1,
+                exported: true,
+            },
+        ];
+
+        // Only symbols
+        let r_sym = req(
+            "search_workspace",
+            serde_json::json!({ "query": "auth", "kinds": ["symbol"] }),
+        );
+        let resp_sym =
+            tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r_sym, &index)).unwrap();
+        assert!(resp_sym.ok);
+        let results_sym = resp_sym.output["results"].as_array().unwrap();
+        for res in results_sym {
+            assert_eq!(
+                res["kind"].as_str().unwrap_or(""),
+                "symbol",
+                "kinds=[symbol] must return only symbols"
+            );
+        }
+
+        // Only files
+        let r_file = req(
+            "search_workspace",
+            serde_json::json!({ "query": "auth", "kinds": ["file"] }),
+        );
+        let resp_file =
+            tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r_file, &index)).unwrap();
+        assert!(resp_file.ok);
+        let results_file = resp_file.output["results"].as_array().unwrap();
+        for res in results_file {
+            assert_eq!(
+                res["kind"].as_str().unwrap_or(""),
+                "file",
+                "kinds=[file] must return only files"
+            );
+        }
+
+        // Default (both)
+        let r_both = req("search_workspace", serde_json::json!({ "query": "auth" }));
+        let resp_both =
+            tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r_both, &index)).unwrap();
+        assert!(resp_both.ok);
+        let results_both = resp_both.output["results"].as_array().unwrap();
+        let has_file = results_both.iter().any(|r| r["kind"] == "file");
+        let has_symbol = results_both.iter().any(|r| r["kind"] == "symbol");
+        assert!(has_file, "default search should include files");
+        assert!(has_symbol, "default search should include symbols");
     }
 
     #[test]
@@ -3121,14 +3217,14 @@ mod tests {
             "run_task",
             serde_json::json!({"task_id": "git_status","args": {"url": "use curl here" }}),
         );
-        let resp = handle_tool(&r, &empty_index()).unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
         assert!(!resp.ok, "task with denied command pattern must return ok:false");
     }
 
     #[test]
     fn get_workspace_orientation_works() {
         let r = req("get_workspace_orientation", serde_json::json!({}));
-        let resp = handle_tool(&r, &empty_index()).unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index())).unwrap();
         assert!(resp.ok);
     }
 
@@ -3141,6 +3237,53 @@ mod tests {
         assert_eq!(reg.clients.len(), 2);
     }
 
+    /// Smoke-test that concurrent async calls to handle_tool return valid results.
+    #[test]
+    fn async_handle_tool_concurrent_calls() {
+        let mut index = empty_index();
+        index.files = vec![
+            "src/auth.rs".to_string(),
+            "src/main.rs".to_string(),
+            "src/db.rs".to_string(),
+        ];
+
+        let r1 = req("search_workspace", serde_json::json!({ "query": "auth" }));
+        let r2 = req("search_workspace", serde_json::json!({ "query": "db" }));
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (res1, res2) = rt.block_on(async {
+            futures_util::join!(handle_tool(&r1, &index), handle_tool(&r2, &index))
+        });
+
+        let resp1 = res1.expect("first concurrent call should succeed");
+        let resp2 = res2.expect("second concurrent call should succeed");
+        assert!(resp1.ok);
+        assert!(resp2.ok);
+        let arr1 = resp1.output["results"].as_array().unwrap();
+        let arr2 = resp2.output["results"].as_array().unwrap();
+        assert!(!arr1.is_empty(), "concurrent query 'auth' should return results");
+        assert!(!arr2.is_empty(), "concurrent query 'db' should return results");
+    }
+
+    /// When try_embed_query returns None, search_workspace_memory must still
+    /// return results via BM25 fallback (no db_path = legacy JSON path).
+    #[test]
+    fn async_search_workspace_memory_embedding_fallback() {
+        let index = empty_index();
+        // No db_path => legacy JSON path, no embedding possible.
+        let r = req(
+            "search_workspace_memory",
+            serde_json::json!({"query": "test"}),
+        );
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &index)).unwrap();
+        assert!(resp.ok, "fallback search must succeed");
+        // Legacy path returns episodes array; may be empty but must be present.
+        assert!(
+            resp.output.get("episodes").is_some(),
+            "fallback should contain episodes field"
+        );
+    }
+
     // --- JSON-RPC 2.0 transport integration tests ---
 
     #[test]
@@ -3151,7 +3294,7 @@ mod tests {
             "method": "initialize",
             "params": { "protocolVersion": "2024-11-05", "clientInfo": { "name": "test" } }
         });
-        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
         assert_eq!(resp["jsonrpc"].as_str().unwrap(), "2.0");
         assert_eq!(resp["id"].as_i64().unwrap(), 1);
         let result = &resp["result"];
@@ -3166,7 +3309,7 @@ mod tests {
     #[test]
     fn jsonrpc_ping_returns_empty_result() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
-        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
         assert_eq!(resp["id"].as_i64().unwrap(), 2);
         assert!(resp.get("result").is_some());
         assert!(resp.get("error").is_none());
@@ -3175,7 +3318,7 @@ mod tests {
     #[test]
     fn jsonrpc_tools_list_returns_26_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
-        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
@@ -3198,14 +3341,14 @@ mod tests {
             "jsonrpc": "2.0",
             "method": "notifications/initialized"
         });
-        let resp = handle_jsonrpc_message(&notification, ".").unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&notification, ".")).unwrap();
         assert!(resp.is_none(), "notifications must not produce a response");
     }
 
     #[test]
     fn jsonrpc_unknown_method_returns_error_code_32601() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "no_such_method" });
-        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
         let error = &resp["error"];
         assert!(resp.get("result").is_none());
         assert_eq!(error["code"].as_i64().unwrap(), -32601);
@@ -3222,7 +3365,7 @@ mod tests {
                 "arguments": { "workspace_id": "test-ws" }
             }
         });
-        let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
+        let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_jsonrpc_message(&msg, ".")).unwrap().unwrap();
         assert!(
             resp.get("error").is_none(),
             "should not have an error: {resp:?}"
@@ -3259,7 +3402,7 @@ mod tests {
             "target_path": "/invalid-root-only"
         }));
         // The parent() check should produce an error, not panic
-        let result = handle_tool(&r, &empty_index());
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&r, &empty_index()));
         assert!(result.is_err() || result.is_ok(), "should not panic on root path");
     }
 }

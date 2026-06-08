@@ -18,9 +18,11 @@ brainiak-models = { path = "../brainiak-models" }
 brainiak-policy = { path = "../brainiak-policy" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
+brainiak-search = { path = "../brainiak-search" }
 brainiak-storage = { path = "../brainiak-storage" }
 brainiak-subagents = { path = "../brainiak-subagents" }
 chrono.workspace = true
+futures-util.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

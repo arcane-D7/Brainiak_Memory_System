@@ -586,9 +586,8 @@ async fn prepare_context(
         };
         (index, tool_req)
     };
-    let resp = tokio::task::spawn_blocking(move || brainiak_mcp::handle_tool(&tool_req, &index))
-        .await
-        .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))??;
+    let resp = brainiak_mcp::handle_tool(&tool_req, &index).await
+        .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?;
     Ok(Json(resp.output))
 }
 
@@ -1162,7 +1161,7 @@ async fn get_orientation(
         args: json!({}),
         request_id: Uuid::new_v4().to_string(),
     };
-    let resp = brainiak_mcp::handle_tool(&tool_req, &index)?;
+    let resp = brainiak_mcp::handle_tool(&tool_req, &index).await?;
     Ok(Json(resp.output))
 }
 

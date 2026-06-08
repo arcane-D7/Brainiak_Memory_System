@@ -1193,7 +1193,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"task": task, "memory_path": memory_path}),
                     request_id: "cli".to_string(),
                 };
-                let response = handle_tool(&request, &index)?;
+                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
             ContextCommands::SearchMemory { workspace, query } => {
@@ -1209,7 +1209,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"query": query, "memory_path": memory_path}),
                     request_id: "cli".to_string(),
                 };
-                let response = handle_tool(&request, &index)?;
+                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
             ContextCommands::SearchGlobal { query } => {
@@ -1222,7 +1222,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"query": query, "global_memory_path": global_memory.to_string_lossy()}),
                     request_id: "cli".to_string(),
                 };
-                let response = handle_tool(&request, &index)?;
+                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
             ContextCommands::PreviewPatch { workspace, patch } => {
@@ -1234,7 +1234,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"patch": patch}),
                     request_id: "cli".to_string(),
                 };
-                let response = handle_tool(&request, &index)?;
+                let response = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&request, &index))?;
                 println!("{}", serde_json::to_string_pretty(&response.output)?);
             }
         },
@@ -2705,7 +2705,7 @@ fn main() -> Result<()> {
                     }),
                     request_id: "smoke".to_string(),
                 };
-                let _ = handle_tool(&req, &index)?;
+                let _ = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
             });
 
             // 5. Search workspace memory via MCP tool
@@ -2721,7 +2721,7 @@ fn main() -> Result<()> {
                     }),
                     request_id: "smoke".to_string(),
                 };
-                let resp = handle_tool(&req, &index)?;
+                let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
                 let out = resp.output.as_object().ok_or_else(|| anyhow!("search output not an object"))?;
                 let empty_vec = vec![];
                 let episodes = out.get("episodes").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
@@ -2739,7 +2739,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"task": "smoke test"}),
                     request_id: "smoke".to_string(),
                 };
-                let _ = handle_tool(&req, &index)?;
+                let _ = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
             });
 
             // 7. MCP get_workspace_orientation
@@ -2752,7 +2752,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({}),
                     request_id: "smoke".to_string(),
                 };
-                let _ = handle_tool(&req, &index)?;
+                let _ = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
             });
 
             // 8. Context pack shape validation
@@ -2765,7 +2765,7 @@ fn main() -> Result<()> {
                     args: serde_json::json!({"task": "smoke test shape check"}),
                     request_id: "smoke-shape".to_string(),
                 };
-                let resp = handle_tool(&req, &index)?;
+                let resp = tokio::runtime::Runtime::new().unwrap().block_on(handle_tool(&req, &index))?;
                 let obj = resp
                     .output
                     .as_object()
