@@ -1,14 +1,12 @@
 use anyhow::{Result, anyhow};
-use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, related_tests};
-use brainiak_memory::{hybrid_search_episodes, record_event, record_event_db};
-use brainiak_policy::{WorkspacePolicy, evaluate_task};
+use brainiak_memory::{hybrid_search_episodes, record_event_db};
+use brainiak_policy::WorkspacePolicy;
 use brainiak_retrieval::{
     ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
     sensitivity_filter,
 };
-use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
 use serde::{Deserialize, Serialize};
 use std::fs;
 
@@ -49,14 +47,14 @@ async fn try_embed_query(db_path: &str, query: &str) -> Option<Vec<f32>> {
 // Cross-platform path helpers — derive default file paths from brainiak home
 // ---------------------------------------------------------------------------
 
-fn brainiak_home_base() -> std::path::PathBuf {
+pub(crate) fn brainiak_home_base() -> std::path::PathBuf {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .map(|h| std::path::Path::new(&h).join(".brainiak"))
         .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak"))
 }
 
-fn default_memory_path(workspace_id: &str) -> String {
+pub(crate) fn default_memory_path(workspace_id: &str) -> String {
     brainiak_home_base()
         .join("workspaces")
         .join(workspace_id)
@@ -73,7 +71,7 @@ fn default_global_memory_path() -> String {
         .into_owned()
 }
 
-fn default_audit_path() -> String {
+pub(crate) fn default_audit_path() -> String {
     brainiak_home_base()
         .join("audit")
         .join("audit.log")
@@ -81,7 +79,7 @@ fn default_audit_path() -> String {
         .into_owned()
 }
 
-fn default_db_path() -> String {
+pub(crate) fn default_db_path() -> String {
     brainiak_home_base()
         .join("auth.db")
         .to_string_lossy()
@@ -159,7 +157,10 @@ fn detect_project_from_cwd(
 
 /// Load the per-workspace policy from SQLite, falling back to the default policy
 /// if none has been saved or the database cannot be opened.
-fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> WorkspacePolicy {
+pub(crate) fn load_workspace_policy_from_storage(
+    db_path: &str,
+    workspace_id: &str,
+) -> WorkspacePolicy {
     (|| -> Result<WorkspacePolicy> {
         let storage = brainiak_storage::Storage::open(db_path)?;
         if let Some(json) = storage.load_workspace_policy(workspace_id)? {
@@ -538,128 +539,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
         "write_file" => tools::files::write_file_tool(request),
         "apply_patch" => tools::files::apply_patch_tool(request),
         "run_health_checks" => tools::files::run_health_checks_tool(request),
-        "run_task" => {
-            let task_id = get_str_param(request, "task_id")?;
-            let args = request
-                .args
-                .get("args")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!({}));
-            let cwd = request
-                .args
-                .get("cwd")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    // Resolve workspace root from the first registered project,
-                    // falling back to the process current directory.
-                    let db_path = request
-                        .args
-                        .get("db_path")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(default_db_path);
-                    brainiak_storage::Storage::open(&db_path)
-                        .and_then(|s| s.resolve_workspace_root(&request.workspace_id))
-                        .unwrap_or_else(|_| {
-                            std::env::current_dir()
-                                .map(|p| p.to_string_lossy().to_string())
-                                .unwrap_or_else(|_| ".".to_string())
-                        })
-                });
-            let memory_path = request
-                .args
-                .get("memory_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| default_memory_path(&request.workspace_id));
-            let audit_path = request
-                .args
-                .get("audit_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_audit_path);
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_db_path);
-            // Load custom tasks from storage so users can extend the built-in list.
-            let custom_tasks = (|| -> Result<Vec<brainiak_sandbox::CustomTask>> {
-                let storage = brainiak_storage::Storage::open(&db_path)?;
-                storage.load_custom_tasks(&request.workspace_id)
-            })()
-            .unwrap_or_default();
-
-            // Load actual per-workspace policy from SQLite, fall back to default.
-            let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
-            let decision = evaluate_task(task_id, &args.to_string(), &policy);
-            if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
-                if let Err(e) = append_event_db(
-                    &db_path,
-                    "task_denied",
-                    &request.workspace_id,
-                    &decision.reason,
-                    "mcp",
-                    "deny",
-                ) {
-                    eprintln!("audit WARN: failed to log task_denied: {}", e);
-                }
-                // Also try flat-file audit as a backup.
-                if let Err(e) = append_event(
-                    &audit_path,
-                    "task_denied",
-                    &request.workspace_id,
-                    &decision.reason,
-                ) {
-                    eprintln!("audit WARN: failed to flat-file log task_denied: {}", e);
-                }
-                if let Err(e) = record_event(
-                    &memory_path,
-                    &request.workspace_id,
-                    "security.denied",
-                    serde_json::json!({"task": task_id}),
-                ) {
-                    eprintln!("audit WARN: failed to record security.denied: {}", e);
-                }
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({"decision": decision}),
-                });
-            }
-            let result = sandbox_run_task(task_id, &args, &cwd, &custom_tasks)?;
-            if let Err(e) = append_event_db(
-                &db_path,
-                "task_executed",
-                &request.workspace_id,
-                task_id,
-                "mcp",
-                "allow",
-            ) {
-                eprintln!("audit WARN: failed to log task_executed: {}", e);
-            }
-            if let Err(e) =
-                append_event(&audit_path, "task_executed", &request.workspace_id, task_id)
-            {
-                eprintln!("audit WARN: failed to flat-file log task_executed: {}", e);
-            }
-            if let Err(e) = record_event_db(
-                &db_path,
-                &request.workspace_id,
-                resolved_project_id.as_deref(),
-                "task.executed",
-                "mcp",
-                serde_json::json!({"task": task_id, "status": result.status}),
-                "internal",
-            ) {
-                eprintln!("audit WARN: failed to record task.executed: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::to_value(result)?,
-            })
-        }
+        "run_task" => tools::tasks::run_task_tool(request, resolved_project_id.as_deref()),
         "record_memory_event" => {
             tools::memory::record_memory_event_tool(request, resolved_project_id.as_deref())
         }
@@ -706,126 +586,12 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
         "configure_subagent" => tools::audit::configure_subagent_tool(request, &db_path),
         "run_doctor" => tools::audit::run_doctor_tool(request, &db_path),
         "search_audit_log" => tools::audit::search_audit_log_tool(request, &db_path),
-        "run_backup" => {
-            let home = brainiak_home_base();
-            let key_path = home.join("secrets").join("backup.key");
-            let key = if key_path.exists() {
-                let key_b64 = std::fs::read_to_string(&key_path)?;
-                brainiak_backup::import_key_b64(key_b64.trim())?
-            } else {
-                let new_key = brainiak_backup::generate_backup_key();
-                let parent = key_path
-                    .parent()
-                    .ok_or_else(|| anyhow::anyhow!("backup key path has no parent directory"))?;
-                std::fs::create_dir_all(parent)?;
-                std::fs::write(&key_path, brainiak_backup::export_key_b64(&new_key))?;
-                new_key
-            };
-            let _workspace_dir = home.join("workspaces").join(&request.workspace_id);
-            let raw_data = serde_json::to_vec(&serde_json::json!({
-                "workspace_id": &request.workspace_id,
-                "timestamp": chrono::Utc::now().to_rfc3339(),
-            }))?;
-            let nonce = brainiak_backup::generate_nonce();
-            let (manifest, encrypted) = brainiak_backup::create_backup_payload(
-                &request.workspace_id,
-                &raw_data,
-                &key,
-                &nonce,
-            )?;
-            let backup_dir = home.join("backups").join(&request.workspace_id);
-            std::fs::create_dir_all(&backup_dir)?;
-            let backup_path = backup_dir.join(format!("backup_{}.bin", manifest.id));
-            std::fs::write(&backup_path, &encrypted)?;
-            // Record audit event
-            let _storage = brainiak_storage::Storage::open(&db_path)?;
-            if let Err(e) = append_event_db(
-                &db_path,
-                "backup.created",
-                &request.workspace_id,
-                &format!("backup_id={}", manifest.id),
-                "mcp",
-                "allow",
-            ) {
-                eprintln!("audit WARN: failed to log backup.created: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "backup_id": manifest.id,
-                    "bytes": encrypted.len(),
-                    "path": backup_path.to_string_lossy(),
-                }),
-            })
-        }
-        "list_backups" => {
-            let _storage = brainiak_storage::Storage::open(&db_path)?;
-            let manifests: Vec<serde_json::Value> = vec![];
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "backups": manifests,
-                    "count": manifests.len(),
-                }),
-            })
-        }
+        "run_backup" => tools::backup::run_backup_tool(request, &db_path),
+        "list_backups" => tools::backup::list_backups_tool(request, &db_path),
         "git_status" => {
-            let repo_path = request
-                .args
-                .get("repo_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| ".".to_string());
-            let state = brainiak_git::git_state(&repo_path)?;
-            // Record the observation to event memory
-            if let Err(e) = record_event_db(
-                &db_path,
-                &request.workspace_id,
-                resolved_project_id.as_deref(),
-                "git.state",
-                "mcp",
-                serde_json::json!({
-                    "branch": state.branch,
-                    "ahead_by": state.ahead_by,
-                    "behind_by": state.behind_by,
-                    "changed_files_count": state.changed_files.len(),
-                    "merge_in_progress": state.merge_in_progress,
-                }),
-                "internal",
-            ) {
-                eprintln!("audit WARN: failed to record git.state: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::to_value(state)?,
-            })
+            tools::git::git_status_tool(request, &db_path, resolved_project_id.as_deref())
         }
-        "list_allowed_tasks" => {
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_db_path);
-            let _policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
-            let builtin = vec![
-                serde_json::json!({"id": "lint", "description": "Run linter", "requires_approval": false}),
-                serde_json::json!({"id": "test", "description": "Run tests", "requires_approval": false}),
-                serde_json::json!({"id": "build", "description": "Build project", "requires_approval": false}),
-                serde_json::json!({"id": "format", "description": "Format code", "requires_approval": false}),
-                serde_json::json!({"id": "audit", "description": "Run security audit", "requires_approval": true}),
-            ];
-            let custom_tasks = brainiak_storage::Storage::open(&db_path)?
-                .load_custom_tasks(&request.workspace_id)?;
-            let mut all = builtin;
-            for ct in custom_tasks {
-                all.push(serde_json::json!({"id": ct.id, "description": format!("Custom task: {}", ct.command), "requires_approval": false}));
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({"tasks": all}),
-            })
-        }
+        "list_allowed_tasks" => tools::tasks::list_allowed_tasks_tool(request),
         "upsert_memory_event" => {
             let event_type = request
                 .args
