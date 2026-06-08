@@ -1,6 +1,6 @@
 //! Stdio proxy mode — forwards JSON-RPC to an HTTP backend.
 
-use crate::transport::jsonrpc::{jsonrpc_error, write_jsonrpc_message};
+use crate::transport::jsonrpc::jsonrpc_error;
 use crate::transport::stdio::MCP_HTTP_PORT;
 use anyhow::{Result, anyhow};
 
