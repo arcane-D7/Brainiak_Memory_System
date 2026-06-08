@@ -3,7 +3,7 @@
 Brainiak exposes an MCP (Model Context Protocol) server via JSON-RPC 2.0 over stdio.
 Start it with `brainiak mcp start`.
 
-## Tools (12 total)
+## Tools
 
 ### Knowledge & Context (6)
 - `prepare_context_pack` — Find relevant files, symbols, memory, and policy notes for a coding task.

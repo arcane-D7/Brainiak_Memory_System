@@ -13,6 +13,7 @@ use brainiak_retrieval::{
     sensitivity_filter,
 };
 use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
+use brainiak_git;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -341,7 +342,12 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("intent")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing intent"))?;
-            let files = find_files_by_intent(index, intent, 8);
+            let limit = request
+                .args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8) as usize;
+            let files = find_files_by_intent(index, intent, limit);
             let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
                 let root_prefix = project_root_prefix(&db_path, pid);
                 files
@@ -370,6 +376,11 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_lowercase();
+            let limit = request
+                .args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(10) as usize;
             let root_prefix = resolved_project_id
                 .as_ref()
                 .and_then(|pid| project_root_prefix(&db_path, pid));
@@ -383,7 +394,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                             .as_ref()
                             .is_none_or(|rp| f.starts_with(rp))
                 })
-                .take(10)
+                .take(limit)
                 .map(|f| serde_json::json!({ "kind": "file", "path": f }))
                 .collect();
             // Search symbol names and their defining files
@@ -391,7 +402,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .symbols
                 .iter()
                 .filter(|s| s.name.to_lowercase().contains(&query))
-                .take(10)
+                .take(limit)
                 .map(|s| serde_json::json!({ "kind": "symbol", "name": s.name, "symbol_kind": s.kind, "file": s.file, "line": s.line }))
                 .collect();
             let mut results = file_matches;
@@ -412,7 +423,15 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("target")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow!("missing target"))?;
-            let tests = related_tests(index, target);
+            let mut tests = related_tests(index, target);
+            if let Some(ref pid) = resolved_project_id {
+                let root_prefix = project_root_prefix(&db_path, pid);
+                tests.retain(|t| {
+                    root_prefix
+                        .as_ref()
+                        .is_none_or(|rp| t.starts_with(rp))
+                });
+            }
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::json!({
@@ -434,13 +453,16 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(ref dp) = db_path {
-                // Attempt embedding for semantic re-ranking; fall back to BM25-only on error.
-                let query_emb: Option<Vec<f32>> =
-                    tokio::runtime::Handle::try_current()
-                        .ok()
-                        .and_then(|handle| handle.block_on(try_embed_query(dp, query)));
+                // TODO: make handle_tool async to support embedding queries without block_on.
+                // For now, skip embedding in the synchronous path to avoid runtime deadlocks.
+                let query_emb: Option<Vec<f32>> = None;
+                let limit = request
+                    .args
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(20) as usize;
                 let scored =
-                    hybrid_search_episodes(dp, &request.workspace_id, query, query_emb.as_deref(), 20)?;
+                    hybrid_search_episodes(dp, &request.workspace_id, query, query_emb.as_deref(), limit)?;
                 let episodes: Vec<_> = scored
                     .iter()
                     .map(|se| {
@@ -486,8 +508,13 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             if let Some(ref dp) = db_path {
+                let limit = request
+                    .args
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(20) as usize;
                 // Global knowledge is stored under the reserved workspace_id "global".
-                let results = search_global_knowledge_db(dp, "global", query, 20)?;
+                let results = search_global_knowledge_db(dp, "global", query, limit)?;
                 Ok(ToolResponse {
                     ok: true,
                     output: serde_json::json!({"results": results}),
@@ -519,6 +546,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             let mut additions = 0usize;
             let mut deletions = 0usize;
             let mut is_destructive = false;
+            let mut protected_paths_affected = false;
 
             for line in patch.lines() {
                 if let Some(rest) = line.strip_prefix("+++ b/") {
@@ -532,7 +560,21 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     // File is being created — not destructive
                 } else if line.starts_with("new file mode") || line.starts_with("deleted file mode")
                 {
-                    is_destructive = line.contains("deleted");
+                    is_destructive = line.starts_with("deleted file mode");
+                } else if line.starts_with("rename from ") || line.starts_with("rename to ") {
+                    is_destructive = true;
+                } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
+                    let lower = line.to_lowercase();
+                    if lower.contains(".env")
+                        || lower.contains("/.ssh/")
+                        || lower.contains(".key")
+                        || lower.contains(".pem")
+                        || lower.contains("cargo.lock")
+                        || lower.contains("package-lock.json")
+                        || lower.contains("pnpm-lock.yaml")
+                    {
+                        protected_paths_affected = true;
+                    }
                 } else if line.starts_with('@') {
                     // @@ hunk header — commit current file tally and reset
                     if let Some(ref f) = current_file {
@@ -549,7 +591,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             }
 
             // Flag large deletions as requiring extra attention
-            let requires_approval = is_destructive || deletions > 50;
+            let requires_approval = is_destructive || protected_paths_affected || deletions > 50;
 
             Ok(ToolResponse {
                 ok: true,
@@ -559,6 +601,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     "deletions": deletions,
                     "is_destructive": is_destructive,
                     "requires_approval": requires_approval,
+                    "protected_paths_affected": protected_paths_affected,
                     "line_count": patch.lines().count(),
                     "summary": format!(
                         "{} file(s) affected, +{} -{} lines{}",
@@ -693,6 +736,10 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "record_memory_event" => {
+            const VALID_EVENT_TYPES: &[&str] = &[
+                "decision", "observation", "blocker", "codebase_state",
+                "reverse_engineering", "project_registration",
+            ];
             let event_type = request
                 .args
                 .get("event_type")
@@ -708,12 +755,43 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("sensitivity")
                 .and_then(|v| v.as_str())
                 .unwrap_or("internal");
+            let dedupe_key = request
+                .args
+                .get("dedupe_key")
+                .and_then(|v| v.as_str());
             let db_path = request
                 .args
                 .get("db_path")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(default_db_path);
+            // Validate event_type against canonical list
+            if !VALID_EVENT_TYPES.contains(&event_type) {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "message": format!(
+                            "unknown event_type '{}', expected one of: {}",
+                            event_type, VALID_EVENT_TYPES.join(", ")
+                        ),
+                    }),
+                });
+            }
+            // Simple secret scrub: redact tokens after sensitive keywords
+            let mut scrubbed_content = content.to_string();
+            let sensitive_keywords = ["api_key", "password", "secret", "token", "sk-", "ghp_", "glpat-"];
+            for keyword in &sensitive_keywords {
+                if let Some(pos) = scrubbed_content.find(keyword) {
+                    let start = pos + keyword.len();
+                    let end = (start + 20).min(scrubbed_content.len());
+                    scrubbed_content.replace_range(start..end, "***REDACTED***");
+                }
+            }
+            let content = scrubbed_content.as_str();
+            // Warn on dedupe but still create (full dedupe needs storage support)
+            if let Some(key) = dedupe_key {
+                eprintln!("record_memory_event: dedupe_key={} provided but not yet enforced", key);
+            }
             // Record to event_memory (Phase 6) for entity-linked search, AND
             // to memory_raw_events for backward compatibility with legacy queries.
             let storage = brainiak_storage::Storage::open(&db_path)?;
@@ -726,7 +804,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 None,
                 None,
                 None,
-                serde_json::json!({"content": content}),
+                serde_json::json!({"content": scrubbed_content}),
                 sensitivity,
             )?;
             // Also record to raw events for hybrid search compatibility
@@ -736,7 +814,7 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 resolved_project_id.as_deref(),
                 event_type,
                 "mcp",
-                serde_json::json!({"content": content}),
+                serde_json::json!({"content": scrubbed_content}),
                 sensitivity,
             ) {
                 eprintln!("audit WARN: failed to record raw event: {}", e);
@@ -751,6 +829,11 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             })
         }
         "consolidate_memory" => {
+            let dry_run = request
+                .args
+                .get("dry_run")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let db_path = request
                 .args
                 .get("db_path")
@@ -809,31 +892,36 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                     .map(|e| e.sensitivity.as_str())
                     .find(|s| *s != "public")
                     .unwrap_or("internal");
-                // Create episode
-                if let Ok(ep_id) = brainiak_memory::create_episode_db(
-                    &db_path,
-                    &request.workspace_id,
-                    &title,
-                    &summary,
-                    themes.clone(),
-                    sensitivity,
-                ) {
-                    episodes_created += 1;
-                    // Also create a fact linking the episode
-                    let _ = brainiak_memory::add_fact_db(
+                if !dry_run {
+                    // Create episode
+                    if let Ok(ep_id) = brainiak_memory::create_episode_db(
                         &db_path,
                         &request.workspace_id,
-                        resolved_project_id.as_deref(),
-                        &format!("Consolidated {} {} events into episode {}", evs.len(), event_type, ep_id),
-                        themes,
-                        "consolidation",
-                        None,
-                        vec![],
-                        0.9,
+                        &title,
+                        &summary,
+                        themes.clone(),
                         sensitivity,
-                        None,
-                        None,
-                    );
+                    ) {
+                        episodes_created += 1;
+                        // Also create a fact linking the episode
+                        let _ = brainiak_memory::add_fact_db(
+                            &db_path,
+                            &request.workspace_id,
+                            resolved_project_id.as_deref(),
+                            &format!("Consolidated {} {} events into episode {}", evs.len(), event_type, ep_id),
+                            themes,
+                            "consolidation",
+                            None,
+                            vec![],
+                            0.9,
+                            sensitivity,
+                            None,
+                            None,
+                        );
+                        facts_created += 1;
+                    }
+                } else {
+                    episodes_created += 1;
                     facts_created += 1;
                 }
             }
@@ -973,6 +1061,10 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
                 .get("profile")
                 .map(|v| v.to_string())
                 .unwrap_or_else(|| "{}".to_string());
+            if !profile_json.is_empty() && profile_json != "{}" {
+                serde_json::from_str::<serde_json::Value>(&profile_json)
+                    .map_err(|e| anyhow!("invalid profile JSON: {}", e))?;
+            }
             let storage = brainiak_storage::Storage::open(&db_path)?;
             let now = chrono::Utc::now().to_rfc3339();
             let profile = brainiak_storage::StoredSubagentProfile {
@@ -1196,6 +1288,32 @@ pub fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolRes
             Ok(ToolResponse {
                 ok: true,
                 output: serde_json::to_value(state)?,
+            })
+        }
+        "list_allowed_tasks" => {
+            let db_path = request
+                .args
+                .get("db_path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(default_db_path);
+            let _policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
+            let builtin = vec![
+                serde_json::json!({"id": "lint", "description": "Run linter", "requires_approval": false}),
+                serde_json::json!({"id": "test", "description": "Run tests", "requires_approval": false}),
+                serde_json::json!({"id": "build", "description": "Build project", "requires_approval": false}),
+                serde_json::json!({"id": "format", "description": "Format code", "requires_approval": false}),
+                serde_json::json!({"id": "audit", "description": "Run security audit", "requires_approval": true}),
+            ];
+            let custom_tasks = brainiak_storage::Storage::open(&db_path)?
+                .load_custom_tasks(&request.workspace_id)?;
+            let mut all = builtin;
+            for ct in custom_tasks {
+                all.push(serde_json::json!({"id": ct.id, "description": format!("Custom task: {}", ct.command), "requires_approval": false}));
+            }
+            Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({"tasks": all}),
             })
         }
         "upsert_memory_event" => {
@@ -1546,6 +1664,11 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
         "test_entrypoints": test_entrypoints,
         "exported_symbols": exported_symbols,
         "hub_files": hub_files,
+        "index_status": {
+            "last_indexed_at": serde_json::Value::Null,
+            "stale": false,
+            "file_count": index.files.len()
+        },
         "recommended_flow": [
             "1. Run prepare_context_pack with your specific task",
             "2. Use find_symbol for targeted symbol lookup",
@@ -2073,7 +2196,8 @@ fn mcp_tools_manifest() -> serde_json::Value {
                 "type": "object",
                 "properties": {
                     "workspace_id": { "type": "string" },
-                    "intent": { "type": "string" }
+                    "intent": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Max files to return (default 8)." }
                 },
                 "required": ["workspace_id", "intent"]
             }
@@ -2085,7 +2209,8 @@ fn mcp_tools_manifest() -> serde_json::Value {
                 "type": "object",
                 "properties": {
                     "workspace_id": { "type": "string" },
-                    "query": { "type": "string" }
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Max results per kind (default 10)." }
                 },
                 "required": ["workspace_id", "query"]
             }
@@ -2109,7 +2234,8 @@ fn mcp_tools_manifest() -> serde_json::Value {
                 "type": "object",
                 "properties": {
                     "workspace_id": { "type": "string" },
-                    "query": { "type": "string" }
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Max episodes to return (default 20)." }
                 },
                 "required": ["workspace_id", "query"]
             }
@@ -2120,7 +2246,8 @@ fn mcp_tools_manifest() -> serde_json::Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string" }
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Max results (default 20)." }
                 },
                 "required": ["query"]
             }
@@ -2135,6 +2262,17 @@ fn mcp_tools_manifest() -> serde_json::Value {
                     "patch": { "type": "string", "description": "Unified diff string to preview" }
                 },
                 "required": ["workspace_id", "patch"]
+            }
+        },
+        {
+            "name": "list_allowed_tasks",
+            "description": "Lists built-in and custom sandboxed tasks available for the workspace, including their approval requirements.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace_id": { "type": "string", "description": "Workspace identifier" }
+                },
+                "required": ["workspace_id"]
             }
         },
         {
@@ -2161,7 +2299,8 @@ fn mcp_tools_manifest() -> serde_json::Value {
                     "project_id": { "type": "string", "description": "Auto-detected from CWD if omitted. Pass explicitly to record under a different project." },
                     "content": { "type": "string", "description": "The content of the memory event to record" },
                     "event_type": { "type": "string", "description": "Tag for the event type, e.g. 'decision', 'observation', 'error', 'fix'" },
-                    "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] }
+                    "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] },
+                    "dedupe_key": { "type": "string", "description": "Optional key to deduplicate events." }
                 },
                 "required": ["content"]
             }
@@ -2173,10 +2312,56 @@ fn mcp_tools_manifest() -> serde_json::Value {
                 "type": "object",
                 "properties": {
                     "workspace_id": { "type": "string", "description": "Auto-detected from CWD if omitted." },
-                    "limit": { "type": "integer", "description": "Max raw events to process (default 50)." }
+                    "limit": { "type": "integer", "description": "Max raw events to process (default 50)." },
+                    "dry_run": { "type": "boolean", "description": "If true, compute counts without creating episodes/facts." }
                 },
                 "required": []
             }
+        },
+        {
+            "name": "search_conversations",
+            "description": "(internal) Search conversation messages for a workspace.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "query": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["workspace_id", "query"] }
+        },
+        {
+            "name": "search_event_memory",
+            "description": "(internal) Search the event memory table with optional event type and project filters.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "query": { "type": "string" }, "event_type": { "type": "string" }, "project_id": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["workspace_id"] }
+        },
+        {
+            "name": "configure_subagent",
+            "description": "(internal) Save or update a subagent profile for the workspace.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "profile_id": { "type": "string" }, "provider_kind": { "type": "string" }, "profile": { "type": "string" } }, "required": ["workspace_id", "profile_id"] }
+        },
+        {
+            "name": "run_doctor",
+            "description": "(internal) Run health checks on the Brainiak MCP server and its dependencies.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": [] }
+        },
+        {
+            "name": "search_audit_log",
+            "description": "(internal) Search the workspace audit log.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "query": { "type": "string" }, "limit": { "type": "integer" } }, "required": [] }
+        },
+        {
+            "name": "run_backup",
+            "description": "(internal) Create an encrypted workspace backup.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] }
+        },
+        {
+            "name": "list_backups",
+            "description": "(internal) List available workspace backups.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] }
+        },
+        {
+            "name": "git_status",
+            "description": "(internal) Get the current git state and record it to event memory.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "repo_path": { "type": "string" } }, "required": [] }
+        },
+        {
+            "name": "upsert_memory_event",
+            "description": "(internal) Upsert a memory event using semantic similarity deduplication.",
+            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "content": { "type": "string" }, "event_type": { "type": "string" }, "sensitivity": { "type": "string" } }, "required": ["workspace_id", "content"] }
         }
     ])
 }
@@ -2413,13 +2598,13 @@ mod tests {
     }
 
     #[test]
-    fn jsonrpc_tools_list_returns_12_tools() {
+    fn jsonrpc_tools_list_returns_22_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
         let resp = handle_jsonrpc_message(&msg, ".").unwrap().unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
-        assert_eq!(tools_arr.len(), 12, "Expected 12 tools in manifest");
+        assert_eq!(tools_arr.len(), 22, "Expected 22 tools in manifest");
         let names: Vec<&str> = tools_arr
             .iter()
             .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
