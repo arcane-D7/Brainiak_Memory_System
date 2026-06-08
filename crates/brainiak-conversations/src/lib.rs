@@ -601,10 +601,11 @@ fn extract_custom_title_from_chatsession(session_id: &str, transcript_path: &Pat
                 .and_then(|v| v.as_array())
                 .cloned()
                 .unwrap_or_default();
-            if keys.len() == 1 && keys[0].as_str() == Some("customTitle") {
-                if let Some(title) = val.get("v").and_then(|v| v.as_str()) {
-                    return Some(title.to_string());
-                }
+            if keys.len() == 1
+                && keys[0].as_str() == Some("customTitle")
+                && let Some(title) = val.get("v").and_then(|v| v.as_str())
+            {
+                return Some(title.to_string());
             }
         }
     }

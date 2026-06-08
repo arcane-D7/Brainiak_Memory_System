@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
-use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
+use brainiak_indexer::{IndexOutput, related_tests};
 use brainiak_memory::{
     hybrid_search_episodes, record_event,
     record_event_db, search_global_knowledge, search_global_knowledge_db,
@@ -13,13 +13,13 @@ use brainiak_retrieval::{
     sensitivity_filter,
 };
 use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
-use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 pub mod registry;
+pub mod tools;
 
 // ---------------------------------------------------------------------------
 // Embedding helper — non-fatal; falls back to BM25-only when not configured
@@ -451,150 +451,9 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
     match request.tool.as_str() {
         "prepare_context_pack" => prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path).await,
         "get_workspace_orientation" => get_workspace_orientation(request, index),
-        "find_symbol" => {
-            let symbol = get_str_param(request, "symbol")?;
-            let matches = find_symbol(index, symbol);
-            // Filter by project scope when available.
-            let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
-                let root_prefix = project_root_prefix(&db_path, pid);
-                matches
-                    .into_iter()
-                    .filter(|m| {
-                        root_prefix
-                            .as_ref()
-                            .is_none_or(|rp| m.file.starts_with(rp))
-                    })
-                    .collect()
-            } else {
-                matches
-            };
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "matches": filtered,
-                    "project_id": resolved_project_id,
-                }),
-            })
-        }
-        "find_file_by_intent" => {
-            let intent = get_str_param(request, "intent")?;
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(8) as usize;
-            let files = find_files_by_intent(index, intent, limit);
-            let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
-                let root_prefix = project_root_prefix(&db_path, pid);
-                files
-                    .into_iter()
-                    .filter(|f| {
-                        root_prefix
-                            .as_ref()
-                            .is_none_or(|rp| f.starts_with(rp))
-                    })
-                    .collect()
-            } else {
-                files
-            };
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "files": filtered,
-                    "project_id": resolved_project_id,
-                }),
-            })
-        }
-        "search_workspace" => {
-            let query_raw = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            let query = query_raw.to_lowercase();
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(10) as usize;
-            let kinds: Vec<String> = request
-                .args
-                .get("kinds")
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
-                .unwrap_or_else(|| vec!["file".to_string(), "symbol".to_string()]);
-            let root_prefix = resolved_project_id
-                .as_ref()
-                .and_then(|pid| project_root_prefix(&db_path, pid));
-
-            // Build unified document list for BM25
-            let mut all_docs: Vec<SearchDoc> = Vec::new();
-            let mut doc_id_to_kind: std::collections::HashMap<String, &'static str> = std::collections::HashMap::new();
-
-            if kinds.contains(&"file".to_string()) {
-                for f in &index.files {
-                    if root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)) {
-                        let id = format!("file:{}", f);
-                        doc_id_to_kind.insert(id.clone(), "file");
-                        all_docs.push(SearchDoc::new(&id, f));
-                    }
-                }
-            }
-            if kinds.contains(&"symbol".to_string()) {
-                for s in &index.symbols {
-                    if root_prefix.as_ref().is_none_or(|rp| s.file.starts_with(rp)) {
-                        let id = format!("symbol:{}::{}", s.file, s.name);
-                        doc_id_to_kind.insert(id.clone(), "symbol");
-                        let text = format!("{} {} {}", s.name, s.kind, s.file);
-                        all_docs.push(SearchDoc::new(&id, &text));
-                    }
-                }
-            }
-
-            let ranked = if query.is_empty() {
-                Vec::new()
-            } else {
-                search_bm25(query_raw, &all_docs)
-            };
-
-            let mut results: Vec<serde_json::Value> = Vec::new();
-            for (doc_id, score) in ranked.iter().take(limit) {
-                match doc_id_to_kind.get(doc_id).copied() {
-                    Some("file") => {
-                        let path = doc_id.strip_prefix("file:").unwrap_or(doc_id);
-                        results.push(serde_json::json!({
-                            "kind": "file",
-                            "path": path,
-                            "score": score,
-                        }));
-                    }
-                    Some("symbol") => {
-                        let without_prefix = doc_id.strip_prefix("symbol:").unwrap_or(doc_id);
-                        let parts: Vec<&str> = without_prefix.splitn(2, "::").collect();
-                        if parts.len() == 2 {
-                            results.push(serde_json::json!({
-                                "kind": "symbol",
-                                "file": parts[0],
-                                "name": parts[1],
-                                "score": score,
-                            }));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            let total = results.len();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "results": results,
-                    "total": total,
-                    "project_id": resolved_project_id,
-                    "search_method": "bm25",
-                }),
-            })
-        }
+        "find_symbol" => tools::search::find_symbol_tool(request, index, resolved_project_id.as_deref(), &db_path),
+        "find_file_by_intent" => tools::search::find_file_by_intent_tool(request, index, resolved_project_id.as_deref(), &db_path),
+        "search_workspace" => tools::search::search_workspace(request, index, resolved_project_id.as_deref(), &db_path).await,
         "get_related_tests" => {
             let target = get_str_param(request, "target")?;
             let mut tests = related_tests(index, target);
