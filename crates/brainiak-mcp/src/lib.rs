@@ -4,6 +4,8 @@ use brainiak_indexer::{IndexOutput, related_tests};
 use brainiak_memory::record_event_db;
 use serde::{Deserialize, Serialize};
 use std::fs;
+// Arc is used by registry tests and benchmark-only code; keep it reachable
+#[allow(unused_imports)]
 use std::sync::Arc;
 
 pub mod core;
@@ -208,6 +210,7 @@ pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
 
 /// Resolve project_id from a ToolRequest, returning an ambiguity error response
 /// when multiple projects exist but none was specified.
+#[inline]
 fn resolve_project_id_or_ambiguity(
     db_path: &str,
     request: &ToolRequest,
@@ -243,14 +246,9 @@ fn resolve_project_id_or_ambiguity(
 }
 
 pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
-    let registry = build_handle_tool_registry();
-    registry
-        .dispatch(
-            &request.tool,
-            Arc::new(request.clone()),
-            Arc::new(index.clone()),
-        )
-        .await
+    static REGISTRY: std::sync::LazyLock<registry::ToolRegistry> =
+        std::sync::LazyLock::new(build_handle_tool_registry);
+    REGISTRY.dispatch(&request.tool, request, index).await
 }
 
 async fn upsert_memory_event_handler(
@@ -1148,6 +1146,39 @@ mod tests {
         assert!(
             result.is_err() || result.is_ok(),
             "should not panic on root path"
+        );
+    }
+
+    /// Performance baseline for handle_tool hot path.
+    /// Measures throughput of the fastest tool (get_workspace_orientation).
+    /// Sprint 9 baseline: 1. Sprint 10+ should improve.
+    #[test]
+    fn perf_handle_tool_baseline() {
+        use std::time::Instant;
+
+        let r = req("get_workspace_orientation", serde_json::json!({}));
+        let index = empty_index();
+        let iterations = 1_000u64;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let start = Instant::now();
+        for _ in 0..iterations {
+            rt.block_on(handle_tool(&r, &index)).unwrap();
+        }
+        let elapsed = start.elapsed();
+        let ms = elapsed.as_secs_f64() * 1_000.0;
+        let avg_us = (ms * 1_000.0) / iterations as f64;
+        eprintln!(
+            "PERF handle_tool({} iters): {:.2} ms total, {:.3} µs avg per call, {:.0} calls/sec",
+            iterations,
+            ms,
+            avg_us,
+            iterations as f64 / elapsed.as_secs_f64()
+        );
+        // Sanity: should complete 1_000 calls in under 5 seconds on any modern CPU.
+        assert!(
+            elapsed.as_secs() < 5,
+            "perf regression: handle_tool > 5 ms/μs?"
         );
     }
 }

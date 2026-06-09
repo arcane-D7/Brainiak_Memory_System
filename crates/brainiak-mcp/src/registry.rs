@@ -142,11 +142,11 @@ impl ToolRegistry {
     pub async fn dispatch(
         &self,
         name: &str,
-        request: Arc<ToolRequest>,
-        index: Arc<IndexOutput>,
+        request: &ToolRequest,
+        index: &IndexOutput,
     ) -> Result<ToolResponse> {
         match self.tools.get(name) {
-            Some((_, handler)) => handler(request, index).await,
+            Some((_, handler)) => handler(Arc::new(request.clone()), Arc::new(index.clone())).await,
             None => Err(anyhow::anyhow!(
                 "{}",
                 serde_json::to_string(&json!({
@@ -160,15 +160,18 @@ impl ToolRegistry {
     }
 
     /// List all tool names (for diagnostics / autocompletion).
+    #[inline]
     pub fn names(&self) -> Vec<&str> {
         self.tools.keys().map(|s| s.as_str()).collect()
     }
 
     /// Number of registered tools.
+    #[inline]
     pub fn len(&self) -> usize {
         self.tools.len()
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.tools.is_empty()
     }
@@ -245,7 +248,7 @@ mod tests {
             request_id: "r1".to_string(),
         };
         let resp = reg
-            .dispatch("echo", Arc::new(req), Arc::new(IndexOutput::default()))
+            .dispatch("echo", &req, &IndexOutput::default())
             .await
             .unwrap();
         assert!(resp.ok);
@@ -263,7 +266,7 @@ mod tests {
             request_id: "r1".to_string(),
         };
         let err = reg
-            .dispatch("nope", Arc::new(req), Arc::new(IndexOutput::default()))
+            .dispatch("nope", &req, &IndexOutput::default())
             .await
             .unwrap_err();
         let msg = format!("{}", err);
