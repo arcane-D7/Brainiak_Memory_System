@@ -6,6 +6,7 @@
 
 pub mod audit;
 pub mod backup;
+pub mod context;
 pub mod files;
 pub mod git;
 pub mod memory;
