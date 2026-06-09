@@ -516,6 +516,74 @@ pub enum BrainiakError {
     Storage(String),
 }
 
+/// Typed error enum for MCP tool handlers.
+///
+/// Replaces ad-hoc `anyhow!("...")` strings with structured, matchable errors
+/// that serialize to consistent JSON for MCP clients.
+#[derive(Debug, Clone, Error)]
+pub enum ToolError {
+    #[error("missing required parameter: {name}")]
+    MissingParam { name: String },
+
+    #[error("unknown tool: {name}")]
+    UnknownTool { name: String },
+
+    #[error("invalid input for field '{field}': {message}")]
+    InvalidInput { field: String, message: String },
+
+    #[error("database error: {detail}")]
+    DbError { detail: String },
+
+    #[error("internal error: {0}")]
+    Internal(String),
+}
+
+impl ToolError {
+    /// Error code string for JSON serialization (matches existing MCP protocol).
+    pub fn code(&self) -> &'static str {
+        match self {
+            ToolError::MissingParam { .. } => "missing_param",
+            ToolError::UnknownTool { .. } => "unknown_tool",
+            ToolError::InvalidInput { .. } => "invalid_input",
+            ToolError::DbError { .. } => "db_error",
+            ToolError::Internal { .. } => "internal",
+        }
+    }
+
+    /// Human-friendly hint for the caller.
+    pub fn hint(&self) -> String {
+        match self {
+            ToolError::MissingParam { name } => {
+                format!("Provide the '{}' parameter in the tool request.", name)
+            }
+            ToolError::UnknownTool { name } => format!(
+                "Tool '{}' is not registered. Call tools/list for available tools.",
+                name
+            ),
+            ToolError::InvalidInput { field, message } => {
+                format!("Fix the '{}' field: {}", field, message)
+            }
+            ToolError::DbError { .. } => "Check database path and permissions.".to_string(),
+            ToolError::Internal { .. } => {
+                "This is an internal error. Check logs for details.".to_string()
+            }
+        }
+    }
+}
+
+impl From<ToolError> for ToolResponse {
+    fn from(err: ToolError) -> Self {
+        ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": err.code(),
+                "message": err.to_string(),
+                "hint": err.hint(),
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provenance {
     pub client_id: String,
