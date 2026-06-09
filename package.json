@@ -26,8 +26,7 @@
 			"biome check --formatter-enabled=true --linter-enabled=true --write --unsafe"
 		],
 		"*.rs": [
-			"cargo fmt",
-			"cargo clippy -- -D warnings"
+			"sh scripts/lint-rust.sh"
 		]
 	}
 }

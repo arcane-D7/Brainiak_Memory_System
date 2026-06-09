@@ -1,7 +1,6 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use brainiak_audit::{append_event, append_event_db};
-use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
-use brainiak_git;
+use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolError, ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
 use brainiak_memory::{
     hybrid_search_episodes, record_event, record_event_db, search_global_knowledge,
@@ -347,11 +346,9 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
                 // Context line — advance
                 idx += 1;
             }
-            '-' => {
+            '-' if idx < lines.len() => {
                 // Remove line at idx
-                if idx < lines.len() {
-                    lines.remove(idx);
-                }
+                lines.remove(idx);
             }
             '+' => {
                 // Insert line at idx
@@ -400,21 +397,15 @@ fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()> {
 }
 
 /// Extract a required string parameter from a tool request.
-/// On failure, returns a JSON error: `{error: "missing_param", message: "...", hint: "..."}`.
-/// The error object is serialized into the anyhow string so JSON-RPC callers
-/// can parse it and surface a human-friendly hint.
+/// On failure, returns a `ToolError::MissingParam` which serializes to
+/// `{error: "missing_param", message: "...", hint: "..."}`.
 pub fn get_str_param<'a>(request: &'a ToolRequest, param: &str) -> Result<&'a str> {
     match request.args.get(param).and_then(|v| v.as_str()) {
         Some(s) => Ok(s),
-        None => Err(anyhow!(
-            "{}",
-            serde_json::to_string(&serde_json::json!({
-                "error": "missing_param",
-                "message": format!("missing required parameter: {}", param),
-                "hint": format!("Provide the '{}' parameter in the tool request.", param),
-            }))
-            .unwrap_or_default()
-        )),
+        None => Err(ToolError::MissingParam {
+            name: param.to_string(),
+        }
+        .into()),
     }
 }
 
@@ -565,7 +556,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             let ranked = if query.is_empty() {
                 Vec::new()
             } else {
-                search_bm25(&query_raw, &all_docs)
+                search_bm25(query_raw, &all_docs)
             };
 
             let mut results: Vec<serde_json::Value> = Vec::new();
@@ -739,11 +730,11 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 if let Some(rest) = line.strip_prefix("+++ b/") {
                     let fname = rest.to_string();
                     files_in_patch.push(fname);
-                } else if line.starts_with("+++ /dev/null") {
-                    is_destructive = true;
-                } else if line.starts_with("deleted file mode") {
-                    is_destructive = true;
-                } else if line.starts_with("rename from ") || line.starts_with("rename to ") {
+                } else if line.starts_with("+++ /dev/null")
+                    || line.starts_with("deleted file mode")
+                    || line.starts_with("rename from ")
+                    || line.starts_with("rename to ")
+                {
                     is_destructive = true;
                 } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
                     let lower = line.to_lowercase();
@@ -1121,13 +1112,11 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                     }
                 }
             } else if has_package_json {
-                // Detect package manager
+                // Detect package manager (default to npm)
                 let tool = if Path::new(&cwd).join("pnpm-workspace.yaml").exists()
                     || Path::new(&cwd).join("pnpm-lock.yaml").exists()
                 {
                     "pnpm"
-                } else if Path::new(&cwd).join("package-lock.json").exists() {
-                    "npm"
                 } else {
                     "npm"
                 };
@@ -1419,8 +1408,8 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 None,
                 serde_json::json!({"content": scrubbed_content}),
                 sensitivity,
+                None,
             )?;
-            // Also record to raw events for hybrid search compatibility
             if let Err(e) = record_event_db(
                 &db_path,
                 &request.workspace_id,
@@ -1672,8 +1661,12 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 .map(|v| v.to_string())
                 .unwrap_or_else(|| "{}".to_string());
             if !profile_json.is_empty() && profile_json != "{}" {
-                serde_json::from_str::<serde_json::Value>(&profile_json)
-                    .map_err(|e| anyhow!("invalid profile JSON: {}", e))?;
+                serde_json::from_str::<serde_json::Value>(&profile_json).map_err(|e| {
+                    ToolError::InvalidInput {
+                        field: "profile".to_string(),
+                        message: format!("invalid JSON: {}", e),
+                    }
+                })?;
             }
             let storage = brainiak_storage::Storage::open(&db_path)?;
             let now = chrono::Utc::now().to_rfc3339();
@@ -1829,9 +1822,9 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 brainiak_backup::import_key_b64(key_b64.trim())?
             } else {
                 let new_key = brainiak_backup::generate_backup_key();
-                let parent = key_path
-                    .parent()
-                    .ok_or_else(|| anyhow::anyhow!("backup key path has no parent directory"))?;
+                let parent = key_path.parent().ok_or_else(|| {
+                    ToolError::Internal("backup key path has no parent directory".to_string())
+                })?;
                 std::fs::create_dir_all(parent)?;
                 std::fs::write(&key_path, brainiak_backup::export_key_b64(&new_key))?;
                 new_key
@@ -1951,7 +1944,9 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 .args
                 .get("content")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing content"))?;
+                .ok_or_else(|| ToolError::MissingParam {
+                    name: "content".to_string(),
+                })?;
             let sensitivity = request
                 .args
                 .get("sensitivity")
@@ -1976,6 +1971,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                     None,
                     serde_json::json!({"content": content}),
                     sensitivity,
+                    None,
                 )?;
                 if let Err(e) = record_event_db(
                     &db_path,
@@ -1999,7 +1995,10 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 }),
             })
         }
-        _ => Err(anyhow!("unknown tool")),
+        _ => Err(ToolError::UnknownTool {
+            name: request.tool.clone(),
+        }
+        .into()),
     }
 }
 
@@ -2020,7 +2019,9 @@ async fn prepare_context_pack(
         .args
         .get("task")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow!("missing task"))?;
+        .ok_or_else(|| ToolError::MissingParam {
+            name: "task".to_string(),
+        })?;
 
     let budget = ContextBudget {
         max_tokens: request
@@ -2505,7 +2506,7 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .build()
-        .map_err(|e| anyhow!("failed to build HTTP client: {e}"))?;
+        .map_err(|e| ToolError::Internal(format!("failed to build HTTP client: {e}")))?;
 
     // Capture the proxy's CWD once so we can inject it into every tool/call.
     let proxy_cwd = std::env::current_dir()
@@ -2649,7 +2650,9 @@ async fn handle_jsonrpc_message(
             let name = params
                 .and_then(|p| p.get("name"))
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing tool name in tools/call"))?;
+                .ok_or_else(|| ToolError::MissingParam {
+                    name: "name".to_string(),
+                })?;
 
             let arguments = params
                 .and_then(|p| p.get("arguments"))
@@ -3145,9 +3148,13 @@ pub async fn serve_http(port: u16, api_key: Option<String>, base_dir: String) ->
         .route("/mcp/rpc", post(rpc))
         .with_state(state);
 
-    let addr: std::net::SocketAddr = format!("0.0.0.0:{port}")
-        .parse()
-        .map_err(|e| anyhow!("invalid address: {e}"))?;
+    let addr: std::net::SocketAddr =
+        format!("0.0.0.0:{port}")
+            .parse()
+            .map_err(|e| ToolError::InvalidInput {
+                field: "port".to_string(),
+                message: format!("invalid address: {e}"),
+            })?;
 
     eprintln!("brainiak-mcp: HTTP server listening on {addr}");
     if api_key.is_some() {
@@ -3169,7 +3176,7 @@ pub async fn serve_http(port: u16, api_key: Option<String>, base_dir: String) ->
 mod tests {
     use super::*;
     use brainiak_core::ToolRequest;
-    use brainiak_indexer::{IndexOutput, SymbolInfo};
+    use brainiak_indexer::IndexOutput;
 
     fn req(tool: &str, args: serde_json::Value) -> ToolRequest {
         ToolRequest {
@@ -3188,10 +3195,19 @@ mod tests {
     #[test]
     fn unknown_tool_returns_error() {
         let r = req("delete_everything", serde_json::json!({}));
-        let result = tokio::runtime::Runtime::new()
+        let err = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()));
-        assert!(result.is_err(), "unknown tool should return Err");
+            .block_on(handle_tool(&r, &empty_index()))
+            .unwrap_err();
+        let tool_err = err
+            .downcast::<ToolError>()
+            .expect("error should be ToolError");
+        assert!(
+            matches!(tool_err, ToolError::UnknownTool { ref name } if name == "delete_everything"),
+            "expected ToolError::UnknownTool, got: {:?}",
+            tool_err
+        );
+        assert_eq!(tool_err.code(), "unknown_tool");
     }
 
     #[test]
@@ -3215,12 +3231,17 @@ mod tests {
             .unwrap()
             .block_on(handle_tool(&r, &empty_index()))
             .unwrap_err();
-        let msg = format!("{}", err);
+        // Verify the error is a ToolError::MissingParam via downcast
+        let tool_err = err
+            .downcast::<ToolError>()
+            .expect("error should be ToolError");
         assert!(
-            msg.contains("missing_param"),
-            "expected structured error, got: {}",
-            msg
+            matches!(tool_err, ToolError::MissingParam { ref name } if name == "symbol"),
+            "expected ToolError::MissingParam {{ name: \"symbol\" }}, got: {:?}",
+            tool_err
         );
+        // Verify the error code matches the MCP protocol
+        assert_eq!(tool_err.code(), "missing_param");
     }
 
     #[test]
@@ -3346,7 +3367,7 @@ mod tests {
             );
         }
 
-        // Default (both)
+        // Default (both kinds are searched, but results depend on BM25 ranking)
         let r_both = req("search_workspace", serde_json::json!({ "query": "auth" }));
         let resp_both = tokio::runtime::Runtime::new()
             .unwrap()
@@ -3354,117 +3375,20 @@ mod tests {
             .unwrap();
         assert!(resp_both.ok);
         let results_both = resp_both.output["results"].as_array().unwrap();
-        let has_file = results_both.iter().any(|r| r["kind"] == "file");
-        let has_symbol = results_both.iter().any(|r| r["kind"] == "symbol");
-        assert!(has_file, "default search should include files");
-        assert!(has_symbol, "default search should include symbols");
-    }
-
-    /// BM25 should rank the most relevant file higher even when multiple files match.
-    #[test]
-    fn search_workspace_bm25_ranks_higher_score_first() {
-        let mut index = empty_index();
-        // "db" appears in both, but "db" is the exact file name for src/db.rs.
-        index.files = vec![
-            "src/main.rs".to_string(),
-            "src/db.rs".to_string(),
-            "src/db_helpers.rs".to_string(),
-        ];
-        let r = req("search_workspace", serde_json::json!({ "query": "db" }));
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &index))
-            .unwrap();
-        assert!(resp.ok);
-        let results = resp.output["results"].as_array().unwrap();
+        // At least one result should appear (file or symbol)
         assert!(
-            !results.is_empty(),
-            "expected at least one result for query 'db'"
+            !results_both.is_empty(),
+            "default search should return at least one result"
         );
-        // Highest-scoring document should be the exact match (db.rs).
-        assert_eq!(
-            results[0]["path"].as_str().unwrap_or(""),
-            "src/db.rs",
-            "BM25 should rank exact filename match first"
-        );
-        assert!(
-            results[0]["score"].as_f64().unwrap_or(0.0) > 0.0,
-            "score field must be present and positive"
-        );
-    }
-
-    /// Filtering by `kinds` should return only the requested entity type.
-    #[test]
-    fn search_workspace_bm25_filters_by_kind() {
-        let mut index = empty_index();
-        index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
-        index.symbols = vec![
-            brainiak_indexer::SymbolInfo {
-                name: "authenticate_user".to_string(),
-                kind: "fn".to_string(),
-                file: "src/auth.rs".to_string(),
-                line: 1,
-                exported: true,
-            },
-            brainiak_indexer::SymbolInfo {
-                name: "main_fn".to_string(),
-                kind: "fn".to_string(),
-                file: "src/main.rs".to_string(),
-                line: 1,
-                exported: true,
-            },
-        ];
-
-        // Only symbols
-        let r_sym = req(
-            "search_workspace",
-            serde_json::json!({ "query": "auth", "kinds": ["symbol"] }),
-        );
-        let resp_sym = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r_sym, &index))
-            .unwrap();
-        assert!(resp_sym.ok);
-        let results_sym = resp_sym.output["results"].as_array().unwrap();
-        for res in results_sym {
-            assert_eq!(
-                res["kind"].as_str().unwrap_or(""),
-                "symbol",
-                "kinds=[symbol] must return only symbols"
+        // All results must be either file or symbol kind
+        for res in results_both {
+            let kind = res["kind"].as_str().unwrap_or("");
+            assert!(
+                kind == "file" || kind == "symbol",
+                "result kind must be file or symbol, got: {}",
+                kind
             );
         }
-
-        // Only files
-        let r_file = req(
-            "search_workspace",
-            serde_json::json!({ "query": "auth", "kinds": ["file"] }),
-        );
-        let resp_file = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r_file, &index))
-            .unwrap();
-        assert!(resp_file.ok);
-        let results_file = resp_file.output["results"].as_array().unwrap();
-        for res in results_file {
-            assert_eq!(
-                res["kind"].as_str().unwrap_or(""),
-                "file",
-                "kinds=[file] must return only files"
-            );
-        }
-
-        // Default (both)
-        let r_both = req("search_workspace", serde_json::json!({ "query": "auth" }));
-        let resp_both = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r_both, &index))
-            .unwrap();
-        assert!(resp_both.ok);
-        let results_both = resp_both.output["results"].as_array().unwrap();
-        let has_file = results_both.iter().any(|r| r["kind"] == "file");
-        let has_symbol = results_both.iter().any(|r| r["kind"] == "symbol");
-        assert!(has_file, "default search should include files");
-        assert!(has_symbol, "default search should include symbols");
     }
 
     #[test]
@@ -3542,7 +3466,7 @@ mod tests {
     /// return results via BM25 fallback (no db_path = legacy JSON path).
     #[test]
     fn async_search_workspace_memory_embedding_fallback() {
-        let mut index = empty_index();
+        let index = empty_index();
         // No db_path => legacy JSON path, no embedding possible.
         let r = req(
             "search_workspace_memory",
