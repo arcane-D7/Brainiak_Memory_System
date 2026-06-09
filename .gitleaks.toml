@@ -1,0 +1,14 @@
+# Gitleaks configuration for Brainiak Memory System
+# https://gitleaks.io/
+
+title = "Brainiak Gitleaks Config"
+
+[allowlist]
+  description = "Global allow list"
+  paths = [
+    '''node_modules/''',
+    '''target/''',
+    '''\.husky/''',
+    '''pnpm-lock\.yaml''',
+    '''package-lock\.json''',
+  ]
