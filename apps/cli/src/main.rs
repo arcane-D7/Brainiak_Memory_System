@@ -1153,13 +1153,6 @@ fn main() -> Result<()> {
                         "WARNING: online-only mode may leak sensitive metadata. Use only with explicit risk acceptance."
                     );
                     storage.put_config("online_only_warning_ack", "true")?;
-                    storage.save_online_storage_config(&brainiak_storage::OnlineStorageConfig {
-                        provider: storage
-                            .get_config("backup_provider")?
-                            .unwrap_or_else(|| "unknown".to_string()),
-                        accepted_risks: true,
-                        conflict_strategy: "last_write_wins_v0".to_string(),
-                    })?;
                 }
                 storage.set_workspace_mode(&id, mode)?;
                 println!("workspace_mode_updated:{id}");
