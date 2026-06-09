@@ -1,57 +1,48 @@
-# Sprint 10 — Modularize brainiak-storage (2,489 linhas → alvos)
+# Sprint 10 — Migrate Tests to #[tokio::test]
 
 ## Meta
-- **Data**: 2026-06-09 (planejado)
-- **Commit**: TBD
-- **Status**: ⏳ Planejado
+- **Data**: 2026-06-09
+- **Commit**: `2577f07`
+- **Status**: ✅ Completa
 
 ## Objetivo
-Começar a modularização do maior crate do workspace: `brainiak-storage` (2,489 linhas).
+Eliminar `tokio::runtime::Runtime::new().unwrap().block_on()` dos testes do crate `brainiak-mcp` e migrar todos para `#[tokio::test] async fn`.
 
 ## Problema
-`brainiak-storage` contém:
-- Schema DDL SQLite (criação de tabelas)
-- ~20+ tabelas: workspaces, projects, episodes, facts, events, audit, providers, agents, etc.
-- Métodos CRUD para cada tabela
-- Lógica de migração de schema
-- Tudo em um único `lib.rs`
+Os testes em `crates/brainiak-mcp/src/lib.rs` criavam um novo tokio runtime para cada teste:
+```rust
+#[test]
+fn foo() {
+    let resp = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(handle_tool(&r, &index));
+}
+```
+Isso:
+- Era verboso (20+ linhas por teste)
+- Criava overhead de inicialização de runtime
+- Impossibilitava execução paralela eficiente via tokio test harness
 
-## Tarefas 10.1 — Analysis
-- [ ] Mapear todas as funções em `lib.rs` por domínio:
-  - Workspace CRUD
-  - Project CRUD + relations
-  - Episode CRUD + embedding storage
-  - Fact CRUD + deduplication
-  - Event memory CRUD
-  - Audit log append
-  - Model provider CRUD
-  - Agent run CRUD
-  - Conversation/message CRUD
-  - Backup metadata
-  - Sync metadata
-  - Settings / config
+## Tarefas
+- [x] Mapear todos os testes usando `Runtime::new()`
+- [x] Migrar 19 testes para `#[tokio::test] async fn`
+- [x] Manter 2 testes síncronos como `#[test]` (registry_deduplicates_clients, write_jsonrpc_message_produces_correct_framing)
+- [x] Trazer `handle_tool(&r, &index).await` (sem block_on)
+- [x] async_handle_tool_concurrent_calls: usar `futures_util::join!(...).await` direto
 
-## Tarefas 10.2 — Extract Module: `storage/workspaces.rs`
-- [ ] `Storage::create_workspace()`, `get_workspace()`, `list_workspaces()`
-- [ ] `Storage::delete_workspace()`
-
-## Tarefas 10.3 — Extract Module: `storage/projects.rs`
-- [ ] `Storage::create_project()`, `get_project()`, `list_projects()`
-- [ ] `Storage::create_project_relation()`, `list_project_relations()`
-
-## Tarefas 10.4 — Extract Module: `storage/episodes.rs`
-- [ ] `Storage::save_episode()`, `load_graph()`, `hybrid_search_episodes()`
-- [ ] Embedding storage (vectors SQLite)
+## Resultado
+| Métrica | Antes | Depois |
+|---------|-------|--------|
+| Testes async | 0 (block_on) | 19 (#[tokio::test]) |
+| Linhas de teste | ~180 | ~120 |
+| Tempo (lib) | ~4.2s | ~2.9s |
+| Runtime::new() | 21 chamadas | 0 |
 
 ## Health checks
-- [ ] `cargo check --workspace` passa
-- [ ] `cargo test --workspace` passa
-- [ ] `cargo clippy --workspace -- -D warnings` passa
+- [x] `cargo check --workspace` passa
+- [x] `cargo test --workspace` passa (137 tests)
+- [x] `cargo clippy --workspace -- -D warnings` passa
+- [x] `cargo fmt` passa
 
-## Nota
-Esta sprint é **explorativa**. O objetivo é estabelecer o padrão de modularização para `brainiak-storage`, não completá-la. Sprints 10.x continuarão a extração.
-
-## Métrica de sucesso
-- `lib.rs` de `brainiak-storage` reduzido em pelo menos 500 linhas
-- Mínimo 3 submódulos criados
-- Zero regressões
+## Commits
+- `2577f07` Sprint 10: migrate all tests to #[tokio::test]
