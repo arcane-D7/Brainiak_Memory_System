@@ -1,18 +1,14 @@
 use anyhow::{Result, anyhow};
-use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
+use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_indexer::{IndexOutput, related_tests};
-use brainiak_memory::{hybrid_search_episodes, record_event_db};
-use brainiak_policy::WorkspacePolicy;
-use brainiak_retrieval::{
-    ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
-    sensitivity_filter,
-};
+use brainiak_memory::record_event_db;
 use serde::{Deserialize, Serialize};
 use std::fs;
 
 pub mod registry;
 pub mod tools;
 pub mod transport;
+pub mod utils;
 
 // Re-export transport functions for backward compatibility
 pub use transport::{
@@ -20,164 +16,16 @@ pub use transport::{
     serve_stdio_proxy, write_jsonrpc_message,
 };
 
-// ---------------------------------------------------------------------------
-// Embedding helper — non-fatal; falls back to BM25-only when not configured
-// ---------------------------------------------------------------------------
+// Re-export utility helpers so external callers can use `brainiak_mcp::default_db_path()` etc.
+pub use utils::{
+    brainiak_home_base, default_audit_path, default_db_path, default_global_memory_path,
+    default_memory_path, detect_project_from_cwd, detect_workspace_from_cwd,
+    detect_workspace_from_cwd_explicit, load_workspace_policy_from_storage, make_display_paths,
+    project_root_prefix, try_embed_query,
+};
 
-/// Attempt to compute a query embedding using whatever embedding provider is
-/// configured for the workspace.  Returns `None` on any error (missing config,
-/// network failure, etc.) so callers can gracefully fall back to BM25-only
-/// search.
-async fn try_embed_query(db_path: &str, query: &str) -> Option<Vec<f32>> {
-    use brainiak_models::{EmbeddingRequest, create_client};
-    use brainiak_storage::{Storage, stored_to_provider_config};
-
-    let storage = Storage::open(db_path).ok()?;
-    let provider_id = storage.get_embedding_provider_id().ok()??;
-    let model = storage
-        .get_embedding_model()
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "text-embedding-3-small".to_string());
-    let stored = storage.get_model_provider(&provider_id).ok()??;
-    let config = stored_to_provider_config(&stored)?;
-    let client = create_client(config).ok()?;
-    let req = EmbeddingRequest {
-        model,
-        input: vec![query.to_string()],
-    };
-    let resp = client.embed(req).await.ok()?;
-    resp.embeddings.into_iter().next()
-}
-
-// ---------------------------------------------------------------------------
-// Cross-platform path helpers — derive default file paths from brainiak home
-// ---------------------------------------------------------------------------
-
-pub(crate) fn brainiak_home_base() -> std::path::PathBuf {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map(|h| std::path::Path::new(&h).join(".brainiak"))
-        .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak"))
-}
-
-pub(crate) fn default_memory_path(workspace_id: &str) -> String {
-    brainiak_home_base()
-        .join("workspaces")
-        .join(workspace_id)
-        .join("memory.json")
-        .to_string_lossy()
-        .into_owned()
-}
-
-fn default_global_memory_path() -> String {
-    brainiak_home_base()
-        .join("global")
-        .join("memory.json")
-        .to_string_lossy()
-        .into_owned()
-}
-
-pub(crate) fn default_audit_path() -> String {
-    brainiak_home_base()
-        .join("audit")
-        .join("audit.log")
-        .to_string_lossy()
-        .into_owned()
-}
-
-pub(crate) fn default_db_path() -> String {
-    brainiak_home_base()
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// Detect the workspace ID that contains the given directory path.
-/// If `explicit_cwd` is `Some`, uses it; otherwise falls back to
-/// `std::env::current_dir()`.  Returns `None` if no match is found.
-pub fn detect_workspace_from_cwd_explicit(
-    base_dir: &str,
-    explicit_cwd: Option<&str>,
-) -> Option<String> {
-    let cwd_str: String = if let Some(c) = explicit_cwd {
-        c.to_string()
-    } else {
-        std::env::current_dir().ok()?.to_string_lossy().to_string()
-    };
-
-    let db_path = std::path::Path::new(base_dir).join("auth.db");
-    let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
-    let workspaces = storage.list_workspaces().ok()?;
-
-    for ws in workspaces {
-        for root in &ws.roots {
-            let root_norm = root.replace('\\', "/");
-            let cwd_norm = cwd_str.replace('\\', "/");
-            if cwd_norm.starts_with(&root_norm) {
-                eprintln!(
-                    "brainiak-mcp: detected workspace_id={} from CWD={cwd_norm}",
-                    ws.id
-                );
-                return Some(ws.id);
-            }
-        }
-    }
-    None
-}
-
-/// Convenience wrapper for the common case of using process CWD.
-#[allow(dead_code)]
-fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
-    detect_workspace_from_cwd_explicit(base_dir, None)
-}
-
-/// Detect the project whose root path contains the current working directory.
-/// Returns `None` if no registered project root matches the CWD.
-fn detect_project_from_cwd(
-    base_dir: &str,
-    workspace_id: &str,
-    explicit_cwd: Option<&str>,
-) -> Option<String> {
-    let cwd_str = if let Some(c) = explicit_cwd {
-        c.replace('\\', "/")
-    } else {
-        std::env::current_dir()
-            .ok()?
-            .to_string_lossy()
-            .replace('\\', "/")
-    };
-
-    let db_path = std::path::Path::new(base_dir).join("auth.db");
-    let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy()).ok()?;
-    let projects = storage.list_projects(workspace_id).ok()?;
-
-    for proj in &projects {
-        let root_norm = proj.root_path.replace('\\', "/");
-        if cwd_str.starts_with(&root_norm) {
-            eprintln!("brainiak-mcp: detected project_id={} from CWD", proj.id);
-            return Some(proj.id.clone());
-        }
-    }
-    None
-}
-
-/// Load the per-workspace policy from SQLite, falling back to the default policy
-/// if none has been saved or the database cannot be opened.
-pub(crate) fn load_workspace_policy_from_storage(
-    db_path: &str,
-    workspace_id: &str,
-) -> WorkspacePolicy {
-    (|| -> Result<WorkspacePolicy> {
-        let storage = brainiak_storage::Storage::open(db_path)?;
-        if let Some(json) = storage.load_workspace_policy(workspace_id)? {
-            Ok(serde_json::from_str(&json)?)
-        } else {
-            Ok(WorkspacePolicy::default())
-        }
-    })()
-    .unwrap_or_else(|_| WorkspacePolicy::default())
-}
+// Re-export context tools for backward compatibility
+pub use tools::context::{classify_intent, get_workspace_orientation, prepare_context_pack};
 
 /// Resolve the effective `project_id` for a tool call.
 ///
@@ -232,45 +80,6 @@ pub fn resolve_project_id(
             Ok(from_cwd.or_else(|| projects.first().map(|p| p.id.clone())))
         }
     }
-}
-
-/// Convert absolute file paths to user-facing display paths (`project_id:rel`).
-fn make_display_paths(db_path: &str, project_id: Option<&str>, files: &[String]) -> Vec<String> {
-    let storage = match brainiak_storage::Storage::open(db_path) {
-        Ok(s) => s,
-        Err(_) => return files.to_vec(),
-    };
-    let pid = match project_id {
-        Some(p) => p.to_string(),
-        None => return files.to_vec(),
-    };
-    let project = match storage.get_project(&pid) {
-        Ok(Some(p)) => p,
-        _ => return files.to_vec(),
-    };
-    let root = &project.root_path;
-    files
-        .iter()
-        .map(|f| {
-            // Normalize separators for reliable stripping.
-            let normalized = f.replace('\\', "/");
-            let root_normalized = root.replace('\\', "/");
-            let rel = normalized
-                .strip_prefix(&root_normalized)
-                .and_then(|r| r.strip_prefix('/'))
-                .unwrap_or(&normalized);
-            format!("{}:{}", pid, rel)
-        })
-        .collect()
-}
-
-/// Return the root path for a project so we can filter index results by
-/// file prefix. Returns `None` if the project doesn't exist or storage
-/// can't be opened (fallback: show everything).
-fn project_root_prefix(db_path: &str, project_id: &str) -> Option<String> {
-    let storage = brainiak_storage::Storage::open(db_path).ok()?;
-    let project = storage.get_project(project_id).ok()??;
-    Some(project.root_path)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -493,9 +302,15 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
 
     match request.tool.as_str() {
         "prepare_context_pack" => {
-            prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path).await
+            tools::context::prepare_context_pack(
+                request,
+                index,
+                resolved_project_id.as_deref(),
+                &db_path,
+            )
+            .await
         }
-        "get_workspace_orientation" => get_workspace_orientation(request, index),
+        "get_workspace_orientation" => tools::context::get_workspace_orientation(request, index),
         "find_symbol" => tools::search::find_symbol_tool(
             request,
             index,
@@ -616,7 +431,8 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
                 .and_then(|v| v.as_str())
                 .unwrap_or("internal");
             // Search existing events for semantic similarity
-            let existing = storage_small_search(&db_path, &request.workspace_id, content)?;
+            let existing =
+                tools::context::storage_small_search(&db_path, &request.workspace_id, content)?;
             let id = if existing > 0 {
                 // Update existing event
                 format!("updated_{}", existing)
@@ -659,348 +475,6 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             })
         }
         _ => Err(anyhow!("unknown tool")),
-    }
-}
-
-/// Lightweight search for existing similar events (count only).
-fn storage_small_search(db_path: &str, workspace_id: &str, query: &str) -> Result<usize> {
-    let storage = brainiak_storage::Storage::open(db_path)?;
-    let events = storage.search_event_memory(workspace_id, Some(query), None, None, 3)?;
-    Ok(events.len())
-}
-
-async fn prepare_context_pack(
-    request: &ToolRequest,
-    index: &IndexOutput,
-    resolved_project_id: Option<&str>,
-    db_path: &str,
-) -> Result<ToolResponse> {
-    let task = request
-        .args
-        .get("task")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow!("missing task"))?;
-
-    let budget = ContextBudget {
-        max_tokens: request
-            .args
-            .get("budget")
-            .and_then(|b| b.get("max_tokens"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(12_000) as usize,
-        max_files: request
-            .args
-            .get("budget")
-            .and_then(|b| b.get("max_files"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(8) as usize,
-        max_snippet_lines: request
-            .args
-            .get("budget")
-            .and_then(|b| b.get("max_snippet_lines"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(80) as usize,
-    };
-
-    let recent_changes: Vec<String> = request
-        .args
-        .get("recent_changes")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-
-    let ranked = enforce_budget(hybrid_rank(index, task, &recent_changes), &budget);
-
-    // --- Project-scoped filtering: keep only files under project root ---
-    let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
-    let ranked: Vec<_> = ranked
-        .into_iter()
-        .filter(|r| root_prefix.as_ref().is_none_or(|rp| r.path.starts_with(rp)))
-        .collect();
-
-    let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
-    let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
-
-    // --- Filter ranked to only kept files ---
-    let ranked_kept: Vec<_> = ranked
-        .iter()
-        .filter(|r| files.contains(&r.path))
-        .cloned()
-        .collect();
-
-    // --- Real snippet extraction ---
-    let retrieved_snippets = extract_snippets(&ranked_kept, &budget);
-    let snippets: Vec<Snippet> = retrieved_snippets
-        .iter()
-        .map(|s| Snippet {
-            file: s.file.clone(),
-            reason: s.reason.clone(),
-            content: s.content.clone(),
-        })
-        .collect();
-
-    let tests = files
-        .iter()
-        .flat_map(|f| related_tests(index, f))
-        .collect::<Vec<_>>();
-    let estimated_tokens = estimate_tokens(&ranked_kept, &retrieved_snippets, &budget);
-
-    // --- db_path must be resolved before any SQLite calls ---
-    let db_path = request
-        .args
-        .get("db_path")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
-
-    if let Err(e) = record_event_db(
-        &db_path,
-        &request.workspace_id,
-        None,
-        "context.prepare",
-        "mcp",
-        serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
-        "internal",
-    ) {
-        eprintln!("audit WARN: failed to record context.prepare: {}", e);
-    }
-
-    // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
-    let query_emb: Option<Vec<f32>> = try_embed_query(&db_path, task).await;
-    let prior_decisions: Vec<String> = hybrid_search_episodes(
-        &db_path,
-        &request.workspace_id,
-        task,
-        query_emb.as_deref(),
-        5,
-    )
-    .unwrap_or_default()
-    .into_iter()
-    .map(|se| {
-        format!(
-            "[{}] {}: {}",
-            se.match_kind, se.episode.title, se.episode.summary
-        )
-    })
-    .collect();
-
-    // --- Symbols matching task terms (from index) ---
-    let task_lower = task.to_lowercase();
-    let symbols: Vec<String> = index
-        .symbols
-        .iter()
-        .filter(|s| {
-            files.contains(&s.file)
-                || s.name
-                    .to_lowercase()
-                    .contains(task_lower.split_whitespace().next().unwrap_or(""))
-        })
-        .take(20)
-        .map(|s| format!("{}::{} ({}:{})", s.file, s.name, s.kind, s.line))
-        .collect();
-
-    // --- Related graph nodes from storage ---
-    let related_graph_nodes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
-        let storage = brainiak_storage::Storage::open(&db_path)?;
-        let nodes = storage.query_graph_nodes(&request.workspace_id, None)?;
-        let task_tokens: Vec<String> = task.split_whitespace().map(|t| t.to_lowercase()).collect();
-        Ok(nodes
-            .into_iter()
-            .filter(|n| {
-                let label_low = n.label.to_lowercase();
-                let path_low = n.path.as_deref().unwrap_or("").to_lowercase();
-                task_tokens
-                    .iter()
-                    .any(|t| label_low.contains(t.as_str()) || path_low.contains(t.as_str()))
-            })
-            .take(10)
-            .map(|n| n.id)
-            .collect())
-    })()
-    .unwrap_or_default();
-
-    // Confidence: weight by fraction of files that had positive BM25 score
-    let confidence = if ranked_kept.is_empty() {
-        0.0_f32
-    } else {
-        let scored = ranked_kept.iter().filter(|r| r.score > 0.0).count();
-        (scored as f32 / ranked_kept.len() as f32).clamp(0.1, 1.0)
-    };
-    let themes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
-        let storage = brainiak_storage::Storage::open(&db_path)?;
-        let nodes = storage.query_graph_nodes(&request.workspace_id, Some("theme"))?;
-        Ok(nodes.into_iter().map(|n| n.label).collect())
-    })()
-    .unwrap_or_default();
-
-    // --- Policy notes and provider constraints ---
-    let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
-    let mut policy_notes: Vec<String> = Vec::new();
-    if policy.deny_all_remote_providers {
-        policy_notes.push("Remote providers are disabled for this workspace.".to_string());
-    }
-    if policy.require_context_preview {
-        policy_notes.push("Context preview required before sending to remote models.".to_string());
-    }
-    if !policy.approved_model_providers.is_empty() {
-        policy_notes.push(format!(
-            "Approved providers: {}",
-            policy.approved_model_providers.join(", ")
-        ));
-    }
-    if !policy.tool_denylist.is_empty() {
-        policy_notes.push(format!("Denied tools: {}", policy.tool_denylist.join(", ")));
-    }
-    let provider_constraints: Vec<String> = if policy.deny_all_remote_providers {
-        vec!["offline_only".to_string()]
-    } else {
-        policy.approved_model_providers.clone()
-    };
-
-    let mut excluded = vec![ExcludedItem {
-        path: ".env".to_string(),
-        reason: "protected sensitive file".to_string(),
-    }];
-    excluded.extend(excluded_sensitive.iter().cloned().map(|path| ExcludedItem {
-        path,
-        reason: "sensitivity filter".to_string(),
-    }));
-
-    // Automatic redaction: true when sensitive content was excluded or
-    // the task itself references secrets/credentials.
-    let redacted = !excluded_sensitive.is_empty() || {
-        let low = task.to_lowercase();
-        low.contains("secret")
-            || low.contains("password")
-            || low.contains("token")
-            || low.contains("credential")
-            || low.contains("api key")
-            || low.contains("private key")
-    };
-
-    let pack = ContextPack {
-        id: format!("ctx_{}", request.request_id),
-        workspace_id: request.workspace_id.clone(),
-        project_id: resolved_project_id.map(|s| s.to_string()),
-        task: task.to_string(),
-        intent: classify_intent(task),
-        confidence,
-        estimated_tokens,
-        files: files.clone(),
-        display_paths: make_display_paths(&db_path, resolved_project_id, &files),
-        symbols,
-        snippets,
-        tests_to_run: tests,
-        prior_decisions,
-        risks: vec!["verify policy and related tests before merge".to_string()],
-        excluded,
-        themes,
-        related_graph_nodes,
-        policy_notes,
-        provider_constraints,
-        redacted,
-    };
-
-    Ok(ToolResponse {
-        ok: true,
-        output: serde_json::to_value(pack)?,
-    })
-}
-
-/// Returns a high-level workspace orientation: top files, test entrypoints,
-/// import graph summary, project context, and recent git awareness.
-fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
-    let top_files: Vec<&String> = index.files.iter().take(20).collect();
-    let test_entrypoints: Vec<&String> = index.tests.iter().take(10).collect();
-
-    // Top symbols by export status.
-    let mut exported_symbols: Vec<_> = index.symbols.iter().filter(|s| s.exported).collect();
-    exported_symbols.truncate(30);
-
-    // Files with the most imports (high-degree hub candidates).
-    let mut import_counts: Vec<(usize, &String)> = index
-        .import_graph
-        .iter()
-        .map(|(k, v)| (v.len(), k))
-        .collect();
-    import_counts.sort_by_key(|k| std::cmp::Reverse(k.0));
-    let hub_files: Vec<&String> = import_counts.iter().take(5).map(|(_, f)| *f).collect();
-
-    // ── Project context: detect the current project from CWD ──
-    let db_path = request
-        .args
-        .get("db_path")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
-    let proxy_cwd = request.args.get("_proxy_cwd").and_then(|v| v.as_str());
-    let detected_project_id = resolve_project_id(
-        &db_path,
-        &request.workspace_id,
-        request.project_id.as_deref(),
-        proxy_cwd,
-    )
-    .ok()
-    .flatten();
-    let all_projects: Vec<serde_json::Value> = (|| -> Result<_> {
-        let s = brainiak_storage::Storage::open(&db_path)?;
-        Ok(s.list_projects(&request.workspace_id)?
-            .into_iter()
-            .map(|p| {
-                serde_json::json!({
-                    "id": p.id,
-                    "name": p.name,
-                    "root_path": p.root_path,
-                    "language": p.language_stack_json,
-                })
-            })
-            .collect())
-    })()
-    .unwrap_or_default();
-
-    let orientation = serde_json::json!({
-        "workspace_id": request.workspace_id,
-        "project_id": detected_project_id,
-        "available_projects": all_projects,
-        "total_files": index.files.len(),
-        "total_symbols": index.symbols.len(),
-        "total_tests": index.tests.len(),
-        "top_files": top_files,
-        "test_entrypoints": test_entrypoints,
-        "exported_symbols": exported_symbols,
-        "hub_files": hub_files,
-        "index_status": {
-            "last_indexed_at": serde_json::Value::Null,
-            "stale": false,
-            "file_count": index.files.len()
-        },
-        "recommended_flow": [
-            "1. Run prepare_context_pack with your specific task",
-            "2. Use find_symbol for targeted symbol lookup",
-            "3. Use get_related_tests before any patch",
-            "4. Use preview_patch before run_task",
-            "5. Use search_workspace_memory for prior decisions"
-        ]
-    });
-
-    Ok(ToolResponse {
-        ok: true,
-        output: orientation,
-    })
-}
-
-fn classify_intent(task: &str) -> String {
-    if let Some(inf) = brainiak_bitnet::classify_task(task) {
-        return inf.intent;
-    }
-    let low = task.to_lowercase();
-    if low.contains("fix") || low.contains("bug") {
-        "bugfix".to_string()
-    } else if low.contains("test") {
-        "testing".to_string()
-    } else if low.contains("refactor") {
-        "refactoring".to_string()
-    } else {
-        "implementation".to_string()
     }
 }
 
