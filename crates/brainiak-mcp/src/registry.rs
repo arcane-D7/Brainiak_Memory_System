@@ -21,6 +21,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -41,13 +42,13 @@ pub struct ToolMeta {
 
 /// A boxed async handler for an MCP tool.
 ///
-/// The handler receives the parsed `ToolRequest` and the workspace `IndexOutput`,
-/// and must produce a `ToolResponse` or an error.
-///
-/// The `'static` bound on the returned Future allows the registry to store
-/// handlers without lifetime coupling to the call site.
+/// The handler receives owned `Arc<ToolRequest>` and `Arc<IndexOutput>` so
+/// there are no lifetime issues and no need for `Box::leak`.
 pub type ToolHandler = Box<
-    dyn Fn(&ToolRequest, &IndexOutput) -> Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
+    dyn Fn(
+            Arc<ToolRequest>,
+            Arc<IndexOutput>,
+        ) -> Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
         + Send
         + Sync,
 >;
@@ -79,7 +80,7 @@ impl ToolRegistry {
         public: bool,
         handler: F,
     ) where
-        F: Fn(&'static ToolRequest, &'static IndexOutput) -> Fut + Send + Sync + 'static,
+        F: Fn(Arc<ToolRequest>, Arc<IndexOutput>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<ToolResponse>> + Send + 'static,
     {
         let n = name.into();
@@ -92,21 +93,8 @@ impl ToolRegistry {
             input_schema,
             public,
         };
-        let boxed: ToolHandler = Box::new(move |req: &ToolRequest, idx: &IndexOutput| {
-            // SAFETY: we clone the references into owned data before handing
-            // to the async block, avoiding lifetime issues.
-            let req_owned = ToolRequest {
-                workspace_id: req.workspace_id.clone(),
-                project_id: req.project_id.clone(),
-                tool: req.tool.clone(),
-                args: req.args.clone(),
-                request_id: req.request_id.clone(),
-            };
-            let idx_owned = IndexOutput::clone(idx);
-            let fut = handler(
-                Box::leak(Box::new(req_owned)),
-                Box::leak(Box::new(idx_owned)),
-            );
+        let boxed: ToolHandler = Box::new(move |req: Arc<ToolRequest>, idx: Arc<IndexOutput>| {
+            let fut = handler(req, idx);
             Box::pin(fut) as Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
         });
         self.tools.insert(n, (meta, boxed));
@@ -154,8 +142,8 @@ impl ToolRegistry {
     pub async fn dispatch(
         &self,
         name: &str,
-        request: &ToolRequest,
-        index: &IndexOutput,
+        request: Arc<ToolRequest>,
+        index: Arc<IndexOutput>,
     ) -> Result<ToolResponse> {
         match self.tools.get(name) {
             Some((_, handler)) => handler(request, index).await,
@@ -206,7 +194,7 @@ mod tests {
                 "required": ["text"]
             }),
             true,
-            |req: &ToolRequest, _idx: &IndexOutput| async move {
+            |req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
                 let text = req.args.get("text").and_then(|v| v.as_str()).unwrap_or("");
                 Ok(ToolResponse {
                     ok: true,
@@ -219,7 +207,7 @@ mod tests {
             "Internal diagnostic tool.",
             json!({ "type": "object" }),
             false,
-            |_req: &ToolRequest, _idx: &IndexOutput| async move {
+            |_req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
                 Ok(ToolResponse {
                     ok: true,
                     output: json!({ "status": "ok" }),
@@ -257,7 +245,7 @@ mod tests {
             request_id: "r1".to_string(),
         };
         let resp = reg
-            .dispatch("echo", &req, &IndexOutput::default())
+            .dispatch("echo", Arc::new(req), Arc::new(IndexOutput::default()))
             .await
             .unwrap();
         assert!(resp.ok);
@@ -275,7 +263,7 @@ mod tests {
             request_id: "r1".to_string(),
         };
         let err = reg
-            .dispatch("nope", &req, &IndexOutput::default())
+            .dispatch("nope", Arc::new(req), Arc::new(IndexOutput::default()))
             .await
             .unwrap_err();
         let msg = format!("{}", err);
@@ -294,7 +282,7 @@ mod tests {
             "x",
             json!({}),
             true,
-            |_req: &ToolRequest, _idx: &IndexOutput| async move {
+            |_req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
                 Ok(ToolResponse {
                     ok: true,
                     output: json!({}),
@@ -307,7 +295,7 @@ mod tests {
                 "x",
                 json!({}),
                 true,
-                |_req: &ToolRequest, _idx: &IndexOutput| async move {
+                |_req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
                     Ok(ToolResponse {
                         ok: true,
                         output: json!({}),
