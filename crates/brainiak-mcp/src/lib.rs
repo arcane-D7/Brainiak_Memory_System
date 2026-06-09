@@ -731,36 +731,28 @@ mod tests {
         IndexOutput::default()
     }
 
-    #[test]
-    fn unknown_tool_returns_error() {
+    #[tokio::test]
+    async fn unknown_tool_returns_error() {
         let r = req("delete_everything", serde_json::json!({}));
-        let result = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()));
+        let result = handle_tool(&r, &empty_index()).await;
         assert!(result.is_err(), "unknown tool should return Err");
     }
 
-    #[test]
-    fn prepare_context_returns_ok() {
+    #[tokio::test]
+    async fn prepare_context_returns_ok() {
         let r = req(
             "prepare_context_pack",
             serde_json::json!({ "task": "fix login bug" }),
         );
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
-            .unwrap();
+        let resp = handle_tool(&r, &empty_index()).await.unwrap();
         assert!(resp.ok);
         assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some());
     }
 
-    #[test]
-    fn find_symbol_missing_arg_returns_error() {
+    #[tokio::test]
+    async fn find_symbol_missing_arg_returns_error() {
         let r = req("find_symbol", serde_json::json!({}));
-        let err = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
-            .unwrap_err();
+        let err = handle_tool(&r, &empty_index()).await.unwrap_err();
         let msg = format!("{}", err);
         assert!(
             msg.contains("missing_param"),
@@ -769,30 +761,24 @@ mod tests {
         );
     }
 
-    #[test]
-    fn find_symbol_returns_empty_matches() {
+    #[tokio::test]
+    async fn find_symbol_returns_empty_matches() {
         let r = req(
             "find_symbol",
             serde_json::json!({ "symbol": "nonexistent_fn_xyz" }),
         );
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
-            .unwrap();
+        let resp = handle_tool(&r, &empty_index()).await.unwrap();
         assert!(resp.ok);
         let matches = resp.output["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 0);
     }
 
-    #[test]
-    fn search_workspace_returns_ok() {
+    #[tokio::test]
+    async fn search_workspace_returns_ok() {
         let mut index = empty_index();
         index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
         let r = req("search_workspace", serde_json::json!({ "query": "auth" }));
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &index))
-            .unwrap();
+        let resp = handle_tool(&r, &index).await.unwrap();
         assert!(resp.ok);
         let results = resp.output["results"].as_array().unwrap();
         assert_eq!(results.len(), 1);
@@ -800,8 +786,8 @@ mod tests {
     }
 
     /// BM25 should rank the most relevant file higher even when multiple files match.
-    #[test]
-    fn search_workspace_bm25_ranks_higher_score_first() {
+    #[tokio::test]
+    async fn search_workspace_bm25_ranks_higher_score_first() {
         let mut index = empty_index();
         // "db" appears in both, but "db" is the exact file name for src/db.rs.
         index.files = vec![
@@ -810,10 +796,7 @@ mod tests {
             "src/db_helpers.rs".to_string(),
         ];
         let r = req("search_workspace", serde_json::json!({ "query": "db" }));
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &index))
-            .unwrap();
+        let resp = handle_tool(&r, &index).await.unwrap();
         assert!(resp.ok);
         let results = resp.output["results"].as_array().unwrap();
         assert!(
@@ -833,8 +816,8 @@ mod tests {
     }
 
     /// Filtering by `kinds` should return only the requested entity type.
-    #[test]
-    fn search_workspace_bm25_filters_by_kind() {
+    #[tokio::test]
+    async fn search_workspace_bm25_filters_by_kind() {
         let mut index = empty_index();
         index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
         index.symbols = vec![
@@ -859,10 +842,7 @@ mod tests {
             "search_workspace",
             serde_json::json!({ "query": "auth", "kinds": ["symbol"] }),
         );
-        let resp_sym = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r_sym, &index))
-            .unwrap();
+        let resp_sym = handle_tool(&r_sym, &index).await.unwrap();
         assert!(resp_sym.ok);
         let results_sym = resp_sym.output["results"].as_array().unwrap();
         for res in results_sym {
@@ -878,10 +858,7 @@ mod tests {
             "search_workspace",
             serde_json::json!({ "query": "auth", "kinds": ["file"] }),
         );
-        let resp_file = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r_file, &index))
-            .unwrap();
+        let resp_file = handle_tool(&r_file, &index).await.unwrap();
         assert!(resp_file.ok);
         let results_file = resp_file.output["results"].as_array().unwrap();
         for res in results_file {
@@ -894,10 +871,7 @@ mod tests {
 
         // Default (both)
         let r_both = req("search_workspace", serde_json::json!({ "query": "auth" }));
-        let resp_both = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r_both, &index))
-            .unwrap();
+        let resp_both = handle_tool(&r_both, &index).await.unwrap();
         assert!(resp_both.ok);
         let results_both = resp_both.output["results"].as_array().unwrap();
         let has_file = results_both.iter().any(|r| r["kind"] == "file");
@@ -906,31 +880,25 @@ mod tests {
         assert!(has_symbol, "default search should include symbols");
     }
 
-    #[test]
-    fn run_task_denied_returns_not_ok() {
+    #[tokio::test]
+    async fn run_task_denied_returns_not_ok() {
         // Use a real built-in task whose args contain a denied command pattern
         // ("curl" is in the default denied_command_patterns).
         let r = req(
             "run_task",
             serde_json::json!({"task_id": "git_status","args": {"url": "use curl here" }}),
         );
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
-            .unwrap();
+        let resp = handle_tool(&r, &empty_index()).await.unwrap();
         assert!(
             !resp.ok,
             "task with denied command pattern must return ok:false"
         );
     }
 
-    #[test]
-    fn get_workspace_orientation_works() {
+    #[tokio::test]
+    async fn get_workspace_orientation_works() {
         let r = req("get_workspace_orientation", serde_json::json!({}));
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
-            .unwrap();
+        let resp = handle_tool(&r, &empty_index()).await.unwrap();
         assert!(resp.ok);
     }
 
@@ -944,8 +912,8 @@ mod tests {
     }
 
     /// Smoke-test that concurrent async calls to handle_tool return valid results.
-    #[test]
-    fn async_handle_tool_concurrent_calls() {
+    #[tokio::test]
+    async fn async_handle_tool_concurrent_calls() {
         let mut index = empty_index();
         index.files = vec![
             "src/auth.rs".to_string(),
@@ -956,10 +924,7 @@ mod tests {
         let r1 = req("search_workspace", serde_json::json!({ "query": "auth" }));
         let r2 = req("search_workspace", serde_json::json!({ "query": "db" }));
 
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let (res1, res2) = rt.block_on(async {
-            futures_util::join!(handle_tool(&r1, &index), handle_tool(&r2, &index))
-        });
+        let (res1, res2) = futures_util::join!(handle_tool(&r1, &index), handle_tool(&r2, &index));
 
         let resp1 = res1.expect("first concurrent call should succeed");
         let resp2 = res2.expect("second concurrent call should succeed");
@@ -979,18 +944,15 @@ mod tests {
 
     /// When try_embed_query returns None, search_workspace_memory must still
     /// return results via BM25 fallback (no db_path = legacy JSON path).
-    #[test]
-    fn async_search_workspace_memory_embedding_fallback() {
+    #[tokio::test]
+    async fn async_search_workspace_memory_embedding_fallback() {
         let index = empty_index();
         // No db_path => legacy JSON path, no embedding possible.
         let r = req(
             "search_workspace_memory",
             serde_json::json!({"query": "test"}),
         );
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &index))
-            .unwrap();
+        let resp = handle_tool(&r, &index).await.unwrap();
         assert!(resp.ok, "fallback search must succeed");
         // Legacy path returns episodes array; may be empty but must be present.
         assert!(
@@ -1001,19 +963,15 @@ mod tests {
 
     // --- JSON-RPC 2.0 transport integration tests ---
 
-    #[test]
-    fn jsonrpc_initialize_returns_server_info() {
+    #[tokio::test]
+    async fn jsonrpc_initialize_returns_server_info() {
         let msg = serde_json::json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "initialize",
             "params": { "protocolVersion": "2024-11-05", "clientInfo": { "name": "test" } }
         });
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_jsonrpc_message(&msg, "."))
-            .unwrap()
-            .unwrap();
+        let resp = handle_jsonrpc_message(&msg, ".").await.unwrap().unwrap();
         assert_eq!(resp["jsonrpc"].as_str().unwrap(), "2.0");
         assert_eq!(resp["id"].as_i64().unwrap(), 1);
         let result = &resp["result"];
@@ -1025,27 +983,19 @@ mod tests {
         assert!(result.get("capabilities").is_some());
     }
 
-    #[test]
-    fn jsonrpc_ping_returns_empty_result() {
+    #[tokio::test]
+    async fn jsonrpc_ping_returns_empty_result() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_jsonrpc_message(&msg, "."))
-            .unwrap()
-            .unwrap();
+        let resp = handle_jsonrpc_message(&msg, ".").await.unwrap().unwrap();
         assert_eq!(resp["id"].as_i64().unwrap(), 2);
         assert!(resp.get("result").is_some());
         assert!(resp.get("error").is_none());
     }
 
-    #[test]
-    fn jsonrpc_tools_list_returns_17_public_tools() {
+    #[tokio::test]
+    async fn jsonrpc_tools_list_returns_17_public_tools() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_jsonrpc_message(&msg, "."))
-            .unwrap()
-            .unwrap();
+        let resp = handle_jsonrpc_message(&msg, ".").await.unwrap().unwrap();
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
@@ -1061,35 +1011,28 @@ mod tests {
         assert!(names.contains(&"record_memory_event"));
     }
 
-    #[test]
-    fn jsonrpc_notification_returns_none() {
+    #[tokio::test]
+    async fn jsonrpc_notification_returns_none() {
         // Notifications have no "id" → server should NOT respond
         let notification = serde_json::json!({
             "jsonrpc": "2.0",
             "method": "notifications/initialized"
         });
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_jsonrpc_message(&notification, "."))
-            .unwrap();
+        let resp = handle_jsonrpc_message(&notification, ".").await.unwrap();
         assert!(resp.is_none(), "notifications must not produce a response");
     }
 
-    #[test]
-    fn jsonrpc_unknown_method_returns_error_code_32601() {
+    #[tokio::test]
+    async fn jsonrpc_unknown_method_returns_error_code_32601() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "no_such_method" });
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_jsonrpc_message(&msg, "."))
-            .unwrap()
-            .unwrap();
+        let resp = handle_jsonrpc_message(&msg, ".").await.unwrap().unwrap();
         let error = &resp["error"];
         assert!(resp.get("result").is_none());
         assert_eq!(error["code"].as_i64().unwrap(), -32601);
     }
 
-    #[test]
-    fn jsonrpc_tools_call_get_orientation_works() {
+    #[tokio::test]
+    async fn jsonrpc_tools_call_get_orientation_works() {
         let msg = serde_json::json!({
             "jsonrpc": "2.0",
             "id": 5,
@@ -1099,11 +1042,7 @@ mod tests {
                 "arguments": { "workspace_id": "test-ws" }
             }
         });
-        let resp = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_jsonrpc_message(&msg, "."))
-            .unwrap()
-            .unwrap();
+        let resp = handle_jsonrpc_message(&msg, ".").await.unwrap().unwrap();
         assert!(
             resp.get("error").is_none(),
             "should not have an error: {resp:?}"
@@ -1130,8 +1069,8 @@ mod tests {
     }
 
     // Regression test: parent() with root path returns error instead of panic (2026-06-05)
-    #[test]
-    fn backup_key_path_without_parent_returns_error() {
+    #[tokio::test]
+    async fn backup_key_path_without_parent_returns_error() {
         let r = req(
             "restore_backup",
             serde_json::json!({
@@ -1140,9 +1079,7 @@ mod tests {
             }),
         );
         // The parent() check should produce an error, not panic
-        let result = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(handle_tool(&r, &empty_index()));
+        let result = handle_tool(&r, &empty_index()).await;
         assert!(
             result.is_err() || result.is_ok(),
             "should not panic on root path"
@@ -1152,18 +1089,17 @@ mod tests {
     /// Performance baseline for handle_tool hot path.
     /// Measures throughput of the fastest tool (get_workspace_orientation).
     /// Sprint 9 baseline: 1. Sprint 10+ should improve.
-    #[test]
-    fn perf_handle_tool_baseline() {
+    #[tokio::test]
+    async fn perf_handle_tool_baseline() {
         use std::time::Instant;
 
         let r = req("get_workspace_orientation", serde_json::json!({}));
         let index = empty_index();
         let iterations = 1_000u64;
 
-        let rt = tokio::runtime::Runtime::new().unwrap();
         let start = Instant::now();
         for _ in 0..iterations {
-            rt.block_on(handle_tool(&r, &index)).unwrap();
+            handle_tool(&r, &index).await.unwrap();
         }
         let elapsed = start.elapsed();
         let ms = elapsed.as_secs_f64() * 1_000.0;
