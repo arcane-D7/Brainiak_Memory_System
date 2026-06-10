@@ -1,11 +1,13 @@
-# Brainiak Development Rules
+# Repository Instructions
 
-## Release Commands
+## Commit Messages
 
-For development workflows, use the dedicated minor release command:
+When generating commit messages in Source Control or chat, follow the repository's Conventional Commits rules from `commitlint.config.mjs`.
 
-- **Development release**: `pnpm release:mn` — Bumps minor version (dedicated to our development)
-- Minor release: `pnpm release:mn` — Bumps minor version
-- Major release: `pnpm release:up` — Bumps major version
-
-Always prefer `pnpm release:mn` for day-to-day development iterations unless explicitly told otherwise.
+- Use the format `<type>(optional-scope): <subject>`.
+- Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+- Keep the scope lowercase when present.
+- Keep the subject concise and descriptive.
+- For documentation-only changes, prefer `docs:`.
+- For structural changes without behavior changes, prefer `refactor:`.
+- Do not generate a commit message without a type and subject.
