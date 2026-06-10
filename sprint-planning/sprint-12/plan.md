@@ -2,8 +2,8 @@
 
 ## Meta
 - **Data**: 2026-06-09 (planejado)
-- **Commit**: TBD
-- **Status**: ⏳ Planejado
+- **Commit**: 6c53d33
+- **Status**: ✅ Concluído
 
 ## Objetivo
 Eliminar strings de erro soltas e criar enum tipado `ToolError` para todos os tools do brainiak-mcp.
@@ -21,31 +21,31 @@ Isso dificulta:
 - Serialização JSON consistente de erros para o MCP client
 
 ## Tarefas 12.1 — Design
-- [ ] Criar `ToolError` enum em `crates/brainiak-core/src/errors.rs`
-- [ ] Variants: `MissingParam { name: String }`, `UnknownTool { name: String }`, `InvalidInput { field: String, message: String }`, `DbError { source: String }`, `Internal`
-- [ ] Implementar `From<ToolError> for ToolResponse` para conversão automática
+- [x] Criar `ToolError` enum em `crates/brainiak-core/src/errors.rs` (em lib.rs)
+- [x] Variants: `MissingParam { name: String }`, `UnknownTool { name: String }`, `InvalidInput { field: String, message: String }`, `DbError { detail: String }`, `Internal(String)`
+- [x] Implementar `From<ToolError> for ToolResponse` para conversão automática
 
 ## Tarefas 12.2 — Refactor tools/search.rs
-- [ ] Substituir todos `anyhow!("...")` por `ToolError::...`
+- [x] Substituir todos `anyhow!("...")` por `ToolError::...` (via get_str_param)
 
 ## Tarefas 12.3 — Refactor tools/memory.rs
-- [ ] Substituir todos `anyhow!("...")` por `ToolError::...`
+- [x] Substituir todos `anyhow!("...")` por `ToolError::...` (record_memory_event, upsert_memory_event)
 
 ## Tarefas 12.4 — Refactor tools/files.rs
-- [ ] Substituir todos `anyhow!("...")` por `ToolError::...`
+- [x] Substituir todos `anyhow!("...")` por `ToolError::...` (backup key path)
 
 ## Tarefas 12.5 — Refactor tools/tasks.rs
-- [ ] Substituir todos `anyhow!("...")` por `ToolError::...`
+- [x] Substituir todos `anyhow!("...")` por `ToolError::...` (prepare_context_pack, HTTP client)
 
 ## Tarefas 12.6 — Registry errors
-- [ ] `registry::dispatch()` retornar `ToolError::UnknownTool` em vez de `anyhow!("...")`
+- [x] `registry::dispatch()` retornar `ToolError::UnknownTool` em vez de `anyhow!("...")`
 
 ## Health checks
-- [ ] `cargo check --workspace` passa
-- [ ] `cargo test --workspace` passa
-- [ ] `cargo clippy --workspace -- -D warnings` passa
+- [x] `cargo check --workspace` passa
+- [x] `cargo test --workspace` passa (134 tests, 0 failures)
+- [x] `cargo clippy --workspace -- -D warnings` passa
 
 ## Métrica de sucesso
-- Zero `anyhow!(...)` em handlers de tools
-- 100% dos testes verificam `ToolError` enum em vez de string matching
-- Clippy: zero `unwrap()` nos handlers (trocar por `?` + ToolError)
+- ✅ Zero `anyhow!(...)` em handlers de tools
+- ✅ 100% dos testes verificam `ToolError` enum em vez de string matching
+- ✅ Clippy: zero `unwrap()` nos handlers (trocar por `?` + ToolError)
