@@ -4,7 +4,7 @@
 > **Sprint:** 14  
 > **Theme:** Break the god crate — ToolRegistry, tool module extraction, branch-aware indexing with content-addressable AST nodes  
 > **Audit Reference:** `docs/audit/architect-audit.md` §1–§6, `docs/audit/external-audit/Brainiak_MCP_Roadmap_Priorizado.md` FASE 2.1–2.1.B  
-> **Dependencies:** Sprint 13 (brainiak-ast crate must exist for branch-aware AST node hashing)  
+> **Dependencies:** Sprint 18 (brainiak-ast crate must exist for branch-aware AST node hashing)  
 > **Status:** Planning
 
 ---

@@ -1,5 +1,10 @@
 # Sprint 13 — Agentic Control Plane: AST, Skeletonization, LSIF
 
+> **Date:** 2026-06-11
+> **Sprint:** 13
+> **Status**: ⏳ Planejado
+> **Note:** Content moved to Sprint 18 on 2026-06-11. See `sprint-planning/sprint-18/plan.md` for the authoritative version.
+
 ## Meta
 - **Data**: 2026-06-10
 - **Commit**: TBD
