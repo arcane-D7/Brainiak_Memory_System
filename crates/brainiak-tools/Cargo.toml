@@ -1,11 +1,11 @@
 [package]
-name = "brainiak-tools"
-version = "0.1.0"
+name = "brainiak-tools-deprecated"
+version = "0.0.0"
 edition = "2024"
 
+# DEPRECATED — This crate has been removed from the workspace.
+# Left as a placeholder so Cargo doesn't complain about a missing directory.
+# The directory can be safely deleted.
+
 [dependencies]
-anyhow.workspace = true
-regex.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-walkdir.workspace = true
+

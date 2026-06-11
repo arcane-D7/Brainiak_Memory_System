@@ -19,7 +19,6 @@ members = [
   "crates/brainiak-audit",
   "crates/brainiak-subagents",
   "crates/brainiak-git",
-  "crates/brainiak-tools",
   "crates/brainiak-telemetry",
   "crates/brainiak-graph",
   "crates/brainiak-agents",

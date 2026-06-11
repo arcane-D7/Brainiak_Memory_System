@@ -4,10 +4,8 @@
 //!   - `run_task`            -- Execute a sandboxed task after policy evaluation
 //!   - `list_allowed_tasks`  -- List built-in and custom tasks available
 
-use crate::{
-    default_audit_path, default_db_path, default_memory_path, get_str_param,
-    load_workspace_policy_from_storage,
-};
+use crate::utils::{default_db_path, load_workspace_policy_from_storage};
+use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_audit::{append_event, append_event_db};
 use brainiak_core::{ToolRequest, ToolResponse};
@@ -31,7 +29,7 @@ pub fn run_task_tool(
         .get("db_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
+        .unwrap_or_else(utils::default_db_path);
     let cwd = request
         .args
         .get("cwd")
@@ -51,13 +49,13 @@ pub fn run_task_tool(
         .get("memory_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+        .unwrap_or_else(|| utils::default_memory_path(&request.workspace_id));
     let audit_path = request
         .args
         .get("audit_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(default_audit_path);
+        .unwrap_or_else(utils::default_audit_path);
 
     // Load custom tasks from storage so users can extend the built-in list.
     let custom_tasks = (|| -> Result<Vec<brainiak_sandbox::CustomTask>> {
@@ -67,7 +65,7 @@ pub fn run_task_tool(
     .unwrap_or_default();
 
     // Load actual per-workspace policy from SQLite, fall back to default.
-    let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
+    let policy = utils::load_workspace_policy_from_storage(&db_path, &request.workspace_id);
     let decision = evaluate_task(task_id, &args.to_string(), &policy);
     if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
         if let Err(e) = append_event_db(

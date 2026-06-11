@@ -11,10 +11,7 @@
 pub mod detect;
 
 // Re-export detection helpers at the `utils` level for convenience
-pub use detect::{
-    detect_project_from_cwd, detect_workspace_from_cwd, detect_workspace_from_cwd_explicit,
-    load_workspace_policy_from_storage, make_display_paths, project_root_prefix,
-};
+pub use detect::{load_workspace_policy_from_storage, make_display_paths, project_root_prefix};
 
 /// Attempt to compute a query embedding using whatever embedding provider is
 /// configured for the workspace. Returns `None` on any error (missing config,

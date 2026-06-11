@@ -1,94 +1,456 @@
 use anyhow::Result;
-use brainiak_audit::{append_event, append_event_db};
-use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolError, ToolRequest, ToolResponse};
-use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol, related_tests};
-use brainiak_memory::{
-    hybrid_search_episodes, record_event, record_event_db, search_global_knowledge,
-    search_global_knowledge_db, search_workspace_memory,
-};
-use brainiak_policy::{WorkspacePolicy, evaluate_task};
-use brainiak_retrieval::{
-    ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
-    sensitivity_filter,
-};
-use brainiak_sandbox::run_task_with_custom as sandbox_run_task;
-use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
+use brainiak_core::{ToolError, ToolRequest, ToolResponse};
+use brainiak_indexer::IndexOutput;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::sync::Arc;
 
-// ---------------------------------------------------------------------------
-// Embedding helper — non-fatal; falls back to BM25-only when not configured
-// ---------------------------------------------------------------------------
+use crate::utils::default_db_path;
 
-/// Attempt to compute a query embedding using whatever embedding provider is
-/// configured for the workspace.  Returns `None` on any error (missing config,
-/// network failure, etc.) so callers can gracefully fall back to BM25-only
-/// search.
-async fn try_embed_query(db_path: &str, query: &str) -> Option<Vec<f32>> {
-    use brainiak_models::{EmbeddingRequest, create_client};
-    use brainiak_storage::{Storage, stored_to_provider_config};
+pub mod registry;
+pub mod tools;
+pub(crate) mod utils;
 
-    let storage = Storage::open(db_path).ok()?;
-    let provider_id = storage.get_embedding_provider_id().ok()??;
-    let model = storage
-        .get_embedding_model()
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "text-embedding-3-small".to_string());
-    let stored = storage.get_model_provider(&provider_id).ok()??;
-    let config = stored_to_provider_config(&stored)?;
-    let client = create_client(config).ok()?;
-    let req = EmbeddingRequest {
-        model,
-        input: vec![query.to_string()],
-    };
-    let resp = client.embed(req).await.ok()?;
-    resp.embeddings.into_iter().next()
-}
+// Re-export registry types for backward compatibility.
+pub use registry::{ToolHandler, ToolMeta, ToolRegistry};
 
-// ---------------------------------------------------------------------------
-// Cross-platform path helpers — derive default file paths from brainiak home
-// ---------------------------------------------------------------------------
+/// Build the canonical tool registry with all Brainiak MCP tools.
+///
+/// This is the single place where tool names are bound to their handlers.
+/// When a new tool is added, register it here rather than adding another
+/// match arm in `handle_tool`.
+pub fn build_registry() -> registry::ToolRegistry {
+    let mut registry = ToolRegistry::new();
 
-fn brainiak_home_base() -> std::path::PathBuf {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map(|h| std::path::Path::new(&h).join(".brainiak"))
-        .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak"))
-}
+    // ── Orientation ─────────────────────────────────────────────────────
+    registry.register_sync(
+        "get_workspace_orientation",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         _pid: Option<String>,
+         _db_path: String| { crate::get_workspace_orientation(&request, &index) },
+    );
 
-fn default_memory_path(workspace_id: &str) -> String {
-    brainiak_home_base()
-        .join("workspaces")
-        .join(workspace_id)
-        .join("memory.json")
-        .to_string_lossy()
-        .into_owned()
-}
+    // ── Search & retrieval ──────────────────────────────────────────────
+    registry.register(
+        "search_workspace",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| async move {
+            crate::tools::search::search_workspace(
+                &request,
+                &index,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+            .await
+        },
+    );
 
-fn default_global_memory_path() -> String {
-    brainiak_home_base()
-        .join("global")
-        .join("memory.json")
-        .to_string_lossy()
-        .into_owned()
-}
+    registry.register_sync(
+        "find_symbol",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::search::find_symbol_tool(
+                &request,
+                &index,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
+    );
 
-fn default_audit_path() -> String {
-    brainiak_home_base()
-        .join("audit")
-        .join("audit.log")
-        .to_string_lossy()
-        .into_owned()
-}
+    registry.register_sync(
+        "find_file_by_intent",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::search::find_file_by_intent_tool(
+                &request,
+                &index,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
+    );
 
-fn default_db_path() -> String {
-    brainiak_home_base()
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned()
+    registry.register_sync(
+        "get_related_tests",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::search::get_related_tests_tool(
+                &request,
+                &index,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
+    );
+
+    // ── Context pack ────────────────────────────────────────────────────
+    registry.register(
+        "prepare_context_pack",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| async move {
+            crate::tools::context::prepare_context_pack(
+                &request,
+                &index,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+            .await
+        },
+    );
+
+    // ── Memory ──────────────────────────────────────────────────────────
+    registry.register(
+        "search_workspace_memory",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         _db_path: String| async move {
+            crate::tools::memory::search_workspace_memory_tool(
+                &request,
+                resolved_project_id.as_deref(),
+            )
+            .await
+        },
+    );
+
+    registry.register_sync(
+        "search_global_knowledge",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::memory::search_global_knowledge_tool(&request),
+    );
+
+    registry.register_sync(
+        "record_memory_event",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         _db_path: String| {
+            crate::tools::memory::record_memory_event_tool(&request, resolved_project_id.as_deref())
+        },
+    );
+
+    registry.register_sync(
+        "consolidate_memory",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         _db_path: String| {
+            crate::tools::memory::consolidate_memory_tool(&request, resolved_project_id.as_deref())
+        },
+    );
+
+    registry.register_sync(
+        "search_event_memory",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::memory::search_event_memory_tool(
+                &request,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
+    );
+
+    registry.register_sync(
+        "upsert_memory_event",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::memory::upsert_memory_event_tool(
+                &request,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
+    );
+
+    // ── File operations ─────────────────────────────────────────────────
+    registry.register_sync(
+        "preview_patch",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::preview_patch_tool(&request),
+    );
+
+    registry.register_sync(
+        "read_file",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::read_file_tool(&request),
+    );
+
+    registry.register_sync(
+        "write_file",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::write_file_tool(&request),
+    );
+
+    registry.register_sync(
+        "apply_patch",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::apply_patch_tool(&request),
+    );
+
+    registry.register_sync(
+        "run_health_checks",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::run_health_checks_tool(&request),
+    );
+
+    // ── Tasks ───────────────────────────────────────────────────────────
+    registry.register_sync(
+        "run_task",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         _db_path: String| {
+            crate::tools::tasks::run_task_tool(&request, resolved_project_id.as_deref())
+        },
+    );
+
+    registry.register_sync(
+        "list_allowed_tasks",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::tasks::list_allowed_tasks_tool(&request),
+    );
+
+    // ── Audit ─────────────────────────────────────────────────────────────
+    registry.register_sync(
+        "run_doctor",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| crate::tools::audit::run_doctor_tool(&request, db_path.as_str()),
+    );
+
+    registry.register_sync(
+        "search_audit_log",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::audit::search_audit_log_tool(&request, db_path.as_str())
+        },
+    );
+
+    registry.register_sync(
+        "list_subagents",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::audit::list_subagents_tool(&request, db_path.as_str())
+        },
+    );
+
+    registry.register_sync(
+        "configure_subagent",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::audit::configure_subagent_tool(&request, db_path.as_str())
+        },
+    );
+
+    // ── Backup ──────────────────────────────────────────────────────────
+    registry.register_sync(
+        "run_backup",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| crate::tools::backup::run_backup_tool(&request, db_path.as_str()),
+    );
+
+    registry.register_sync(
+        "list_backups",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::backup::list_backups_tool(&request, db_path.as_str())
+        },
+    );
+
+    // ── Git ─────────────────────────────────────────────────────────────
+    registry.register_sync(
+        "git_status",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::git::git_status_tool(
+                &request,
+                db_path.as_str(),
+                resolved_project_id.as_deref(),
+            )
+        },
+    );
+
+    // Register metadata for manifest generation.
+    // (name, description, inputSchema)
+    // "get_workspace_orientation" is already registered above; also register its meta.
+
+    registry.meta(
+        "get_workspace_orientation",
+        "Returns a high-level summary of the workspace: top files, entry points, exported symbols, import hubs, detected project_id (from CWD), and all available projects. Call this first in every session to learn which project you are in.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":["workspace_id"]}),
+    );
+    registry.meta(
+        "find_symbol",
+        "Finds where a symbol (function, class, type) is defined in the workspace.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"symbol":{"type":"string"}},"required":["workspace_id","symbol"]}),
+    );
+    registry.meta(
+        "find_file_by_intent",
+        "Finds workspace files matching a natural-language description of the file's purpose.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"intent":{"type":"string"},"limit":{"type":"integer","description":"Max files to return (default 8)."}},"required":["workspace_id","intent"]}),
+    );
+    registry.meta(
+        "search_workspace",
+        "Searches for a text pattern across all indexed workspace files using BM25 ranking.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer","description":"Max results per kind (default 10)."}},"required":["workspace_id","query"]}),
+    );
+    registry.meta(
+        "get_related_tests",
+        "Returns test files related to a given source file or module name.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"target":{"type":"string"}},"required":["workspace_id","target"]}),
+    );
+    registry.meta(
+        "prepare_context_pack",
+        "Prepares a ranked context pack for a coding task by extracting the most relevant snippets from the workspace index.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"task":{"type":"string"}},"required":["workspace_id","task"]}),
+    );
+    registry.meta(
+        "search_workspace_memory",
+        "Searches past decisions, summaries, and context episodes stored in workspace memory.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer","description":"Max episodes to return (default 20)."}},"required":["workspace_id","query"]}),
+    );
+    registry.meta(
+        "search_global_knowledge",
+        "Searches the global cross-workspace knowledge base for patterns, conventions, and prior decisions.",
+        serde_json::json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","description":"Max results (default 20)."}},"required":["query"]}),
+    );
+    registry.meta(
+        "record_memory_event",
+        "Records an observation, decision, or event to workspace memory so future agents can retrieve it via search_workspace_memory. Both workspace_id and project_id are auto-detected from the current working directory if not provided.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Auto-detected from CWD if omitted."},"project_id":{"type":"string","description":"Auto-detected from CWD if omitted. Pass explicitly to record under a different project."},"content":{"type":"string","description":"The content of the memory event to record"},"event_type":{"type":"string","description":"Tag for the event type, e.g. 'decision', 'observation', 'error', 'fix'"},"sensitivity":{"type":"string","description":"Sensitivity level: 'public', 'internal', or 'sensitive'","enum":["public","internal","sensitive"]},"dedupe_key":{"type":"string","description":"Optional key to deduplicate events."}},"required":["content"]}),
+    );
+    registry.meta(
+        "consolidate_memory",
+        "Consolidates raw memory events into searchable episodes and facts. Groups events by type, creates thematic episodes with summaries, and links them via facts. Run this after recording memory events to make them discoverable via search_workspace_memory.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Auto-detected from CWD if omitted."},"limit":{"type":"integer","description":"Max raw events to process (default 50)."},"dry_run":{"type":"boolean","description":"If true, compute counts without creating episodes/facts."}},"required":[]}),
+    );
+    registry.meta(
+        "search_event_memory",
+        "(internal) Search the event memory table with optional event type and project filters.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"event_type":{"type":"string"},"project_id":{"type":"string"},"limit":{"type":"integer"}},"required":["workspace_id"]}),
+    );
+    registry.meta(
+        "upsert_memory_event",
+        "(internal) Upsert a memory event using semantic similarity deduplication.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"content":{"type":"string"},"event_type":{"type":"string"},"sensitivity":{"type":"string"}},"required":["workspace_id","content"]}),
+    );
+    registry.meta(
+        "preview_patch",
+        "Previews a diff/patch showing lines affected before applying it to the workspace. Returns staging_id and suggested health_checks for validate-before-apply flow.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"patch":{"type":"string","description":"Unified diff string to preview"}},"required":["workspace_id","patch"]}),
+    );
+    registry.meta(
+        "read_file",
+        "Read the contents of a workspace file with optional offset and limit.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to read"},"offset":{"type":"integer","description":"Starting line offset (default 0)"},"limit":{"type":"integer","description":"Max lines to return (default 100)"}},"required":["workspace_id","file_path"]}),
+    );
+    registry.meta(
+        "write_file",
+        "Write content to a workspace file. Protected paths require approval.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to write"},"content":{"type":"string","description":"File content"},"create_if_missing":{"type":"boolean","description":"Create file if it doesn't exist (default true)"}},"required":["workspace_id","file_path","content"]}),
+    );
+    registry.meta(
+        "apply_patch",
+        "Apply a unified diff patch to a specific file. Supports insertions and deletions. Optionally use health_token and staging_id for validate-before-apply flow.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to patch"},"patch":{"type":"string","description":"Unified diff string to apply"},"health_token":{"type":"string","description":"Optional health token from a passing run_health_checks call"},"staging_id":{"type":"string","description":"Optional staging ID to promote from staging instead of direct apply"}},"required":["workspace_id","file_path","patch"]}),
+    );
+    registry.meta(
+        "run_health_checks",
+        "Run language-specific health checks (cargo check, npm typecheck, etc.) in the workspace. Supports staging_id to run checks against a preview_patch staging tree.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"task_id":{"type":"string","description":"Identifier for the check run"},"cwd":{"type":"string","description":"Working directory for checks (default .)"},"staging_id":{"type":"string","description":"Staging ID from preview_patch to run checks in staging tree"}},"required":["workspace_id","task_id"]}),
+    );
+    registry.meta(
+        "list_allowed_tasks",
+        "Lists built-in and custom sandboxed tasks available for the workspace, including their approval requirements.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Workspace identifier"}},"required":["workspace_id"]}),
+    );
+    registry.meta(
+        "run_task",
+        "Runs a sandboxed task in the workspace after policy evaluation. Denied tasks are audit-logged.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"task_id":{"type":"string","description":"Task identifier (e.g. 'lint', 'test', 'build')"},"args":{"type":"object"},"cwd":{"type":"string"}},"required":["workspace_id","task_id"]}),
+    );
+    registry.meta(
+        "run_doctor",
+        "(internal) Run health checks on the Brainiak MCP server and its dependencies.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":[]}),
+    );
+    registry.meta(
+        "search_audit_log",
+        "(internal) Search the workspace audit log.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":[]}),
+    );
+    registry.meta(
+        "run_backup",
+        "(internal) Create an encrypted workspace backup.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":["workspace_id"]}),
+    );
+    registry.meta(
+        "list_backups",
+        "(internal) List available workspace backups.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":["workspace_id"]}),
+    );
+    registry.meta(
+        "git_status",
+        "(internal) Get the current git state and record it to event memory.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"repo_path":{"type":"string"}},"required":[]}),
+    );
+    registry.meta(
+        "search_conversations",
+        "(internal) Search conversation messages for a workspace.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":["workspace_id","query"]}),
+    );
+    registry.meta(
+        "configure_subagent",
+        "(internal) Save or update a subagent profile for the workspace.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"profile_id":{"type":"string"},"provider_kind":{"type":"string"},"profile":{"type":"string"}},"required":["workspace_id","profile_id"]}),
+    );
+
+    registry
 }
 
 /// Detect the workspace ID that contains the given directory path.
@@ -160,20 +522,6 @@ fn detect_project_from_cwd(
     None
 }
 
-/// Load the per-workspace policy from SQLite, falling back to the default policy
-/// if none has been saved or the database cannot be opened.
-fn load_workspace_policy_from_storage(db_path: &str, workspace_id: &str) -> WorkspacePolicy {
-    (|| -> Result<WorkspacePolicy> {
-        let storage = brainiak_storage::Storage::open(db_path)?;
-        if let Some(json) = storage.load_workspace_policy(workspace_id)? {
-            Ok(serde_json::from_str(&json)?)
-        } else {
-            Ok(WorkspacePolicy::default())
-        }
-    })()
-    .unwrap_or_else(|_| WorkspacePolicy::default())
-}
-
 /// Resolve the effective `project_id` for a tool call.
 ///
 /// - If the caller supplied a `project_id`, use it directly.
@@ -227,45 +575,6 @@ pub fn resolve_project_id(
             Ok(from_cwd.or_else(|| projects.first().map(|p| p.id.clone())))
         }
     }
-}
-
-/// Convert absolute file paths to user-facing display paths (`project_id:rel`).
-fn make_display_paths(db_path: &str, project_id: Option<&str>, files: &[String]) -> Vec<String> {
-    let storage = match brainiak_storage::Storage::open(db_path) {
-        Ok(s) => s,
-        Err(_) => return files.to_vec(),
-    };
-    let pid = match project_id {
-        Some(p) => p.to_string(),
-        None => return files.to_vec(),
-    };
-    let project = match storage.get_project(&pid) {
-        Ok(Some(p)) => p,
-        _ => return files.to_vec(),
-    };
-    let root = &project.root_path;
-    files
-        .iter()
-        .map(|f| {
-            // Normalize separators for reliable stripping.
-            let normalized = f.replace('\\', "/");
-            let root_normalized = root.replace('\\', "/");
-            let rel = normalized
-                .strip_prefix(&root_normalized)
-                .and_then(|r| r.strip_prefix('/'))
-                .unwrap_or(&normalized);
-            format!("{}:{}", pid, rel)
-        })
-        .collect()
-}
-
-/// Return the root path for a project so we can filter index results by
-/// file prefix. Returns `None` if the project doesn't exist or storage
-/// can't be opened (fallback: show everything).
-fn project_root_prefix(db_path: &str, project_id: &str) -> Option<String> {
-    let storage = brainiak_storage::Storage::open(db_path).ok()?;
-    let project = storage.get_project(project_id).ok()??;
-    Some(project.root_path)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -426,7 +735,7 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
         .get("db_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
+        .unwrap_or_else(crate::utils::default_db_path);
 
     // Extract _proxy_cwd injected by proxy instances for correct CWD detection.
     let proxy_cwd = request.args.get("_proxy_cwd").and_then(|v| v.as_str());
@@ -451,1802 +760,30 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
         }
     };
 
-    match request.tool.as_str() {
-        "prepare_context_pack" => {
-            prepare_context_pack(request, index, resolved_project_id.as_deref(), &db_path).await
-        }
-        "get_workspace_orientation" => get_workspace_orientation(request, index),
-        "find_symbol" => {
-            let symbol = get_str_param(request, "symbol")?;
-            let matches = find_symbol(index, symbol);
-            // Filter by project scope when available.
-            let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
-                let root_prefix = project_root_prefix(&db_path, pid);
-                matches
-                    .into_iter()
-                    .filter(|m| root_prefix.as_ref().is_none_or(|rp| m.file.starts_with(rp)))
-                    .collect()
-            } else {
-                matches
-            };
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "matches": filtered,
-                    "project_id": resolved_project_id,
-                }),
-            })
-        }
-        "find_file_by_intent" => {
-            let intent = get_str_param(request, "intent")?;
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(8) as usize;
-            let files = find_files_by_intent(index, intent, limit);
-            let filtered: Vec<_> = if let Some(ref pid) = resolved_project_id {
-                let root_prefix = project_root_prefix(&db_path, pid);
-                files
-                    .into_iter()
-                    .filter(|f| root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)))
-                    .collect()
-            } else {
-                files
-            };
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "files": filtered,
-                    "project_id": resolved_project_id,
-                }),
-            })
-        }
-        "search_workspace" => {
-            let query_raw = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            let query = query_raw.to_lowercase();
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(10) as usize;
-            let kinds: Vec<String> = request
-                .args
-                .get("kinds")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                        .collect()
-                })
-                .unwrap_or_else(|| vec!["file".to_string(), "symbol".to_string()]);
-            let root_prefix = resolved_project_id
-                .as_ref()
-                .and_then(|pid| project_root_prefix(&db_path, pid));
+    let registry = build_registry();
 
-            // Build unified document list for BM25
-            let mut all_docs: Vec<SearchDoc> = Vec::new();
-            let mut doc_id_to_kind: std::collections::HashMap<String, &'static str> =
-                std::collections::HashMap::new();
-
-            if kinds.contains(&"file".to_string()) {
-                for f in &index.files {
-                    if root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)) {
-                        let id = format!("file:{}", f);
-                        doc_id_to_kind.insert(id.clone(), "file");
-                        all_docs.push(SearchDoc::new(&id, f));
-                    }
-                }
-            }
-            if kinds.contains(&"symbol".to_string()) {
-                for s in &index.symbols {
-                    if root_prefix.as_ref().is_none_or(|rp| s.file.starts_with(rp)) {
-                        let id = format!("symbol:{}::{}", s.file, s.name);
-                        doc_id_to_kind.insert(id.clone(), "symbol");
-                        let text = format!("{} {} {}", s.name, s.kind, s.file);
-                        all_docs.push(SearchDoc::new(&id, &text));
-                    }
-                }
-            }
-
-            let ranked = if query.is_empty() {
-                Vec::new()
-            } else {
-                search_bm25(query_raw, &all_docs)
-            };
-
-            let mut results: Vec<serde_json::Value> = Vec::new();
-            for (doc_id, score) in ranked.iter().take(limit) {
-                match doc_id_to_kind.get(doc_id).copied() {
-                    Some("file") => {
-                        let path = doc_id.strip_prefix("file:").unwrap_or(doc_id);
-                        results.push(serde_json::json!({
-                            "kind": "file",
-                            "path": path,
-                            "score": score,
-                        }));
-                    }
-                    Some("symbol") => {
-                        let parts: Vec<&str> = doc_id.splitn(3, "::").collect();
-                        if parts.len() == 3 {
-                            results.push(serde_json::json!({
-                                "kind": "symbol",
-                                "file": parts[1],
-                                "name": parts[2],
-                                "score": score,
-                            }));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            let total = results.len();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "results": results,
-                    "total": total,
-                    "project_id": resolved_project_id,
-                    "search_method": "bm25",
-                }),
-            })
-        }
-        "get_related_tests" => {
-            let target = get_str_param(request, "target")?;
-            let mut tests = related_tests(index, target);
-            if let Some(ref pid) = resolved_project_id {
-                let root_prefix = project_root_prefix(&db_path, pid);
-                tests.retain(|t| root_prefix.as_ref().is_none_or(|rp| t.starts_with(rp)));
-            }
-            let heuristic = "name_similarity_and_import_graph";
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "tests": tests,
-                    "project_id": resolved_project_id,
-                    "search_method": "hybrid",
-                    "heuristic": heuristic,
-                    "matched_by": "symbol_name_prefix_and_suffix_match",
-                }),
-            })
-        }
-        "search_workspace_memory" => {
-            let query = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            // Prefer SQLite hybrid-search when db_path is available.
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            if let Some(ref dp) = db_path {
-                let query_emb: Option<Vec<f32>> = try_embed_query(dp, query).await;
-                let limit = request
-                    .args
-                    .get("limit")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(20) as usize;
-                let scored = hybrid_search_episodes(
-                    dp,
-                    &request.workspace_id,
-                    query,
-                    query_emb.as_deref(),
-                    limit,
-                )?;
-                let episodes: Vec<_> = scored
-                    .iter()
-                    .map(|se| {
-                        serde_json::json!({
-                            "id": se.episode.id,
-                            "title": se.episode.title,
-                            "summary": se.episode.summary,
-                            "themes": se.episode.themes,
-                            "score": se.score,
-                            "match_kind": se.match_kind,
-                            "created_at": se.episode.created_at,
-                        })
-                    })
-                    .collect();
-                Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({"episodes": episodes, "count": episodes.len()}),
-                })
-            } else {
-                let memory_path = request
-                    .args
-                    .get("memory_path")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| default_memory_path(&request.workspace_id));
-                let episodes = search_workspace_memory(&memory_path, query)?;
-                Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({"episodes": episodes}),
-                })
-            }
-        }
-        "search_global_knowledge" => {
-            let query = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            // Prefer SQLite backend when db_path is available.
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            if let Some(ref dp) = db_path {
-                let limit = request
-                    .args
-                    .get("limit")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(20) as usize;
-                // Global knowledge is stored under the reserved workspace_id "global".
-                let results = search_global_knowledge_db(dp, "global", query, limit)?;
-                Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({"results": results}),
-                })
-            } else {
-                let memory_path = request
-                    .args
-                    .get("global_memory_path")
-                    .or_else(|| request.args.get("memory_path"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(default_global_memory_path);
-                let results = search_global_knowledge(&memory_path, query)?;
-                Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({"results": results}),
-                })
-            }
-        }
-        "preview_patch" => {
-            let patch = request
-                .args
-                .get("patch")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-
-            // Extract files from patch
-            let mut files_in_patch: Vec<String> = Vec::new();
-            let mut additions = 0usize;
-            let mut deletions = 0usize;
-            let mut is_destructive = false;
-            let mut protected_paths_affected = false;
-
-            for line in patch.lines() {
-                if let Some(rest) = line.strip_prefix("+++ b/") {
-                    let fname = rest.to_string();
-                    files_in_patch.push(fname);
-                } else if line.starts_with("+++ /dev/null")
-                    || line.starts_with("deleted file mode")
-                    || line.starts_with("rename from ")
-                    || line.starts_with("rename to ")
-                {
-                    is_destructive = true;
-                } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
-                    let lower = line.to_lowercase();
-                    if lower.contains(".env")
-                        || lower.contains("/.ssh/")
-                        || lower.contains(".key")
-                        || lower.contains(".pem")
-                        || lower.contains("cargo.lock")
-                        || lower.contains("package-lock")
-                        || lower.contains("pnpm-lock")
-                    {
-                        protected_paths_affected = true;
-                    }
-                } else if line.starts_with('+') && !line.starts_with("+++") {
-                    additions += 1;
-                } else if line.starts_with('-') && !line.starts_with("---") {
-                    deletions += 1;
-                }
-            }
-
-            // Generate staging_id
-            let staging_id = format!("staging-{}", chrono::Utc::now().timestamp_millis());
-            let staging_path = staging_dir(&staging_id);
-            fs::create_dir_all(&staging_path)?;
-
-            // Copy original files to staging
-            for file in &files_in_patch {
-                let original = fs::read_to_string(file).unwrap_or_default();
-                let staged = staging_path.join(file);
-                if let Some(parent) = staged.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                fs::write(&staged, original)?;
-            }
-
-            // Apply patch in staging
-            for file in &files_in_patch {
-                if let Err(e) = apply_patch_to_staging(&staging_id, file, patch) {
-                    eprintln!("staging WARN: failed to apply patch to {}: {}", file, e);
-                }
-            }
-
-            // Detect project type and suggest health checks
-            let mut health_checks: Vec<serde_json::Value> = Vec::new();
-            let has_cargo = files_in_patch.iter().any(|f| f.contains("Cargo.toml"))
-                || fs::metadata(staging_path.join("Cargo.toml")).is_ok();
-            let has_package = fs::metadata(staging_path.join("package.json")).is_ok();
-
-            if has_cargo {
-                health_checks
-                    .push(serde_json::json!({"name": "cargo_check", "command": "cargo check"}));
-                health_checks.push(serde_json::json!({"name": "cargo_test_no_run", "command": "cargo test --no-run"}));
-            } else if has_package {
-                let tool = if fs::metadata(staging_path.join("pnpm-lock.yaml")).is_ok() {
-                    "pnpm"
-                } else {
-                    "npm"
-                };
-                health_checks.push(serde_json::json!({"name": "typecheck", "command": format!("{} typecheck", tool)}));
-                health_checks
-                    .push(serde_json::json!({"name": "lint", "command": format!("{} lint", tool)}));
-            }
-
-            let requires_approval = is_destructive || protected_paths_affected || deletions > 50;
-
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "staging_id": staging_id,
-                    "staging_path": staging_path.to_string_lossy(),
-                    "files_affected": files_in_patch,
-                    "additions": additions,
-                    "deletions": deletions,
-                    "is_destructive": is_destructive,
-                    "requires_approval": requires_approval,
-                    "protected_paths_affected": protected_paths_affected,
-                    "health_checks": health_checks,
-                    "line_count": patch.lines().count(),
-                    "summary": format!("{} file(s) staged, +{} -{} lines{}", files_in_patch.len(), additions, deletions,
-                        if is_destructive { " [DESTRUCTIVE]" } else { "" }),
-                }),
-            })
-        }
-        "read_file" => {
-            let file_path = get_str_param(request, "file_path")?;
-            // Security: reject absolute paths outside workspace or paths with .. traversal
-            let path = Path::new(file_path);
-            if path.is_absolute() || file_path.contains("..") {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "invalid_path",
-                        "message": "file_path must be relative and not contain '.."
-                    }),
-                });
-            }
-            // Protected paths check
-            let lower = file_path.to_lowercase();
-            if lower.contains(".env")
-                || lower.contains("/.ssh/")
-                || lower.ends_with(".key")
-                || lower.ends_with(".pem")
-            {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "protected_path",
-                        "message": "reading protected paths requires approval"
-                    }),
-                });
-            }
-            let content = match fs::read_to_string(file_path) {
-                Ok(c) => c,
-                Err(e) => {
-                    return Ok(ToolResponse {
-                        ok: false,
-                        output: serde_json::json!({
-                            "error": "read_error",
-                            "message": format!("failed to read {}: {}", file_path, e)
-                        }),
-                    });
-                }
-            };
-            let lines: Vec<&str> = content.lines().collect();
-            let offset = request
-                .args
-                .get("offset")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as usize;
-            let max_lines = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(100) as usize;
-            let end = (offset + max_lines).min(lines.len());
-            let selected = &lines[offset..end];
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "file_path": file_path,
-                    "content": selected.join("\n"),
-                    "lines_read": selected.len(),
-                    "total_lines": lines.len(),
-                    "truncated": end < lines.len(),
-                    "offset": offset,
-                }),
-            })
-        }
-        "write_file" => {
-            let file_path = get_str_param(request, "file_path")?;
-            let content = get_str_param(request, "content")?;
-            // Security checks
-            let path = Path::new(file_path);
-            if path.is_absolute() || file_path.contains("..") {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "invalid_path",
-                        "message": "file_path must be relative and not contain '.."
-                    }),
-                });
-            }
-            let lower = file_path.to_lowercase();
-            if lower.contains(".env")
-                || lower.contains("/.ssh/")
-                || lower.ends_with(".key")
-                || lower.ends_with(".pem")
-                || lower.ends_with("cargo.lock")
-                || lower.contains("package-lock")
-                || lower.contains("pnpm-lock")
-            {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "protected_path",
-                        "message": "writing to protected paths requires approval"
-                    }),
-                });
-            }
-            let create_if_missing = request
-                .args
-                .get("create_if_missing")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
-            if !create_if_missing && !Path::new(file_path).exists() {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "file_not_found",
-                        "message": format!("file does not exist: {}", file_path)
-                    }),
-                });
-            }
-            // Create parent directory if needed
-            if let Some(parent) = Path::new(file_path).parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            match fs::write(file_path, content) {
-                Ok(_) => Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({
-                        "written": true,
-                        "file_path": file_path,
-                        "bytes_written": content.len(),
-                    }),
-                }),
-                Err(e) => Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "write_error",
-                        "message": format!("failed to write {}: {}", file_path, e)
-                    }),
-                }),
-            }
-        }
-        "apply_patch" => {
-            let patch = get_str_param(request, "patch")?;
-            let file_path = get_str_param(request, "file_path")?;
-            // Validate path
-            if Path::new(file_path).is_absolute() || file_path.contains("..") {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "invalid_path",
-                        "message": "file_path must be relative and not contain '.."
-                    }),
-                });
-            }
-            let lower = file_path.to_lowercase();
-            if lower.contains(".env")
-                || lower.contains("/.ssh/")
-                || lower.ends_with(".key")
-                || lower.ends_with(".pem")
-                || lower.ends_with("cargo.lock")
-                || lower.contains("package-lock")
-                || lower.contains("pnpm-lock")
-            {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "protected_path",
-                        "message": "patching protected paths requires approval"
-                    }),
-                });
-            }
-
-            // Health token validation
-            let health_token = request.args.get("health_token").and_then(|v| v.as_str());
-            if let Some(token) = health_token {
-                if !token.starts_with("health-") {
-                    return Ok(ToolResponse {
-                        ok: false,
-                        output: serde_json::json!({
-                            "error": "invalid_health_token",
-                            "message": "health_token must start with 'health-'"
-                        }),
-                    });
-                }
-                let ts_str = &token["health-".len()..];
-                if let Ok(ts) = ts_str.parse::<i64>() {
-                    let now = chrono::Utc::now().timestamp();
-                    if (now - ts).abs() > 3600 {
-                        return Ok(ToolResponse {
-                            ok: false,
-                            output: serde_json::json!({
-                                "error": "expired_health_token",
-                                "message": "health_token expired (>3600s)"
-                            }),
-                        });
-                    }
-                }
-            }
-
-            // Staging-based promotion
-            let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
-            if let Some(sid) = staging_id {
-                let files = vec![file_path.to_string()];
-                match promote_staging_to_real(sid, &files) {
-                    Ok(_) => {
-                        return Ok(ToolResponse {
-                            ok: true,
-                            output: serde_json::json!({
-                                "applied": true,
-                                "file_path": file_path,
-                                "staging_id": sid,
-                                "promoted": true,
-                            }),
-                        });
-                    }
-                    Err(e) => {
-                        return Ok(ToolResponse {
-                            ok: false,
-                            output: serde_json::json!({
-                                "error": "promotion_failed",
-                                "message": format!("failed to promote staging to real: {}", e)
-                            }),
-                        });
-                    }
-                }
-            }
-
-            // Fallback: direct patch apply
-            let original = match fs::read_to_string(file_path) {
-                Ok(c) => c,
-                Err(e) => {
-                    return Ok(ToolResponse {
-                        ok: false,
-                        output: serde_json::json!({
-                            "error": "read_error",
-                            "message": format!("failed to read {}: {}", file_path, e)
-                        }),
-                    });
-                }
-            };
-            let patched = apply_unified_diff(&original, patch);
-            match fs::write(file_path, &patched) {
-                Ok(_) => Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({
-                        "applied": true,
-                        "file_path": file_path,
-                        "original_lines": original.lines().count(),
-                        "new_lines": patched.lines().count(),
-                    }),
-                }),
-                Err(e) => Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "write_error",
-                        "message": format!("failed to write {}: {}", file_path, e)
-                    }),
-                }),
-            }
-        }
-        "run_health_checks" => {
-            let task_id = get_str_param(request, "task_id")?;
-            let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
-            let cwd: String = if let Some(sid) = staging_id {
-                staging_dir(sid).to_string_lossy().into_owned()
-            } else {
-                request
-                    .args
-                    .get("cwd")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(".")
-                    .to_string()
-            };
-            let mut results = Vec::new();
-
-            // Detect project type and run appropriate health checks
-            let has_cargo_toml = Path::new(&cwd).join("Cargo.toml").exists();
-            let has_package_json = Path::new(&cwd).join("package.json").exists();
-            let _has_pyproject = Path::new(&cwd).join("pyproject.toml").exists()
-                || Path::new(&cwd).join("setup.py").exists();
-            let _has_go_mod = Path::new(&cwd).join("go.mod").exists();
-
-            if has_cargo_toml {
-                let checks = vec![
-                    ("cargo_check", vec!["check"]),
-                    ("cargo_test", vec!["test", "--no-run"]),
-                ];
-                for (name, args) in checks {
-                    let output = Command::new("cargo").args(&args).current_dir(&cwd).output();
-                    match output {
-                        Ok(o) => results.push(serde_json::json!({
-                            "check": name,
-                            "status": if o.status.success() { "pass" } else { "fail" },
-                            "output": format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
-                        })),
-                        Err(e) => results.push(serde_json::json!({
-                            "check": name,
-                            "status": "error",
-                            "output": format!("{}: {}", name, e),
-                        })),
-                    }
-                }
-            } else if has_package_json {
-                // Detect package manager (default to npm)
-                let tool = if Path::new(&cwd).join("pnpm-workspace.yaml").exists()
-                    || Path::new(&cwd).join("pnpm-lock.yaml").exists()
-                {
-                    "pnpm"
-                } else {
-                    "npm"
-                };
-                let checks = vec![("typecheck", vec!["typecheck"]), ("lint", vec!["lint"])];
-                for (name, args) in checks {
-                    let output = Command::new(tool).args(&args).current_dir(&cwd).output();
-                    match output {
-                        Ok(o) => results.push(serde_json::json!({
-                            "check": format!("{}_{}", tool, name),
-                            "status": if o.status.success() { "pass" } else { "fail" },
-                            "output": format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
-                        })),
-                        Err(e) => results.push(serde_json::json!({
-                            "check": format!("{}_{}", tool, name),
-                            "status": "error",
-                            "output": format!("{}: {}", name, e),
-                        })),
-                    }
-                }
-            }
-
-            let all_pass = results.iter().all(|r| r["status"].as_str() == Some("pass"));
-            let health_token = if all_pass {
-                Some(format!("health-{}", chrono::Utc::now().timestamp()))
-            } else {
-                None
-            };
-
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "task_id": task_id,
-                    "checks": results,
-                    "all_pass": all_pass,
-                    "health_token": health_token,
-                    "cwd": cwd,
-                    "staging_id": staging_id,
-                }),
-            })
-        }
-        "run_task" => {
-            let task_id = get_str_param(request, "task_id")?;
-            let args = request
-                .args
-                .get("args")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!({}));
-            let cwd = request
-                .args
-                .get("cwd")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    // Resolve workspace root from the first registered project,
-                    // falling back to the process current directory.
-                    let db_path = request
-                        .args
-                        .get("db_path")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(default_db_path);
-                    brainiak_storage::Storage::open(&db_path)
-                        .and_then(|s| s.resolve_workspace_root(&request.workspace_id))
-                        .unwrap_or_else(|_| {
-                            std::env::current_dir()
-                                .map(|p| p.to_string_lossy().to_string())
-                                .unwrap_or_else(|_| ".".to_string())
-                        })
-                });
-            let memory_path = request
-                .args
-                .get("memory_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| default_memory_path(&request.workspace_id));
-            let audit_path = request
-                .args
-                .get("audit_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_audit_path);
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_db_path);
-            // Load custom tasks from storage so users can extend the built-in list.
-            let custom_tasks = (|| -> Result<Vec<brainiak_sandbox::CustomTask>> {
-                let storage = brainiak_storage::Storage::open(&db_path)?;
-                storage.load_custom_tasks(&request.workspace_id)
-            })()
-            .unwrap_or_default();
-
-            // Load actual per-workspace policy from SQLite, fall back to default.
-            let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
-            let decision = evaluate_task(task_id, &args.to_string(), &policy);
-            if !matches!(decision.decision, brainiak_core::PolicyDecisionKind::Allow) {
-                if let Err(e) = append_event_db(
-                    &db_path,
-                    "task_denied",
-                    &request.workspace_id,
-                    &decision.reason,
-                    "mcp",
-                    "deny",
-                ) {
-                    eprintln!("audit WARN: failed to log task_denied: {}", e);
-                }
-                // Also try flat-file audit as a backup.
-                if let Err(e) = append_event(
-                    &audit_path,
-                    "task_denied",
-                    &request.workspace_id,
-                    &decision.reason,
-                ) {
-                    eprintln!("audit WARN: failed to flat-file log task_denied: {}", e);
-                }
-                if let Err(e) = record_event(
-                    &memory_path,
-                    &request.workspace_id,
-                    "security.denied",
-                    serde_json::json!({"task": task_id}),
-                ) {
-                    eprintln!("audit WARN: failed to record security.denied: {}", e);
-                }
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({"decision": decision}),
-                });
-            }
-            let result = sandbox_run_task(task_id, &args, &cwd, &custom_tasks)?;
-            if let Err(e) = append_event_db(
-                &db_path,
-                "task_executed",
-                &request.workspace_id,
-                task_id,
-                "mcp",
-                "allow",
-            ) {
-                eprintln!("audit WARN: failed to log task_executed: {}", e);
-            }
-            if let Err(e) =
-                append_event(&audit_path, "task_executed", &request.workspace_id, task_id)
-            {
-                eprintln!("audit WARN: failed to flat-file log task_executed: {}", e);
-            }
-            if let Err(e) = record_event_db(
-                &db_path,
-                &request.workspace_id,
-                resolved_project_id.as_deref(),
-                "task.executed",
-                "mcp",
-                serde_json::json!({"task": task_id, "status": result.status}),
-                "internal",
-            ) {
-                eprintln!("audit WARN: failed to record task.executed: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::to_value(result)?,
-            })
-        }
-        "record_memory_event" => {
-            const VALID_EVENT_TYPES: &[&str] = &[
-                "decision",
-                "observation",
-                "blocker",
-                "codebase_state",
-                "reverse_engineering",
-                "project_registration",
-            ];
-            let event_type = request
-                .args
-                .get("event_type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("agent.event");
-            let content = get_str_param(request, "content")?;
-            let sensitivity = request
-                .args
-                .get("sensitivity")
-                .and_then(|v| v.as_str())
-                .unwrap_or("internal");
-            let dedupe_key = request.args.get("dedupe_key").and_then(|v| v.as_str());
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_db_path);
-            // Validate event_type against canonical list
-            if !VALID_EVENT_TYPES.contains(&event_type) {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "message": format!(
-                            "unknown event_type '{}', expected one of: {}",
-                            event_type, VALID_EVENT_TYPES.join(", ")
-                        ),
-                    }),
-                });
-            }
-            // Robust secret scrub: redact values after sensitive keywords up to
-            // whitespace, punctuation, or a 30-char max, truncating at newlines.
-            let mut scrubbed_content = content.to_string();
-            let sensitive_keywords = [
-                "api_key",
-                "password",
-                "secret",
-                "token",
-                "sk-",
-                "ghp_",
-                "glpat-",
-                "bearer ",
-                "authorization: ",
-                "aws_secret_access_key",
-                "private_key",
-            ];
-            for keyword in &sensitive_keywords {
-                if let Some(pos) = scrubbed_content.find(keyword) {
-                    let start = pos + keyword.len();
-                    let rest = &scrubbed_content[start..];
-                    let mut end_offset = 0usize;
-                    for (i, c) in rest.chars().enumerate() {
-                        if c.is_whitespace() || c == ',' || c == ';' || c == '\n' {
-                            end_offset = i;
-                            break;
-                        }
-                        if i >= 30 {
-                            end_offset = 30;
-                            break;
-                        }
-                    }
-                    let end = start + end_offset;
-                    scrubbed_content.replace_range(start..end, "***REDACTED***");
-                }
-            }
-
-            // ── Server-side deduplication via dedupe_key ────────────────────────────
-            let existing_id = if let Some(key) = dedupe_key {
-                // Search for existing event with same dedupe_key, event_type, and sensitivity
-                match brainiak_storage::Storage::open(&db_path) {
-                    Ok(storage) => {
-                        match storage.search_event_memory(
-                            &request.workspace_id,
-                            Some(key),
-                            resolved_project_id.as_deref(),
-                            Some(event_type),
-                            5,
-                        ) {
-                            Ok(events) => events
-                                .into_iter()
-                                .find(|e| {
-                                    e.sensitivity == sensitivity && e.event_type == event_type
-                                })
-                                .map(|e| e.id),
-                            Err(_) => None,
-                        }
-                    }
-                    Err(_) => None,
-                }
-            } else {
-                None
-            };
-
-            if let Some(id) = existing_id {
-                return Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({
-                        "event_id": id,
-                        "workspace_id": request.workspace_id,
-                        "project_id": resolved_project_id,
-                        "created": false,
-                        "message": "event already exists for dedupe_key",
-                    }),
-                });
-            }
-
-            // Record to event_memory (Phase 6) for entity-linked search, AND
-            // to memory_raw_events for backward compatibility with legacy queries.
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let id = storage.record_event_memory(
-                &request.workspace_id,
-                event_type,
-                "mcp",
-                resolved_project_id.as_deref(),
-                None,
-                None,
-                None,
-                None,
-                serde_json::json!({"content": scrubbed_content}),
-                sensitivity,
-                None,
-            )?;
-            if let Err(e) = record_event_db(
-                &db_path,
-                &request.workspace_id,
-                resolved_project_id.as_deref(),
-                event_type,
-                "mcp",
-                serde_json::json!({"content": scrubbed_content}),
-                sensitivity,
-            ) {
-                eprintln!("audit WARN: failed to record raw event: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "event_id": id,
-                    "workspace_id": request.workspace_id,
-                    "project_id": resolved_project_id,
-                    "created": true,
-                }),
-            })
-        }
-        "consolidate_memory" => {
-            let dry_run = request
-                .args
-                .get("dry_run")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_db_path);
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(50) as usize;
-            // Load raw events for this workspace
-            let graph = brainiak_memory::load_graph_db(&db_path, &request.workspace_id)?;
-            let events = &graph.raw_events;
-            if events.is_empty() {
-                return Ok(ToolResponse {
-                    ok: true,
-                    output: serde_json::json!({
-                        "consolidated": 0,
-                        "message": "no raw events to consolidate",
-                        "workspace_id": request.workspace_id,
-                    }),
-                });
-            }
-            // Group events by event_type for thematic consolidation
-            let mut by_type: std::collections::HashMap<String, Vec<&brainiak_memory::RawEvent>> =
-                std::collections::HashMap::new();
-            for ev in events.iter().take(limit) {
-                by_type.entry(ev.event_type.clone()).or_default().push(ev);
-            }
-            let mut episodes_created = 0usize;
-            let mut facts_created = 0usize;
-            for (event_type, evs) in &by_type {
-                let title = format!("{} ({})", event_type, evs.len());
-                let summary = evs
-                    .iter()
-                    .map(|e| {
-                        let content = e
-                            .payload
-                            .get("content")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
-                        format!("• {}", content)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let themes: Vec<String> = evs
-                    .iter()
-                    .filter_map(|e| e.payload.get("themes"))
-                    .filter_map(|v| v.as_array())
-                    .flatten()
-                    .filter_map(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .collect::<std::collections::HashSet<_>>()
-                    .into_iter()
-                    .collect();
-                let sensitivity = evs
-                    .iter()
-                    .map(|e| e.sensitivity.as_str())
-                    .find(|s| *s != "public")
-                    .unwrap_or("internal");
-                if !dry_run {
-                    // Create episode
-                    if let Ok(ep_id) = brainiak_memory::create_episode_db(
-                        &db_path,
-                        &request.workspace_id,
-                        &title,
-                        &summary,
-                        themes.clone(),
-                        sensitivity,
-                    ) {
-                        episodes_created += 1;
-                        // Also create a fact linking the episode
-                        let _ = brainiak_memory::add_fact_db(
-                            &db_path,
-                            &request.workspace_id,
-                            resolved_project_id.as_deref(),
-                            &format!(
-                                "Consolidated {} {} events into episode {}",
-                                evs.len(),
-                                event_type,
-                                ep_id
-                            ),
-                            themes,
-                            "consolidation",
-                            None,
-                            vec![],
-                            0.9,
-                            sensitivity,
-                            None,
-                            None,
-                        );
-                        facts_created += 1;
-                    }
-                } else {
-                    episodes_created += 1;
-                    facts_created += 1;
-                }
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "consolidated": episodes_created,
-                    "facts_created": facts_created,
-                    "events_processed": events.len().min(limit),
-                    "workspace_id": request.workspace_id,
-                    "message": format!("Created {} episodes and {} facts from {} events", episodes_created, facts_created, events.len().min(limit)),
-                }),
-            })
-        }
-        "search_conversations" => {
-            let query = get_str_param(request, "query")?;
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(10) as u32;
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let msgs = storage.search_conversation_messages(&request.workspace_id, query, limit)?;
-            let results: Vec<_> = msgs
-                .into_iter()
-                .map(|m| {
-                    serde_json::json!({
-                        "id": m.id,
-                        "conversation_id": m.conversation_id,
-                        "message_index": m.message_index,
-                        "role": m.role,
-                        "content": m.content.chars().take(500).collect::<String>(),
-                        "timestamp": m.timestamp.map(|t| t.to_rfc3339()),
-                    })
-                })
-                .collect();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "results": results,
-                    "count": results.len(),
-                    "project_id": resolved_project_id,
-                }),
-            })
-        }
-        "search_event_memory" => {
-            let query = request.args.get("query").and_then(|v| v.as_str());
-            let event_type = request.args.get("event_type").and_then(|v| v.as_str());
-            let project_id = request
-                .args
-                .get("project_id")
-                .and_then(|v| v.as_str())
-                .or(resolved_project_id.as_deref());
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(20) as u32;
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let events = storage.search_event_memory(
-                &request.workspace_id,
-                query,
-                project_id,
-                event_type,
-                limit,
-            )?;
-            let results: Vec<_> = events
-                .into_iter()
-                .map(|e| {
-                    serde_json::json!({
-                        "id": e.id,
-                        "event_type": e.event_type,
-                        "source": e.source,
-                        "project_id": e.project_id,
-                        "file_path": e.file_path,
-                        "conversation_id": e.conversation_id,
-                        "symbol": e.symbol,
-                        "payload": serde_json::from_str::<serde_json::Value>(&e.payload_json).unwrap_or_default(),
-                        "sensitivity": e.sensitivity,
-                        "created_at": e.created_at.to_rfc3339(),
-                    })
-                })
-                .collect();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "results": results,
-                    "count": results.len(),
-                }),
-            })
-        }
-        "list_subagents" => {
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let profiles = storage.list_subagent_profiles(&request.workspace_id)?;
-            let results: Vec<_> = profiles
-                .into_iter()
-                .map(|p| {
-                    serde_json::json!({
-                        "id": p.id,
-                        "provider_kind": p.provider_kind,
-                        "workspace_id": p.workspace_id,
-                        "profile": serde_json::from_str::<serde_json::Value>(&p.profile_json).unwrap_or_default(),
-                        "created_at": p.created_at,
-                        "updated_at": p.updated_at,
-                    })
-                })
-                .collect();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "subagents": results,
-                    "count": results.len(),
-                }),
-            })
-        }
-        "configure_subagent" => {
-            let profile_id = get_str_param(request, "profile_id")?;
-            let provider_kind = request
-                .args
-                .get("provider_kind")
-                .and_then(|v| v.as_str())
-                .unwrap_or("copilot");
-            let profile_json = request
-                .args
-                .get("profile")
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "{}".to_string());
-            if !profile_json.is_empty() && profile_json != "{}" {
-                serde_json::from_str::<serde_json::Value>(&profile_json).map_err(|e| {
-                    ToolError::InvalidInput {
-                        field: "profile".to_string(),
-                        message: format!("invalid JSON: {}", e),
-                    }
-                })?;
-            }
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let now = chrono::Utc::now().to_rfc3339();
-            let profile = brainiak_storage::StoredSubagentProfile {
-                id: profile_id.to_string(),
-                provider_kind: provider_kind.to_string(),
-                workspace_id: request.workspace_id.clone(),
-                profile_json,
-                created_at: now.clone(),
-                updated_at: now,
-            };
-            storage.save_subagent_profile(&profile)?;
-            // Also generate IDE config files if requested
-            let install = request
-                .args
-                .get("install")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            if install {
-                use std::path::Path;
-                let profile = brainiak_subagents::generate_profile_global(
-                    profile_id,
-                    provider_kind,
-                    &request.workspace_id,
-                    brainiak_subagents::ModelStrategy::Manual,
-                );
-                let root = Path::new(&profile.workspace);
-                let _ = brainiak_subagents::install_profile(&profile, root, false);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "configured": true,
-                    "profile_id": profile_id,
-                    "provider_kind": provider_kind,
-                    "installed": install,
-                }),
-            })
-        }
-        "run_doctor" => {
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let workspaces = storage.list_workspaces()?;
-            let providers = storage.list_model_providers()?;
-            let mut checks: Vec<serde_json::Value> = Vec::new();
-            // Check database
-            checks.push(serde_json::json!({
-                "check": "database",
-                "ok": true,
-                "detail": format!("SQLite at {}", db_path),
-            }));
-            // Check workspaces
-            checks.push(serde_json::json!({
-                "check": "workspaces",
-                "ok": !workspaces.is_empty(),
-                "detail": format!("{} workspace(s) configured", workspaces.len()),
-            }));
-            // Check model providers
-            checks.push(serde_json::json!({
-                "check": "model_providers",
-                "ok": !providers.is_empty(),
-                "detail": format!("{} provider(s) registered", providers.len()),
-            }));
-            // Check memory (via search on a dummy query)
-            let memory_ok = hybrid_search_episodes(
-                &db_path,
-                &request.workspace_id,
-                "__doctor_probe__",
-                None,
-                1,
-            )
-            .is_ok();
-            checks.push(serde_json::json!({
-                "check": "memory_search",
-                "ok": memory_ok,
-                "detail": if memory_ok { "hybrid search operational" } else { "search unavailable" },
-            }));
-            // Check backup key
-            let home = brainiak_home_base();
-            let key_path = home.join("secrets").join("backup.key");
-            checks.push(serde_json::json!({
-                "check": "backup_key",
-                "ok": key_path.exists(),
-                "detail": if key_path.exists() { "backup key present" } else { "no backup key found" },
-            }));
-            // Check git availability
-            let git_ok = std::process::Command::new("git")
-                .arg("--version")
-                .output()
-                .is_ok();
-            checks.push(serde_json::json!({
-                "check": "git",
-                "ok": git_ok,
-                "detail": if git_ok { "git available" } else { "git not found in PATH" },
-            }));
-            let all_ok = checks.iter().all(|c| c["ok"].as_bool().unwrap_or(false));
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "status": if all_ok { "healthy" } else { "degraded" },
-                    "checks": checks,
-                    "workspace_count": workspaces.len(),
-                    "provider_count": providers.len(),
-                }),
-            })
-        }
-        "search_audit_log" => {
-            let query = request
-                .args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let limit = request
-                .args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(50) as u32;
-            let storage = brainiak_storage::Storage::open(&db_path)?;
-            let limit_usize = limit as usize;
-            let events = storage.list_audit_events(&request.workspace_id, limit_usize)?;
-            let results: Vec<_> = events
-                .into_iter()
-                .filter(|e| {
-                    query.is_empty()
-                        || e.event_type.to_lowercase().contains(&query.to_lowercase())
-                        || e.detail.to_lowercase().contains(&query.to_lowercase())
-                })
-                .map(|e| {
-                    serde_json::json!({
-                        "id": e.id,
-                        "event_type": e.event_type,
-                        "workspace_id": e.workspace_id,
-                        "detail": e.detail,
-                        "actor": e.actor,
-                        "decision": e.decision,
-                        "created_at": e.created_at,
-                    })
-                })
-                .collect();
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "results": results,
-                    "count": results.len(),
-                    "query": query,
-                }),
-            })
-        }
-        "run_backup" => {
-            let home = brainiak_home_base();
-            let key_path = home.join("secrets").join("backup.key");
-            let key = if key_path.exists() {
-                let key_b64 = std::fs::read_to_string(&key_path)?;
-                brainiak_backup::import_key_b64(key_b64.trim())?
-            } else {
-                let new_key = brainiak_backup::generate_backup_key();
-                let parent = key_path.parent().ok_or_else(|| {
-                    ToolError::Internal("backup key path has no parent directory".to_string())
-                })?;
-                std::fs::create_dir_all(parent)?;
-                std::fs::write(&key_path, brainiak_backup::export_key_b64(&new_key))?;
-                new_key
-            };
-            let _workspace_dir = home.join("workspaces").join(&request.workspace_id);
-            let raw_data = serde_json::to_vec(&serde_json::json!({
-                "workspace_id": &request.workspace_id,
-                "timestamp": chrono::Utc::now().to_rfc3339(),
-            }))?;
-            let nonce = brainiak_backup::generate_nonce();
-            let (manifest, encrypted) = brainiak_backup::create_backup_payload(
-                &request.workspace_id,
-                &raw_data,
-                &key,
-                &nonce,
-            )?;
-            let backup_dir = home.join("backups").join(&request.workspace_id);
-            std::fs::create_dir_all(&backup_dir)?;
-            let backup_path = backup_dir.join(format!("backup_{}.bin", manifest.id));
-            std::fs::write(&backup_path, &encrypted)?;
-            // Record audit event
-            let _storage = brainiak_storage::Storage::open(&db_path)?;
-            if let Err(e) = append_event_db(
-                &db_path,
-                "backup.created",
-                &request.workspace_id,
-                &format!("backup_id={}", manifest.id),
-                "mcp",
-                "allow",
-            ) {
-                eprintln!("audit WARN: failed to log backup.created: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "backup_id": manifest.id,
-                    "bytes": encrypted.len(),
-                    "path": backup_path.to_string_lossy(),
-                }),
-            })
-        }
-        "list_backups" => {
-            let _storage = brainiak_storage::Storage::open(&db_path)?;
-            let manifests: Vec<serde_json::Value> = vec![];
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "backups": manifests,
-                    "count": manifests.len(),
-                }),
-            })
-        }
-        "git_status" => {
-            let repo_path = request
-                .args
-                .get("repo_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| ".".to_string());
-            let state = brainiak_git::git_state(&repo_path)?;
-            // Record the observation to event memory
-            if let Err(e) = record_event_db(
-                &db_path,
-                &request.workspace_id,
-                resolved_project_id.as_deref(),
-                "git.state",
-                "mcp",
-                serde_json::json!({
-                    "branch": state.branch,
-                    "ahead_by": state.ahead_by,
-                    "behind_by": state.behind_by,
-                    "changed_files_count": state.changed_files.len(),
-                    "merge_in_progress": state.merge_in_progress,
-                }),
-                "internal",
-            ) {
-                eprintln!("audit WARN: failed to record git.state: {}", e);
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::to_value(state)?,
-            })
-        }
-        "list_allowed_tasks" => {
-            let db_path = request
-                .args
-                .get("db_path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(default_db_path);
-            let _policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
-            let builtin = vec![
-                serde_json::json!({"id": "lint", "description": "Run linter", "requires_approval": false}),
-                serde_json::json!({"id": "test", "description": "Run tests", "requires_approval": false}),
-                serde_json::json!({"id": "build", "description": "Build project", "requires_approval": false}),
-                serde_json::json!({"id": "format", "description": "Format code", "requires_approval": false}),
-                serde_json::json!({"id": "audit", "description": "Run security audit", "requires_approval": true}),
-            ];
-            let custom_tasks = brainiak_storage::Storage::open(&db_path)?
-                .load_custom_tasks(&request.workspace_id)?;
-            let mut all = builtin;
-            for ct in custom_tasks {
-                all.push(serde_json::json!({"id": ct.id, "description": format!("Custom task: {}", ct.command), "requires_approval": false}));
-            }
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({"tasks": all}),
-            })
-        }
-        "upsert_memory_event" => {
-            let event_type = request
-                .args
-                .get("event_type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("agent.event");
-            let content = request
-                .args
-                .get("content")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| ToolError::MissingParam {
-                    name: "content".to_string(),
-                })?;
-            let sensitivity = request
-                .args
-                .get("sensitivity")
-                .and_then(|v| v.as_str())
-                .unwrap_or("internal");
-            // Search existing events for semantic similarity
-            let existing = storage_small_search(&db_path, &request.workspace_id, content)?;
-            let id = if existing > 0 {
-                // Update existing event
-                format!("updated_{}", existing)
-            } else {
-                // Create new event — write to both event_memory and memory_raw_events
-                let storage = brainiak_storage::Storage::open(&db_path)?;
-                let new_id = storage.record_event_memory(
-                    &request.workspace_id,
-                    event_type,
-                    "mcp",
-                    resolved_project_id.as_deref(),
-                    None,
-                    None,
-                    None,
-                    None,
-                    serde_json::json!({"content": content}),
-                    sensitivity,
-                    None,
-                )?;
-                if let Err(e) = record_event_db(
-                    &db_path,
-                    &request.workspace_id,
-                    resolved_project_id.as_deref(),
-                    event_type,
-                    "mcp",
-                    serde_json::json!({"content": content}),
-                    sensitivity,
-                ) {
-                    eprintln!("audit WARN: failed to record event: {}", e);
-                }
-                new_id
-            };
-            Ok(ToolResponse {
-                ok: true,
-                output: serde_json::json!({
-                    "event_id": id,
-                    "workspace_id": request.workspace_id,
-                    "upserted": true,
-                }),
-            })
-        }
-        _ => Err(ToolError::UnknownTool {
+    // Dispatch all tools via the registry.
+    match registry
+        .dispatch(
+            request.tool.as_str(),
+            Arc::new(request.clone()),
+            Arc::new(index.clone()),
+            resolved_project_id,
+            db_path.clone(),
+        )
+        .await
+    {
+        Some(result) => result,
+        None => Err(ToolError::UnknownTool {
             name: request.tool.clone(),
         }
         .into()),
     }
 }
 
-/// Lightweight search for existing similar events (count only).
-fn storage_small_search(db_path: &str, workspace_id: &str, query: &str) -> Result<usize> {
-    let storage = brainiak_storage::Storage::open(db_path)?;
-    let events = storage.search_event_memory(workspace_id, Some(query), None, None, 3)?;
-    Ok(events.len())
-}
+fn _dead_code_eliminated() {}
 
-async fn prepare_context_pack(
-    request: &ToolRequest,
-    index: &IndexOutput,
-    resolved_project_id: Option<&str>,
-    db_path: &str,
-) -> Result<ToolResponse> {
-    let task = request
-        .args
-        .get("task")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| ToolError::MissingParam {
-            name: "task".to_string(),
-        })?;
-
-    let budget = ContextBudget {
-        max_tokens: request
-            .args
-            .get("budget")
-            .and_then(|b| b.get("max_tokens"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(12_000) as usize,
-        max_files: request
-            .args
-            .get("budget")
-            .and_then(|b| b.get("max_files"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(8) as usize,
-        max_snippet_lines: request
-            .args
-            .get("budget")
-            .and_then(|b| b.get("max_snippet_lines"))
-            .and_then(|v| v.as_u64())
-            .unwrap_or(80) as usize,
-    };
-
-    let recent_changes: Vec<String> = request
-        .args
-        .get("recent_changes")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-
-    let ranked = enforce_budget(hybrid_rank(index, task, &recent_changes), &budget);
-
-    // --- Project-scoped filtering: keep only files under project root ---
-    let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
-    let ranked: Vec<_> = ranked
-        .into_iter()
-        .filter(|r| root_prefix.as_ref().is_none_or(|rp| r.path.starts_with(rp)))
-        .collect();
-
-    let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
-    let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
-
-    // --- Filter ranked to only kept files ---
-    let ranked_kept: Vec<_> = ranked
-        .iter()
-        .filter(|r| files.contains(&r.path))
-        .cloned()
-        .collect();
-
-    // --- Real snippet extraction ---
-    let retrieved_snippets = extract_snippets(&ranked_kept, &budget);
-    let snippets: Vec<Snippet> = retrieved_snippets
-        .iter()
-        .map(|s| Snippet {
-            file: s.file.clone(),
-            reason: s.reason.clone(),
-            content: s.content.clone(),
-        })
-        .collect();
-
-    let tests = files
-        .iter()
-        .flat_map(|f| related_tests(index, f))
-        .collect::<Vec<_>>();
-    let estimated_tokens = estimate_tokens(&ranked_kept, &retrieved_snippets, &budget);
-
-    // --- db_path must be resolved before any SQLite calls ---
-    let db_path = request
-        .args
-        .get("db_path")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
-
-    if let Err(e) = record_event_db(
-        &db_path,
-        &request.workspace_id,
-        None,
-        "context.prepare",
-        "mcp",
-        serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
-        "internal",
-    ) {
-        eprintln!("audit WARN: failed to record context.prepare: {}", e);
-    }
-
-    // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
-    let query_emb: Option<Vec<f32>> = try_embed_query(&db_path, task).await;
-    let prior_decisions: Vec<String> = hybrid_search_episodes(
-        &db_path,
-        &request.workspace_id,
-        task,
-        query_emb.as_deref(),
-        5,
-    )
-    .unwrap_or_default()
-    .into_iter()
-    .map(|se| {
-        format!(
-            "[{}] {}: {}",
-            se.match_kind, se.episode.title, se.episode.summary
-        )
-    })
-    .collect();
-
-    // --- Symbols matching task terms (from index) ---
-    let task_lower = task.to_lowercase();
-    let symbols: Vec<String> = index
-        .symbols
-        .iter()
-        .filter(|s| {
-            files.contains(&s.file)
-                || s.name
-                    .to_lowercase()
-                    .contains(task_lower.split_whitespace().next().unwrap_or(""))
-        })
-        .take(20)
-        .map(|s| format!("{}::{} ({}:{})", s.file, s.name, s.kind, s.line))
-        .collect();
-
-    // --- Related graph nodes from storage ---
-    let related_graph_nodes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
-        let storage = brainiak_storage::Storage::open(&db_path)?;
-        let nodes = storage.query_graph_nodes(&request.workspace_id, None)?;
-        let task_tokens: Vec<String> = task.split_whitespace().map(|t| t.to_lowercase()).collect();
-        Ok(nodes
-            .into_iter()
-            .filter(|n| {
-                let label_low = n.label.to_lowercase();
-                let path_low = n.path.as_deref().unwrap_or("").to_lowercase();
-                task_tokens
-                    .iter()
-                    .any(|t| label_low.contains(t.as_str()) || path_low.contains(t.as_str()))
-            })
-            .take(10)
-            .map(|n| n.id)
-            .collect())
-    })()
-    .unwrap_or_default();
-
-    // Confidence: weight by fraction of files that had positive BM25 score
-    let confidence = if ranked_kept.is_empty() {
-        0.0_f32
-    } else {
-        let scored = ranked_kept.iter().filter(|r| r.score > 0.0).count();
-        (scored as f32 / ranked_kept.len() as f32).clamp(0.1, 1.0)
-    };
-    let themes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
-        let storage = brainiak_storage::Storage::open(&db_path)?;
-        let nodes = storage.query_graph_nodes(&request.workspace_id, Some("theme"))?;
-        Ok(nodes.into_iter().map(|n| n.label).collect())
-    })()
-    .unwrap_or_default();
-
-    // --- Policy notes and provider constraints ---
-    let policy = load_workspace_policy_from_storage(&db_path, &request.workspace_id);
-    let mut policy_notes: Vec<String> = Vec::new();
-    if policy.deny_all_remote_providers {
-        policy_notes.push("Remote providers are disabled for this workspace.".to_string());
-    }
-    if policy.require_context_preview {
-        policy_notes.push("Context preview required before sending to remote models.".to_string());
-    }
-    if !policy.approved_model_providers.is_empty() {
-        policy_notes.push(format!(
-            "Approved providers: {}",
-            policy.approved_model_providers.join(", ")
-        ));
-    }
-    if !policy.tool_denylist.is_empty() {
-        policy_notes.push(format!("Denied tools: {}", policy.tool_denylist.join(", ")));
-    }
-    let provider_constraints: Vec<String> = if policy.deny_all_remote_providers {
-        vec!["offline_only".to_string()]
-    } else {
-        policy.approved_model_providers.clone()
-    };
-
-    let mut excluded = vec![ExcludedItem {
-        path: ".env".to_string(),
-        reason: "protected sensitive file".to_string(),
-    }];
-    excluded.extend(excluded_sensitive.iter().cloned().map(|path| ExcludedItem {
-        path,
-        reason: "sensitivity filter".to_string(),
-    }));
-
-    // Automatic redaction: true when sensitive content was excluded or
-    // the task itself references secrets/credentials.
-    let redacted = !excluded_sensitive.is_empty() || {
-        let low = task.to_lowercase();
-        low.contains("secret")
-            || low.contains("password")
-            || low.contains("token")
-            || low.contains("credential")
-            || low.contains("api key")
-            || low.contains("private key")
-    };
-
-    let pack = ContextPack {
-        id: format!("ctx_{}", request.request_id),
-        workspace_id: request.workspace_id.clone(),
-        project_id: resolved_project_id.map(|s| s.to_string()),
-        task: task.to_string(),
-        intent: classify_intent(task),
-        confidence,
-        estimated_tokens,
-        files: files.clone(),
-        display_paths: make_display_paths(&db_path, resolved_project_id, &files),
-        symbols,
-        snippets,
-        tests_to_run: tests,
-        prior_decisions,
-        risks: vec!["verify policy and related tests before merge".to_string()],
-        excluded,
-        themes,
-        related_graph_nodes,
-        policy_notes,
-        provider_constraints,
-        redacted,
-    };
-
-    Ok(ToolResponse {
-        ok: true,
-        output: serde_json::to_value(pack)?,
-    })
-}
+// OLD_INLINE_MATCH_REMOVED - registry dispatch is above
 
 /// Returns a high-level workspace orientation: top files, test entrypoints,
 /// import graph summary, project context, and recent git awareness.
@@ -2328,22 +865,6 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
         ok: true,
         output: orientation,
     })
-}
-
-fn classify_intent(task: &str) -> String {
-    if let Some(inf) = brainiak_bitnet::classify_task(task) {
-        return inf.intent;
-    }
-    let low = task.to_lowercase();
-    if low.contains("fix") || low.contains("bug") {
-        "bugfix".to_string()
-    } else if low.contains("test") {
-        "testing".to_string()
-    } else if low.contains("refactor") {
-        "refactoring".to_string()
-    } else {
-        "implementation".to_string()
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2798,274 +1319,7 @@ fn load_index_for_workspace(base_dir: &str, workspace_id: &str) -> brainiak_inde
 }
 
 fn mcp_tools_manifest() -> serde_json::Value {
-    serde_json::json!([
-        {
-            "name": "prepare_context_pack",
-            "description": "Prepares a ranked context pack for a coding task by extracting the most relevant snippets from the workspace index.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "task": { "type": "string" }
-                },
-                "required": ["workspace_id", "task"]
-            }
-        },
-        {
-            "name": "get_workspace_orientation",
-            "description": "Returns a high-level summary of the workspace: top files, entry points, exported symbols, import hubs, detected project_id (from CWD), and all available projects. Call this first in every session to learn which project you are in.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" }
-                },
-                "required": ["workspace_id"]
-            }
-        },
-        {
-            "name": "find_symbol",
-            "description": "Finds where a symbol (function, class, type) is defined in the workspace.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "symbol": { "type": "string" }
-                },
-                "required": ["workspace_id", "symbol"]
-            }
-        },
-        {
-            "name": "find_file_by_intent",
-            "description": "Finds workspace files matching a natural-language description of the file's purpose.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "intent": { "type": "string" },
-                    "limit": { "type": "integer", "description": "Max files to return (default 8)." }
-                },
-                "required": ["workspace_id", "intent"]
-            }
-        },
-        {
-            "name": "search_workspace",
-            "description": "Searches for a text pattern across all indexed workspace files using BM25 ranking.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "query": { "type": "string" },
-                    "limit": { "type": "integer", "description": "Max results per kind (default 10)." }
-                },
-                "required": ["workspace_id", "query"]
-            }
-        },
-        {
-            "name": "get_related_tests",
-            "description": "Returns test files related to a given source file or module name.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "target": { "type": "string" }
-                },
-                "required": ["workspace_id", "target"]
-            }
-        },
-        {
-            "name": "search_workspace_memory",
-            "description": "Searches past decisions, summaries, and context episodes stored in workspace memory.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "query": { "type": "string" },
-                    "limit": { "type": "integer", "description": "Max episodes to return (default 20)." }
-                },
-                "required": ["workspace_id", "query"]
-            }
-        },
-        {
-            "name": "search_global_knowledge",
-            "description": "Searches the global cross-workspace knowledge base for patterns, conventions, and prior decisions.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string" },
-                    "limit": { "type": "integer", "description": "Max results (default 20)." }
-                },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": "preview_patch",
-            "description": "Previews a diff/patch showing lines affected before applying it to the workspace. Returns staging_id and suggested health_checks for validate-before-apply flow.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "patch": { "type": "string", "description": "Unified diff string to preview" }
-                },
-                "required": ["workspace_id", "patch"]
-            }
-        },
-        {
-            "name": "read_file",
-            "description": "Read the contents of a workspace file with optional offset and limit.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "file_path": { "type": "string", "description": "Relative file path to read" },
-                    "offset": { "type": "integer", "description": "Starting line offset (default 0)" },
-                    "limit": { "type": "integer", "description": "Max lines to return (default 100)" }
-                },
-                "required": ["workspace_id", "file_path"]
-            }
-        },
-        {
-            "name": "write_file",
-            "description": "Write content to a workspace file. Protected paths require approval.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "file_path": { "type": "string", "description": "Relative file path to write" },
-                    "content": { "type": "string", "description": "File content" },
-                    "create_if_missing": { "type": "boolean", "description": "Create file if it doesn't exist (default true)" }
-                },
-                "required": ["workspace_id", "file_path", "content"]
-            }
-        },
-        {
-            "name": "apply_patch",
-            "description": "Apply a unified diff patch to a specific file. Supports insertions and deletions. Optionally use health_token and staging_id for validate-before-apply flow.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "file_path": { "type": "string", "description": "Relative file path to patch" },
-                    "patch": { "type": "string", "description": "Unified diff string to apply" },
-                    "health_token": { "type": "string", "description": "Optional health token from a passing run_health_checks call" },
-                    "staging_id": { "type": "string", "description": "Optional staging ID to promote from staging instead of direct apply" }
-                },
-                "required": ["workspace_id", "file_path", "patch"]
-            }
-        },
-        {
-            "name": "run_health_checks",
-            "description": "Run language-specific health checks (cargo check, npm typecheck, etc.) in the workspace. Supports staging_id to run checks against a preview_patch staging tree.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "task_id": { "type": "string", "description": "Identifier for the check run" },
-                    "cwd": { "type": "string", "description": "Working directory for checks (default .)" },
-                    "staging_id": { "type": "string", "description": "Staging ID from preview_patch to run checks in staging tree" }
-                },
-                "required": ["workspace_id", "task_id"]
-            }
-        },
-        {
-            "name": "list_allowed_tasks",
-            "description": "Lists built-in and custom sandboxed tasks available for the workspace, including their approval requirements.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string", "description": "Workspace identifier" }
-                },
-                "required": ["workspace_id"]
-            }
-        },
-        {
-            "name": "run_task",
-            "description": "Runs a sandboxed task in the workspace after policy evaluation. Denied tasks are audit-logged.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string" },
-                    "task_id": { "type": "string", "description": "Task identifier (e.g. 'lint', 'test', 'build')" },
-                    "args": { "type": "object" },
-                    "cwd": { "type": "string" }
-                },
-                "required": ["workspace_id", "task_id"]
-            }
-        },
-        {
-            "name": "record_memory_event",
-            "description": "Records an observation, decision, or event to workspace memory so future agents can retrieve it via search_workspace_memory. Both workspace_id and project_id are auto-detected from the current working directory if not provided.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string", "description": "Auto-detected from CWD if omitted." },
-                    "project_id": { "type": "string", "description": "Auto-detected from CWD if omitted. Pass explicitly to record under a different project." },
-                    "content": { "type": "string", "description": "The content of the memory event to record" },
-                    "event_type": { "type": "string", "description": "Tag for the event type, e.g. 'decision', 'observation', 'error', 'fix'" },
-                    "sensitivity": { "type": "string", "description": "Sensitivity level: 'public', 'internal', or 'sensitive'", "enum": ["public", "internal", "sensitive"] },
-                    "dedupe_key": { "type": "string", "description": "Optional key to deduplicate events." }
-                },
-                "required": ["content"]
-            }
-        },
-        {
-            "name": "consolidate_memory",
-            "description": "Consolidates raw memory events into searchable episodes and facts. Groups events by type, creates thematic episodes with summaries, and links them via facts. Run this after recording memory events to make them discoverable via search_workspace_memory.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workspace_id": { "type": "string", "description": "Auto-detected from CWD if omitted." },
-                    "limit": { "type": "integer", "description": "Max raw events to process (default 50)." },
-                    "dry_run": { "type": "boolean", "description": "If true, compute counts without creating episodes/facts." }
-                },
-                "required": []
-            }
-        },
-        {
-            "name": "search_conversations",
-            "description": "(internal) Search conversation messages for a workspace.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "query": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["workspace_id", "query"] }
-        },
-        {
-            "name": "search_event_memory",
-            "description": "(internal) Search the event memory table with optional event type and project filters.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "query": { "type": "string" }, "event_type": { "type": "string" }, "project_id": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["workspace_id"] }
-        },
-        {
-            "name": "configure_subagent",
-            "description": "(internal) Save or update a subagent profile for the workspace.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "profile_id": { "type": "string" }, "provider_kind": { "type": "string" }, "profile": { "type": "string" } }, "required": ["workspace_id", "profile_id"] }
-        },
-        {
-            "name": "run_doctor",
-            "description": "(internal) Run health checks on the Brainiak MCP server and its dependencies.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": [] }
-        },
-        {
-            "name": "search_audit_log",
-            "description": "(internal) Search the workspace audit log.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "query": { "type": "string" }, "limit": { "type": "integer" } }, "required": [] }
-        },
-        {
-            "name": "run_backup",
-            "description": "(internal) Create an encrypted workspace backup.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] }
-        },
-        {
-            "name": "list_backups",
-            "description": "(internal) List available workspace backups.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" } }, "required": ["workspace_id"] }
-        },
-        {
-            "name": "git_status",
-            "description": "(internal) Get the current git state and record it to event memory.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "repo_path": { "type": "string" } }, "required": [] }
-        },
-        {
-            "name": "upsert_memory_event",
-            "description": "(internal) Upsert a memory event using semantic similarity deduplication.",
-            "inputSchema": { "type": "object", "properties": { "workspace_id": { "type": "string" }, "content": { "type": "string" }, "event_type": { "type": "string" }, "sensitivity": { "type": "string" } }, "required": ["workspace_id", "content"] }
-        }
-    ])
+    build_registry().manifest()
 }
 
 // ---------------------------------------------------------------------------

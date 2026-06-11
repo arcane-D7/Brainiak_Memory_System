@@ -8,7 +8,7 @@
 //!   - `search_event_memory`     – Search the event memory table
 //!   - `upsert_memory_event`     – Upsert with semantic similarity dedup
 
-use crate::{default_db_path, default_global_memory_path, default_memory_path, get_str_param};
+use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_memory::{
@@ -35,7 +35,7 @@ pub async fn search_workspace_memory_tool(
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
     if let Some(ref dp) = db_path {
-        let query_emb: Option<Vec<f32>> = crate::try_embed_query(dp, query).await;
+        let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(dp, query).await;
         let limit = request
             .args
             .get("limit")
@@ -72,7 +72,7 @@ pub async fn search_workspace_memory_tool(
             .get("memory_path")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
-            .unwrap_or_else(|| default_memory_path(&request.workspace_id));
+            .unwrap_or_else(|| utils::default_memory_path(&request.workspace_id));
         let episodes = search_workspace_memory(&memory_path, query)?;
         Ok(ToolResponse {
             ok: true,
@@ -113,7 +113,7 @@ pub fn search_global_knowledge_tool(request: &ToolRequest) -> Result<ToolRespons
             .or_else(|| request.args.get("memory_path"))
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
-            .unwrap_or_else(default_global_memory_path);
+            .unwrap_or_else(utils::default_global_memory_path);
         let results = search_global_knowledge(&memory_path, query)?;
         Ok(ToolResponse {
             ok: true,
@@ -154,7 +154,7 @@ pub fn record_memory_event_tool(
         .get("db_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
+        .unwrap_or_else(utils::default_db_path);
     // Validate event_type against canonical list
     if !VALID_EVENT_TYPES.contains(&event_type) {
         return Ok(ToolResponse {
@@ -293,7 +293,7 @@ pub fn consolidate_memory_tool(
         .get("db_path")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(default_db_path);
+        .unwrap_or_else(utils::default_db_path);
     let limit = request
         .args
         .get("limit")
