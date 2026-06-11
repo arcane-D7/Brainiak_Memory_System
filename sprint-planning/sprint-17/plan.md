@@ -1,9 +1,14 @@
-# Sprint 17: AI Infrastructure — ONNX Embeddings, ANN Index, Token Budget + Concurrency
+# Sprint 17 — Data Governance & AI Infrastructure
 
-**Date:** 2026-06-10  
-**Merges:** Old Sprint 16 (BitNet + Token Budget) + Old Sprint 17 (Embeddings + ANN Index)  
-**Duration:** 2 weeks  
-**Status:** Planning
+> **Date:** 2026-06-11  
+> **Sprint:** 17  
+> **Theme:** ONNX embeddings, ANN vector index, token budget, concurrency, sensitivity enforcement, consent, and data lifecycle  
+> **Audit References:** `docs/audit/ai-architect-audit.md`, `docs/audit/responsible-ai-audit.md`  
+> **Duration:** 2 weeks  
+> **Dependencies:** Sprint 16  
+> **Status:** Planning
+
+> **Merge Note:** This sprint merges the former Sprint 16 (Data Governance & Responsible AI) and former Sprint 17 (AI Infrastructure). The Data Governance tasks (sensitivity enum, consent, retention, PII scrub) provide the guardrails for the AI Infrastructure work (local embeddings, ANN index, token budget). AI Infrastructure is the larger engineering body; Data Governance is listed in the reference section below. Task numbers prefixed 17.x cover AI Infrastructure; Data Governance tasks are referenced in §Sprint 16 Data Governance Reference.
 
 ---
 
@@ -1987,6 +1992,44 @@ fn embed_index_computed_at_is_recent() {
 | wiremock (HTTP mocking) | https://crates.io/crates/wiremock |
 | tempfile | https://crates.io/crates/tempfile |
 | tokio test | https://docs.rs/tokio/latest/tokio/attr.test.html |
+
+---
+
+---
+
+## Sprint 16 Data Governance Reference (Merged Content)
+
+The following tasks were originally in Sprint 16. They are included here as reference for implementation ordering and dependency tracking.
+
+### 16.1 — `SensitivityLevel` Enum in `brainiak-core` (P0)
+- Adds typed `SensitivityLevel` enum (`Public` / `Internal` / `Sensitive` / `Secret`) with `PartialOrd`, `FromStr`, `Display`, serde support.
+- Propagates enum through `brainiak-memory`, `brainiak-storage`, `brainiak-mcp`.
+
+### 16.2 — `DataGovernanceService` Trait (P0)
+- New trait in `brainiak-policy/src/governance.rs`: `classify_sensitivity`, `check_consent`, `grant_consent`, `revoke_consent`, `list_consent`, `scan_content`, `enforce_retention`.
+- Adds `retention_days` to `WorkspacePolicy`.
+
+### 16.3 — Consent Flow (P1)
+- MCP tools: `grant_consent`, `revoke_consent`, `list_consent`.
+- Consent gate in `prepare_context_pack` before sending to remote providers.
+
+### 16.4 — Data Lifecycle / Retention (P1)
+- MCP tools: `delete_memory_event`, `delete_episode`, `delete_fact`, `enforce_retention`.
+- SQLite tables for consent records and per-event deletion.
+
+### 16.5 — Sensitivity-Gated Retrieval (P1)
+- `search_workspace_memory` and `prepare_context_pack` filter by caller `session_sensitivity`.
+- `SensitivityLevel::from_str()` compared against `caller_max_sensitivity`.
+
+### 16.6 — Diversity Re-Ranking (MMR) (P2)
+- `mmr_rerank()` balances relevance with subdirectory diversity.
+- `diversity_weight` added to `ContextBudget` (default 0.5).
+
+### 16.7 — PII/Secret Scrubbing (P0 — CRITICAL)
+- New `brainiak-mcp/src/scrub.rs` with iterative regex redaction.
+- Applied to `prepare_context_pack`, `try_embed_query`, `record_memory_event`.
+
+> **See original Sprint 16 plan for full code snippets and audit citations.**
 
 ---
 
