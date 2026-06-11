@@ -8,6 +8,7 @@ use brainiak_retrieval::{
 };
 
 /// Lightweight search for existing similar events (count only).
+#[allow(dead_code)]
 pub(crate) fn storage_small_search(
     db_path: &str,
     workspace_id: &str,

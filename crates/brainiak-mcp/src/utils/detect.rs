@@ -1,6 +1,7 @@
 use anyhow::Result;
 use brainiak_policy::WorkspacePolicy;
 
+#[allow(dead_code)]
 pub fn detect_workspace_from_cwd_explicit(
     base_dir: &str,
     explicit_cwd: Option<&str>,
@@ -31,10 +32,12 @@ pub fn detect_workspace_from_cwd_explicit(
     None
 }
 
+#[allow(dead_code)]
 pub fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
     detect_workspace_from_cwd_explicit(base_dir, None)
 }
 
+#[allow(dead_code)]
 pub fn detect_project_from_cwd(
     base_dir: &str,
     workspace_id: &str,

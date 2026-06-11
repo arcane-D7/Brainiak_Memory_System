@@ -6,7 +6,7 @@
 //!   - `list_subagents`     – List configured subagent profiles
 //!   - `configure_subagent` – Save/update a subagent profile
 
-use crate::{brainiak_home_base, get_str_param};
+use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_memory::hybrid_search_episodes;
@@ -44,7 +44,7 @@ pub fn run_doctor_tool(request: &ToolRequest, db_path: &str) -> Result<ToolRespo
         "detail": if memory_ok { "hybrid search operational" } else { "search unavailable" },
     }));
     // Check backup key
-    let home = brainiak_home_base();
+    let home = utils::brainiak_home_base();
     let key_path = home.join("secrets").join("backup.key");
     checks.push(serde_json::json!({
         "check": "backup_key",

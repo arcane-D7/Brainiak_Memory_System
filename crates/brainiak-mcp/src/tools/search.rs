@@ -8,10 +8,13 @@
 //! Future additions (get_related_tests, search_workspace_memory, etc.) may be
 //! moved here from `lib.rs` as part of the ongoing modularization effort.
 
-use crate::{get_str_param, project_root_prefix};
+use crate::utils::project_root_prefix;
+use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
-use brainiak_indexer::{IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol};
+use brainiak_indexer::{
+    IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol, related_tests,
+};
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 
 /// `search_workspace` – BM25-ranked search across files and symbols.
@@ -45,7 +48,7 @@ pub async fn search_workspace(
                 .collect()
         })
         .unwrap_or_else(|| vec!["file".to_string(), "symbol".to_string()]);
-    let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
+    let root_prefix = resolved_project_id.and_then(|pid| utils::project_root_prefix(db_path, pid));
 
     // Build unified document list for BM25
     let mut all_docs: Vec<SearchDoc> = Vec::new();
@@ -176,6 +179,32 @@ pub fn find_file_by_intent_tool(
         output: serde_json::json!({
             "files": filtered,
             "project_id": resolved_project_id,
+        }),
+    })
+}
+
+/// `get_related_tests` – Returns test files related to a given source file or module name.
+pub fn get_related_tests_tool(
+    request: &ToolRequest,
+    index: &IndexOutput,
+    resolved_project_id: Option<&str>,
+    db_path: &str,
+) -> Result<ToolResponse> {
+    let target = get_str_param(request, "target")?;
+    let mut tests = related_tests(index, target);
+    if let Some(pid) = resolved_project_id {
+        let root_prefix = project_root_prefix(db_path, pid);
+        tests.retain(|t| root_prefix.as_ref().is_none_or(|rp| t.starts_with(rp)));
+    }
+    let heuristic = "name_similarity_and_import_graph";
+    Ok(ToolResponse {
+        ok: true,
+        output: serde_json::json!({
+            "tests": tests,
+            "project_id": resolved_project_id,
+            "search_method": "hybrid",
+            "heuristic": heuristic,
+            "matched_by": "symbol_name_prefix_and_suffix_match",
         }),
     })
 }

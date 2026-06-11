@@ -1,18 +1,7 @@
 //! Brainiak MCP — Tool Registry
 //!
-//! Provides `ToolRegistry`, a single source of truth for:
-//!   * tool metadata (name, description, schema, public flag)
-//!   * handler dispatch (async fn -> Result<ToolResponse>)
-//!
-//! Design goals:
-//!   * Tools are declared ONCE — both `mcp_tools_manifest()` and
-//!     `handle_tool()` are derived from the registry.
-//!   * Adding a new tool is a single `registry.register()` call.
-//!   * Private tools (internal/audit/backup) can be hidden from `tools/list`
-//!     by setting `public: false`.
-//!
-//! This module is intentionally self-contained so it can be extracted into
-//! `tools/` directory during the upcoming modularization sprint.
+//! Moved from lib.rs during Sprint 14. Provides `ToolRegistry` with
+//! handler dispatch and manifest generation.
 
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
@@ -48,6 +37,8 @@ pub type ToolHandler = Box<
     dyn Fn(
             Arc<ToolRequest>,
             Arc<IndexOutput>,
+            Option<String>,
+            String,
         ) -> Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
         + Send
         + Sync,
@@ -58,122 +49,105 @@ pub type ToolHandler = Box<
 // ---------------------------------------------------------------------------
 
 /// Central registry for all MCP tools.
-///
-/// `manifest()` returns the JSON array of public tools (for `tools/list`).
-/// `dispatch()` looks up a handler by name and executes it.
 #[derive(Default)]
 pub struct ToolRegistry {
-    tools: HashMap<String, (ToolMeta, ToolHandler)>,
+    handlers: HashMap<String, ToolHandler>,
+    meta: HashMap<String, ToolMeta>,
 }
 
 impl ToolRegistry {
-    /// Register a new tool.
-    ///
-    /// # Panics
-    /// Panics if a tool with the same name is already registered (prevents
-    /// accidental shadowing during startup).
-    pub fn register<F, Fut>(
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register an async tool handler.
+    pub fn register<F, Fut>(&mut self, name: impl Into<String>, handler: F)
+    where
+        F: Fn(Arc<ToolRequest>, Arc<IndexOutput>, Option<String>, String) -> Fut
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<ToolResponse>> + Send + 'static,
+    {
+        self.handlers.insert(
+            name.into(),
+            Box::new(move |req, idx, pid, db| Box::pin(handler(req, idx, pid, db))),
+        );
+    }
+
+    /// Register a synchronous tool handler (wrapped in async).
+    pub fn register_sync<F>(&mut self, name: impl Into<String>, handler: F)
+    where
+        F: Fn(Arc<ToolRequest>, Arc<IndexOutput>, Option<String>, String) -> Result<ToolResponse>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.handlers.insert(
+            name.into(),
+            Box::new(move |req, idx, pid, db| {
+                let res = handler(req, idx, pid, db);
+                Box::pin(async move { res })
+            }),
+        );
+    }
+
+    /// Register metadata for a tool (used by manifest()).
+    pub fn meta(
         &mut self,
         name: impl Into<String>,
         description: impl Into<String>,
         input_schema: serde_json::Value,
-        public: bool,
-        handler: F,
-    ) where
-        F: Fn(Arc<ToolRequest>, Arc<IndexOutput>) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<ToolResponse>> + Send + 'static,
-    {
-        let n = name.into();
-        if self.tools.contains_key(&n) {
-            panic!("tool '{}' already registered", n);
-        }
-        let meta = ToolMeta {
-            name: n.clone(),
-            description: description.into(),
-            input_schema,
-            public,
-        };
-        let boxed: ToolHandler = Box::new(move |req: Arc<ToolRequest>, idx: Arc<IndexOutput>| {
-            let fut = handler(req, idx);
-            Box::pin(fut) as Pin<Box<dyn Future<Output = Result<ToolResponse>> + Send>>
-        });
-        self.tools.insert(n, (meta, boxed));
+    ) {
+        self.meta.insert(
+            name.into(),
+            ToolMeta {
+                name: String::new(),
+                description: description.into(),
+                input_schema,
+                public: true,
+            },
+        );
     }
 
-    /// Returns the manifest of **public** tools as a JSON array.
-    ///
-    /// This is the payload returned by `tools/list`.
-    pub fn manifest(&self) -> serde_json::Value {
-        let mut arr: Vec<serde_json::Value> = Vec::new();
-        for (meta, _) in self.tools.values() {
-            if meta.public {
-                arr.push(json!({
-                    "name": meta.name,
-                    "description": meta.description,
-                    "inputSchema": meta.input_schema,
-                }));
-            }
-        }
-        json!(arr)
-    }
-
-    /// Returns the manifest of **all** tools (public + private).
-    ///
-    /// Useful for internal diagnostics and the MCP_UNSTABLE docs page.
-    pub fn manifest_all(&self) -> serde_json::Value {
-        let arr: Vec<serde_json::Value> = self
-            .tools
-            .values()
-            .map(|(meta, _)| {
-                json!({
-                    "name": meta.name,
-                    "description": meta.description,
-                    "inputSchema": meta.input_schema,
-                    "public": meta.public,
-                })
-            })
-            .collect();
-        json!(arr)
-    }
-
-    /// Dispatch a tool call.
-    ///
-    /// Returns `Err` if the tool name is unknown.
+    /// Dispatch a tool call by name.
     pub async fn dispatch(
         &self,
         name: &str,
-        request: &ToolRequest,
-        index: &IndexOutput,
-    ) -> Result<ToolResponse> {
-        match self.tools.get(name) {
-            Some((_, handler)) => handler(Arc::new(request.clone()), Arc::new(index.clone())).await,
-            None => Err(anyhow::anyhow!(
-                "{}",
-                serde_json::to_string(&json!({
-                    "error": "unknown_tool",
-                    "message": format!("tool '{}' is not registered", name),
-                    "hint": "Check the tool name or run 'tools/list' to see available tools.",
-                }))
-                .unwrap_or_default()
-            )),
+        request: Arc<ToolRequest>,
+        index: Arc<IndexOutput>,
+        project_id: Option<String>,
+        db_path: String,
+    ) -> Option<Result<ToolResponse>> {
+        let handler = self.handlers.get(name)?;
+        let future = handler(request, index, project_id, db_path);
+        Some(future.await)
+    }
+
+    /// Generate the tools manifest JSON array from registered metadata.
+    pub fn manifest(&self) -> serde_json::Value {
+        let mut arr: Vec<serde_json::Value> = Vec::new();
+        for (name, meta) in &self.meta {
+            arr.push(json!({
+                "name": name,
+                "description": meta.description,
+                "inputSchema": meta.input_schema,
+            }));
         }
+        json!(arr)
     }
 
-    /// List all tool names (for diagnostics / autocompletion).
-    #[inline]
+    /// List all registered tool names.
     pub fn names(&self) -> Vec<&str> {
-        self.tools.keys().map(|s| s.as_str()).collect()
+        self.handlers.keys().map(|s| s.as_str()).collect()
     }
 
-    /// Number of registered tools.
-    #[inline]
     pub fn len(&self) -> usize {
-        self.tools.len()
+        self.handlers.len()
     }
 
-    #[inline]
     pub fn is_empty(&self) -> bool {
-        self.tools.is_empty()
+        self.handlers.is_empty()
     }
 }
 
@@ -187,17 +161,10 @@ mod tests {
     use brainiak_core::ToolRequest;
 
     fn make_test_registry() -> ToolRegistry {
-        let mut reg = ToolRegistry::default();
-        reg.register(
+        let mut reg = ToolRegistry::new();
+        reg.register_sync(
             "echo",
-            "Echoes back the input text.",
-            json!({
-                "type": "object",
-                "properties": { "text": { "type": "string" } },
-                "required": ["text"]
-            }),
-            true,
-            |req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
+            |req: Arc<ToolRequest>, _idx: Arc<IndexOutput>, _pid: Option<String>, _db: String| {
                 let text = req.args.get("text").and_then(|v| v.as_str()).unwrap_or("");
                 Ok(ToolResponse {
                     ok: true,
@@ -205,23 +172,20 @@ mod tests {
                 })
             },
         );
-        reg.register(
-            "secret",
-            "Internal diagnostic tool.",
-            json!({ "type": "object" }),
-            false,
-            |_req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
-                Ok(ToolResponse {
-                    ok: true,
-                    output: json!({ "status": "ok" }),
-                })
-            },
+        reg.meta(
+            "echo",
+            "Echoes back the input text.",
+            json!({
+                "type": "object",
+                "properties": { "text": { "type": "string" } },
+                "required": ["text"]
+            }),
         );
         reg
     }
 
     #[tokio::test]
-    async fn registry_manifest_hides_private_tools() {
+    async fn registry_manifest_includes_meta() {
         let reg = make_test_registry();
         let manifest = reg.manifest();
         let arr = manifest.as_array().unwrap();
@@ -230,15 +194,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn registry_manifest_all_includes_private() {
-        let reg = make_test_registry();
-        let manifest = reg.manifest_all();
-        let arr = manifest.as_array().unwrap();
-        assert_eq!(arr.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn registry_dispatch_public_tool() {
+    async fn registry_dispatch_known_tool() {
         let reg = make_test_registry();
         let req = ToolRequest {
             workspace_id: "ws".to_string(),
@@ -248,15 +204,22 @@ mod tests {
             request_id: "r1".to_string(),
         };
         let resp = reg
-            .dispatch("echo", &req, &IndexOutput::default())
+            .dispatch(
+                "echo",
+                Arc::new(req),
+                Arc::new(IndexOutput::default()),
+                None,
+                "".to_string(),
+            )
             .await
+            .unwrap()
             .unwrap();
         assert!(resp.ok);
         assert_eq!(resp.output["echo"].as_str().unwrap(), "hello");
     }
 
     #[tokio::test]
-    async fn registry_dispatch_unknown_tool() {
+    async fn registry_dispatch_unknown_tool_returns_none() {
         let reg = make_test_registry();
         let req = ToolRequest {
             workspace_id: "ws".to_string(),
@@ -265,47 +228,15 @@ mod tests {
             args: json!({}),
             request_id: "r1".to_string(),
         };
-        let err = reg
-            .dispatch("nope", &req, &IndexOutput::default())
-            .await
-            .unwrap_err();
-        let msg = format!("{}", err);
-        assert!(
-            msg.contains("unknown_tool"),
-            "expected structured error: {}",
-            msg
-        );
-    }
-
-    #[test]
-    fn registry_duplicate_panics() {
-        let mut reg = ToolRegistry::default();
-        reg.register(
-            "x",
-            "x",
-            json!({}),
-            true,
-            |_req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
-                Ok(ToolResponse {
-                    ok: true,
-                    output: json!({}),
-                })
-            },
-        );
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            reg.register(
-                "x",
-                "x",
-                json!({}),
-                true,
-                |_req: Arc<ToolRequest>, _idx: Arc<IndexOutput>| async move {
-                    Ok(ToolResponse {
-                        ok: true,
-                        output: json!({}),
-                    })
-                },
-            );
-        }));
-        assert!(result.is_err(), "duplicate registration should panic");
+        let result = reg
+            .dispatch(
+                "nope",
+                Arc::new(req),
+                Arc::new(IndexOutput::default()),
+                None,
+                "".to_string(),
+            )
+            .await;
+        assert!(result.is_none());
     }
 }

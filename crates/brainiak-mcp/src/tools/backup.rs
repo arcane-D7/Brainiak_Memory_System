@@ -10,7 +10,7 @@ use brainiak_core::{ToolRequest, ToolResponse};
 
 /// `run_backup` -- Create an encrypted workspace backup.
 pub fn run_backup_tool(request: &ToolRequest, db_path: &str) -> Result<ToolResponse> {
-    let home = crate::brainiak_home_base();
+    let home = crate::utils::brainiak_home_base();
     let key_path = home.join("secrets").join("backup.key");
     let key = if key_path.exists() {
         let key_b64 = std::fs::read_to_string(&key_path)?;
