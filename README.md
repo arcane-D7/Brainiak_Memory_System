@@ -1,6 +1,6 @@
 # Brainiak Memory System
 
-> **Public Alpha — v0.1.0-alpha.1**  
+> **Public Alpha — v0.3.0**  
 > Local-first. Experimental. Not yet stable.
 
 Brainiak is a local-first MCP context gateway that indexes codebases, builds workspace-scoped memory, enforces security policies, and prepares compact context packs for coding agents.
@@ -33,7 +33,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 
 | Area | Status |
 |------|--------|
-| Release | **Public Alpha (v0.1.0-alpha.1)** |
+| Release | **Public Alpha (v0.3.0)** |
 | Storage | Local SQLite only (stable) |
 | MCP server | stdio JSON-RPC 2.0 (stable) — **12 tools** |
 | REST API | Axum, Bearer auth, ~35 endpoints (stable) |
@@ -41,7 +41,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 | Desktop | Tauri v2, single-instance, system tray (alpha) |
 | Managed agents | 6 profiles, tool-loop (experimental) |
 | Backup | Local AES-GCM encrypted (stable) |
-| Sync | Supabase implemented, other providers stub |
+| Sync | 5 sync providers implemented |
 | BitNet local model | Heuristic stub, flag-controlled |
 
 ---
@@ -421,7 +421,7 @@ Backups are AES-GCM encrypted using a device key stored at `~/.brainiak/secrets/
 - **No binary releases yet** — install from source only
 - **No automatic installer** — manual `cargo install` required
 - **BitNet local micro-agent** — scaffold only, not functional in this release
-- **Cloud/online backup** — not implemented in v0.1.0-alpha.1; only local AES-GCM backup is available
+- **Cloud/online backup** — available in v0.3.0 via 5 sync providers (Supabase, Turso, Neon, PlanetScale, Mongo Atlas); local AES-GCM backup remains available
 - **No team/multi-user mode** — single-user local only
 - **Embeddings require a provider** — no built-in embedding model
 

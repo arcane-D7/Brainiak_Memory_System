@@ -11,6 +11,57 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.3.0] - 2026-06-09
+
+### Added
+
+- 14 new MCP tools (total: 26 — 15 public + 11 internal)
+- ToolRegistry dispatch (single source of truth for manifest + dispatch)
+- Event memory table (raw events, episodes, facts, themes)
+- 5 sync providers fully implemented
+- `SensitivityLevel` enum (`Public`, `Internal`, `Sensitive`, `Secret`)
+- `DataGovernanceService` trait
+- PII scrubbing pipeline
+- Consent flow (`brainiak consent` CLI)
+- Data retention policies
+- Diversity re-ranking (MMR)
+- Sensitivity enforcement at retrieval
+
+### Changed
+
+- Dashboard componentized (single-file → 31 modular files, Atomic Design + Zustand)
+- MCP tool count: 12 → 26
+- Context budget default: 4,000 → 12,000 tokens
+- AppState contention fix (`Arc<Mutex<>>` → `Arc<RwLock>`)
+
+### Fixed
+
+- `search_workspace_memory` block_on deadlock risk
+- `record_memory_event` event_type validation
+- `preview_patch` protected path detection
+- Dashboard `ContextPackPage` shape mismatch
+- Dashboard provider kind dropdown PascalCase → snake_case
+- Clippy `collapsible_if` lints
+
+---
+
+## [0.2.0] - 2026-05-28
+
+### Added
+
+- REST API (Axum 0.8, ~35 endpoints with Bearer auth and rate limiting)
+- Dashboard (React SPA, 15 pages)
+- Desktop app (Tauri v2, single-instance, system tray)
+- Managed agents with tool loop and policy evaluation
+- Subagent profiles with IDE config installers
+- Backup encryption (AES-256-GCM + zstd)
+- Knowledge graph (nodes, edges, god-nodes)
+- Conversations import and search
+- Skills workflow (create, approve, reject)
+- Sync providers scaffold (Supabase, Turso, Neon, PlanetScale, Mongo Atlas)
+
+---
+
 ## [0.1.0-alpha.1] - 2026-05-18
 
 ### Added
@@ -102,12 +153,14 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - **Managed agents are experimental** — not suitable for production use
 - **Dashboard is minimal** — functional but not polished
 - **BitNet local model** — scaffold only, not functional
-- **Cloud/online backup** — not implemented in v0.1.0-alpha.1; only local AES-GCM backup is available
+- **Cloud/online backup** — implemented in v0.3.0 via 5 sync providers; local AES-GCM backup remains available
 - **No binary releases** — install from source only
 - **No team/multi-user support** — single-user local only
 - **Embeddings require an external provider** — no bundled embedding model
 
 ---
 
-[Unreleased]: https://github.com/Freitas-MA/Brainiak_Memory_System/compare/v0.1.0-alpha.1...HEAD
+[Unreleased]: https://github.com/Freitas-MA/Brainiak_Memory_System/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Freitas-MA/Brainiak_Memory_System/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Freitas-MA/Brainiak_Memory_System/compare/v0.1.0-alpha.1...v0.2.0
 [0.1.0-alpha.1]: https://github.com/Freitas-MA/Brainiak_Memory_System/releases/tag/v0.1.0-alpha.1

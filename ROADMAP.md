@@ -1,6 +1,6 @@
 # Roadmap
 
-## Current Version: v0.1.0-alpha.1 (June 2026)
+## Current Version: v0.3.0 (June 2026)
 
 ## Completed ✅
 
