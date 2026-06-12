@@ -5,6 +5,7 @@ import { usePersistedState } from "./hooks/usePersistedState";
 import { useWorkspaceSync } from "./hooks/useWorkspaceSync";
 import { AuthWarningBanner } from "./molecules/AuthWarningBanner";
 import { GlobalSearch } from "./molecules/GlobalSearch";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { Sidebar } from "./organisms/Sidebar";
 import { TerminalPanel } from "./organisms/TerminalPanel";
 import { useDashboardStore } from "./stores/useDashboardStore";
@@ -117,6 +118,7 @@ export default function App() {
 					}}
 				>
 					<GlobalSearch />
+					<ThemeToggle />
 					<div
 						style={{
 							fontSize: "0.68rem",
