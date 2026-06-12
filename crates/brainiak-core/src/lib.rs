@@ -1,7 +1,12 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use thiserror::Error;
 use uuid::Uuid;
+
+pub mod crypto;
+pub mod pii;
+pub mod tls;
 
 #[cfg(test)]
 mod tests {
@@ -621,6 +626,11 @@ pub enum BrainiakError {
     Validation(String),
     #[error("storage error: {0}")]
     Storage(String),
+    #[error("path traversal: attempted {attempted:?}, allowed root {allowed_root:?}")]
+    PathTraversal {
+        attempted: PathBuf,
+        allowed_root: PathBuf,
+    },
 }
 
 /// Typed error enum for MCP tool handlers.

@@ -31,6 +31,21 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let mut is_destructive = false;
     let mut protected_paths_affected = false;
 
+    // --- Path traversal prevention ---
+    // Validate ALL file paths extracted from the patch before any I/O.
+    for fname in &files_in_patch {
+        let p = std::path::Path::new(fname);
+        if p.is_absolute() || fname.contains("..") {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "path_traversal",
+                    "message": format!("blocked path traversal in patch: {fname}"),
+                }),
+            });
+        }
+    }
+
     for line in patch.lines() {
         if let Some(rest) = line.strip_prefix("+++ b/") {
             let fname = rest.to_string();

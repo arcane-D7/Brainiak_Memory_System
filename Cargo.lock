@@ -663,9 +663,15 @@ dependencies = [
 name = "brainiak-core"
 version = "0.3.0"
 dependencies = [
+ "aes-gcm",
+ "argon2",
+ "base64 0.22.1",
  "chrono",
+ "rand 0.9.4",
+ "regex",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.18",
  "uuid",
 ]
