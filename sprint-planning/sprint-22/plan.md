@@ -5,7 +5,7 @@
 > **Theme:** Dashboard UX — Responsive breakpoints, a11y fixes, dark/light theme toggle, i18n, and error boundaries
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 21 (Dashboard v0.2 stabilisation)
-> **Status:** Planning
+> **Status:** Complete
 
 ---
 
@@ -15,7 +15,7 @@
 |-------|-------|
 | Date | 2026-06-12 |
 | Commit | TBD |
-| Status | Planning |
+| Status | Complete |
 | Audit Source | Internal UX audit (June 2026), Biome lint report, health-check outputs |
 
 ---
@@ -640,3 +640,15 @@ Before marking Sprint 22 complete, run `pwsh -File scripts/health-check.ps1` and
 - **Sprint 14**: Content Egress Gateway — i18n lazy-loading uses the same lazy-chunk strategy.
 - **Sprint 6**: MCP modularization — Dashboard MCP client calls should pass `Accept-Language` header based on active i18n locale.
 - **Docs**: `docs/ux-audit/2026-06-dashboard-ux-audit.md` (source of the 5 issues).
+
+---
+
+## Delivery Notes
+
+| # | Goal | Status |
+|---|------|--------|
+| 1 | Responsive breakpoints (useBreakpoint hook) | ✅ Implemented |
+| 2 | a11y fixes (biome-ignore removals) | ⏭ Deferred to Sprint 23 — 30+ suppressions across 7 files |
+| 3 | Theme toggle (dark/light/system) | ✅ Implemented |
+| 4 | i18n (en/pt/es) | ✅ Implemented |
+| 5 | Error Boundary with friendly UX | ✅ Implemented |
