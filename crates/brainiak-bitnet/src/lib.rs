@@ -190,6 +190,9 @@ pub fn is_enabled() -> bool {
 mod tests {
     use super::*;
 
+    /// Serialise tests that toggle BRAINIAK_BITNET_ENABLED to prevent race conditions.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn classify_task_keywords_bugfix() {
         let (intent, conf) = classify_task_keywords("fix the bug in checkout");
@@ -248,6 +251,7 @@ mod tests {
 
     #[test]
     fn classify_task_returns_struct_when_enabled() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -262,6 +266,7 @@ mod tests {
 
     #[test]
     fn classify_task_returns_none_when_disabled() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::remove_var("BRAINIAK_BITNET_ENABLED");
         }
@@ -271,6 +276,7 @@ mod tests {
 
     #[test]
     fn classify_with_confidence_returns_tuple() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -286,6 +292,7 @@ mod tests {
 
     #[test]
     fn compress_log_truncates_long_output() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -303,6 +310,7 @@ mod tests {
 
     #[test]
     fn snippet_relevance_boosts_on_keyword_match() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -321,6 +329,7 @@ mod tests {
 
     #[test]
     fn classify_task_with_confidence_bugfix() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -334,6 +343,7 @@ mod tests {
 
     #[test]
     fn classify_task_with_confidence_refactoring() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -347,6 +357,7 @@ mod tests {
 
     #[test]
     fn classify_task_with_confidence_documentation() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -360,6 +371,7 @@ mod tests {
 
     #[test]
     fn classify_task_with_confidence_security() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -374,6 +386,7 @@ mod tests {
 
     #[test]
     fn classify_task_with_confidence_performance() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::set_var("BRAINIAK_BITNET_ENABLED", "true");
         }
@@ -419,6 +432,7 @@ mod tests {
 
     #[test]
     fn compress_log_returns_none_when_disabled() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::remove_var("BRAINIAK_BITNET_ENABLED");
         }
@@ -428,6 +442,7 @@ mod tests {
 
     #[test]
     fn classify_snippet_relevance_returns_none_when_disabled() {
+        let _lock = ENV_LOCK.lock().unwrap();
         unsafe {
             std::env::remove_var("BRAINIAK_BITNET_ENABLED");
         }
