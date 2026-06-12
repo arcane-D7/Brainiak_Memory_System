@@ -62,6 +62,35 @@ pub fn import_key_b64(b64: &str) -> Result<[u8; 32]> {
         .map_err(|_| anyhow!("key must be exactly 32 bytes"))
 }
 
+/// Secure the key file permissions. On Unix, sets 0o600.
+/// On Windows, runs `icacls` to restrict access to the current user only.
+pub fn secure_key_file(path: &std::path::Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(windows)]
+    {
+        let username = std::env::var("USERNAME")
+            .or_else(|_| std::env::var("USER"))
+            .map_err(|_| anyhow!("cannot determine current username for ACL"))?;
+        let path_str = path.to_string_lossy();
+        let output = std::process::Command::new("icacls")
+            .arg(&*path_str)
+            .arg("/inheritance:r")
+            .arg("/grant:r")
+            .arg(format!("{}:R", username))
+            .output()
+            .map_err(|e| anyhow!("failed to run icacls: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow!("icacls failed: {stderr}"));
+        }
+    }
+    Ok(())
+}
+
 /// Load the device backup key from `key_path`, or create and persist a new one.
 /// The key file holds a Base64-encoded 32-byte random key.
 /// Pass `~/.brainiak/secrets/backup.key` (never store inside SQLite).
@@ -75,12 +104,8 @@ pub fn load_or_create_backup_key(key_path: &std::path::Path) -> Result<[u8; 32]>
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(key_path, export_key_b64(&key))?;
-    // Restrict to owner-only read/write on Unix to prevent key leakage.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(key_path, std::fs::Permissions::from_mode(0o600))?;
-    }
+    // Restrict to owner-only on all platforms.
+    secure_key_file(key_path)?;
     Ok(key)
 }
 

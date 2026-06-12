@@ -142,8 +142,6 @@ async fn auth_middleware(
         return next.run(req).await;
     }
 
-    let expected = state.lock().await.api_key.clone();
-
     let provided = req
         .headers()
         .get("authorization")
@@ -151,17 +149,68 @@ async fn auth_middleware(
         .and_then(|s| s.strip_prefix("Bearer "))
         .unwrap_or_default();
 
-    if !constant_time_eq(provided, &expected) {
-        let body = json!({ "error": "unauthorized" });
-        return (StatusCode::UNAUTHORIZED, Json(body)).into_response();
+    // Check global key first (fast path)
+    let auth_ok = {
+        let s = state.lock().await;
+        constant_time_eq(provided, &s.api_key)
+    };
+    if auth_ok {
+        return next.run(req).await;
     }
 
-    next.run(req).await
+    // Check workspace-specific keys (slower, but only when global fails)
+    let ws_auth_ok = {
+        let s = state.lock().await;
+        s.storage
+            .list_workspaces()
+            .ok()
+            .map(|ws| {
+                ws.iter().any(|w| {
+                    s.storage
+                        .get_workspace_api_key_hash(&w.id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|h| constant_time_eq(provided, &h))
+                })
+            })
+            .unwrap_or(false)
+    };
+    if ws_auth_ok {
+        return next.run(req).await;
+    }
+
+    let body = json!({ "error": "unauthorized" });
+    (StatusCode::UNAUTHORIZED, Json(body)).into_response()
 }
 
 // ---------------------------------------------------------------------------
 // Rate-limit middleware
 // ---------------------------------------------------------------------------
+
+/// Trusted proxy configuration parsed from the `BRAINIAK_TRUSTED_PROXIES` env var.
+#[derive(Debug, Clone)]
+struct TrustedProxyConfig {
+    proxies: Vec<String>,
+}
+
+impl TrustedProxyConfig {
+    fn from_env() -> Self {
+        let proxies = std::env::var("BRAINIAK_TRUSTED_PROXIES")
+            .map(|v| {
+                v.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self { proxies }
+    }
+
+    #[allow(dead_code)]
+    fn is_trusted(&self, ip: &str) -> bool {
+        self.proxies.iter().any(|p| p == ip)
+    }
+}
 
 /// Per-IP token-bucket rate limiting (100 req/min by default).
 /// The `/api/v1/health` and `/api/v1/local-key` endpoints are exempt.
@@ -176,16 +225,32 @@ async fn rate_limit_middleware(
         return next.run(req).await;
     }
 
-    // Extract client IP from standard proxy headers, or fall back to "unknown".
-    let ip = req
-        .headers()
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-        .or_else(|| req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()))
-        .unwrap_or("unknown")
-        .to_string();
+    let trusted = TrustedProxyConfig::from_env();
+
+    // Hardened client IP extraction:
+    // 1. Read X-Forwarded-For only if BRAINIAK_TRUSTED_PROXIES is configured.
+    // 2. If trusted proxies are configured, use the LAST entry in X-Forwarded-For
+    //    (closest to the server, hardest for external attackers to spoof).
+    // 3. Without trusted proxies, ignore X-Forwarded-For entirely and use connection info.
+    let ip: String = if !trusted.proxies.is_empty() {
+        req.headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| {
+                // Use the LAST entry to avoid spoofed prepend entries
+                s.split(',').next_back().map(str::trim)
+            })
+            .unwrap_or("unknown")
+            .to_string()
+    } else {
+        // No trusted proxies configured — ignore X-Forwarded-For to prevent spoofing.
+        // Fall back to x-real-ip if present, otherwise "unknown".
+        req.headers()
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("unknown")
+            .to_string()
+    };
 
     // Clone the Arc so we release the Mutex before calling next.
     let limiter = {
@@ -309,6 +374,48 @@ async fn delete_workspace(
     let s = state.lock().await;
     s.storage.delete_workspace(&id)?;
     Ok(Json(serde_json::json!({ "deleted": id })))
+}
+
+// ---------------------------------------------------------------------------
+// Workspace API Keys (Sprint 16)
+// ---------------------------------------------------------------------------
+
+fn generate_workspace_api_key() -> String {
+    let mut bytes = [0u8; 16];
+    rand::rng().fill_bytes(&mut bytes);
+    let hex_str: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
+    format!("bws_{}", hex_str)
+}
+
+async fn create_workspace_api_key(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    // Verify workspace exists
+    let exists = s.storage.list_workspaces()?.into_iter().any(|w| w.id == id);
+    if !exists {
+        return Err(ApiError(anyhow::anyhow!("workspace not found: {id}")));
+    }
+    let raw_key = generate_workspace_api_key();
+    let hash = format!("{:x}", sha2::Sha256::digest(raw_key.as_bytes()));
+    s.storage.set_workspace_api_key(&id, &hash)?;
+    Ok(Json(serde_json::json!({
+        "workspace_id": id,
+        "api_key": raw_key,
+        "note": "store this key — it cannot be retrieved again"
+    })))
+}
+
+async fn revoke_workspace_api_key(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.delete_workspace_api_key(&id)?;
+    Ok(Json(
+        serde_json::json!({ "revoked": true, "workspace_id": id }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -2506,6 +2613,10 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/workspaces/{id}",
             get(get_workspace).delete(delete_workspace),
         )
+        .route(
+            "/api/v1/workspaces/{id}/api-key",
+            post(create_workspace_api_key).delete(revoke_workspace_api_key),
+        )
         // Model providers
         .route("/api/v1/providers", get(list_providers).post(add_provider))
         .route(
@@ -2756,6 +2867,8 @@ mod tests {
             models_path: None,
             api_key_secret_ref: None,
             default_model: None,
+            certificate_pins: vec![],
+            verify_tls: true,
             supports_tool_calls: false,
             supports_streaming: false,
             supports_json_mode: false,

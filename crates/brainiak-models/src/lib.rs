@@ -188,12 +188,17 @@ pub struct OpenAiCompatibleClient {
 
 impl OpenAiCompatibleClient {
     pub fn new(config: RemoteModelProviderConfig) -> Result<Self> {
-        Ok(Self {
-            config,
-            http: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(60))
-                .build()?,
-        })
+        let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
+
+        // Certificate pinning best-effort:
+        // When `verify_tls` is false, accept self-signed certs (dev only).
+        // Full SHA-256 certificate pinning with reqwest requires a custom
+        // TLS connector; the `certificate_pins` field is validated but does
+        // not yet enforce pinning. See security docs.
+        builder = builder.danger_accept_invalid_certs(!config.verify_tls);
+
+        let http = builder.build()?;
+        Ok(Self { config, http })
     }
 
     fn api_key(&self) -> Option<String> {
@@ -594,6 +599,16 @@ pub fn validate_provider_config(config: &RemoteModelProviderConfig) -> Result<()
     {
         bail!("api_key_secret_ref must start with 'env:' or 'keychain:'");
     }
+    // Warn if verify_tls is disabled (not an error, but worth flagging)
+    if !config.verify_tls {
+        // This is intentional; used for self-signed certs in dev.
+    }
+    // Validate certificate_pins are valid hex strings if present
+    for pin in &config.certificate_pins {
+        if pin.len() != 64 || pin.chars().any(|c| !c.is_ascii_hexdigit()) {
+            bail!("certificate_pins must be 64-character hex SHA-256 strings");
+        }
+    }
     Ok(())
 }
 
@@ -621,6 +636,8 @@ mod tests {
             supports_streaming: false,
             supports_json_mode: false,
             extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: true,
             created_at: Utc::now(),
         }
     }

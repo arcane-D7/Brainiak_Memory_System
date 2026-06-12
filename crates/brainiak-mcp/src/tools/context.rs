@@ -1,10 +1,10 @@
 use anyhow::{Result, anyhow};
-use brainiak_core::{ContextPack, ExcludedItem, Snippet, ToolRequest, ToolResponse};
+use brainiak_core::{ContextPack, ExcludedItem, PiiMatch, Snippet, ToolRequest, ToolResponse};
 use brainiak_indexer::IndexOutput;
 use brainiak_memory::hybrid_search_episodes;
 use brainiak_retrieval::{
     ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
-    sensitivity_filter,
+    scan_content_for_pii, sensitivity_filter,
 };
 
 /// Lightweight search for existing similar events (count only).
@@ -99,14 +99,24 @@ pub async fn prepare_context_pack(
 
     // --- Real snippet extraction ---
     let retrieved_snippets = extract_snippets(&ranked_kept, &budget);
-    let snippets: Vec<Snippet> = retrieved_snippets
-        .iter()
-        .map(|s| Snippet {
+
+    // --- Content-level PII scan on extracted snippets ---
+    let mut pii_scan_results: Vec<PiiMatch> = Vec::new();
+    let mut snippets: Vec<Snippet> = Vec::new();
+    for s in &retrieved_snippets {
+        let scan = scan_content_for_pii(&s.content);
+        let content = if let Some(ref redacted) = scan.redacted_content {
+            pii_scan_results.extend(scan.found_pii);
+            redacted.clone()
+        } else {
+            s.content.clone()
+        };
+        snippets.push(Snippet {
             file: s.file.clone(),
             reason: s.reason.clone(),
-            content: s.content.clone(),
-        })
-        .collect();
+            content,
+        });
+    }
 
     let tests = files
         .iter()
@@ -268,6 +278,7 @@ pub async fn prepare_context_pack(
         policy_notes,
         provider_constraints,
         redacted,
+        pii_scan_results,
     };
 
     Ok(ToolResponse {

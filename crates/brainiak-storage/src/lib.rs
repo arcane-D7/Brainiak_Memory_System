@@ -418,6 +418,12 @@ impl Storage {
               created_at TEXT NOT NULL,
               PRIMARY KEY (workspace_id, id)
             );
+            -- Workspace API Keys (Sprint 16)
+            CREATE TABLE IF NOT EXISTS workspace_api_keys (
+              workspace_id TEXT PRIMARY KEY,
+              key_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
             ",
         )?;
 
@@ -520,6 +526,38 @@ impl Storage {
     /// Set the embedding model name.
     pub fn set_embedding_model(&self, model: &str) -> Result<()> {
         self.put_config("embedding_model", model)
+    }
+
+    // --- workspace_api_keys ---
+
+    pub fn set_workspace_api_key(&self, workspace_id: &str, key_hash: &str) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO workspace_api_keys(workspace_id,key_hash,created_at) VALUES (?1,?2,?3)
+             ON CONFLICT(workspace_id) DO UPDATE SET key_hash=excluded.key_hash, created_at=excluded.created_at",
+            params![workspace_id, key_hash, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_workspace_api_key_hash(&self, workspace_id: &str) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT key_hash FROM workspace_api_keys WHERE workspace_id=?1")?;
+        let mut rows = stmt.query(params![workspace_id])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn delete_workspace_api_key(&self, workspace_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM workspace_api_keys WHERE workspace_id=?1",
+            params![workspace_id],
+        )?;
+        Ok(())
     }
 
     // --- users ---

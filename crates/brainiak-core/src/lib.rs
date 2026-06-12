@@ -120,6 +120,14 @@ pub struct RemoteModelProviderConfig {
     pub supports_streaming: bool,
     pub supports_json_mode: bool,
     pub extra_headers: Vec<HeaderTemplate>,
+    /// SHA-256 hashes (hex) of expected TLS certificates for pinning.
+    /// When empty, no pinning is enforced.
+    #[serde(default)]
+    pub certificate_pins: Vec<String>,
+    /// If true, skip TLS certificate verification (for self-signed dev certs only).
+    /// WARNING: disables all server identity validation.
+    #[serde(default)]
+    pub verify_tls: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -318,6 +326,16 @@ pub struct ContextPack {
     pub policy_notes: Vec<String>,
     pub provider_constraints: Vec<String>,
     pub redacted: bool,
+    /// PII matches found during content-level scanning of snippets.
+    #[serde(default)]
+    pub pii_scan_results: Vec<PiiMatch>,
+}
+
+/// A detected PII (personally identifiable information) match in scanned content.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PiiMatch {
+    pub kind: String,
+    pub matched: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
