@@ -8,7 +8,12 @@ use tauri::{
 use tokio::sync::Mutex;
 
 // Default Brainiak API port (aligned with CLI and dashboard).
-const API_ADDR: &str = "127.0.0.1:7747";
+const API_PORT: u16 = 7747;
+
+fn api_addr() -> String {
+    // Desktop is always Local mode — bind to loopback only.
+    format!("127.0.0.1:{API_PORT}")
+}
 
 // ---------------------------------------------------------------------------
 // Single-instance guard
@@ -18,7 +23,7 @@ const API_ADDR: &str = "127.0.0.1:7747";
 /// that instance asking it to show its window, and prints a message.
 fn check_existing_instance() -> bool {
     match std::net::TcpStream::connect_timeout(
-        &"127.0.0.1:7747".parse().unwrap(),
+        &api_addr().parse().unwrap(),
         std::time::Duration::from_millis(500),
     ) {
         Ok(mut stream) => {
@@ -103,8 +108,11 @@ fn start_api_server() -> anyhow::Result<String> {
                     return;
                 }
             };
-            eprintln!("brainiak-desktop: API server starting at http://{API_ADDR}");
-            if let Err(e) = brainiak_api::serve(state, API_ADDR).await {
+            eprintln!(
+                "brainiak-desktop: API server starting at http://{}",
+                api_addr()
+            );
+            if let Err(e) = brainiak_api::serve(state, &api_addr()).await {
                 eprintln!("brainiak-desktop: API server error: {e}");
             }
         });
@@ -116,7 +124,7 @@ fn start_api_server() -> anyhow::Result<String> {
 /// Poll the API address until it accepts TCP connections or timeout (5 s).
 fn wait_for_api_ready() {
     for _ in 0..50 {
-        if std::net::TcpStream::connect(API_ADDR).is_ok() {
+        if std::net::TcpStream::connect(api_addr()).is_ok() {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));

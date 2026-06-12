@@ -192,6 +192,9 @@ enum Commands {
     Api {
         #[arg(long, default_value = "127.0.0.1:7747")]
         addr: String,
+        /// Auth mode: "local" (default) or "online"
+        #[arg(long, default_value = "local")]
+        mode: String,
     },
     /// Serve the built-in web dashboard (also starts the REST API)
     Dashboard {
@@ -648,6 +651,9 @@ enum McpCommands {
         /// Bearer API key for HTTP transport (use env:VAR_NAME for security)
         #[arg(long)]
         api_key: Option<String>,
+        /// Auth mode: "local" (127.0.0.1, default) or "online" (0.0.0.0, requires token)
+        #[arg(long, default_value = "local")]
+        mode: String,
     },
     Status,
     Clients,
@@ -1165,6 +1171,7 @@ fn main() -> Result<()> {
                     transport,
                     port,
                     api_key,
+                    mode,
                 } => {
                     storage.put_config("mcp_status", "running")?;
                     let base_str = base.to_str().ok_or_else(|| anyhow!("invalid base dir"))?;
@@ -1178,9 +1185,28 @@ fn main() -> Result<()> {
                                     k.to_string()
                                 }
                             });
+                            let auth_mode = brainiak_core::AuthMode::resolve(
+                                Some(mode.as_str()),
+                                std::env::var("BRAINIAK_MODE").ok().as_deref(),
+                            );
+                            // In Online mode, BRAINIAK_MCP_TOKEN is mandatory.
+                            if auth_mode == brainiak_core::AuthMode::Online
+                                && resolved_key.is_none()
+                                && std::env::var("BRAINIAK_MCP_TOKEN").is_err()
+                            {
+                                return Err(anyhow!(
+                                    "AuthMode::Online requires an API key.\n\
+                                     Set --api-key or the BRAINIAK_MCP_TOKEN environment variable."
+                                ));
+                            }
                             let base_owned = base_str.to_string();
                             let rt = tokio::runtime::Runtime::new()?;
-                            rt.block_on(brainiak_mcp::serve_http(port, resolved_key, base_owned))?;
+                            rt.block_on(brainiak_mcp::serve_http(
+                                port,
+                                resolved_key,
+                                base_owned,
+                                auth_mode,
+                            ))?;
                         }
                         _ => {
                             // Default: stdio (LSP-style Content-Length framed JSON-RPC 2.0)
@@ -2441,11 +2467,21 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Commands::Api { addr } => {
+        Commands::Api { addr, mode } => {
+            let auth_mode = brainiak_core::AuthMode::resolve(
+                Some(&mode),
+                std::env::var("BRAINIAK_MODE").ok().as_deref(),
+            );
+            // If user passed a literal addr, use it; otherwise derive from mode.
+            let effective_addr = if addr == "127.0.0.1:7747" {
+                auth_mode.api_bind_addr(7747)
+            } else {
+                addr.clone()
+            };
             let state = std::sync::Arc::new(tokio::sync::Mutex::new(AppState::new(base)?));
-            println!("brainiak_api_listening:{addr}");
+            println!("brainiak_api_listening:{effective_addr} mode:{mode}");
             let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(serve(state, &addr))?;
+            rt.block_on(serve(state, &effective_addr))?;
         }
         Commands::Dashboard { port } => {
             // ── Launch the Tauri desktop app ──────────────────────────────────

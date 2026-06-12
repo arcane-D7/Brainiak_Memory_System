@@ -376,6 +376,29 @@ async fn api_version() -> Json<Value> {
     }))
 }
 
+/// Public endpoint — returns current auth mode, whether auth is enabled, and any warnings.
+/// No auth required to check security state.
+async fn auth_status(State(state): State<SharedState>) -> Json<Value> {
+    let s = state.lock().await;
+    let auth_enabled = !s.api_key.is_empty();
+    let mode = std::env::var("BRAINIAK_MODE").unwrap_or_else(|_| "local".to_string());
+    let mut warnings: Vec<String> = Vec::new();
+
+    if !auth_enabled {
+        warnings
+            .push("No API key configured. Set BRAINIAK_MCP_TOKEN or pass --api-key.".to_string());
+    }
+    if mode == "online" && !auth_enabled {
+        warnings.push("CRITICAL: running in online mode without authentication.".to_string());
+    }
+
+    Json(json!({
+        "mode": mode,
+        "auth_enabled": auth_enabled,
+        "warnings": warnings,
+    }))
+}
+
 // ---------------------------------------------------------------------------
 // Local-key bootstrap (no auth required — server only binds to 127.0.0.1
 // so every caller is already a local process with equivalent access)
@@ -2653,6 +2676,7 @@ pub fn build_router(state: SharedState) -> Router {
     Router::new()
         // Health and local-key bootstrap (public — not behind auth)
         .route("/api/v1/health", get(health))
+        .route("/api/v1/auth-status", get(auth_status))
         .route("/api/v1/version", get(api_version))
         .route("/api/v1/local-key", get(local_key))
         // Workspaces

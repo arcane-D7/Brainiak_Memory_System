@@ -1057,7 +1057,12 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime for MCP HTTP");
         eprintln!("brainiak-mcp: starting shared HTTP backend on port {MCP_HTTP_PORT}");
-        if let Err(e) = rt.block_on(crate::serve_http(MCP_HTTP_PORT, None, base_owned)) {
+        if let Err(e) = rt.block_on(crate::serve_http(
+            MCP_HTTP_PORT,
+            None,
+            base_owned,
+            brainiak_core::AuthMode::Local,
+        )) {
             eprintln!("brainiak-mcp: HTTP backend error: {e}");
         }
     });
@@ -1587,7 +1592,12 @@ fn mcp_tools_manifest() -> serde_json::Value {
 /// Optional bearer-token authentication: if `api_key` is `Some(key)`, every
 /// POST request must include `Authorization: Bearer <key>` or it is rejected
 /// with 401.
-pub async fn serve_http(port: u16, api_key: Option<String>, base_dir: String) -> Result<()> {
+pub async fn serve_http(
+    port: u16,
+    api_key: Option<String>,
+    base_dir: String,
+    mode: brainiak_core::AuthMode,
+) -> Result<()> {
     use axum::{
         Router,
         body::Bytes,
@@ -1655,16 +1665,26 @@ pub async fn serve_http(port: u16, api_key: Option<String>, base_dir: String) ->
         .route("/mcp/rpc", post(rpc))
         .with_state(state);
 
-    let addr: std::net::SocketAddr =
-        format!("0.0.0.0:{port}")
-            .parse()
-            .map_err(|e| ToolError::InvalidInput {
-                field: "port".to_string(),
-                message: format!("invalid address: {e}"),
-            })?;
+    // --- AuthMode enforcement ---
+    let bind_addr = mode.mcp_bind_addr(port);
 
-    eprintln!("brainiak-mcp: HTTP server listening on {addr}");
-    if api_key.is_some() {
+    if mode == brainiak_core::AuthMode::Online
+        && api_key.is_none()
+        && std::env::var("BRAINIAK_MCP_TOKEN").is_err()
+    {
+        return Err(anyhow::anyhow!(
+            "AuthMode::Online requires an API key. \
+             Set --api-key or the BRAINIAK_MCP_TOKEN environment variable."
+        ));
+    }
+
+    let addr: std::net::SocketAddr = bind_addr.parse().map_err(|e| ToolError::InvalidInput {
+        field: "port".to_string(),
+        message: format!("invalid address: {e}"),
+    })?;
+
+    eprintln!("brainiak-mcp: HTTP server listening on {addr} (mode: {mode:?})");
+    if api_key.is_some() || std::env::var("BRAINIAK_MCP_TOKEN").is_ok() {
         eprintln!("brainiak-mcp: authentication enabled (Bearer token)");
     } else {
         eprintln!("brainiak-mcp: WARNING — no API key set; server is unauthenticated");
