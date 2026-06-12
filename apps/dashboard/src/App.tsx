@@ -3,6 +3,7 @@ import { _apiKey, _keyInit } from "./api";
 import type { NavPage } from "./constants/navigation";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { useWorkspaceSync } from "./hooks/useWorkspaceSync";
+import { AuthWarningBanner } from "./molecules/AuthWarningBanner";
 import { GlobalSearch } from "./molecules/GlobalSearch";
 import { Sidebar } from "./organisms/Sidebar";
 import { TerminalPanel } from "./organisms/TerminalPanel";
@@ -102,6 +103,7 @@ export default function App() {
 
 	return (
 		<div style={s.root}>
+			<AuthWarningBanner />
 			<Sidebar />
 			<main style={s.main}>
 				<div

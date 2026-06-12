@@ -35,6 +35,40 @@ mod tests {
             assert_eq!(parsed, mode);
         }
     }
+
+    #[test]
+    fn auth_mode_parse_valid() {
+        assert_eq!(AuthMode::parse("local"), Some(AuthMode::Local));
+        assert_eq!(AuthMode::parse("online"), Some(AuthMode::Online));
+        assert_eq!(AuthMode::parse("LOCAL"), Some(AuthMode::Local));
+        assert_eq!(AuthMode::parse("Online"), Some(AuthMode::Online));
+    }
+
+    #[test]
+    fn auth_mode_parse_invalid() {
+        assert_eq!(AuthMode::parse(""), None);
+        assert_eq!(AuthMode::parse("public"), None);
+        assert_eq!(AuthMode::parse("0.0.0.0"), None);
+    }
+
+    #[test]
+    fn auth_mode_resolve_precedence() {
+        // flag wins over env over default
+        assert_eq!(
+            AuthMode::resolve(Some("online"), Some("local")),
+            AuthMode::Online
+        );
+        assert_eq!(AuthMode::resolve(None, Some("online")), AuthMode::Online);
+        assert_eq!(AuthMode::resolve(None, None), AuthMode::Local);
+    }
+
+    #[test]
+    fn auth_mode_bind_addrs() {
+        assert_eq!(AuthMode::Local.mcp_bind_addr(7748), "127.0.0.1:7748");
+        assert_eq!(AuthMode::Online.mcp_bind_addr(7748), "0.0.0.0:7748");
+        assert_eq!(AuthMode::Local.api_bind_addr(7747), "127.0.0.1:7747");
+        assert_eq!(AuthMode::Online.api_bind_addr(7747), "0.0.0.0:7747");
+    }
 }
 
 pub type WorkspaceId = String;
@@ -78,6 +112,52 @@ pub enum AgentRuntimeSource {
     LocalMicroAgent,
     ManagedRemoteApi,
     Hybrid,
+}
+
+/// Network exposure mode for the Brainiak MCP and API servers.
+///
+/// - `Local`: bind to 127.0.0.1 only. Auth is recommended but not enforced.
+/// - `Online`: bind to 0.0.0.0. Auth via `BRAINIAK_MCP_TOKEN` is mandatory.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    Local,
+    Online,
+}
+
+impl AuthMode {
+    /// Parse from CLI string (accepts "local", "online", or snake_case variants).
+    pub fn parse(input: &str) -> Option<Self> {
+        match input.trim().to_lowercase().as_str() {
+            "local" => Some(AuthMode::Local),
+            "online" => Some(AuthMode::Online),
+            _ => None,
+        }
+    }
+
+    /// Resolve mode from explicit flag and optional env var.
+    /// Precedence: explicit flag > env var > default.
+    pub fn resolve(flag: Option<&str>, env: Option<&str>) -> Self {
+        flag.and_then(Self::parse)
+            .or_else(|| env.and_then(Self::parse))
+            .unwrap_or(AuthMode::Local)
+    }
+
+    /// Default socket address for the MCP HTTP server.
+    pub fn mcp_bind_addr(&self, port: u16) -> String {
+        match self {
+            AuthMode::Local => format!("127.0.0.1:{port}"),
+            AuthMode::Online => format!("0.0.0.0:{port}"),
+        }
+    }
+
+    /// Default socket address for the REST API server.
+    pub fn api_bind_addr(&self, port: u16) -> String {
+        match self {
+            AuthMode::Local => format!("127.0.0.1:{port}"),
+            AuthMode::Online => format!("0.0.0.0:{port}"),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
