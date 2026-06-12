@@ -3,7 +3,6 @@ use brainiak_search::{
     Doc, bm25_rank, bytes_to_embedding, cosine_rank, embedding_to_bytes, rrf_fuse_default,
 };
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +62,487 @@ pub struct MemoryGraph {
     pub facts: Vec<SemanticFact>,
     pub themes: Vec<Theme>,
 }
+
+// ---------------------------------------------------------------------------
+// ANN Vector Index (HNSW stub — ready for hnsw crate integration)
+// ---------------------------------------------------------------------------
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// A lightweight ANN index struct.
+/// TODO(Sprint 17): Replace stub with hnsw crate integration.
+/// If hnsw has compatibility issues, implement IVF-like partitioning.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VectorIndex {
+    /// In-memory map from id to vector.
+    vectors: HashMap<String, Vec<f32>>,
+    /// Whether the index has been persisted this session.
+    #[serde(skip)]
+    dirty: bool,
+}
+
+impl VectorIndex {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Insert a vector into the index.
+    pub fn insert(&mut self, id: String, vector: Vec<f32>) {
+        self.vectors.insert(id, vector);
+        self.dirty = true;
+    }
+
+    /// Number of vectors stored.
+    pub fn len(&self) -> usize {
+        self.vectors.len()
+    }
+
+    /// Whether the index contains no vectors.
+    pub fn is_empty(&self) -> bool {
+        self.vectors.is_empty()
+    }
+
+    /// Search for the top-k nearest neighbors using cosine similarity.
+    /// TODO(Sprint 17): Replace O(N) scan with HNSW when the hnsw crate is
+    /// integrated. The method signature will remain unchanged.
+    pub fn search(&self, query: &[f32], k: usize) -> Vec<(String, f32)> {
+        let mut scored: Vec<(String, f32)> = self
+            .vectors
+            .iter()
+            .map(|(id, vec)| {
+                let sim = brainiak_search::cosine_similarity(query, vec);
+                (id.clone(), sim)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        scored.into_iter().take(k).collect()
+    }
+
+    /// Persist the index to SQLite BLOB in a `vector_index` table.
+    /// Also writes metadata to `vector_index_meta` for index health tracking.
+    /// TODO(Sprint 17): Upgrade to HNSW-backed persistence once hnsw crate is integrated.
+    pub fn persist_to_db(&self, db_path: &str) -> Result<()> {
+        let conn = open_db(db_path)?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS vector_index (
+                id TEXT PRIMARY KEY,
+                vector BLOB NOT NULL,
+                updated_at TEXT NOT NULL
+            )",
+            [],
+        )?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS vector_index_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )",
+            [],
+        )?;
+        let now = chrono::Utc::now().to_rfc3339();
+        for (id, vec) in &self.vectors {
+            let bytes = brainiak_search::embedding_to_bytes(vec);
+            conn.execute(
+                "INSERT OR REPLACE INTO vector_index (id, vector, updated_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, bytes, now],
+            )?;
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO vector_index_meta (key, value, updated_at) VALUES ('count', ?1, ?2)",
+            rusqlite::params![self.vectors.len().to_string(), now],
+        )?;
+        Ok(())
+    }
+
+    /// Load the index from SQLite.
+    pub fn load_from_db(db_path: &str) -> Result<Self> {
+        let conn = open_db(db_path)?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS vector_index (
+                id TEXT PRIMARY KEY,
+                vector BLOB NOT NULL,
+                updated_at TEXT NOT NULL
+            )",
+            [],
+        )?;
+        let mut stmt = conn.prepare("SELECT id, vector FROM vector_index")?;
+        let rows = stmt.query_map([], |row| {
+            let id: String = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            Ok((id, brainiak_search::bytes_to_embedding(&blob)))
+        })?;
+        let mut vectors = HashMap::new();
+        for row in rows {
+            let (id, vec) = row?;
+            vectors.insert(id, vec);
+        }
+        Ok(Self {
+            vectors,
+            dirty: false,
+        })
+    }
+
+    /// Rebuild the index from stored episode/fact embeddings.
+    pub fn rebuild_from_embeddings(&mut self, db_path: &str, workspace_id: &str) -> Result<usize> {
+        let conn = open_db(db_path)?;
+        let mut count = 0usize;
+        // Load episode embeddings
+        let mut stmt = conn.prepare(
+            "SELECT id, embedding FROM memory_episodes WHERE workspace_id=?1 AND embedding IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![workspace_id], |row| {
+            let id: String = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            Ok((id, brainiak_search::bytes_to_embedding(&blob)))
+        })?;
+        for row in rows {
+            let (id, vec) = row?;
+            self.insert(id, vec);
+            count += 1;
+        }
+        // Load fact embeddings
+        let mut stmt2 = conn.prepare(
+            "SELECT id, embedding FROM memory_facts WHERE workspace_id=?1 AND embedding IS NOT NULL",
+        )?;
+        let rows2 = stmt2.query_map(rusqlite::params![workspace_id], |row| {
+            let id: String = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            Ok((id, brainiak_search::bytes_to_embedding(&blob)))
+        })?;
+        for row in rows2 {
+            let (id, vec) = row?;
+            self.insert(id, vec);
+            count += 1;
+        }
+        Ok(count)
+    }
+}
+
+/// Rebuild the vector index from stored embeddings in SQLite.
+pub fn rebuild_vector_index(db_path: &str, workspace_id: &str) -> Result<VectorIndex> {
+    let mut index = VectorIndex::new();
+    index.rebuild_from_embeddings(db_path, workspace_id)?;
+    index.persist_to_db(db_path)?;
+    Ok(index)
+}
+
+// ---------------------------------------------------------------------------
+// Embedding Cache with TTL
+// ---------------------------------------------------------------------------
+
+use std::collections::VecDeque;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Default TTL for cached embeddings: 24 hours.
+pub const DEFAULT_EMBEDDING_TTL_SECS: u64 = 24 * 60 * 60;
+/// Default LRU capacity for in-memory cache.
+/// Set to 1000 entries per Sprint 17.6 spec.
+pub const DEFAULT_EMBEDDING_CACHE_CAPACITY: usize = 1_000;
+
+/// A single cache entry with expiry.
+#[derive(Debug, Clone)]
+struct CacheEntry {
+    embedding: Vec<f32>,
+    expires_at: u64, // UNIX timestamp seconds
+}
+
+/// EmbeddingCache — in-memory LRU + SQLite persistence with TTL.
+pub struct EmbeddingCache {
+    memory: HashMap<String, CacheEntry>,
+    lru: VecDeque<String>,
+    capacity: usize,
+    ttl_secs: u64,
+    db_path: String,
+}
+
+impl EmbeddingCache {
+    pub fn new(db_path: &str) -> Result<Self> {
+        let db_path = db_path.to_string();
+        let conn = rusqlite::Connection::open(&db_path)?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS embedding_cache (
+                key TEXT PRIMARY KEY,
+                embedding BLOB NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )",
+            [],
+        )?;
+        Ok(Self {
+            memory: HashMap::new(),
+            lru: VecDeque::new(),
+            capacity: DEFAULT_EMBEDDING_CACHE_CAPACITY,
+            ttl_secs: DEFAULT_EMBEDDING_TTL_SECS,
+            db_path,
+        })
+    }
+
+    /// Get an embedding from cache. Checks memory first, then SQLite.
+    pub fn get(&mut self, key: &str) -> Option<Vec<f32>> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        // Memory hit.
+        if let Some(entry) = self.memory.get(key) {
+            if entry.expires_at > now {
+                return Some(entry.embedding.clone());
+            }
+            // Expired — evict from memory.
+            self.memory.remove(key);
+        }
+
+        // SQLite fallback.
+        let conn = rusqlite::Connection::open(&self.db_path).ok()?;
+        let mut stmt = conn
+            .prepare("SELECT embedding, expires_at FROM embedding_cache WHERE key=?1")
+            .ok()?;
+        let row = stmt
+            .query_row(rusqlite::params![key], |row| {
+                let blob: Vec<u8> = row.get(0)?;
+                let expires_str: String = row.get(1)?;
+                let expires = chrono::DateTime::parse_from_rfc3339(&expires_str)
+                    .map(|d| d.with_timezone(&chrono::Utc).timestamp() as u64)
+                    .unwrap_or(0);
+                Ok((brainiak_search::bytes_to_embedding(&blob), expires))
+            })
+            .ok()?;
+
+        if row.1 > now {
+            // Promote to memory.
+            self.put_in_memory(key.to_string(), row.0.clone());
+            Some(row.0)
+        } else {
+            None
+        }
+    }
+
+    /// Store an embedding in both memory and SQLite.
+    pub fn put(&mut self, key: &str, embedding: Vec<f32>) -> Result<()> {
+        self.put_in_memory(key.to_string(), embedding.clone());
+
+        let now = chrono::Utc::now();
+        let expires = now + chrono::TimeDelta::seconds(self.ttl_secs as i64);
+        let bytes = brainiak_search::embedding_to_bytes(&embedding);
+        let conn = rusqlite::Connection::open(&self.db_path)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO embedding_cache (key, embedding, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![key, bytes, now.to_rfc3339(), expires.to_rfc3339(),],
+        )?;
+        Ok(())
+    }
+
+    fn put_in_memory(&mut self, key: String, embedding: Vec<f32>) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        if self.memory.contains_key(&key) {
+            self.lru.retain(|k| k != &key);
+        } else if self.memory.len() >= self.capacity
+            && let Some(oldest) = self.lru.pop_front()
+        {
+            self.memory.remove(&oldest);
+            if let Ok(conn) = rusqlite::Connection::open(&self.db_path) {
+                let _ = conn.execute(
+                    "DELETE FROM embedding_cache WHERE key = ?1",
+                    rusqlite::params![oldest],
+                );
+            }
+        }
+        self.lru.push_back(key.clone());
+        self.memory.insert(
+            key,
+            CacheEntry {
+                embedding,
+                expires_at: now + self.ttl_secs,
+            },
+        );
+    }
+
+    /// Remove expired entries from SQLite.
+    pub fn cleanup_expired(&self) -> Result<usize> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let conn = rusqlite::Connection::open(&self.db_path)?;
+        let rows = conn.execute(
+            "DELETE FROM embedding_cache WHERE expires_at < ?1",
+            rusqlite::params![now],
+        )?;
+        Ok(rows)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vector_index_insert_and_search() {
+        let mut index = VectorIndex::new();
+        let v1 = vec![1.0, 0.0, 0.0];
+        let v2 = vec![0.0, 1.0, 0.0];
+        index.insert("a".to_string(), v1.clone());
+        index.insert("b".to_string(), v2.clone());
+        assert_eq!(index.len(), 2);
+        let results = index.search(&[1.0, 0.0, 0.0], 1);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].0, "a");
+    }
+
+    #[test]
+    fn vector_index_search_cosine_closest() {
+        let mut index = VectorIndex::new();
+        index.insert("a".to_string(), vec![1.0, 1.0, 0.0]);
+        index.insert("b".to_string(), vec![-1.0, -1.0, 0.0]);
+        let results = index.search(&[0.9, 0.9, 0.0], 1);
+        assert_eq!(results[0].0, "a");
+    }
+
+    #[test]
+    fn vector_index_empty_search() {
+        let index = VectorIndex::new();
+        let results = index.search(&[1.0, 0.0, 0.0], 3);
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn vector_index_is_empty_true() {
+        let index = VectorIndex::new();
+        assert!(index.is_empty());
+    }
+
+    #[test]
+    fn vector_index_persist_and_load_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("brainiak-mem-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("mem.db").to_string_lossy().to_string();
+
+        let mut index = VectorIndex::new();
+        index.insert("x".to_string(), vec![1.0, 2.0, 3.0]);
+        index.persist_to_db(&db_path).unwrap();
+
+        let loaded = VectorIndex::load_from_db(&db_path).unwrap();
+        assert_eq!(loaded.len(), 1);
+        let results = loaded.search(&[1.0, 2.0, 3.0], 1);
+        assert_eq!(results[0].0, "x");
+    }
+
+    #[test]
+    fn embedding_cache_get_put_roundtrip() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-cache-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("cache.db").to_string_lossy().to_string();
+
+        let mut cache = EmbeddingCache::new(&db_path).unwrap();
+        let emb = vec![0.1, 0.2, 0.3];
+        cache.put("key1", emb.clone()).unwrap();
+        let got = cache.get("key1");
+        assert!(got.is_some());
+        assert_eq!(got.unwrap(), emb);
+    }
+
+    #[test]
+    fn embedding_cache_miss_unknown_key() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-cache-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("cache.db").to_string_lossy().to_string();
+
+        let mut cache = EmbeddingCache::new(&db_path).unwrap();
+        assert!(cache.get("noexist").is_none());
+    }
+
+    #[test]
+    fn embedding_cache_ttl_expired() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-cache-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("cache.db").to_string_lossy().to_string();
+
+        let mut cache = EmbeddingCache::new(&db_path).unwrap();
+        cache.ttl_secs = 0; // immediate expiry
+        let emb = vec![0.1, 0.2, 0.3];
+        cache.put("expired", emb.clone()).unwrap();
+        // Memory hit should be immediate, but TTL is 0 so it depends on timing.
+        // Force refresh from disk by creating a new cache instance.
+        let mut cache2 = EmbeddingCache::new(&db_path).unwrap();
+        cache2.ttl_secs = 0;
+        let got = cache2.get("expired");
+        assert!(got.is_none(), "expired entry should not be returned");
+    }
+
+    #[test]
+    fn cleanup_expired_removes_rows() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-cache-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("cache.db").to_string_lossy().to_string();
+
+        let mut cache = EmbeddingCache::new(&db_path).unwrap();
+        cache.ttl_secs = 0; // expired immediately
+        let emb = vec![0.1, 0.2, 0.3];
+        cache.put("old", emb.clone()).unwrap();
+
+        // cleanup_expired uses current timestamp, but SQLite entry may have future-ish timestamp.
+        // To truly test, manipulate db directly to set expires_at in past.
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let past = "2020-01-01T00:00:00+00:00";
+        conn.execute(
+            "UPDATE embedding_cache SET expires_at = ?1 WHERE key = 'old'",
+            rusqlite::params![past],
+        )
+        .unwrap();
+        drop(conn);
+
+        let cache2 = EmbeddingCache::new(&db_path).unwrap();
+        let removed = cache2.cleanup_expired().unwrap();
+        assert_eq!(removed, 1, "should delete one expired row");
+    }
+
+    #[test]
+    fn memory_graph_default_empty() {
+        let g = MemoryGraph::default();
+        assert!(g.raw_events.is_empty());
+        assert!(g.episodes.is_empty());
+        assert!(g.facts.is_empty());
+        assert!(g.themes.is_empty());
+    }
+
+    #[test]
+    fn episode_graph_serialize_roundtrip() {
+        let graph = MemoryGraph {
+            raw_events: vec![RawEvent {
+                id: "evt_1".to_string(),
+                workspace_id: "ws1".to_string(),
+                event_type: "test".to_string(),
+                source: "mcp".to_string(),
+                payload: serde_json::json!({"k": "v"}),
+                sensitivity: "internal".to_string(),
+                created_at: Utc::now().to_rfc3339(),
+            }],
+            episodes: vec![],
+            facts: vec![],
+            themes: vec![],
+        };
+        let json = serde_json::to_string(&graph).unwrap();
+        let back: MemoryGraph = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.raw_events.len(), 1);
+        assert_eq!(back.raw_events[0].id, "evt_1");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Original memory graph API
+// ---------------------------------------------------------------------------
 
 pub fn load_graph(path: &str) -> Result<MemoryGraph> {
     Ok(std::fs::read_to_string(path)
@@ -668,6 +1148,12 @@ pub fn hybrid_search_episodes(
 
     // Cosine similarity — only when both a query embedding and stored
     // embeddings are available.
+    //
+    // TODO(Sprint 17): Load a pre-built VectorIndex from `vector_index` table
+    // for ANN-accelerated lookup once HNSW is integrated.  For now we use an
+    // O(N) scan over the in-memory rows, which is fine for N < 10 000.
+    // When a VectorIndex is available externally, callers should use
+    // `VectorIndex::search(query, k)` directly and map IDs back to episodes.
     let embed_docs: Vec<(String, Vec<f32>)> = all_rows
         .iter()
         .filter_map(|r| {
@@ -962,7 +1448,7 @@ pub fn get_session_facts_db(
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+mod tests2 {
     use super::*;
     use serde_json::json;
 
@@ -1079,4 +1565,131 @@ mod tests {
           embedding BLOB, embedding_model TEXT
         );
     ";
+
+    // Sprint 17: VectorIndex tests
+
+    #[test]
+    fn vector_index_insert_and_search() {
+        let mut index = VectorIndex::new();
+        index.insert("id1".to_string(), vec![1.0, 0.0, 0.0]);
+        index.insert("id2".to_string(), vec![0.0, 1.0, 0.0]);
+        index.insert("id3".to_string(), vec![0.5, 0.5, 0.0]);
+
+        let results = index.search(&[1.0, 0.0, 0.0], 2);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].0, "id1");
+    }
+
+    #[test]
+    fn vector_index_search_top_k_limits() {
+        let mut index = VectorIndex::new();
+        for i in 0..100 {
+            // Use bounded modular values so vectors are not all nearly parallel
+            // (avoids f32 precision issues with cosine similarity).
+            let vec = vec![
+                (i % 5 + 1) as f32,
+                ((i / 5) % 5 + 1) as f32,
+                ((i / 25) % 4 + 1) as f32,
+            ];
+            index.insert(format!("id{i}"), vec);
+        }
+        let results = index.search(&[5.0, 5.0, 4.0], 5);
+        assert_eq!(results.len(), 5);
+        assert_eq!(results[0].0, "id99");
+    }
+
+    #[test]
+    fn vector_index_persist_and_load() {
+        let tmp_db = tempfile_db_path();
+        {
+            let mut index = VectorIndex::new();
+            index.insert("a".to_string(), vec![1.0, 2.0, 3.0]);
+            index.persist_to_db(&tmp_db).unwrap();
+        }
+        let loaded = VectorIndex::load_from_db(&tmp_db).unwrap();
+        assert_eq!(loaded.vectors.len(), 1);
+        assert!(loaded.vectors.contains_key("a"));
+        let results = loaded.search(&[1.0, 2.0, 3.0], 1);
+        assert_eq!(results[0].0, "a");
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn vector_index_rebuild_from_embeddings() {
+        let tmp_db = tempfile_db_path();
+        let conn = rusqlite::Connection::open(&tmp_db).unwrap();
+        conn.execute_batch(TEST_SCHEMA).unwrap();
+        let emb = brainiak_search::embedding_to_bytes(&[1.0f32, 0.0]);
+        conn.execute(
+            "INSERT INTO memory_episodes (id, workspace_id, title, summary, sensitivity, created_at, embedding)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params!["ep1", "ws1", "title", "summary", "normal", chrono::Utc::now().to_rfc3339(), emb],
+        ).unwrap();
+        let mut index = VectorIndex::new();
+        let count = index.rebuild_from_embeddings(&tmp_db, "ws1").unwrap();
+        assert_eq!(count, 1);
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    // Sprint 17: EmbeddingCache tests
+
+    #[test]
+    fn embedding_cache_get_put() {
+        let tmp_db = tempfile_db_path();
+        let mut cache = EmbeddingCache::new(&tmp_db).unwrap();
+        let emb = vec![0.1f32, 0.2, 0.3];
+        cache.put("key1", emb.clone()).unwrap();
+        let got = cache.get("key1");
+        assert!(got.is_some(), "should get cached embedding");
+        let got = got.unwrap();
+        assert_eq!(got.len(), emb.len());
+        for (a, b) in got.iter().zip(emb.iter()) {
+            assert!((a - b).abs() < 1e-6, "embedding mismatch: {a} vs {b}");
+        }
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn embedding_cache_expired_returns_none() {
+        let tmp_db = tempfile_db_path();
+        let mut cache = EmbeddingCache::new(&tmp_db).unwrap();
+        cache.ttl_secs = 0; // expire immediately
+        let emb = vec![0.5f32, 0.5];
+        cache.put("key1", emb).unwrap();
+        // Expired entry — get should return None from memory.
+        let got = cache.get("key1");
+        assert!(
+            got.is_none(),
+            "expired cache entry should return None from memory"
+        );
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn embedding_cache_cleanup_expired() {
+        let tmp_db = tempfile_db_path();
+        let mut cache = EmbeddingCache::new(&tmp_db).unwrap();
+        cache.ttl_secs = 1;
+        cache.put("key1", vec![1.0f32]).unwrap();
+        // Force expiration
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let removed = cache.cleanup_expired().unwrap();
+        assert!(removed >= 1, "should remove at least 1 expired entry");
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn embedding_cache_lru_eviction() {
+        let tmp_db = tempfile_db_path();
+        let mut cache = EmbeddingCache::new(&tmp_db).unwrap();
+        cache.capacity = 2;
+        cache.put("a", vec![1.0f32]).unwrap();
+        cache.put("b", vec![2.0f32]).unwrap();
+        cache.put("c", vec![3.0f32]).unwrap();
+        // 'a' should be evicted
+        assert!(cache.get("a").is_none(), "LRU should evict oldest");
+        assert!(cache.get("b").is_some(), "b should still be present");
+        assert!(cache.get("c").is_some(), "c should be present");
+        let _ = std::fs::remove_file(&tmp_db);
+    }
 }

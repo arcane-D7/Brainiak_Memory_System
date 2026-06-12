@@ -3,7 +3,7 @@ use brainiak_core::{ContextPack, ExcludedItem, PiiMatch, Snippet, ToolRequest, T
 use brainiak_indexer::IndexOutput;
 use brainiak_memory::hybrid_search_episodes;
 use brainiak_retrieval::{
-    ContextBudget, enforce_budget, estimate_tokens, extract_snippets, hybrid_rank,
+    ContextBudget, enforce_budget_with_greedy_drop, estimate_tokens, extract_snippets, hybrid_rank,
     scan_content_for_pii, sensitivity_filter,
 };
 
@@ -77,7 +77,7 @@ pub async fn prepare_context_pack(
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
 
-    let ranked = enforce_budget(hybrid_rank(index, task, &recent_changes), &budget);
+    let ranked = hybrid_rank(index, task, &recent_changes);
 
     // --- Project-scoped filtering: keep only files under project root ---
     let root_prefix =
@@ -86,6 +86,10 @@ pub async fn prepare_context_pack(
         .into_iter()
         .filter(|r| root_prefix.as_ref().is_none_or(|rp| r.path.starts_with(rp)))
         .collect();
+
+    // --- Hard token budget enforcement with greedy drop ---
+    let budget_result = enforce_budget_with_greedy_drop(ranked, &budget);
+    let ranked = budget_result.files;
 
     let ranked_files = ranked.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
     let (files, excluded_sensitive) = sensitivity_filter(ranked_files);
@@ -279,6 +283,9 @@ pub async fn prepare_context_pack(
         provider_constraints,
         redacted,
         pii_scan_results,
+        budget_enforced: budget_result.budget_enforced,
+        tokens_dropped: budget_result.tokens_dropped,
+        effective_budget: budget_result.effective_budget,
     };
 
     Ok(ToolResponse {

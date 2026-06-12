@@ -133,6 +133,63 @@ pub trait ModelClient: Send + Sync {
 }
 
 // ---------------------------------------------------------------------------
+// Provider config validation
+// ---------------------------------------------------------------------------
+
+/// Validates a RemoteModelProviderConfig.
+///
+/// Checks:
+/// - `id` is non-empty.
+/// - `base_url` is valid (must have `http://` or `https://` scheme).
+/// - `api_key_secret_ref` (if present) uses `env:` or `keychain:` scheme.
+/// - `certificate_pins` (if present) contains 64-character hex strings.
+pub fn validate_provider_config(config: &RemoteModelProviderConfig) -> Result<()> {
+    if config.id.is_empty() {
+        bail!("provider id must not be empty");
+    }
+
+    // Validate base_url scheme
+    if !config.base_url.starts_with("http://") && !config.base_url.starts_with("https://") {
+        bail!(
+            "base_url '{}' must use http:// or https:// scheme",
+            config.base_url
+        );
+    }
+
+    // Basic URL parse check
+    if url::Url::parse(&config.base_url).is_err() {
+        bail!("base_url '{}' is not a valid URL", config.base_url);
+    }
+
+    // Validate secret ref scheme if present
+    if let Some(ref secret_ref) = config.api_key_secret_ref
+        && !secret_ref.starts_with("env:")
+        && !secret_ref.starts_with("keychain:")
+    {
+        bail!(
+            "api_key_secret_ref '{}' must use 'env:VAR' or 'keychain:NAME' scheme",
+            secret_ref
+        );
+    }
+
+    // Validate certificate_pins are 64-char hex strings if present
+    for pin in &config.certificate_pins {
+        if pin.len() != 64 {
+            bail!(
+                "certificate pin '{}' must be exactly 64 characters, got {}",
+                pin,
+                pin.len()
+            );
+        }
+        if !pin.chars().all(|c| c.is_ascii_hexdigit()) {
+            bail!("certificate pin '{}' must be a valid hex string", pin);
+        }
+    }
+
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Secret resolution
 // ---------------------------------------------------------------------------
 
@@ -583,33 +640,134 @@ pub fn create_client(config: RemoteModelProviderConfig) -> Result<Box<dyn ModelC
     }
 }
 
-/// Validates a provider config without making network calls.
-pub fn validate_provider_config(config: &RemoteModelProviderConfig) -> Result<()> {
-    if config.id.is_empty() {
-        bail!("provider id cannot be empty");
-    }
-    // Validate base_url is a reasonable URL
-    if !config.base_url.starts_with("http://") && !config.base_url.starts_with("https://") {
-        bail!("base_url must start with http:// or https://");
-    }
-    // Validate secret ref scheme if present
-    if let Some(ref r) = config.api_key_secret_ref
-        && !r.starts_with("env:")
-        && !r.starts_with("keychain:")
-    {
-        bail!("api_key_secret_ref must start with 'env:' or 'keychain:'");
-    }
-    // Warn if verify_tls is disabled (not an error, but worth flagging)
-    if !config.verify_tls {
-        // This is intentional; used for self-signed certs in dev.
-    }
-    // Validate certificate_pins are valid hex strings if present
-    for pin in &config.certificate_pins {
-        if pin.len() != 64 || pin.chars().any(|c| !c.is_ascii_hexdigit()) {
-            bail!("certificate_pins must be 64-character hex SHA-256 strings");
+// ---------------------------------------------------------------------------
+// Local embedding pipeline (Python subprocess fallback — ready for ONNX)
+// ---------------------------------------------------------------------------
+
+/// Path to the local embedding model directory (~/.brainiak/models).
+pub fn local_model_dir() -> std::path::PathBuf {
+    brainiak_home_base().join("models")
+}
+
+/// Cross-platform brainiak home base (~/.brainiak).
+fn brainiak_home_base() -> std::path::PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(|h| std::path::Path::new(&h).join(".brainiak"))
+        .unwrap_or_else(|_| std::path::PathBuf::from(".brainiak"))
+}
+
+/// Path to the all-MiniLM-L6-v2 model directory.
+pub fn mini_lm_model_path() -> std::path::PathBuf {
+    local_model_dir().join("all-MiniLM-L6-v2")
+}
+
+/// A local embedding pipeline using a Python subprocess with sentence-transformers.
+///
+/// TODO(Sprint 17): Replace with tract-onnx once model/tokenizer alignment is verified.
+/// The Python subprocess is a pragmatic stopgap for offline embedding without
+/// adding heavy ONNX build dependencies.
+#[derive(Debug, Clone)]
+pub struct LocalEmbeddingPipeline {
+    pub model_name: String,
+    pub model_dir: std::path::PathBuf,
+    pub dimension: usize,
+}
+
+impl Default for LocalEmbeddingPipeline {
+    fn default() -> Self {
+        Self {
+            model_name: "all-MiniLM-L6-v2".to_string(),
+            model_dir: mini_lm_model_path(),
+            dimension: 384,
         }
     }
-    Ok(())
+}
+
+impl LocalEmbeddingPipeline {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Check whether the Python sentence-transformers fallback is available.
+    pub fn is_available(&self) -> bool {
+        std::process::Command::new("python")
+            .args(["-c", "import sentence_transformers; print('ok')"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+
+    /// Compute embeddings for a batch of texts via Python subprocess.
+    ///
+    /// Model: all-MiniLM-L6-v2 (384-dim).
+    /// The model will be auto-downloaded to `self.model_dir` on first run.
+    pub fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
+        if texts.is_empty() {
+            return Ok(vec![]);
+        }
+        std::fs::create_dir_all(&self.model_dir)?;
+
+        let input_json = serde_json::to_string(&texts)?;
+        let script = format!(
+            r#"import json, sys
+from sentence_transformers import SentenceTransformer
+model = SentenceTransformer('{}')
+texts = json.loads(sys.stdin.read())
+embeddings = model.encode(texts, convert_to_numpy=True)
+print(json.dumps([[float(v) for v in emb] for emb in embeddings]))"#,
+            self.model_name
+        );
+
+        let output = std::process::Command::new("python")
+            .arg("-c")
+            .arg(&script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                use std::io::Write;
+                if let Some(ref mut stdin) = child.stdin {
+                    let _ = stdin.write_all(input_json.as_bytes());
+                }
+                child.wait_with_output()
+            });
+
+        match output {
+            Ok(o) if o.status.success() => {
+                let embeddings: Vec<Vec<f32>> = serde_json::from_slice(&o.stdout)?;
+                if embeddings.len() != texts.len() {
+                    bail!(
+                        "embedding count mismatch: got {} expected {}",
+                        embeddings.len(),
+                        texts.len()
+                    );
+                }
+                Ok(embeddings)
+            }
+            Ok(o) => {
+                let stderr = String::from_utf8_lossy(&o.stderr);
+                bail!(
+                    "python embedding subprocess failed: {} — stderr: {}",
+                    o.status,
+                    stderr
+                )
+            }
+            Err(e) => Err(anyhow!("failed to spawn python embedding subprocess: {e}")),
+        }
+    }
+}
+
+/// Convenience: compute embeddings locally using the Python subprocess fallback.
+///
+/// Returns `Err` when sentence-transformers is not installed or the subprocess fails.
+/// Callers should fall back to remote providers when this returns an error.
+///
+/// TODO(Sprint 17): Replace with real ONNX inference once tract-onnx is integrated.
+pub fn embed_local(texts: &[&str]) -> Result<Vec<Vec<f32>>> {
+    let pipeline = LocalEmbeddingPipeline::new();
+    pipeline.embed(texts)
 }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +779,95 @@ mod tests {
     use super::*;
     use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
     use chrono::Utc;
+
+    fn test_provider() -> RemoteModelProviderConfig {
+        RemoteModelProviderConfig {
+            id: "test".to_string(),
+            kind: ModelProviderKind::OpenAiCompatible,
+            base_url: "https://api.example.com".to_string(),
+            chat_path: "/chat/completions".to_string(),
+            embed_path: "/embeddings".to_string(),
+            models_path: Some("/models".to_string()),
+            api_key_secret_ref: Some("env:TEST_KEY".to_string()),
+            default_model: Some("gpt-4".to_string()),
+            supports_tool_calls: true,
+            supports_streaming: true,
+            supports_json_mode: true,
+            extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: false,
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn validate_empty_id_fails() {
+        let mut p = test_provider();
+        p.id = "".to_string();
+        assert!(validate_provider_config(&p).is_err());
+    }
+
+    #[test]
+    fn validate_bad_url_fails() {
+        let mut p = test_provider();
+        p.base_url = "ftp://bad.url".to_string();
+        assert!(validate_provider_config(&p).is_err());
+    }
+
+    #[test]
+    fn validate_missing_scheme_fails() {
+        let mut p = test_provider();
+        p.base_url = "localhost:8080".to_string();
+        assert!(validate_provider_config(&p).is_err());
+    }
+
+    #[test]
+    fn validate_invalid_secret_ref_fails() {
+        let mut p = test_provider();
+        p.api_key_secret_ref = Some("invalid".to_string());
+        assert!(validate_provider_config(&p).is_err());
+    }
+
+    #[test]
+    fn validate_valid_config_succeeds() {
+        let p = test_provider();
+        assert!(validate_provider_config(&p).is_ok());
+    }
+
+    #[test]
+    fn validate_empty_secret_ref_ok() {
+        let mut p = test_provider();
+        p.api_key_secret_ref = None;
+        assert!(validate_provider_config(&p).is_ok());
+    }
+
+    #[test]
+    fn resolve_secret_env_var() {
+        unsafe { std::env::set_var("BRAINIAK_TEST_SECRET", "secret_value") };
+        let result = resolve_secret("env:BRAINIAK_TEST_SECRET");
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "secret_value");
+        unsafe { std::env::remove_var("BRAINIAK_TEST_SECRET") };
+    }
+
+    #[test]
+    fn resolve_secret_missing_env_fails() {
+        unsafe { std::env::remove_var("BRAINIAK_MISSING_SECRET") };
+        let result = resolve_secret("env:BRAINIAK_MISSING_SECRET");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn resolve_secret_invalid_scheme_fails() {
+        let result = resolve_secret("invalid:scheme");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn tls_pinning_field_exists() {
+        let p = test_provider();
+        assert!(p.certificate_pins.is_empty());
+    }
 
     fn make_config(kind: ModelProviderKind, base_url: &str) -> RemoteModelProviderConfig {
         RemoteModelProviderConfig {
@@ -677,17 +924,95 @@ mod tests {
         assert!(validate_provider_config(&cfg).is_ok());
     }
 
+    // Sprint 17.8: Additional models tests (target 5+)
+
     #[test]
-    fn resolve_secret_env_works() {
-        unsafe { std::env::set_var("BRAINIAK_TEST_SECRET", "test-val") };
-        let val = resolve_secret("env:BRAINIAK_TEST_SECRET").unwrap();
-        assert_eq!(val, "test-val");
-        unsafe { std::env::remove_var("BRAINIAK_TEST_SECRET") };
+    fn validate_rejects_empty_base_url() {
+        let mut cfg = make_config(ModelProviderKind::OpenAiCompatible, "http://localhost/v1");
+        cfg.base_url = "".to_string();
+        assert!(validate_provider_config(&cfg).is_err());
     }
 
     #[test]
-    fn resolve_secret_missing_env_fails() {
-        unsafe { std::env::remove_var("BRAINIAK_DEFINITELY_NOT_SET") };
-        assert!(resolve_secret("env:BRAINIAK_DEFINITELY_NOT_SET").is_err());
+    fn validate_rejects_http_uppercase() {
+        // base_url checking is case-sensitive; should reject.
+        let cfg = make_config(ModelProviderKind::OpenAiCompatible, "HTTP://localhost/v1");
+        assert!(validate_provider_config(&cfg).is_err());
+    }
+
+    #[test]
+    fn validate_accepts_keychain_secret_ref() {
+        let mut cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://api.openai.com/v1",
+        );
+        cfg.api_key_secret_ref = Some("keychain:openai".to_string());
+        assert!(validate_provider_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_certificate_pins_good() {
+        let mut cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://api.openai.com/v1",
+        );
+        cfg.certificate_pins = vec!["a".repeat(64)];
+        assert!(validate_provider_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_certificate_pins_bad_hex() {
+        let mut cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://api.openai.com/v1",
+        );
+        cfg.certificate_pins = vec!["nothex!!".repeat(8)];
+        assert!(validate_provider_config(&cfg).is_err());
+    }
+
+    #[test]
+    fn validate_certificate_pins_too_short() {
+        let mut cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://api.openai.com/v1",
+        );
+        cfg.certificate_pins = vec!["abcd".to_string()];
+        assert!(validate_provider_config(&cfg).is_err());
+    }
+
+    #[test]
+    fn verify_tls_false_does_not_error() {
+        let mut cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://localhost:8000/v1",
+        );
+        cfg.verify_tls = false;
+        assert!(validate_provider_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn verify_tls_true_does_not_error() {
+        let mut cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://localhost:8000/v1",
+        );
+        cfg.verify_tls = true;
+        assert!(validate_provider_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn resolve_secret_keychain_not_found_fails() {
+        let result = resolve_secret("keychain:definitely_not_existing_secret_12345");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn remote_config_created_at_is_recent() {
+        let cfg = make_config(
+            ModelProviderKind::OpenAiCompatible,
+            "https://api.example.com",
+        );
+        let diff = Utc::now().signed_duration_since(cfg.created_at);
+        assert!(diff.num_seconds() < 60);
     }
 }

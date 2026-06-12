@@ -329,6 +329,15 @@ pub struct ContextPack {
     /// PII matches found during content-level scanning of snippets.
     #[serde(default)]
     pub pii_scan_results: Vec<PiiMatch>,
+    /// Whether token budget enforcement (greedy drop) was triggered.
+    #[serde(default)]
+    pub budget_enforced: bool,
+    /// Number of tokens dropped by greedy_drop to fit within budget.
+    #[serde(default)]
+    pub tokens_dropped: usize,
+    /// Effective token budget used (max_tokens - POLICY_RESERVE).
+    #[serde(default)]
+    pub effective_budget: usize,
 }
 
 /// A detected PII (personally identifiable information) match in scanned content.

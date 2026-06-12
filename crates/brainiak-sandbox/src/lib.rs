@@ -405,4 +405,189 @@ mod tests {
         assert!(!redacted.contains("XYZ"));
         assert!(!redacted.contains("PRIVATE KEY"));
     }
+
+    // Sprint 17: Additional args validation tests
+
+    #[test]
+    fn path_traversal_in_args_rejected() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "cat".to_string(),
+            args: vec!["../../../etc/passwd".to_string()],
+            timeout_secs: None,
+        };
+        let result = validate_task_args(&task);
+        assert!(result.is_err(), "path traversal should be rejected");
+    }
+
+    #[test]
+    fn absolute_windows_path_rejected() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "notepad".to_string(),
+            args: vec!["C:\\Windows\\System32\\calc.exe".to_string()],
+            timeout_secs: None,
+        };
+        let result = validate_task_args(&task);
+        assert!(result.is_err(), "absolute windows path should be rejected");
+    }
+
+    #[test]
+    fn shell_meta_in_args_rejected() {
+        for meta in &[";", "&", "|", "$", "`", "(", ")", "<", ">"] {
+            let task = CustomTask {
+                id: "bad".to_string(),
+                command: "echo".to_string(),
+                args: vec![format!("hello{meta}rm -rf /")],
+                timeout_secs: None,
+            };
+            let result = validate_task_args(&task);
+            assert!(
+                result.is_err(),
+                "shell meta '{meta}' should be rejected in args"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_args_accepted() {
+        let task = CustomTask {
+            id: "good".to_string(),
+            command: "echo".to_string(),
+            args: vec!["hello".to_string(), "world".to_string()],
+            timeout_secs: None,
+        };
+        let result = validate_task_args(&task);
+        assert!(result.is_ok(), "valid args should be accepted");
+    }
+
+    #[test]
+    fn custom_task_timeout_override() {
+        let custom = vec![CustomTask {
+            id: "fast".to_string(),
+            command: "git".to_string(),
+            args: vec!["--version".to_string()],
+            timeout_secs: Some(1),
+        }];
+        let result = run_task_with_custom("fast", &serde_json::json!({}), ".", &custom);
+        assert!(result.is_ok(), "fast custom task should succeed");
+    }
+
+    #[test]
+    fn validate_command_rejects_absolute_paths() {
+        assert!(
+            validate_command("/bin/ls").is_err(),
+            "absolute unix path should be rejected"
+        );
+        assert!(
+            validate_command("C:\\Windows\\notepad").is_err(),
+            "absolute windows path should be rejected"
+        );
+    }
+
+    #[test]
+    fn validate_command_rejects_shell_meta() {
+        assert!(
+            validate_command("echo; rm -rf /").is_err(),
+            "shell meta in command should be rejected"
+        );
+    }
+
+    // Sprint 17.8: Additional sandbox tests (target 5+)
+
+    #[test]
+    fn args_validation_rejects_pipe() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "echo".to_string(),
+            args: vec!["hello | cat /etc/passwd".to_string()],
+            timeout_secs: None,
+        };
+        assert!(validate_task_args(&task).is_err());
+    }
+
+    #[test]
+    fn args_validation_rejects_backtick() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "echo".to_string(),
+            args: vec!["hello `whoami`".to_string()],
+            timeout_secs: None,
+        };
+        assert!(validate_task_args(&task).is_err());
+    }
+
+    #[test]
+    fn args_validation_rejects_dollar() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "echo".to_string(),
+            args: vec!["hello $HOME".to_string()],
+            timeout_secs: None,
+        };
+        assert!(validate_task_args(&task).is_err());
+    }
+
+    #[test]
+    fn args_validation_rejects_path_traversal_parents() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "cat".to_string(),
+            args: vec!["..\\..\\Windows\\System32\\calc.exe".to_string()],
+            timeout_secs: None,
+        };
+        assert!(validate_task_args(&task).is_err());
+    }
+
+    #[test]
+    fn args_validation_rejects_unix_absolute_path() {
+        let task = CustomTask {
+            id: "bad".to_string(),
+            command: "cat".to_string(),
+            args: vec!["/etc/passwd".to_string()],
+            timeout_secs: None,
+        };
+        assert!(validate_task_args(&task).is_err());
+    }
+
+    #[test]
+    fn args_validation_accepts_safe_relative_path() {
+        let task = CustomTask {
+            id: "good".to_string(),
+            command: "cat".to_string(),
+            args: vec!["src/main.rs".to_string()],
+            timeout_secs: None,
+        };
+        assert!(validate_task_args(&task).is_ok());
+    }
+
+    #[test]
+    fn custom_task_shell_injection_semicolon_rejected() {
+        let custom = vec![CustomTask {
+            id: "evil".to_string(),
+            command: "echo; cat /etc/shadow".to_string(),
+            args: vec![],
+            timeout_secs: None,
+        }];
+        let result = run_task_with_custom("evil", &serde_json::json!({}), ".", &custom);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn custom_task_null_bytes_rejected() {
+        let custom = vec![CustomTask {
+            id: "bad".to_string(),
+            command: "echo".to_string(),
+            args: vec!["hello\x00evil".to_string()],
+            timeout_secs: None,
+        }];
+        let result = run_task_with_custom("bad", &serde_json::json!({}), ".", &custom);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn find_git_root_finds_self() {
+        let root = find_git_root(".");
+        assert!(!root.is_empty());
+    }
 }

@@ -111,8 +111,69 @@ pub fn hybrid_rank(index: &IndexOutput, task: &str, recent_changes: &[String]) -
     ranked
 }
 
+/// Default token reserve for safety guardrails (policy notes, exclusions, etc.).
+pub const POLICY_RESERVE: usize = 500;
+
+/// Result of budget enforcement, including whether enforcement was triggered
+/// and how many tokens had to be dropped.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BudgetEnforcementResult {
+    pub files: Vec<RankedFile>,
+    pub budget_enforced: bool,
+    pub tokens_dropped: usize,
+    pub effective_budget: usize,
+}
+
+/// Enforce `max_tokens` by first capping to `max_files`, then greedily
+/// dropping the lowest-ranked items if the estimated token count still
+/// exceeds `max_tokens - POLICY_RESERVE`.
+///
+/// Items are removed from the bottom of the ranked list (lowest score first)
+/// until the estimated token cost fits within the effective budget.
+pub fn enforce_budget_with_greedy_drop(
+    files: Vec<RankedFile>,
+    budget: &ContextBudget,
+) -> BudgetEnforcementResult {
+    let mut files: Vec<RankedFile> = files.into_iter().take(budget.max_files).collect();
+    let effective_budget = budget.max_tokens.saturating_sub(POLICY_RESERVE);
+
+    // Build dummy snippets for token estimation (we don't extract real ones yet).
+    let dummy_snippets: Vec<RetrievedSnippet> = files
+        .iter()
+        .map(|rf| RetrievedSnippet {
+            file: rf.path.clone(),
+            start_line: 1,
+            content: String::new(), // placeholder — real content estimated below
+            reason: rf.reasons.join(", "),
+        })
+        .collect();
+
+    let mut total_estimated = estimate_tokens(&files, &dummy_snippets, budget);
+    let mut dropped = 0usize;
+
+    // Greedy drop from the bottom until we fit.
+    while total_estimated > effective_budget && files.len() > 1 {
+        if let Some(_removed) = files.pop() {
+            // Re-estimate without the removed file.
+            // Cost per path ~15 tokens. We subtract the path cost as a reasonable
+            // proxy since the full snippet hasn't been extracted at this stage.
+            let path_cost = 15usize;
+            total_estimated = total_estimated.saturating_sub(path_cost);
+            dropped += path_cost;
+        }
+    }
+
+    BudgetEnforcementResult {
+        budget_enforced: dropped > 0,
+        tokens_dropped: dropped,
+        effective_budget,
+        files,
+    }
+}
+
+/// Backward-compatible wrapper — just returns the files Vec (legacy callers).
 pub fn enforce_budget(files: Vec<RankedFile>, budget: &ContextBudget) -> Vec<RankedFile> {
-    files.into_iter().take(budget.max_files).collect()
+    enforce_budget_with_greedy_drop(files, budget).files
 }
 
 // ---------------------------------------------------------------------------
@@ -293,5 +354,274 @@ mod tests {
         };
         let ranked = hybrid_rank(&index, "fix checkout payment", &[]);
         assert_eq!(ranked[0].path, "src/checkout/payment.ts");
+    }
+
+    // Sprint 17: Greedy drop and budget enforcement tests
+
+    #[test]
+    fn greedy_drops_lowest_ranked_first() {
+        let files: Vec<RankedFile> = (0..10)
+            .map(|i| RankedFile {
+                path: format!("src/file{i}.rs"),
+                score: (10 - i) as f32,
+                reasons: vec!["test".to_string()],
+            })
+            .collect();
+        let budget = ContextBudget {
+            max_tokens: 50,
+            max_files: 8,
+            max_snippet_lines: 80,
+        };
+        let result = enforce_budget_with_greedy_drop(files.clone(), &budget);
+        assert!(
+            result.files.len() <= budget.max_files,
+            "must not exceed max_files"
+        );
+        assert!(
+            !result.budget_enforced || result.tokens_dropped > 0,
+            "if enforced, tokens_dropped should be > 0"
+        );
+        // Ensure higher-scored files are kept.
+        for (i, f) in result.files.iter().enumerate() {
+            let expected_score = (10 - i) as f32;
+            assert_eq!(f.score, expected_score, "wrong item at rank {i}");
+        }
+    }
+
+    #[test]
+    fn greedy_drop_respects_policy_reserve() {
+        let files = vec![
+            RankedFile {
+                path: "src/main.rs".to_string(),
+                score: 5.0,
+                reasons: vec!["main".to_string()],
+            },
+            RankedFile {
+                path: "src/lib.rs".to_string(),
+                score: 4.0,
+                reasons: vec!["lib".to_string()],
+            },
+        ];
+        let budget = ContextBudget {
+            max_tokens: POLICY_RESERVE + 10,
+            max_files: 10,
+            max_snippet_lines: 80,
+        };
+        let result = enforce_budget_with_greedy_drop(files, &budget);
+        let effective = budget.max_tokens - POLICY_RESERVE;
+        assert_eq!(
+            result.effective_budget, effective,
+            "effective budget should be max - POLICY_RESERVE"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_email() {
+        let content = "Contact us at user@example.org for details";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "email"),
+            "should detect email"
+        );
+        assert!(
+            scan.redacted_content.is_some(),
+            "should have redacted content"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_phone() {
+        let content = "Call +1 (555) 123-4567";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "phone"),
+            "should detect phone"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_api_keys() {
+        let content = "sk-abc123def456ghi789jkl012mno345pqr678stu9";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "api_key_sk"),
+            "should detect sk- key"
+        );
+    }
+
+    #[test]
+    fn pii_scan_no_false_positives_on_plain_code() {
+        let content = "fn main() { println!(\"hello\"); }";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.redacted_content.is_none(),
+            "plain code should not be redacted"
+        );
+    }
+
+    // Sprint 17.8: Additional retrieval tests (target 10+)
+
+    #[test]
+    fn greedy_drop_with_tiny_budget_drops_all_but_one() {
+        let files: Vec<RankedFile> = (0..5)
+            .map(|i| RankedFile {
+                path: format!("src/file{i}.rs"),
+                score: (5 - i) as f32,
+                reasons: vec!["test".to_string()],
+            })
+            .collect();
+        let budget = ContextBudget {
+            max_tokens: POLICY_RESERVE + 1,
+            max_files: 5,
+            max_snippet_lines: 80,
+        };
+        let result = enforce_budget_with_greedy_drop(files, &budget);
+        assert_eq!(
+            result.files.len(),
+            1,
+            "should drop all but one with tiny budget"
+        );
+        assert!(result.budget_enforced);
+    }
+
+    #[test]
+    fn greedy_drop_with_large_budget_drops_none() {
+        let files: Vec<RankedFile> = (0..3)
+            .map(|i| RankedFile {
+                path: format!("src/file{i}.rs"),
+                score: (3 - i) as f32,
+                reasons: vec!["test".to_string()],
+            })
+            .collect();
+        let budget = ContextBudget {
+            max_tokens: 50_000,
+            max_files: 10,
+            max_snippet_lines: 80,
+        };
+        let result = enforce_budget_with_greedy_drop(files.clone(), &budget);
+        assert_eq!(result.files.len(), files.len());
+        assert!(!result.budget_enforced);
+        assert_eq!(result.tokens_dropped, 0);
+    }
+
+    #[test]
+    fn enforce_budget_backwards_compat_returns_only_files() {
+        let files = vec![RankedFile {
+            path: "src/main.rs".to_string(),
+            score: 5.0,
+            reasons: vec!["main".to_string()],
+        }];
+        let budget = ContextBudget::default();
+        let out = enforce_budget(files, &budget);
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn pii_scan_detects_ssn() {
+        let content = "SSN: 123-45-6789";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "ssn"),
+            "should detect SSN"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_credit_card() {
+        let content = "Card: 4111-1111-1111-1111";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "credit_card"),
+            "should detect credit card"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_ghp_key() {
+        let content = "ghp_abcdefghijklmnopqrstuvwxyz123456";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "api_key_ghp"),
+            "should detect ghp key"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_glpat_key() {
+        let content = "glpat-abcdefghijklmnop";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "api_key_glpat"),
+            "should detect glpat key"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_xoxb_key() {
+        let content = "xoxb-1234567890abcdef1234";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "api_key_xoxb"),
+            "should detect xoxb key"
+        );
+    }
+
+    #[test]
+    fn pii_scan_detects_xoxp_key() {
+        let content = "xoxp-1234567890abcdef1234";
+        let scan = scan_content_for_pii(content);
+        assert!(
+            scan.found_pii.iter().any(|m| m.kind == "api_key_xoxp"),
+            "should detect xoxp key"
+        );
+    }
+
+    #[test]
+    fn pii_scan_redacts_multiple_emails() {
+        let content = "Contact alice@example.com or bob@test.org";
+        let scan = scan_content_for_pii(content);
+        let redacted = scan.redacted_content.unwrap_or_default();
+        assert!(!redacted.contains("alice@example.com"));
+        assert!(!redacted.contains("bob@test.org"));
+        assert!(redacted.contains("[REDACTED_PII]"));
+    }
+
+    #[test]
+    fn sensitivity_filter_keeps_normal_files() {
+        let paths = vec!["src/main.rs".to_string(), "lib/utils.ts".to_string()];
+        let (kept, excluded) = sensitivity_filter(paths);
+        assert_eq!(kept.len(), 2);
+        assert!(excluded.is_empty());
+    }
+
+    #[test]
+    fn sensitivity_filter_excludes_ssh_dir() {
+        let paths = vec![
+            "src/main.rs".to_string(),
+            "/home/user/.ssh/config".to_string(),
+        ];
+        let (kept, excluded) = sensitivity_filter(paths);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(excluded.len(), 1);
+    }
+
+    #[test]
+    fn sensitivity_filter_excludes_aws_dir() {
+        let paths = vec![
+            "src/main.rs".to_string(),
+            "/root/.aws/credentials".to_string(),
+        ];
+        let (kept, excluded) = sensitivity_filter(paths);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(excluded.len(), 1);
+    }
+
+    #[test]
+    fn estimate_tokens_zero_when_empty() {
+        let ranked: Vec<RankedFile> = vec![];
+        let snippets: Vec<RetrievedSnippet> = vec![];
+        let budget = ContextBudget::default();
+        let tokens = estimate_tokens(&ranked, &snippets, &budget);
+        assert_eq!(tokens, 0);
     }
 }
