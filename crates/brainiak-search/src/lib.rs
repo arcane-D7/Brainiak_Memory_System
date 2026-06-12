@@ -203,25 +203,83 @@ pub fn bytes_to_embedding(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
+/// Tokenize text for BM25 with locale-aware stop-word filtering.
+///
+/// - Non-CJK: word-level tokenization with language-specific stop words.
+/// - CJK (Chinese, Japanese, Korean): character-level tokenization
+///   (each ideogram or syllable block becomes a token).
+/// - Default: English stop words when language cannot be detected.
+pub fn tokenize(text: &str) -> Vec<String> {
+    let lang_opt = detect_lang(text);
+    let sw_table: &[&str] = match lang_opt {
+        Some(whatlang::Lang::Por) => stop_words::PT,
+        Some(whatlang::Lang::Spa) => stop_words::ES,
+        Some(whatlang::Lang::Fra) => stop_words::FR,
+        _ => stop_words::EN,
+    };
+
+    let is_cjk = matches!(
+        lang_opt,
+        Some(whatlang::Lang::Cmn) | Some(whatlang::Lang::Jpn) | Some(whatlang::Lang::Kor)
+    );
+
+    if is_cjk {
+        // CJK: each ideographic char is a semantic unit.
+        text.chars()
+            .filter(|c| {
+                let cp = *c as u32;
+                (0x4E00..=0x9FFF).contains(&cp)
+                    || (0x3400..=0x4DBF).contains(&cp)
+                    || (0xAC00..=0xD7AF).contains(&cp)
+                    || (0x3005..=0x3007).contains(&cp)
+            })
+            .map(|c| c.to_string())
+            .collect()
+    } else {
+        text.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|s| s.len() >= 2)
+            .filter(|s| !sw_table.contains(s))
+            .map(str::to_string)
+            .collect()
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Tokenizer
+// Multi-lingual stop-word tables
 // ---------------------------------------------------------------------------
 
-/// Tokenize text for BM25: lowercase, split on non-alphanumeric chars,
-/// filter tokens shorter than 2 chars, remove common English stop words.
-pub fn tokenize(text: &str) -> Vec<String> {
-    static STOP_WORDS: &[&str] = &[
+mod stop_words {
+    pub const EN: &[&str] = &[
         "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "as",
         "is", "was", "are", "were", "be", "been", "has", "have", "had", "do", "does", "did",
         "will", "would", "could", "should", "may", "might", "can", "it", "its", "this", "that",
         "these", "those", "by", "from", "up", "if", "not", "no", "so",
     ];
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|s| s.len() >= 2)
-        .filter(|s| !STOP_WORDS.contains(s))
-        .map(str::to_string)
-        .collect()
+
+    pub const PT: &[&str] = &[
+        "a", "ao", "aos", "as", "com", "da", "das", "de", "do", "dos", "e", "em", "na", "nas",
+        "no", "nos", "o", "os", "para", "por", "que", "se", "um", "uma", "é", "não",
+    ];
+
+    pub const ES: &[&str] = &[
+        "el", "la", "los", "las", "un", "una", "y", "de", "en", "es", "que", "por", "con", "se",
+        "lo", "le", "del", "al", "su", "como", "para", "más", "pero",
+    ];
+
+    pub const FR: &[&str] = &[
+        "le", "la", "les", "un", "une", "et", "de", "en", "est", "que", "a", "pour", "avec", "se",
+        "ce", "ces", "des", "dans", "sur", "pas", "par", "du", "au", "aux",
+    ];
+}
+
+/// Detect the dominant language of a text using `whatlang`.
+fn detect_lang(text: &str) -> Option<whatlang::Lang> {
+    // whatlang needs at least a few words for reliable detection.
+    if text.len() < 10 {
+        return None;
+    }
+    whatlang::detect(text).map(|info| info.lang())
 }
 
 // ---------------------------------------------------------------------------
