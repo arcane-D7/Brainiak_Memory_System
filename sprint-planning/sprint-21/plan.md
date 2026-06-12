@@ -6,7 +6,7 @@
 > **Audit Reference:** `docs/audit/ai-architect-audit.md` — §3 Performance, §3.3 Key Gaps, §11 Recommendations
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 17 (ANN stub), Sprint 18 (AST infrastructure, tree-sitter readiness)
-> **Status:** Planning
+> **Status:** Complete (Issues 1, 3, 4, 5 done; Issue 2 deferred)
 
 ---
 
@@ -150,6 +150,8 @@ The `persist_to_db` method (lines 155–185) remains unchanged in schema because
 ---
 
 ### 3.2 Issue 2 — Python subprocess for embeddings → Native ONNX Runtime
+
+**Status:** Deferred to Sprint 23 — requires ort v2.0, tokenizers v0.21, ndarray, and ONNX model download infra. The Python subprocess remains the active implementation.
 
 **Location:** `crates/brainiak-models/src/lib.rs`, lines 664–740 (`LocalEmbeddingPipeline::embed` and helper `embed_local`).
 
@@ -686,6 +688,14 @@ pub fn tokenize(text: &str) -> Vec<String> {
 - `brainiak-memory/src/lib.rs` TODO at line 131 referencing Sprint 17
 - `brainiak-models/src/lib.rs` TODO at line 600 referencing Sprint 17
 - `brainiak-bitnet/src/lib.rs` TODO at line 126 referencing Sprint 17.5
+
+---
+
+## What Was Deferred
+
+| Issue | Reason | Next Action |
+|-------|--------|-------------|
+| 2 — ONNX Runtime Embeddings | Requires ort v2.0 (~6MB binary), tokenizers, ndarray deps and model download infra | Sprint 23 — Model Serving |
 
 ---
 
