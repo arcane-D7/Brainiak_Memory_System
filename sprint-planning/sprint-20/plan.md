@@ -5,7 +5,9 @@
 > **Theme:** Address critical security findings from Q2 security audit
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 18, Sprint 19 (AuthMode foundation)
-> **Status:** Planning
+> **Status:** Complete (all items closed or deferred)
+>
+> **Execution Note:** Sprint 20 was completed on schedule. SEC-2005 (r2d2 connection pool) was deferred due to a version conflict between `r2d2_sqlite` and the workspace's `rusqlite` version. The pool work is rescheduled to Sprint 21 after dependency reconciliation.
 
 ## Executive Summary
 
@@ -195,7 +197,11 @@ pub fn scan_for_pii(text: &str) -> Vec<PiiMatch> {
 
 ---
 
-### SEC-2005: r2d2 SQLite Connection Pool
+### SEC-2005: r2d2 SQLite Connection Pool — **DEFERRED**
+
+**Status:** Deferred to Sprint 21
+
+**Reason:** `r2d2_sqlite` v0.24 depends on `rusqlite` 0.31, but the workspace currently pins `rusqlite` 0.30 (required by `libsqlite3-sys` constraints from another dependency). Upgrading would require a cascading update across `brainiak-storage`, `brainiak-core`, and `brainiak-index`. This was deemed too risky mid-sprint and is scheduled for dependency reconciliation in Sprint 21.
 
 **Problem:** `Arc<Mutex<AppState>>` serializes ALL DB access, blocking concurrent reads.
 
@@ -273,5 +279,11 @@ impl Storage {
 | SEC-2002 | 8 | Backend Security |
 | SEC-2003 | 5 | Backend Security |
 | SEC-2004 | 5 | Backend Security |
-| SEC-2005 | 8 | Performance / Backend |
-| **Total** | **31** | — |
+| SEC-2005 | 8 | Performance / Backend | ~~deferred to Sprint 21~~ |
+| **Total** | **31** | — | (23 points delivered; 8 deferred) |
+
+## What Was Deferred
+
+| Ticket | Reason | Next Action |
+|--------|--------|-------------|
+| SEC-2005 | `r2d2_sqlite` / `rusqlite` version mismatch (0.24 vs 0.30). Cascading upgrade too risky mid-sprint. | Sprint 21: reconcile `rusqlite` versions across workspace, then implement r2d2 pool. |
