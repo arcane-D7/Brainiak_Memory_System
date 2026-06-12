@@ -623,3 +623,29 @@ pub struct Provenance {
     pub session_id: String,
     pub user_approved: bool,
 }
+
+// ---------------------------------------------------------------------------
+// Agent-first response envelope (Sprint 18)
+// ---------------------------------------------------------------------------
+
+/// Metadata attached to every tool response for observability and routing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResponseMetadata {
+    pub timestamp: String,
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub duration_ms: Option<u64>,
+}
+
+/// Universal envelope that wraps every tool response in the Brainiak MCP.
+///
+/// This guarantees that **all** tool outputs are valid, structured JSON with
+/// consistent top-level fields (`ok`, `tool`, `data`, `metadata`).  Never
+/// returns plain-text responses.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentFirstResponse {
+    pub ok: bool,
+    pub tool: String,
+    pub data: serde_json::Value,
+    pub metadata: ResponseMetadata,
+}

@@ -1230,7 +1230,7 @@ fn main() -> Result<()> {
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
                     .block_on(handle_tool(&request, &index))?;
-                println!("{}", serde_json::to_string_pretty(&response.output)?);
+                println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
             ContextCommands::SearchMemory { workspace, query } => {
                 let idx_path = base.join("workspaces").join(&workspace).join("index.json");
@@ -1248,7 +1248,7 @@ fn main() -> Result<()> {
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
                     .block_on(handle_tool(&request, &index))?;
-                println!("{}", serde_json::to_string_pretty(&response.output)?);
+                println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
             ContextCommands::SearchGlobal { query } => {
                 let index = brainiak_indexer::IndexOutput::default();
@@ -1263,7 +1263,7 @@ fn main() -> Result<()> {
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
                     .block_on(handle_tool(&request, &index))?;
-                println!("{}", serde_json::to_string_pretty(&response.output)?);
+                println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
             ContextCommands::PreviewPatch { workspace, patch } => {
                 let index = brainiak_indexer::IndexOutput::default();
@@ -1277,7 +1277,7 @@ fn main() -> Result<()> {
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
                     .block_on(handle_tool(&request, &index))?;
-                println!("{}", serde_json::to_string_pretty(&response.output)?);
+                println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
         },
         Commands::Backup { command } => {
@@ -2851,7 +2851,7 @@ fn main() -> Result<()> {
                     .unwrap()
                     .block_on(handle_tool(&req, &index))?;
                 let out = resp
-                    .output
+                    .data
                     .as_object()
                     .ok_or_else(|| anyhow!("search output not an object"))?;
                 let empty_vec = vec![];
@@ -2910,7 +2910,7 @@ fn main() -> Result<()> {
                     .unwrap()
                     .block_on(handle_tool(&req, &index))?;
                 let obj = resp
-                    .output
+                    .data
                     .as_object()
                     .ok_or_else(|| anyhow!("prepare_context_pack output is not a JSON object"))?;
                 for field in &[

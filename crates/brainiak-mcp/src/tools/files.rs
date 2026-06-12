@@ -499,3 +499,354 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }),
     })
 }
+
+// ---------------------------------------------------------------------------
+// AST-aware patching tools
+// ---------------------------------------------------------------------------
+
+/// `replace_ast_node` — Replace an AST node identified by kind and name.
+///
+/// Uses `brainiak_ast` to parse the file, locate the matching node, and
+/// replace its source text block with the provided `replacement` string.
+pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
+    let file_path = get_str_param(request, "file_path")?;
+    let node_kind = get_str_param(request, "node_kind")?;
+    let node_name = get_str_param(request, "node_name")?;
+    let replacement = get_str_param(request, "replacement")?;
+
+    // Security checks
+    let path = Path::new(file_path);
+    if path.is_absolute() || file_path.contains("..") {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "invalid_path",
+                "message": "file_path must be relative and not contain '..'"
+            }),
+        });
+    }
+    let lower = file_path.to_lowercase();
+    if lower.contains(".env")
+        || lower.contains("/.ssh/")
+        || lower.ends_with(".key")
+        || lower.ends_with(".pem")
+    {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "protected_path",
+                "message": "patching protected paths requires approval"
+            }),
+        });
+    }
+
+    let lang = match brainiak_ast::detect_language(path) {
+        Some(l) => l,
+        None => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "unsupported_language",
+                    "message": format!("cannot detect language for {}", file_path)
+                }),
+            });
+        }
+    };
+
+    let original = match fs::read_to_string(file_path) {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "read_error",
+                    "message": format!("failed to read {}: {}", file_path, e)
+                }),
+            });
+        }
+    };
+
+    let ast = match brainiak_ast::parse_file(path, lang) {
+        Ok(a) => a,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "parse_error",
+                    "message": format!("failed to parse {}: {}", file_path, e)
+                }),
+            });
+        }
+    };
+
+    // Search recursively for a matching node.
+    fn find_node<'a>(
+        node: &'a brainiak_ast::AstNode,
+        kind: &str,
+        name: &str,
+    ) -> Option<&'a brainiak_ast::AstNode> {
+        let first_line = node.text.lines().next().unwrap_or("");
+        if node.kind == kind && first_line.contains(name) {
+            return Some(node);
+        }
+        for child in &node.children {
+            if let Some(found) = find_node(child, kind, name) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    let target = match find_node(&ast, node_kind, node_name) {
+        Some(n) => n,
+        None => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "node_not_found",
+                    "message": format!("no {} named '{}' found in {}", node_kind, node_name, file_path)
+                }),
+            });
+        }
+    };
+
+    let patched = match brainiak_ast::replace_node(&original, target, replacement) {
+        Ok(s) => s,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "replace_failed",
+                    "message": format!("failed to replace node: {}", e)
+                }),
+            });
+        }
+    };
+
+    let original_lines = original.lines().count();
+    let new_lines = patched.lines().count();
+    let diff = new_lines as i64 - original_lines as i64;
+
+    match fs::write(file_path, &patched) {
+        Ok(_) => Ok(ToolResponse {
+            ok: true,
+            output: serde_json::json!({
+                "patched": true,
+                "file_path": file_path,
+                "node_kind": node_kind,
+                "node_name": node_name,
+                "original_lines": original_lines,
+                "new_lines": new_lines,
+                "line_diff": diff,
+            }),
+        }),
+        Err(e) => Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "write_error",
+                "message": format!("failed to write {}: {}", file_path, e)
+            }),
+        }),
+    }
+}
+
+/// `insert_class_method` — Insert a method into a class or impl block.
+///
+/// Supported positions: "before_first", "after_first", "end_of_class".
+pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
+    let file_path = get_str_param(request, "file_path")?;
+    let class_name = get_str_param(request, "class_name")?;
+    let method_code = get_str_param(request, "method_code")?;
+    let position = request
+        .args
+        .get("position")
+        .and_then(|v| v.as_str())
+        .unwrap_or("end_of_class");
+
+    // Security checks
+    let path = Path::new(file_path);
+    if path.is_absolute() || file_path.contains("..") {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "invalid_path",
+                "message": "file_path must be relative and not contain '..'"
+            }),
+        });
+    }
+    let lower = file_path.to_lowercase();
+    if lower.contains(".env")
+        || lower.contains("/.ssh/")
+        || lower.ends_with(".key")
+        || lower.ends_with(".pem")
+    {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "protected_path",
+                "message": "patching protected paths requires approval"
+            }),
+        });
+    }
+
+    let lang = match brainiak_ast::detect_language(path) {
+        Some(l) => l,
+        None => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "unsupported_language",
+                    "message": format!("cannot detect language for {}", file_path)
+                }),
+            });
+        }
+    };
+
+    let original = match fs::read_to_string(file_path) {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "read_error",
+                    "message": format!("failed to read {}: {}", file_path, e)
+                }),
+            });
+        }
+    };
+
+    let ast = match brainiak_ast::parse_file(path, lang) {
+        Ok(a) => a,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "parse_error",
+                    "message": format!("failed to parse {}: {}", file_path, e)
+                }),
+            });
+        }
+    };
+
+    // Find the class/impl node.
+    fn find_class<'a>(
+        node: &'a brainiak_ast::AstNode,
+        name: &str,
+    ) -> Option<&'a brainiak_ast::AstNode> {
+        let first_line = node.text.lines().next().unwrap_or("");
+        if (node.kind == "class"
+            || node.kind == "impl"
+            || node.kind == "struct"
+            || node.kind == "trait")
+            && first_line.contains(name)
+        {
+            return Some(node);
+        }
+        for child in &node.children {
+            if let Some(found) = find_class(child, name) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    let class_node = match find_class(&ast, class_name) {
+        Some(n) => n,
+        None => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "class_not_found",
+                    "message": format!("no class or impl named '{}' found in {}", class_name, file_path)
+                }),
+            });
+        }
+    };
+
+    let lines: Vec<&str> = original.lines().collect();
+    let class_start = class_node.start_line.saturating_sub(1);
+    let class_end = class_node
+        .end_line
+        .saturating_sub(1)
+        .min(lines.len().saturating_sub(1));
+
+    // Identify insertion line.
+    let insert_line = match position {
+        "before_first" => {
+            if let Some(first_child) = class_node.children.first() {
+                first_child.start_line.saturating_sub(1)
+            } else {
+                class_start + 1
+            }
+        }
+        "after_first" => {
+            if let Some(first_child) = class_node.children.first() {
+                first_child.end_line
+            } else {
+                class_start + 1
+            }
+        }
+        _ => {
+            // Insert before the closing brace / last non-empty line
+            let mut end = class_end;
+            while end > class_start && lines.get(end).is_none_or(|l| l.trim().is_empty()) {
+                end -= 1;
+            }
+            // For brace blocks, insert before the closing brace if dedented.
+            if end > class_start {
+                let prev_indent = lines[end].chars().take_while(|c| c.is_whitespace()).count();
+                let class_indent = lines[class_start]
+                    .chars()
+                    .take_while(|c| c.is_whitespace())
+                    .count();
+                if prev_indent <= class_indent && lines[end].trim().starts_with("}") {
+                    end
+                } else {
+                    end + 1
+                }
+            } else {
+                class_start + 1
+            }
+        }
+    };
+
+    // Build the new source.
+    let mut result = String::new();
+    for (idx, line) in lines.iter().enumerate() {
+        result.push_str(line);
+        result.push('\n');
+        if idx + 1 == insert_line {
+            result.push_str(method_code);
+            if !method_code.ends_with('\n') {
+                result.push('\n');
+            }
+        }
+    }
+
+    let original_lines = original.lines().count();
+    let new_lines = result.lines().count();
+    let diff = new_lines as i64 - original_lines as i64;
+
+    match fs::write(file_path, &result) {
+        Ok(_) => Ok(ToolResponse {
+            ok: true,
+            output: serde_json::json!({
+                "patched": true,
+                "file_path": file_path,
+                "class_name": class_name,
+                "position": position,
+                "insert_line": insert_line + 1,
+                "original_lines": original_lines,
+                "new_lines": new_lines,
+                "line_diff": diff,
+            }),
+        }),
+        Err(e) => Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "write_error",
+                "message": format!("failed to write {}: {}", file_path, e)
+            }),
+        }),
+    }
+}

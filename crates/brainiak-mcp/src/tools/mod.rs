@@ -11,4 +11,5 @@ pub mod files;
 pub mod git;
 pub mod memory;
 pub mod search;
+pub mod skeletonize;
 pub mod tasks;
