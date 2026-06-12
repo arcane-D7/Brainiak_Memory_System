@@ -1,16 +1,22 @@
 # Brainiak Workspace Health Check
 # Usage: pwsh -File scripts/health-check.ps1
+#        pwsh -File scripts/health-check.ps1 -WithUI
 #
-# Runs the three mandatory validation gates:
-#   1. cargo check  — compilation
-#   2. cargo test   — all tests
-#   3. cargo clippy — lint with -D warnings
+# Runs the mandatory validation gates:
+#   1. cargo check       — Rust compilation
+#   2. cargo test        — Rust tests
+#   3. cargo clippy      — Rust lint with -D warnings
+#   4. tsc --noEmit      — TypeScript type check (dashboard)
+#   5. vitest run        — Dashboard tests
+#   6. biome check       — Dashboard lint + format
+#   7. tauri build       — Desktop UI build (only with -WithUI flag)
 #
 # Exit code 0 only when ALL gates pass.
 # Designed to be run before every commit.
 
 param(
-    [switch]$Verbose
+    [switch]$Verbose,
+    [switch]$WithUI
 )
 
 $ErrorActionPreference = "Continue"
@@ -29,7 +35,7 @@ function Invoke-Gate {
 
     # Extract test count from cargo test output (sum across all test suites)
     $testSummary = ""
-    if ($Name -eq "TEST") {
+    if ($Name -eq "RUST-TEST" -or $Name -eq "DASH-TEST") {
         $totalPassed = 0; $totalFailed = 0
         $output -split "`n" | ForEach-Object {
             if ($_ -match '(\d+) passed.*?(\d+) failed') {
@@ -87,17 +93,48 @@ Write-Host "  ╚═════════════════════
 Write-Host "  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" -ForegroundColor DarkGray
 Write-Host ""
 
-# ── Gate 1: Compilation ─────────────────────────────────────────────────
+# ── Rust Gates ──────────────────────────────────────────────────────────
+Write-Host ""
+Write-Host "  ── Rust ──────────────────────────────────────" -ForegroundColor Magenta
+
 Write-Host "  Running cargo check..." -ForegroundColor Yellow
 Invoke-Gate -Name "CHECK" -Block { cargo check --workspace 2>&1 }
 
-# ── Gate 2: Tests ───────────────────────────────────────────────────────
 Write-Host "  Running cargo test..." -ForegroundColor Yellow
-Invoke-Gate -Name "TEST" -Block { cargo test --workspace 2>&1 }
+Invoke-Gate -Name "RUST-TEST" -Block { cargo test --workspace 2>&1 }
 
-# ── Gate 3: Lint ────────────────────────────────────────────────────────
 Write-Host "  Running cargo clippy..." -ForegroundColor Yellow
 Invoke-Gate -Name "CLIPPY" -Block { cargo clippy --workspace -- -D warnings 2>&1 }
+
+# ── Dashboard Gates ─────────────────────────────────────────────────────
+Write-Host ""
+Write-Host "  ── Dashboard (TypeScript / React) ────────────" -ForegroundColor Magenta
+
+$dashboardDir = Join-Path $PSScriptRoot ".." "apps" "dashboard"
+$dashboardDir = [System.IO.Path]::GetFullPath($dashboardDir)
+
+if (Test-Path $dashboardDir) {
+    Write-Host "  Running tsc --noEmit..." -ForegroundColor Yellow
+    Invoke-Gate -Name "TSC" -Block { Push-Location $dashboardDir; ./node_modules/.bin/tsc --noEmit 2>&1; Pop-Location }
+
+    Write-Host "  Running vitest..." -ForegroundColor Yellow
+    Invoke-Gate -Name "DASH-TEST" -Block { Push-Location $dashboardDir; npx vitest run 2>&1; Pop-Location }
+
+    Write-Host "  Running biome check..." -ForegroundColor Yellow
+    Invoke-Gate -Name "BIOME" -Block { Push-Location $dashboardDir; npx biome check src 2>&1; Pop-Location }
+} else {
+    Write-Host "  [SKIP] Dashboard not found at $dashboardDir" -ForegroundColor DarkYellow
+}
+
+# ── Tauri Desktop Build (optional, requires -WithUI) ────────────────────
+Write-Host ""
+if ($WithUI) {
+    Write-Host "  ── Tauri Desktop ─────────────────────────────" -ForegroundColor Magenta
+    Write-Host "  Running tauri build (debug)..." -ForegroundColor Yellow
+    Invoke-Gate -Name "TAURI" -Block { cargo build -p brainiak-desktop 2>&1 }
+} else {
+    Write-Host "  [SKIP] TAURI (use -WithUI to include desktop build)" -ForegroundColor DarkGray
+}
 
 # ── Summary ─────────────────────────────────────────────────────────────
 Write-Host ""
