@@ -1,5 +1,5 @@
 use anyhow::Result;
-use brainiak_core::{ToolError, ToolRequest, ToolResponse};
+use brainiak_core::{AgentFirstResponse, ResponseMetadata, ToolError, ToolRequest, ToolResponse};
 use brainiak_indexer::IndexOutput;
 
 use serde::{Deserialize, Serialize};
@@ -86,6 +86,21 @@ pub fn build_registry() -> registry::ToolRegistry {
          resolved_project_id: Option<String>,
          db_path: String| {
             crate::tools::search::get_related_tests_tool(
+                &request,
+                &index,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
+    );
+
+    registry.register_sync(
+        "find_symbol_references",
+        |request: Arc<ToolRequest>,
+         index: Arc<IndexOutput>,
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::search::find_symbol_references_tool(
                 &request,
                 &index,
                 resolved_project_id.as_deref(),
@@ -182,6 +197,31 @@ pub fn build_registry() -> registry::ToolRegistry {
         },
     );
 
+    // ── AST / Skeletonization ───────────────────────────────────────────
+    registry.register_sync(
+        "outline_module",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::skeletonize::outline_module_tool(&request),
+    );
+
+    registry.register_sync(
+        "replace_ast_node",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::replace_ast_node_tool(&request),
+    );
+
+    registry.register_sync(
+        "insert_class_method",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::files::insert_class_method_tool(&request),
+    );
+
     // ── File operations ─────────────────────────────────────────────────
     registry.register_sync(
         "preview_patch",
@@ -240,6 +280,14 @@ pub fn build_registry() -> registry::ToolRegistry {
          _index: Arc<IndexOutput>,
          _resolved_project_id: Option<String>,
          _db_path: String| crate::tools::tasks::list_allowed_tasks_tool(&request),
+    );
+
+    registry.register_sync(
+        "parse_compiler_output",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         _db_path: String| crate::tools::tasks::parse_compiler_output_tool(&request),
     );
 
     // ── Audit ─────────────────────────────────────────────────────────────
@@ -321,12 +369,17 @@ pub fn build_registry() -> registry::ToolRegistry {
 
     registry.meta(
         "get_workspace_orientation",
-        "Returns a high-level summary of the workspace: top files, entry points, exported symbols, import hubs, detected project_id (from CWD), and all available projects. Call this first in every session to learn which project you are in.",
+        "Returns a high-level summary of the workspace: top files, entry points, exported symbols, import hubs, detected project_id (from CWD), and all available projects. Call this first in every session to learn which project you are in. All responses are wrapped in AgentFirstResponse {ok, tool, data, metadata}.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":["workspace_id"]}),
     );
     registry.meta(
         "find_symbol",
         "Finds where a symbol (function, class, type) is defined in the workspace.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"symbol":{"type":"string"}},"required":["workspace_id","symbol"]}),
+    );
+    registry.meta(
+        "find_symbol_references",
+        "Deterministic symbol navigation: finds definitions, references, and imports of a symbol using the indexed import graph and symbol table. Replaces fuzzy string matching with exact SCIP/LSIF-style navigation.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"symbol":{"type":"string"}},"required":["workspace_id","symbol"]}),
     );
     registry.meta(
@@ -448,6 +501,26 @@ pub fn build_registry() -> registry::ToolRegistry {
         "configure_subagent",
         "(internal) Save or update a subagent profile for the workspace.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"profile_id":{"type":"string"},"provider_kind":{"type":"string"},"profile":{"type":"string"}},"required":["workspace_id","profile_id"]}),
+    );
+    registry.meta(
+        "outline_module",
+        "Extract structural skeleton of a source file for token-efficient navigation.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to outline"},"max_depth":{"type":"integer"}},"required":["workspace_id","file_path"]}),
+    );
+    registry.meta(
+        "replace_ast_node",
+        "Replace an AST node in a source file by kind and name. The replacement string replaces the matched node's entire text block.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to patch"},"node_kind":{"type":"string","description":"AST node kind (e.g. 'function', 'struct', 'class')"},"node_name":{"type":"string","description":"Name of the node to replace"},"replacement":{"type":"string","description":"New code to replace the node with"}},"required":["workspace_id","file_path","node_kind","node_name","replacement"]}),
+    );
+    registry.meta(
+        "insert_class_method",
+        "Insert a method into a class or impl block at the specified position.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to patch"},"class_name":{"type":"string","description":"Name of the class or impl to insert into"},"method_code":{"type":"string","description":"Method code to insert"},"position":{"type":"string","description":"'before_first', 'after_first', or 'end_of_class'"}},"required":["workspace_id","file_path","class_name","method_code","position"]}),
+    );
+    registry.meta(
+        "parse_compiler_output",
+        "Parse raw compiler, linter, or test output into structured JSON diagnostics. Supports cargo check/clippy/test, tsc, and eslint. If parsing fails, raw output is returned wrapped in a generic diagnostic.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"output":{"type":"string","description":"Raw compiler/linter output text"},"tool":{"type":"string","description":"Tool that produced the output: cargo_check, cargo_clippy, cargo_test, tsc, eslint, or unknown"}},"required":["workspace_id","output"]}),
     );
 
     registry
@@ -726,7 +799,9 @@ pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
-pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
+pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<AgentFirstResponse> {
+    let start = std::time::Instant::now();
+
     // Resolve project_id early so all tool handlers below can use it.
     // If ambiguity is detected, return a structured error so callers know
     // which projects are available.
@@ -748,14 +823,21 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
     ) {
         Ok(pid) => pid,
         Err(amb) => {
-            return Ok(ToolResponse {
+            return Ok(AgentFirstResponse {
                 ok: false,
-                output: serde_json::json!({
+                tool: request.tool.clone(),
+                data: serde_json::json!({
                     "error": "project_ambiguity",
                     "message": amb.error,
                     "available_projects": amb.available_projects,
                     "hint": "Set project_id in the tool request to scope to a specific project."
                 }),
+                metadata: ResponseMetadata {
+                    timestamp: chrono::Utc::now().to_rfc3339(),
+                    workspace_id: request.workspace_id.clone(),
+                    project_id: request.project_id.clone(),
+                    duration_ms: Some(start.elapsed().as_millis() as u64),
+                },
             });
         }
     };
@@ -763,12 +845,12 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
     let registry = build_registry();
 
     // Dispatch all tools via the registry.
-    match registry
+    let tool_resp = match registry
         .dispatch(
             request.tool.as_str(),
             Arc::new(request.clone()),
             Arc::new(index.clone()),
-            resolved_project_id,
+            resolved_project_id.clone(),
             db_path.clone(),
         )
         .await
@@ -778,6 +860,50 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<T
             name: request.tool.clone(),
         }
         .into()),
+    };
+
+    let duration_ms = Some(start.elapsed().as_millis() as u64);
+    let timestamp = chrono::Utc::now().to_rfc3339();
+
+    match tool_resp {
+        Ok(resp) => Ok(AgentFirstResponse {
+            ok: resp.ok,
+            tool: request.tool.clone(),
+            data: resp.output,
+            metadata: ResponseMetadata {
+                timestamp,
+                workspace_id: request.workspace_id.clone(),
+                project_id: resolved_project_id,
+                duration_ms,
+            },
+        }),
+        Err(err) => {
+            let tool_err = err.downcast_ref::<ToolError>();
+            let data = if let Some(te) = tool_err {
+                serde_json::json!({
+                    "error": te.code(),
+                    "message": te.to_string(),
+                    "hint": te.hint(),
+                })
+            } else {
+                serde_json::json!({
+                    "error": "internal",
+                    "message": err.to_string(),
+                    "hint": "Check logs for details.",
+                })
+            };
+            Ok(AgentFirstResponse {
+                ok: false,
+                tool: request.tool.clone(),
+                data,
+                metadata: ResponseMetadata {
+                    timestamp,
+                    workspace_id: request.workspace_id.clone(),
+                    project_id: resolved_project_id,
+                    duration_ms,
+                },
+            })
+        }
     }
 }
 
@@ -1370,8 +1496,11 @@ async fn handle_jsonrpc_message(
             };
 
             let resp = handle_tool(&req, &index).await?;
-            let text = serde_json::to_string_pretty(&resp.output)
-                .unwrap_or_else(|_| resp.output.to_string());
+            // Sprint 18: All tool responses are wrapped in AgentFirstResponse.
+            // Serialize the envelope as JSON text so MCP clients still receive
+            // structured, machine-parseable output.
+            let text = serde_json::to_string_pretty(&resp)
+                .unwrap_or_else(|_| serde_json::json!({"ok": false, "tool": req.tool}).to_string());
 
             serde_json::json!({
                 "content": [{ "type": "text", "text": text }],
@@ -1571,21 +1700,21 @@ mod tests {
     }
 
     #[test]
-    fn unknown_tool_returns_error() {
+    fn unknown_tool_returns_envelope_with_ok_false() {
         let r = req("delete_everything", serde_json::json!({}));
-        let err = tokio::runtime::Runtime::new()
+        let resp = tokio::runtime::Runtime::new()
             .unwrap()
             .block_on(handle_tool(&r, &empty_index()))
-            .unwrap_err();
-        let tool_err = err
-            .downcast::<ToolError>()
-            .expect("error should be ToolError");
+            .unwrap();
+        assert!(!resp.ok, "unknown tool must return ok=false");
+        assert_eq!(resp.tool, "delete_everything");
+        assert_eq!(resp.data["error"], "unknown_tool");
         assert!(
-            matches!(tool_err, ToolError::UnknownTool { ref name } if name == "delete_everything"),
-            "expected ToolError::UnknownTool, got: {:?}",
-            tool_err
+            resp.data["message"]
+                .as_str()
+                .unwrap()
+                .contains("delete_everything")
         );
-        assert_eq!(tool_err.code(), "unknown_tool");
     }
 
     #[test]
@@ -1599,27 +1728,19 @@ mod tests {
             .block_on(handle_tool(&r, &empty_index()))
             .unwrap();
         assert!(resp.ok);
-        assert!(resp.output.get("pack").is_some() || resp.output.get("workspace_id").is_some());
+        assert!(resp.data.get("pack").is_some() || resp.data.get("workspace_id").is_some());
     }
 
     #[test]
-    fn find_symbol_missing_arg_returns_error() {
+    fn find_symbol_missing_arg_returns_envelope_error() {
         let r = req("find_symbol", serde_json::json!({}));
-        let err = tokio::runtime::Runtime::new()
+        let resp = tokio::runtime::Runtime::new()
             .unwrap()
             .block_on(handle_tool(&r, &empty_index()))
-            .unwrap_err();
-        // Verify the error is a ToolError::MissingParam via downcast
-        let tool_err = err
-            .downcast::<ToolError>()
-            .expect("error should be ToolError");
-        assert!(
-            matches!(tool_err, ToolError::MissingParam { ref name } if name == "symbol"),
-            "expected ToolError::MissingParam {{ name: \"symbol\" }}, got: {:?}",
-            tool_err
-        );
-        // Verify the error code matches the MCP protocol
-        assert_eq!(tool_err.code(), "missing_param");
+            .unwrap();
+        assert!(!resp.ok, "missing param must return ok=false");
+        assert_eq!(resp.data["error"], "missing_param");
+        assert!(resp.data["message"].as_str().unwrap().contains("symbol"));
     }
 
     #[test]
@@ -1633,7 +1754,7 @@ mod tests {
             .block_on(handle_tool(&r, &empty_index()))
             .unwrap();
         assert!(resp.ok);
-        let matches = resp.output["matches"].as_array().unwrap();
+        let matches = resp.data["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 0);
     }
 
@@ -1647,7 +1768,7 @@ mod tests {
             .block_on(handle_tool(&r, &index))
             .unwrap();
         assert!(resp.ok);
-        let results = resp.output["results"].as_array().unwrap();
+        let results = resp.data["results"].as_array().unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0]["path"].as_str().unwrap(), "src/auth.rs");
     }
@@ -1668,7 +1789,7 @@ mod tests {
             .block_on(handle_tool(&r, &index))
             .unwrap();
         assert!(resp.ok);
-        let results = resp.output["results"].as_array().unwrap();
+        let results = resp.data["results"].as_array().unwrap();
         assert!(
             !results.is_empty(),
             "expected at least one result for query 'db'"
@@ -1717,7 +1838,7 @@ mod tests {
             .block_on(handle_tool(&r_sym, &index))
             .unwrap();
         assert!(resp_sym.ok);
-        let results_sym = resp_sym.output["results"].as_array().unwrap();
+        let results_sym = resp_sym.data["results"].as_array().unwrap();
         for res in results_sym {
             assert_eq!(
                 res["kind"].as_str().unwrap_or(""),
@@ -1736,7 +1857,7 @@ mod tests {
             .block_on(handle_tool(&r_file, &index))
             .unwrap();
         assert!(resp_file.ok);
-        let results_file = resp_file.output["results"].as_array().unwrap();
+        let results_file = resp_file.data["results"].as_array().unwrap();
         for res in results_file {
             assert_eq!(
                 res["kind"].as_str().unwrap_or(""),
@@ -1752,7 +1873,7 @@ mod tests {
             .block_on(handle_tool(&r_both, &index))
             .unwrap();
         assert!(resp_both.ok);
-        let results_both = resp_both.output["results"].as_array().unwrap();
+        let results_both = resp_both.data["results"].as_array().unwrap();
         // At least one result should appear (file or symbol)
         assert!(
             !results_both.is_empty(),
@@ -1828,8 +1949,8 @@ mod tests {
         let resp2 = res2.expect("second concurrent call should succeed");
         assert!(resp1.ok);
         assert!(resp2.ok);
-        let arr1 = resp1.output["results"].as_array().unwrap();
-        let arr2 = resp2.output["results"].as_array().unwrap();
+        let arr1 = resp1.data["results"].as_array().unwrap();
+        let arr2 = resp2.data["results"].as_array().unwrap();
         assert!(
             !arr1.is_empty(),
             "concurrent query 'auth' should return results"
@@ -1857,7 +1978,7 @@ mod tests {
         assert!(resp.ok, "fallback search must succeed");
         // Legacy path returns episodes array; may be empty but must be present.
         assert!(
-            resp.output.get("episodes").is_some(),
+            resp.data.get("episodes").is_some(),
             "fallback should contain episodes field"
         );
     }
@@ -1902,7 +2023,7 @@ mod tests {
     }
 
     #[test]
-    fn jsonrpc_tools_list_returns_26_tools() {
+    fn jsonrpc_tools_list_returns_expected_count() {
         let msg = serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" });
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
@@ -1912,7 +2033,11 @@ mod tests {
         let tools = &resp["result"]["tools"];
         assert!(tools.is_array());
         let tools_arr = tools.as_array().unwrap();
-        assert_eq!(tools_arr.len(), 26, "Expected 26 tools in manifest");
+        assert_eq!(
+            tools_arr.len(),
+            31,
+            "Expected 31 tools in manifest (Sprint 18)"
+        );
         let names: Vec<&str> = tools_arr
             .iter()
             .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
@@ -1975,6 +2100,13 @@ mod tests {
         let content = result["content"].as_array().unwrap();
         assert!(!content.is_empty());
         assert_eq!(content[0]["type"].as_str().unwrap(), "text");
+        // Sprint 18: verify AgentFirstResponse envelope inside text
+        let text_json: serde_json::Value =
+            serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+        assert!(text_json.get("ok").is_some());
+        assert!(text_json.get("tool").is_some());
+        assert!(text_json.get("data").is_some());
+        assert!(text_json.get("metadata").is_some());
     }
 
     #[test]

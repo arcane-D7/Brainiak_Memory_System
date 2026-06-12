@@ -283,6 +283,106 @@ pub fn related_tests(index: &IndexOutput, target: &str) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Sprint 18.6 — SCIP/LSIF-style symbol navigation
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceKind {
+    Definition,
+    Reference,
+    Import,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SymbolReference {
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+    pub kind: ReferenceKind,
+    pub symbol: String,
+}
+
+/// Find all references to a symbol using the import graph and symbol table.
+///
+/// - Definitions: look in the symbols table for exact name matches.
+/// - References: look in the import graph for files that import the defining file.
+/// - Imports: look at import statements that reference the symbol or its module.
+pub fn find_symbol_references(symbol_name: &str, index: &IndexOutput) -> Vec<SymbolReference> {
+    let mut results: Vec<SymbolReference> = Vec::new();
+    let mut defining_files: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    // 1. Definitions — exact match in symbol table
+    for sym in &index.symbols {
+        if sym.name == symbol_name {
+            defining_files.insert(sym.file.clone());
+            results.push(SymbolReference {
+                file: sym.file.clone(),
+                line: sym.line,
+                column: 0, // TODO: extract precise column from line content
+                kind: ReferenceKind::Definition,
+                symbol: sym.name.clone(),
+            });
+        }
+    }
+
+    // 2. References — files that import any of the defining files.
+    //    We map each imported module back to the file path by matching
+    //    import source strings against file names.
+    for (file, imports) in &index.import_graph {
+        for import in imports {
+            // Heuristic: if the import stem matches any defining file stem,
+            // treat this file as referencing symbols from that defining file.
+            let import_stem = Path::new(import)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(import);
+            for def_file in &defining_files {
+                let def_stem = Path::new(def_file)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(def_file);
+                if import_stem == def_stem && file != def_file {
+                    results.push(SymbolReference {
+                        file: file.clone(),
+                        line: 1, // TODO: locate exact import line
+                        column: 0,
+                        kind: ReferenceKind::Reference,
+                        symbol: symbol_name.to_string(),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3. Imports — import statements that explicitly mention the symbol name.
+    for (file, imports) in &index.import_graph {
+        for import in imports {
+            if import.contains(symbol_name) {
+                results.push(SymbolReference {
+                    file: file.clone(),
+                    line: 1, // TODO: locate exact import line
+                    column: 0,
+                    kind: ReferenceKind::Import,
+                    symbol: symbol_name.to_string(),
+                });
+                break;
+            }
+        }
+    }
+
+    // Deduplicate by (file, kind)
+    let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    results.retain(|r| {
+        let key = (r.file.clone(), format!("{:?}", r.kind));
+        seen.insert(key)
+    });
+
+    results
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -395,6 +495,153 @@ pub fn compute_embeddings(output: &mut IndexOutput) {
             .symbol_embeddings
             .insert(key, vec![0.0f32; EMBEDDING_DIM]);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Sprint 18.5 — File-Watcher Watchdog
+// ---------------------------------------------------------------------------
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+/// Guard returned by `start_watching`. Dropping it stops the watcher.
+pub struct WatchGuard {
+    stop: Arc<AtomicBool>,
+    #[allow(dead_code)]
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+/// Debounced file-change event.
+#[derive(Debug, Clone)]
+pub struct FileChangeEvent {
+    pub path: PathBuf,
+    pub changed_at: SystemTime,
+}
+
+/// Start a polling-based file watcher on `workspace_root`.
+///
+/// - Debounce: 500 ms (batch rapid changes).
+/// - Poll interval: 5 seconds.
+/// - Can be disabled via `BRAINIAK_FILE_WATCHER` env var.
+///
+/// On each detected change, `on_change` is called with the changed file path.
+///
+/// TODO(Sprint 18): Replace polling with `notify` crate for true OS-level
+/// filesystem events once cross-platform deployment is verified.
+pub fn start_watching<F>(workspace_root: &str, mut on_change: F) -> anyhow::Result<WatchGuard>
+where
+    F: FnMut(FileChangeEvent) + Send + 'static,
+{
+    let enabled = std::env::var("BRAINIAK_FILE_WATCHER")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    if !enabled {
+        // Return a no-op guard so callers don't have to handle Option.
+        return Ok(WatchGuard {
+            stop: Arc::new(AtomicBool::new(true)),
+            handle: None,
+        });
+    }
+
+    let root = PathBuf::from(workspace_root);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_clone = stop.clone();
+
+    // Snapshot mtimes so we can detect changes.
+    let snapshot: Arc<Mutex<HashMap<PathBuf, SystemTime>>> = Arc::new(Mutex::new(HashMap::new()));
+    let snap_clone = snapshot.clone();
+
+    // Initial snapshot
+    let mut initial = snap_clone.lock().unwrap();
+    scan_mtime(&root, &mut initial)?;
+    drop(initial);
+
+    let handle = std::thread::spawn(move || {
+        let debounce = Duration::from_millis(500);
+        let poll_interval = Duration::from_secs(5);
+        let mut pending: HashMap<PathBuf, SystemTime> = HashMap::new();
+
+        while !stop_clone.load(Ordering::SeqCst) {
+            std::thread::sleep(poll_interval);
+            if stop_clone.load(Ordering::SeqCst) {
+                break;
+            }
+
+            let mut current: HashMap<PathBuf, SystemTime> = HashMap::new();
+            if let Err(e) = scan_mtime(&root, &mut current) {
+                eprintln!("brainiak-indexer: watcher scan error: {e}");
+                continue;
+            }
+
+            let mut snap = snap_clone.lock().unwrap();
+            for (path, mtime) in &current {
+                let changed = snap.get(path).map(|old| old != mtime).unwrap_or(true);
+                if changed {
+                    pending.insert(path.clone(), *mtime);
+                }
+            }
+            // Update snapshot with current mtimes
+            *snap = current;
+            drop(snap);
+
+            if !pending.is_empty() {
+                std::thread::sleep(debounce);
+                for (path, mtime) in pending.drain() {
+                    on_change(FileChangeEvent {
+                        path,
+                        changed_at: mtime,
+                    });
+                }
+            }
+        }
+    });
+
+    Ok(WatchGuard {
+        stop,
+        handle: Some(handle),
+    })
+}
+
+fn scan_mtime(root: &PathBuf, out: &mut HashMap<PathBuf, SystemTime>) -> anyhow::Result<()> {
+    if root.is_file() {
+        let meta = std::fs::metadata(root)?;
+        if let Ok(mtime) = meta.modified() {
+            out.insert(root.clone(), mtime);
+        }
+        return Ok(());
+    }
+    if !root.is_dir() {
+        return Ok(());
+    }
+    for entry in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_type().is_file() {
+            let path = entry.path().to_path_buf();
+            if is_always_excluded(&path.to_string_lossy()) {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata()
+                && let Ok(mtime) = meta.modified()
+            {
+                out.insert(path, mtime);
+            }
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -598,5 +845,111 @@ mod tests {
         output.files = vec!["src/auth.rs".to_string()];
         let results = related_tests(&output, "src/auth.rs");
         assert_eq!(results.len(), 1);
+    }
+
+    // Sprint 18.6 — Symbol reference navigation
+
+    #[test]
+    fn find_symbol_references_finds_definition() {
+        let mut output = IndexOutput::default();
+        output.symbols.push(SymbolInfo {
+            name: "AuthService".to_string(),
+            kind: "struct".to_string(),
+            file: "src/auth.rs".to_string(),
+            line: 10,
+            exported: true,
+        });
+        let refs = find_symbol_references("AuthService", &output);
+        assert_eq!(refs.len(), 1);
+        assert!(matches!(refs[0].kind, ReferenceKind::Definition));
+        assert_eq!(refs[0].file, "src/auth.rs");
+        assert_eq!(refs[0].line, 10);
+    }
+
+    #[test]
+    fn find_symbol_references_finds_reference_via_import_graph() {
+        let mut output = IndexOutput::default();
+        output.symbols.push(SymbolInfo {
+            name: "AuthService".to_string(),
+            kind: "struct".to_string(),
+            file: "src/auth.rs".to_string(),
+            line: 10,
+            exported: true,
+        });
+        // main.ts imports from auth.ts (same stem as auth.rs)
+        output
+            .import_graph
+            .insert("src/main.ts".to_string(), vec!["./auth".to_string()]);
+        let refs = find_symbol_references("AuthService", &output);
+        let defs: Vec<_> = refs
+            .iter()
+            .filter(|r| matches!(r.kind, ReferenceKind::Definition))
+            .collect();
+        let refs_kind: Vec<_> = refs
+            .iter()
+            .filter(|r| matches!(r.kind, ReferenceKind::Reference))
+            .collect();
+        assert_eq!(defs.len(), 1);
+        assert_eq!(refs_kind.len(), 1);
+        assert_eq!(refs_kind[0].file, "src/main.ts");
+    }
+
+    #[test]
+    fn find_symbol_references_finds_import() {
+        let mut output = IndexOutput::default();
+        output
+            .import_graph
+            .insert("src/main.ts".to_string(), vec!["AuthService".to_string()]);
+        let refs = find_symbol_references("AuthService", &output);
+        assert_eq!(refs.len(), 1);
+        assert!(matches!(refs[0].kind, ReferenceKind::Import));
+        assert_eq!(refs[0].file, "src/main.ts");
+    }
+
+    // Sprint 18.5 — File-watcher watchdog
+
+    #[test]
+    fn watch_guard_disabled_when_env_unset() {
+        // Without BRAINIAK_FILE_WATCHER set, start_watching returns a no-op guard.
+        let dir = make_tmp_dir();
+        let root = dir.path().to_string_lossy().to_string();
+        let guard = start_watching(&root, |_evt| {}).unwrap();
+        drop(guard); // Should not panic
+    }
+
+    #[test]
+    fn watch_guard_enables_with_env_var() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        unsafe {
+            std::env::set_var("BRAINIAK_FILE_WATCHER", "true");
+        }
+        let dir = make_tmp_dir();
+        write_file(&dir, "main.rs", "fn main() {}");
+        let root = dir.path().to_string_lossy().to_string();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let guard = start_watching(&root, move |evt| {
+            let _ = tx.send(evt.path.to_string_lossy().to_string());
+        })
+        .unwrap();
+
+        // Wait for initial scan
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        // Modify a file to trigger change
+        let modified = dir.path().join("main.rs");
+        std::fs::write(&modified, "fn main() { modified }").unwrap();
+
+        // Wait for poll cycle + debounce
+        let received = rx.recv_timeout(std::time::Duration::from_secs(12));
+        drop(guard);
+
+        unsafe {
+            std::env::remove_var("BRAINIAK_FILE_WATCHER");
+        }
+        assert!(
+            received.is_ok(),
+            "should detect file change within poll interval"
+        );
     }
 }

@@ -25,8 +25,7 @@ members = [
   "crates/brainiak-search"
   ,"apps/desktop/src-tauri"
 , "crates/brainiak-conversations"
-, "crates/brainiak-techstack"
-]
+, "crates/brainiak-techstack", "crates/brainiak-ast"]
 
 [workspace.package]
 edition = "2024"
@@ -58,12 +57,15 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+brainiak-ast = { path = "crates/brainiak-ast" }
 walkdir = "2"
 zstd = "0.13"
 toml = "0.8"
 url = "2"
 aes-gcm = "0.10"
-assert_cmd = "2.0" 
+assert_cmd = "2.0"
+# Sprint 18: notify is available for file-watcher; current impl uses polling fallback.
+notify = "8.0"
 # TODO(Sprint 17): tract-onnx is heavy — add only after verifying build compatibility
 # tract-onnx = "0.21"
 base64 = "0.22"

@@ -21,8 +21,10 @@ brainiak-sandbox = { path = "../brainiak-sandbox" }
 brainiak-search = { path = "../brainiak-search" }
 brainiak-storage = { path = "../brainiak-storage" }
 brainiak-subagents = { path = "../brainiak-subagents" }
+brainiak-ast = { path = "../brainiak-ast" }
 chrono.workspace = true
 futures-util.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

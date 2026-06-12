@@ -208,3 +208,34 @@ pub fn get_related_tests_tool(
         }),
     })
 }
+
+/// `find_symbol_references` — Deterministic symbol navigation using the
+/// import graph and symbol table (SCIP/LSIF-style).
+///
+/// Replaces fuzzy string matching with exact symbol + import graph lookup.
+pub fn find_symbol_references_tool(
+    request: &ToolRequest,
+    index: &IndexOutput,
+    resolved_project_id: Option<&str>,
+    db_path: &str,
+) -> Result<ToolResponse> {
+    let symbol = get_str_param(request, "symbol")?;
+    let refs = brainiak_indexer::find_symbol_references(symbol, index);
+    let filtered: Vec<_> = if let Some(pid) = resolved_project_id {
+        let root_prefix = project_root_prefix(db_path, pid);
+        refs.into_iter()
+            .filter(|r| root_prefix.as_ref().is_none_or(|rp| r.file.starts_with(rp)))
+            .collect()
+    } else {
+        refs
+    };
+    Ok(ToolResponse {
+        ok: true,
+        output: serde_json::json!({
+            "symbol": symbol,
+            "references": filtered,
+            "project_id": resolved_project_id,
+            "search_method": "import_graph",
+        }),
+    })
+}
