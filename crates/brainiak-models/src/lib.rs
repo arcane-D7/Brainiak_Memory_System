@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
-use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
+use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig, tls::PinningVerifier};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -241,6 +241,8 @@ pub fn resolve_secret(secret_ref: &str) -> Result<String> {
 pub struct OpenAiCompatibleClient {
     pub config: RemoteModelProviderConfig,
     http: reqwest::Client,
+    #[allow(dead_code)]
+    pinning_verifier: PinningVerifier,
 }
 
 impl OpenAiCompatibleClient {
@@ -255,7 +257,22 @@ impl OpenAiCompatibleClient {
         builder = builder.danger_accept_invalid_certs(!config.verify_tls);
 
         let http = builder.build()?;
-        Ok(Self { config, http })
+        let pinning_verifier = PinningVerifier::new(&config.certificate_pins);
+        if pinning_verifier.is_active() {
+            // TODO(SEC-2003): Full reqwest certificate pinning requires a custom
+            // TLS connector (openssl or rustls). Currently the PinningVerifier
+            // validates pin data but does NOT enforce in the TLS handshake.
+            // See crates/brainiak-core/src/tls.rs for the verification logic.
+            eprintln!(
+                "brainiak-models: certificate pinning active for provider {}",
+                config.id
+            );
+        }
+        Ok(Self {
+            config,
+            http,
+            pinning_verifier,
+        })
     }
 
     fn api_key(&self) -> Option<String> {

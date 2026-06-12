@@ -754,6 +754,11 @@ fn staging_dir(staging_id: &str) -> std::path::PathBuf {
 
 fn apply_patch_to_staging(staging_id: &str, file_path: &str, patch: &str) -> Result<()> {
     let dir = staging_dir(staging_id);
+    // SEC-2001: Block path traversal in staging file paths
+    let p = std::path::Path::new(file_path);
+    if p.is_absolute() || file_path.contains("..") {
+        return Err(anyhow::anyhow!("path traversal blocked: {file_path}"));
+    }
     let full = dir.join(file_path);
     let original = fs::read_to_string(&full).unwrap_or_default();
     let patched = apply_unified_diff(&original, patch);
@@ -764,6 +769,11 @@ fn apply_patch_to_staging(staging_id: &str, file_path: &str, patch: &str) -> Res
 fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()> {
     let dir = staging_dir(staging_id);
     for file in files {
+        // SEC-2001: Block path traversal when promoting staged files
+        let p = std::path::Path::new(file);
+        if p.is_absolute() || file.contains("..") {
+            return Err(anyhow::anyhow!("path traversal blocked: {file}"));
+        }
         let staged = dir.join(file);
         let real = std::path::Path::new(file);
         if staged.exists() {
