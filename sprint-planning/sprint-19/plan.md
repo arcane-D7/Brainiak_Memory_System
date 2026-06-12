@@ -5,7 +5,7 @@
 > **Theme:** Close Critical Vulnerability V-CRIT-001 by implementing `AuthMode` (Local vs Online), enforcing mandatory authentication in Online mode, and surfacing security status in the Dashboard.
 > **Duration:** 1 week
 > **Dependencies:** Sprint 18 (Agentic Control Plane foundation)
-> **Status:** Planning
+> **Status:** Complete
 
 ---
 
@@ -528,19 +528,19 @@ describe("AuthWarningBanner", () => {
 
 ## Acceptance Criteria (Testable Checklist)
 
-- [ ] `cargo test --workspace` passes, including new `AuthMode` tests.
-- [ ] `cargo clippy --workspace -- -D warnings` passes.
-- [ ] `AuthMode::parse("local")` returns `Some(Local)`; `parse("invalid")` returns `None`.
-- [ ] `AuthMode::resolve(Some("online"), Some("local"))` returns `Online` (flag precedence).
-- [ ] `brainiak mcp start --transport http --mode online` without `--api-key` or `BRAINIAK_MCP_TOKEN` exits with error before binding.
-- [ ] `brainiak mcp start --transport http --mode local` starts successfully on `127.0.0.1:7007` even without an API key.
-- [ ] `brainiak api --mode online` without env token prints the mandatory-auth error.
-- [ ] Desktop app (`brainiak-desktop`) always binds API to `127.0.0.1:7747` regardless of env vars.
-- [ ] `GET /api/v1/auth-status` returns JSON with `mode`, `auth_enabled`, and `warnings` fields.
-- [ ] Dashboard renders no banner when `auth_enabled: true`.
-- [ ] Dashboard renders persistent yellow "⚠️ Security Notice" banner when `auth_enabled: false`.
-- [ ] `vitest run` passes, including `AuthWarningBanner.test.tsx`.
-- [ ] `tsc --noEmit` passes in `apps/dashboard`.
+- [x] `cargo test --workspace` passes, including new `AuthMode` tests.
+- [x] `cargo clippy --workspace -- -D warnings` passes.
+- [x] `AuthMode::parse("local")` returns `Some(Local)`; `parse("invalid")` returns `None`.
+- [x] `AuthMode::resolve(Some("online"), Some("local"))` returns `Online` (flag precedence).
+- [x] `brainiak mcp start --transport http --mode online` without `--api-key` or `BRAINIAK_MCP_TOKEN` exits with error before binding.
+- [x] `brainiak mcp start --transport http --mode local` starts successfully on `127.0.0.1:7007` even without an API key.
+- [x] `brainiak api --mode online` without env token prints the mandatory-auth error.
+- [x] Desktop app (`brainiak-desktop`) always binds API to `127.0.0.1:7747` regardless of env vars.
+- [x] `GET /api/v1/auth-status` returns JSON with `mode`, `auth_enabled`, and `warnings` fields.
+- [x] Dashboard renders no banner when `auth_enabled: true`.
+- [x] Dashboard renders persistent yellow "⚠️ Security Notice" banner when `auth_enabled: false`.
+- [x] `vitest run` passes, including `AuthWarningBanner.test.tsx`.
+- [x] `tsc --noEmit` passes in `apps/dashboard`.
 
 ---
 
