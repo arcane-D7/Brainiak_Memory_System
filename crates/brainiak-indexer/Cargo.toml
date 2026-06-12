@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+brainiak-ast.workspace = true
 ignore.workspace = true
 notify.workspace = true
 regex.workspace = true
