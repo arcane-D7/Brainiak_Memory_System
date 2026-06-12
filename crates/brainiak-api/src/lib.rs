@@ -57,6 +57,57 @@ pub struct AppState {
     pub rate_limiter: Arc<IpRateLimiter>,
 }
 
+/// Shared application state wrapped in `Arc<Mutex<AppState>>`.
+///
+/// # Why `Mutex` and not `RwLock`?
+///
+/// `rusqlite::Connection` uses `RefCell` internally for statement caching.
+/// `RefCell` is **not** `Sync`, which means `rusqlite::Connection` (and by
+/// extension `Storage`, which holds a `Connection`) cannot be safely shared
+/// across threads for *any* access — even read-only queries under a `RwLock`.
+///
+/// Rust's type system enforces this: `RwLock<Storage>` requires `Storage: Sync`,
+/// which fails because `Connection: !Sync`.  `Mutex<Storage>` does *not* require
+/// `Sync` because it serializes all access through a single thread at a time.
+/// Therefore `Arc<Mutex<AppState>>` is the only thread-safe wrapper available.
+///
+/// # Connection pool is the long-term solution
+///
+/// A real fix is to replace the single `rusqlite::Connection` with a pool of
+/// `Send + Sync` connections.  Options evaluated:
+///
+/// 1. **r2d2 + rusqlite** — `r2d2` provides the pool, but each connection is
+///    still `!Sync`.  The `r2d2_sqlite` crate wraps each connection in `Mutex`,
+///    which *is* `Sync` and allows multiple readers.  This is the preferred path
+///    because it requires the least code churn.
+/// 2. **libsql / sqlx** — Fully async SQLite drivers with built-in pooling,
+///    but they are larger dependencies and may change query semantics.
+///
+/// The blocker for adoption is that `r2d2` integration touches *every* route
+/// handler (each would need to `check_out` a connection).  This is a wide
+/// refactor that we deferred to avoid destabilizing the API surface.
+///
+/// # Current mitigation: keep lock scopes as small as possible
+///
+/// Every handler follows this pattern:
+/// ```ignore
+/// let (needed_data, another_field) = {
+///     let s = state.lock().await;
+///     (s.storage.get_something()?, s.base_dir.clone())
+/// }; // guard is dropped here
+/// // expensive async I/O happens outside the lock
+/// ```
+/// This limits contention so reads/ writes to SQLite are brief.  This is
+/// already partially implemented in Sprint 16 and will be tightened further
+/// in Sprint 18.
+///
+/// # TODO: r2d2-based connection pool
+///
+/// TODO(Sprint 18): Switch `AppState.storage` from `Storage` to
+/// `r2d2::Pool<SqliteConnectionManager>`.  Each handler will acquire a
+/// short-lived connection, run its queries, and return it to the pool.
+/// That will allow replacing `Arc<Mutex<AppState>>` with `Arc<AppState>`
+/// (or `Arc<RwLock<AppState>>`) because `Pool` itself is `Sync`.
 pub type SharedState = Arc<Mutex<AppState>>;
 
 impl AppState {

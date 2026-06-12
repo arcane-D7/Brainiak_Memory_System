@@ -266,6 +266,8 @@ pub fn evaluate_provider_access(provider_id: &str, policy: &WorkspacePolicy) -> 
 // helpers
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Tests
 fn allow(reason: &str) -> PolicyDecision {
     PolicyDecision {
         decision: PolicyDecisionKind::Allow,
@@ -548,6 +550,85 @@ mod tests {
     }
 
     #[test]
+    fn default_policy_denies_sensitive_paths() {
+        let policy = WorkspacePolicy::default();
+        let dec = evaluate_file_access("/home/user/.ssh/id_rsa", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn policy_allows_normal_file() {
+        let policy = WorkspacePolicy::default();
+        let dec = evaluate_file_access("src/main.rs", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn evaluate_allowlisted_tool() {
+        let mut policy = WorkspacePolicy::default();
+        policy.tool_allowlist = vec!["prepare_context_pack".to_string()];
+        let dec = evaluate_tool("prepare_context_pack", "ws1", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn evaluate_denylisted_tool() {
+        let mut policy = WorkspacePolicy::default();
+        policy.tool_denylist = vec!["preview_patch".to_string()];
+        let dec = evaluate_tool("preview_patch", "ws1", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn cross_workspace_memory_denied() {
+        let mut policy = WorkspacePolicy::default();
+        policy.workspace_id = "ws-a".to_string();
+        let dec = evaluate_tool("search_workspace_memory", "ws-b", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn provider_access_denied_when_all_blocked() {
+        let mut policy = WorkspacePolicy::default();
+        policy.deny_all_remote_providers = true;
+        let dec = evaluate_provider_access("openai", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn provider_access_allowed_when_listed() {
+        let mut policy = WorkspacePolicy::default();
+        policy.approved_model_providers = vec!["openai".to_string()];
+        let dec = evaluate_provider_access("openai", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn sensitivity_levels_test() {
+        let policy = WorkspacePolicy::default();
+        let low = evaluate_file_access("src/lib.rs", &policy);
+        assert_eq!(low.decision, PolicyDecisionKind::Allow);
+        let high = evaluate_file_access("/home/user/.aws/credentials", &policy);
+        assert_eq!(high.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn deny_command_pattern_blocks_by_default() {
+        let policy = WorkspacePolicy::default();
+        let dec = evaluate_task("run_task", "rm -rf /some/path", &policy);
+        // rm -rf is in the default denied_command_patterns — deny always wins
+        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn denied_command_pattern_blocks() {
+        let mut policy = WorkspacePolicy::default();
+        policy.denied_command_patterns = vec!["rm -rf".to_string()];
+        let dec = evaluate_task("run_task", "rm -rf /", &policy);
+        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
     fn deny_env_file() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access(".env", &p);
@@ -666,5 +747,132 @@ mod tests {
         };
         let d = evaluate_provider_access("any-prov", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    // Sprint 17.8: Additional policy tests (target 10+)
+
+    #[test]
+    fn sensitivity_levels_public_allowed() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_file_access("README.md", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn sensitivity_levels_deny_pem() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_file_access("server.pem", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn sensitivity_levels_deny_private_key() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_file_access("/some/path/private_key.pem", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_tool_allow_prepends() {
+        let mut p = WorkspacePolicy::default();
+        p.tool_allowlist = vec!["find_file_by_intent".to_string()];
+        let d = evaluate_tool("find_file_by_intent", "ws1", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn evaluate_tool_deny_in_denylist() {
+        let mut p = WorkspacePolicy::default();
+        p.tool_denylist = vec!["run_task".to_string()];
+        let d = evaluate_tool("run_task", "ws1", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_tool_not_on_allowlist_denied() {
+        let mut p = WorkspacePolicy::default();
+        p.tool_allowlist = vec!["read_file".to_string()];
+        let d = evaluate_tool("write_file", "ws1", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_file_access_under_allowed_root() {
+        let p = policy_with_root("/tmp/workspace");
+        let d = evaluate_file_access("/tmp/workspace/src/main.rs", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn evaluate_file_access_deny_secrets_word() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_file_access("/app/secrets.json", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_file_access_deny_access_token() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_file_access("/tmp/access_token.txt", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_provider_default_allow_when_empty_list() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_provider_access("openai", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn evaluate_task_denied_in_list() {
+        let p = WorkspacePolicy {
+            denied_tasks: vec!["git_push_force".to_string()],
+            ..Default::default()
+        };
+        let d = evaluate_task("git_push_force", "", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_task_ssh_denied_in_args() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_task("run_task", "ssh root@server", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_task_scp_denied_in_args() {
+        let p = WorkspacePolicy::default();
+        let d = evaluate_task("run_task", "scp file.txt user@host:/tmp", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    fn evaluate_tool_same_workspace_memory_allowed() {
+        let p = WorkspacePolicy {
+            workspace_id: "ws-a".to_string(),
+            ..Default::default()
+        };
+        let d = evaluate_tool("search_workspace_memory", "ws-a", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Allow);
+    }
+
+    #[test]
+    fn evaluate_provider_unlisted_denied_when_list_populated() {
+        let p = WorkspacePolicy {
+            approved_model_providers: vec!["nvidia".to_string()],
+            ..Default::default()
+        };
+        let d = evaluate_provider_access("openai", &p);
+        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn default_policy_preset_is_personal() {
+        let p = WorkspacePolicy::default();
+        assert_eq!(p.workspace_id, "");
+        assert!(p.denied_tasks.is_empty());
     }
 }

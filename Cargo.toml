@@ -55,14 +55,17 @@ serde_yaml = "0.9"
 sha2 = "0.10"
 thiserror = "2.0"
 tokio = { version = "1", features = ["full"] }
-toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
 zstd = "0.13"
+toml = "0.8"
+url = "2"
 aes-gcm = "0.10"
-assert_cmd = "2.0"
+assert_cmd = "2.0" 
+# TODO(Sprint 17): tract-onnx is heavy — add only after verifying build compatibility
+# tract-onnx = "0.21"
 base64 = "0.22"
 rust-embed = { version = "8", features = ["mime-guess"] }
 tower-http = { version = "0.6", features = ["cors"] }

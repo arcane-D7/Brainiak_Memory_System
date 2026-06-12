@@ -631,6 +631,116 @@ mod tests {
         assert_eq!(restored1, data);
         assert_eq!(restored2, data);
     }
+
+    // Sprint 17: Key file security tests
+
+    #[test]
+    fn key_file_created_and_loadable() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-backup-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("backup.key");
+        let key = load_or_create_backup_key(&path).unwrap();
+        assert_eq!(key.len(), 32, "key should be 32 bytes");
+        assert!(path.exists(), "key file should exist");
+        let key2 = load_or_create_backup_key(&path).unwrap();
+        assert_eq!(key, key2, "reloading should return same key");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn secure_key_file_succeeds() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-backup-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("backup.key");
+        std::fs::write(&path, b"testkey").unwrap();
+        assert!(secure_key_file(&path).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_import_key_b64_roundtrip() {
+        let key = generate_backup_key();
+        let b64 = export_key_b64(&key);
+        let back = import_key_b64(&b64).unwrap();
+        assert_eq!(key, back);
+    }
+
+    #[test]
+    fn generate_nonce_unique() {
+        let n1 = generate_nonce();
+        let n2 = generate_nonce();
+        assert_ne!(n1, n2, "nonces should be unique");
+    }
+
+    #[test]
+    fn verify_payload_hash_matches() {
+        let key = generate_backup_key();
+        let nonce = generate_nonce();
+        let (manifest, encrypted) = create_backup_payload("ws1", b"verify", &key, &nonce).unwrap();
+        assert!(verify_payload_hash(&manifest, &encrypted));
+    }
+
+    #[test]
+    fn verify_payload_hash_tampered_fails() {
+        let key = generate_backup_key();
+        let nonce = generate_nonce();
+        let (manifest, mut encrypted) =
+            create_backup_payload("ws1", b"verify", &key, &nonce).unwrap();
+        encrypted[0] ^= 0xFF;
+        assert!(!verify_payload_hash(&manifest, &encrypted));
+    }
+
+    #[test]
+    fn encrypt_decrypt_random_payload_roundtrip() {
+        let key = generate_backup_key();
+        let nonce = generate_nonce();
+        let data: Vec<u8> = (0..256).map(|b| b as u8).collect();
+        let (manifest, encrypted) = create_backup_payload("ws-round", &data, &key, &nonce).unwrap();
+        let restored = restore_backup_payload(&encrypted, &key, &nonce).unwrap();
+        assert_eq!(restored, data);
+        assert_eq!(manifest.workspace_id, "ws-round");
+    }
+
+    #[test]
+    fn create_backup_payload_increases_encrypted_size() {
+        let key = generate_backup_key();
+        let nonce = generate_nonce();
+        let raw = b"small";
+        let (manifest, _encrypted) = create_backup_payload("ws1", raw, &key, &nonce).unwrap();
+        assert!(manifest.encrypted_size_bytes > raw.len());
+    }
+
+    #[test]
+    fn secure_key_file_no_panic_on_missing() {
+        let dir =
+            std::env::temp_dir().join(format!("brainiak-backup-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keyfile.txt");
+        std::fs::write(&path, b"secret").unwrap();
+        // Should not panic even if icacls is unavailable
+        let _ = secure_key_file(&path);
+    }
+
+    #[test]
+    fn wrong_nonce_decrypt_fails() {
+        let key = generate_backup_key();
+        let nonce = generate_nonce();
+        let (_, encrypted) = create_backup_payload("ws1", b"data", &key, &nonce).unwrap();
+        let wrong_nonce = generate_nonce();
+        assert!(restore_backup_payload(&encrypted, &key, &wrong_nonce).is_err());
+    }
+
+    #[test]
+    fn manifest_built_correctly() {
+        let key = generate_backup_key();
+        let nonce = generate_nonce();
+        let (manifest, encrypted) = create_backup_payload("ws1", b"test", &key, &nonce).unwrap();
+        assert_eq!(manifest.workspace_id, "ws1");
+        assert!(!manifest.id.is_empty());
+        assert_eq!(manifest.encrypted_size_bytes, encrypted.len());
+    }
 }
 
 // ---------------------------------------------------------------------------

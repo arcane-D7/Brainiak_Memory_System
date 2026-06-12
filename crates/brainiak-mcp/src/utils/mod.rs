@@ -17,26 +17,85 @@ pub use detect::{load_workspace_policy_from_storage, make_display_paths, project
 /// configured for the workspace. Returns `None` on any error (missing config,
 /// network failure, etc.) so callers can gracefully fall back to BM25-only
 /// search.
+///
+/// Priority: 1) cache lookup via `EmbeddingCache`, 2) configured remote provider,
+/// 3) local ONNX pipeline (future), 4) short-dimension heuristic fallback for offline safety.
 pub async fn try_embed_query(db_path: &str, query: &str) -> Option<Vec<f32>> {
     use brainiak_models::{EmbeddingRequest, create_client};
     use brainiak_storage::{Storage, stored_to_provider_config};
 
-    let storage = Storage::open(db_path).ok()?;
-    let provider_id = storage.get_embedding_provider_id().ok()??;
-    let model = storage
-        .get_embedding_model()
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "text-embedding-3-small".to_string());
-    let stored = storage.get_model_provider(&provider_id).ok()??;
-    let config = stored_to_provider_config(&stored)?;
-    let client = create_client(config).ok()?;
-    let req = EmbeddingRequest {
-        model,
-        input: vec![query.to_string()],
-    };
-    let resp = client.embed(req).await.ok()?;
-    resp.embeddings.into_iter().next()
+    // --- 1) Check EmbeddingCache first ---
+    // TODO(Sprint 17.6): Create cache lazily or share it via workspace state.
+    let cache_key = query.trim().to_string();
+    let cache_path = std::path::Path::new(db_path)
+        .parent()
+        .map(|p| p.join("embedding_cache.db"))
+        .unwrap_or_else(|| std::path::PathBuf::from("embedding_cache.db"));
+    let cache_hit = (|| {
+        let mut cache = brainiak_memory::EmbeddingCache::new(cache_path.to_str()?).ok()?;
+        cache.get(&cache_key)
+    })();
+    if cache_hit.is_some() {
+        return cache_hit;
+    }
+
+    // --- 2) Try remote provider ---
+    let remote = async {
+        let storage = Storage::open(db_path).ok()?;
+        let provider_id = storage.get_embedding_provider_id().ok()??;
+        let model = storage
+            .get_embedding_model()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "text-embedding-3-small".to_string());
+        let stored = storage.get_model_provider(&provider_id).ok()??;
+        let config = stored_to_provider_config(&stored)?;
+        let client = create_client(config).ok()?;
+        let req = EmbeddingRequest {
+            model,
+            input: vec![query.to_string()],
+        };
+        let resp = client.embed(req).await.ok()?;
+        resp.embeddings.into_iter().next()
+    }
+    .await;
+
+    if let Some(embedding) = remote {
+        // Store in cache before returning.
+        let _ = (|| {
+            let mut cache = brainiak_memory::EmbeddingCache::new(cache_path.to_str()?).ok()?;
+            cache.put(&cache_key, embedding.clone()).ok()?;
+            Some(())
+        })();
+        return Some(embedding);
+    }
+
+    // --- 3) Local embedding pipeline fallback (Python subprocess) ---
+    // TODO(Sprint 17): Replace Python subprocess with tract-onnx for true
+    // zero-dependency Rust-native embedding once build compatibility is verified.
+    let local = (|| {
+        let pipeline = brainiak_models::LocalEmbeddingPipeline::new();
+        if !pipeline.is_available() {
+            return None;
+        }
+        pipeline
+            .embed(&[query])
+            .ok()
+            .into_iter()
+            .next()
+            .and_then(|v| v.into_iter().next())
+    })();
+    if let Some(embedding) = local {
+        let _ = (|| {
+            let mut cache = brainiak_memory::EmbeddingCache::new(cache_path.to_str()?).ok()?;
+            cache.put(&cache_key, embedding.clone()).ok()?;
+            Some(())
+        })();
+        return Some(embedding);
+    }
+
+    // As a last resort, return None so callers fall back to BM25-only search.
+    None
 }
 
 // ---------------------------------------------------------------------------

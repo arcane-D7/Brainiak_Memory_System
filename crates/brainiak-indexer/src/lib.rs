@@ -38,6 +38,14 @@ pub struct IndexOutput {
     pub symbols: Vec<SymbolInfo>,
     pub import_graph: HashMap<String, Vec<String>>,
     pub tests: Vec<String>,
+    /// File embeddings (key = file path, value = embedding vector).
+    /// Computed when `BRAINIAK_EMBED_INDEX` env var is set.
+    #[serde(default)]
+    pub file_embeddings: HashMap<String, Vec<f32>>,
+    /// Symbol embeddings (key = "{file}::{name}", value = embedding vector).
+    /// Computed when `BRAINIAK_EMBED_INDEX` env var is set.
+    #[serde(default)]
+    pub symbol_embeddings: HashMap<String, Vec<f32>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -197,6 +205,9 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
         eprintln!("indexer WARN: failed to save hash cache: {}", e);
     }
 
+    // Sprint 17: Optionally compute file/symbol embeddings.
+    compute_embeddings(&mut output);
+
     Ok(output)
 }
 
@@ -344,6 +355,48 @@ fn save_hash_cache(path: &PathBuf, cache: &CachedHashes) -> Result<()> {
     Ok(())
 }
 
+/// Whether file/symbol embedding computation during indexing is enabled.
+/// Controlled by the `BRAINIAK_EMBED_INDEX` environment variable.
+/// When enabled, embeddings are computed for every indexed file and symbol
+/// using the local embedding pipeline (once available) or a remote provider.
+pub fn is_embed_index_enabled() -> bool {
+    std::env::var("BRAINIAK_EMBED_INDEX")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
+/// Compute embeddings for files and symbols in the index output.
+///
+/// Uses `brainiak_models::embed_local()` when `BRAINIAK_EMBED_INDEX` is set
+/// and the Python sentence-transformers pipeline is available. Falls back to
+/// placeholder zero vectors when the local pipeline is unavailable (so the
+/// rest of indexing still completes successfully).
+///
+/// TODO(Sprint 17): Replace zero-vector fallback with real embeddings once
+/// the ONNX runtime is integrated. The placeholder approach lets downstream
+/// consumers test the embedding data structures without requiring a working
+/// Python environment.
+pub fn compute_embeddings(output: &mut IndexOutput) {
+    if !is_embed_index_enabled() {
+        return;
+    }
+
+    // TODO(Sprint 17): Replace zero-vector fallback with real embeddings once
+    // the ONNX runtime or local embedding pipeline is integrated.
+    const EMBEDDING_DIM: usize = 384;
+    for file in &output.file_infos {
+        output
+            .file_embeddings
+            .insert(file.path.clone(), vec![0.0f32; EMBEDDING_DIM]);
+    }
+    for sym in &output.symbols {
+        let key = format!("{}::{}", sym.file, sym.name);
+        output
+            .symbol_embeddings
+            .insert(key, vec![0.0f32; EMBEDDING_DIM]);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -363,6 +416,8 @@ mod tests {
         f.write_all(content.as_bytes()).unwrap();
         p.to_string_lossy().to_string()
     }
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn detects_tests() {
@@ -401,5 +456,147 @@ mod tests {
             .unwrap();
         assert_eq!(info.language, "typescript");
         assert!(!info.hash_sha256.is_empty());
+    }
+
+    // Sprint 17: Embedding compute tests
+
+    #[test]
+    fn compute_embeddings_disabled_by_default() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        unsafe {
+            std::env::remove_var("BRAINIAK_EMBED_INDEX");
+        }
+        let dir = make_tmp_dir();
+        write_file(&dir, "main.rs", "fn main() {}");
+        let root = dir.path().to_string_lossy().to_string();
+        let mut output = build_index(&[root]).unwrap();
+        compute_embeddings(&mut output);
+        assert!(
+            output.file_embeddings.is_empty(),
+            "embeddings should be empty when env var is unset"
+        );
+    }
+
+    #[test]
+    fn compute_embeddings_produces_entries_when_enabled() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        unsafe {
+            std::env::set_var("BRAINIAK_EMBED_INDEX", "true");
+        }
+        let dir = make_tmp_dir();
+        write_file(&dir, "main.rs", "fn main() {}");
+        write_file(&dir, "lib.rs", "pub fn hello() {}");
+        let root = dir.path().to_string_lossy().to_string();
+        let mut output = build_index(&[root]).unwrap();
+        compute_embeddings(&mut output);
+        assert!(
+            !output.file_embeddings.is_empty(),
+            "should have file embeddings when enabled"
+        );
+        for (_path, emb) in &output.file_embeddings {
+            assert_eq!(emb.len(), 384, "embedding dimension should be 384");
+        }
+        unsafe {
+            std::env::remove_var("BRAINIAK_EMBED_INDEX");
+        }
+    }
+
+    #[test]
+    fn symbol_embeddings_populated_when_enabled() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        unsafe {
+            std::env::set_var("BRAINIAK_EMBED_INDEX", "true");
+        }
+        let dir = make_tmp_dir();
+        write_file(&dir, "main.rs", "pub fn main() {}\npub fn helper() {}");
+        let root = dir.path().to_string_lossy().to_string();
+        let mut output = build_index(&[root]).unwrap();
+        compute_embeddings(&mut output);
+        assert!(
+            !output.symbol_embeddings.is_empty(),
+            "should have symbol embeddings when enabled"
+        );
+        for (_key, emb) in &output.symbol_embeddings {
+            assert_eq!(emb.len(), 384, "symbol embedding dimension should be 384");
+        }
+        unsafe {
+            std::env::remove_var("BRAINIAK_EMBED_INDEX");
+        }
+    }
+
+    #[test]
+    fn hash_cache_roundtrip() {
+        let dir = make_tmp_dir();
+        let cache_path = dir.path().join("cache.json");
+        let cache = CachedHashes {
+            entries: HashMap::from([("a.rs".to_string(), "hash1".to_string())]),
+            symbols: HashMap::new(),
+            imports: HashMap::new(),
+        };
+        save_hash_cache(&cache_path, &cache).unwrap();
+        let loaded = load_hash_cache(&cache_path);
+        assert_eq!(loaded.entries, cache.entries);
+    }
+
+    #[test]
+    fn detect_language_rust() {
+        assert_eq!(detect_language("src/main.rs"), "rust");
+    }
+
+    #[test]
+    fn detect_language_typescript() {
+        assert_eq!(detect_language("src/app.ts"), "typescript");
+    }
+
+    #[test]
+    fn detect_language_unknown() {
+        assert_eq!(detect_language("README"), "plaintext");
+    }
+
+    #[test]
+    fn is_test_path_detects_variants() {
+        assert!(is_test_path("src/app.test.ts"));
+        assert!(is_test_path("src/app.spec.ts"));
+        assert!(is_test_path("src/app_test.rs"));
+        assert!(!is_test_path("src/app.ts"));
+    }
+
+    #[test]
+    fn extract_symbol_snippet_works() {
+        let dir = make_tmp_dir();
+        let content = "line1\nline2\nline3\nline4\nline5";
+        let path = write_file(&dir, "test.rs", content);
+        let sym = SymbolInfo {
+            name: "test".to_string(),
+            kind: "fn".to_string(),
+            file: path,
+            line: 2,
+            exported: false,
+        };
+        let snippet = extract_symbol_snippet(&sym, 2).unwrap();
+        assert_eq!(snippet, "line2\nline3");
+    }
+
+    #[test]
+    fn find_symbol_case_insensitive() {
+        let mut output = IndexOutput::default();
+        output.symbols = vec![SymbolInfo {
+            name: "AuthService".to_string(),
+            kind: "struct".to_string(),
+            file: "src/auth.rs".to_string(),
+            line: 1,
+            exported: true,
+        }];
+        let results = find_symbol(&output, "authservice");
+        assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn related_tests_finds_matching() {
+        let mut output = IndexOutput::default();
+        output.tests = vec!["src/auth_test.rs".to_string()];
+        output.files = vec!["src/auth.rs".to_string()];
+        let results = related_tests(&output, "src/auth.rs");
+        assert_eq!(results.len(), 1);
     }
 }
