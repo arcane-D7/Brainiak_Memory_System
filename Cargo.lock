@@ -737,6 +737,7 @@ name = "brainiak-indexer"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "brainiak-ast",
  "ignore",
  "notify",
  "regex",

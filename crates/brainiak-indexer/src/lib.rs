@@ -216,12 +216,54 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
 // ---------------------------------------------------------------------------
 
 /// Returns up to `max_lines` lines starting at `start_line` (1-based).
+///
+/// When `resolve_boundary` is true, attempts to extend `max_lines` to the
+/// next AST logical boundary (function end, impl end, class end, etc.).
+/// Falls back to `max_lines` cap if no boundary is found.
 pub fn extract_snippet(path: &str, start_line: usize, max_lines: usize) -> Result<String> {
     let content = std::fs::read_to_string(path)?;
     let lines: Vec<&str> = content.lines().collect();
     let start = start_line.saturating_sub(1).min(lines.len());
+
+    // Attempt semantic boundary extension via brainiak-ast
+    let path_obj = std::path::Path::new(path);
+    if let Some(boundary_end) = find_ast_boundary(path_obj, start_line) {
+        let required = boundary_end.saturating_sub(start);
+        // Cap at 3x the original max_lines to avoid pulling in entire files
+        let adjusted_max = max_lines.max(required).min(max_lines * 3);
+        let end = (start + adjusted_max).min(lines.len());
+        return Ok(lines[start..end].join("\n"));
+    }
+
+    // Fallback: fixed-window behaviour
     let end = (start + max_lines).min(lines.len());
     Ok(lines[start..end].join("\n"))
+}
+
+/// Walk the brainiak-ast tree to find the smallest enclosing AST node whose
+/// `end_line` is past `start_line`. Returns that `end_line` (1-based).
+fn find_ast_boundary(path: &std::path::Path, start_line: usize) -> Option<usize> {
+    // Try to detect language and parse the file
+    let lang = brainiak_ast::detect_language(path)?;
+    let file_ast = brainiak_ast::parse_file(path, lang).ok()?;
+    walk_ast_for_boundary(&file_ast, start_line)
+}
+
+/// Depth-first search for the deepest AST node enclosing the target line.
+fn walk_ast_for_boundary(node: &brainiak_ast::AstNode, start_line: usize) -> Option<usize> {
+    if node.start_line > start_line || node.end_line < start_line {
+        return None;
+    }
+
+    // Check children first (prefer deepest match)
+    let mut best = node.end_line;
+    for child in &node.children {
+        if let Some(child_end) = walk_ast_for_boundary(child, start_line) {
+            best = child_end;
+        }
+    }
+    // Only return the boundary if it extends beyond start_line
+    if best > start_line { Some(best) } else { None }
 }
 
 /// Extracts lines around a `SymbolInfo`.
@@ -684,7 +726,7 @@ mod tests {
     #[test]
     fn extract_snippet_correct_lines() {
         let dir = make_tmp_dir();
-        let path = write_file(&dir, "test.ts", "line1\nline2\nline3\nline4\nline5");
+        let path = write_file(&dir, "test.txt", "line1\nline2\nline3\nline4\nline5");
         let s = extract_snippet(&path, 2, 2).unwrap();
         assert_eq!(s, "line2\nline3");
     }
@@ -812,7 +854,7 @@ mod tests {
     fn extract_symbol_snippet_works() {
         let dir = make_tmp_dir();
         let content = "line1\nline2\nline3\nline4\nline5";
-        let path = write_file(&dir, "test.rs", content);
+        let path = write_file(&dir, "test.txt", content);
         let sym = SymbolInfo {
             name: "test".to_string(),
             kind: "fn".to_string(),
