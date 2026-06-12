@@ -1,0 +1,17 @@
+{
+	"errorBoundary": {
+		"title": "Algo deu errado",
+		"description": "O dashboard encontrou um erro inesperado. Tente novamente ou veja os detalhes técnicos abaixo.",
+		"retry": "Tentar Novamente",
+		"showTech": "Mostrar detalhes técnicos",
+		"hideTech": "Ocultar detalhes técnicos"
+	},
+	"settings": {
+		"language": "Idioma"
+	},
+	"searchModalTitle": "Pesquisar workspace",
+	"theme": "Tema",
+	"dark": "Escuro",
+	"light": "Claro",
+	"system": "Sistema"
+}

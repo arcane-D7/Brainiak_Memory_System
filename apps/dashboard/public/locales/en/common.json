@@ -1,0 +1,17 @@
+{
+	"errorBoundary": {
+		"title": "Something went wrong",
+		"description": "The dashboard encountered an unexpected error. You can try again or check the technical details below.",
+		"retry": "Try Again",
+		"showTech": "Show technical details",
+		"hideTech": "Hide technical details"
+	},
+	"settings": {
+		"language": "Language"
+	},
+	"searchModalTitle": "Search workspace",
+	"theme": "Theme",
+	"dark": "Dark",
+	"light": "Light",
+	"system": "System"
+}

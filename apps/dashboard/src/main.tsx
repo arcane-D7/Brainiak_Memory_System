@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import App from "./App";
+import "./i18n";
 
 // Design-system CSS injection
 (() => {
@@ -26,6 +28,42 @@ import App from "./App";
   --t3:         oklch(42%   0.007 210);
 }
 
+.light {
+  --bg:         oklch(97%   0.003 210);
+  --surface:    oklch(94%   0.004 210);
+  --surface-hi: oklch(90%   0.005 210);
+  --border:     oklch(80%   0.006 210);
+  --border-hi:  oklch(68%   0.007 210);
+  --accent:     oklch(48%   0.15  152);
+  --accent-lo:  oklch(48%   0.15  152 / 0.12);
+  --accent-dim: oklch(38%   0.10  152);
+  --gold:       oklch(62%   0.16   80);
+  --cyan:       oklch(55%   0.14  198);
+  --violet:     oklch(50%   0.15  282);
+  --amber:      oklch(65%   0.15   72);
+  --danger:     oklch(52%   0.18   22);
+  --t1:         oklch(20%   0.008 210);
+  --t2:         oklch(40%   0.007 210);
+  --t3:         oklch(60%   0.006 210);
+}
+.light {
+  --bg:         oklch(97%   0.003 210);
+  --surface:    oklch(94%   0.004 210);
+  --surface-hi: oklch(90%   0.005 210);
+  --border:     oklch(80%   0.006 210);
+  --border-hi:  oklch(68%   0.007 210);
+  --accent:     oklch(48%   0.15  152);
+  --accent-lo:  oklch(48%   0.15  152 / 0.12);
+  --accent-dim: oklch(38%   0.10  152);
+  --gold:       oklch(62%   0.16   80);
+  --cyan:       oklch(55%   0.14  198);
+  --violet:     oklch(50%   0.15  282);
+  --amber:      oklch(65%   0.15   72);
+  --danger:     oklch(52%   0.18   22);
+  --t1:         oklch(20%   0.008 210);
+  --t2:         oklch(40%   0.007 210);
+  --t3:         oklch(60%   0.006 210);
+}
 html, body { height: 100%; }
 body {
   font-family: 'Space Grotesk', system-ui, sans-serif;
@@ -239,6 +277,8 @@ const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("Root element #root not found");
 createRoot(rootEl).render(
 	<StrictMode>
-		<App />
+		<ErrorBoundary>
+			<App />
+		</ErrorBoundary>
 	</StrictMode>,
 );
