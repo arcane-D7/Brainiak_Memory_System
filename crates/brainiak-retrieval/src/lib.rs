@@ -1,3 +1,4 @@
+use brainiak_core::PiiMatch;
 use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
 use brainiak_search::{Doc, bm25_rank, estimate_tokens as search_estimate_tokens};
 use serde::{Deserialize, Serialize};
@@ -134,6 +135,84 @@ pub fn extract_snippets(files: &[RankedFile], budget: &ContextBudget) -> Vec<Ret
             })
         })
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// PII content scanning
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContentScanResult {
+    pub found_pii: Vec<PiiMatch>,
+    pub redacted_content: Option<String>,
+}
+
+/// Scan text content for common PII patterns.
+///
+/// Detected patterns:
+/// - Email addresses
+/// - Phone numbers (US-style and international)
+/// - Social Security Numbers (SSN)
+/// - Credit card numbers (major brands)
+/// - API keys: `sk-...`, `ghp_...`, `glpat-...`, `xoxb-...`, `xoxp-...`
+pub fn scan_content_for_pii(content: &str) -> ContentScanResult {
+    let mut found = Vec::new();
+    let mut redacted = content.to_string();
+
+    // Helper to record a match and redact it.
+    let mut record = |kind: &str, pattern: &regex::Regex| {
+        for mat in pattern.find_iter(content) {
+            found.push(PiiMatch {
+                kind: kind.to_string(),
+                matched: mat.as_str().to_string(),
+            });
+            redacted = redacted.replace(mat.as_str(), "[REDACTED_PII]");
+        }
+    };
+
+    // Email addresses
+    let email_re =
+        regex::Regex::new(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}").expect("valid regex");
+    record("email", &email_re);
+
+    // Phone numbers (loose match for US/international styles)
+    let phone_re = regex::Regex::new(r"(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}")
+        .expect("valid regex");
+    record("phone", &phone_re);
+
+    // SSN patterns (XXX-XX-XXXX or XXX XX XXXX)
+    let ssn_re = regex::Regex::new(r"\b\d{3}[-\s]?\d{2}[-\s]?\d{4}\b").expect("valid regex");
+    record("ssn", &ssn_re);
+
+    // Credit card numbers (13-19 digits, with optional dashes/spaces)
+    let cc_re =
+        regex::Regex::new(r"\b(?:\d{4}[-\s]?){3,4}\d{1,4}\b|\b\d{13,19}\b").expect("valid regex");
+    record("credit_card", &cc_re);
+
+    // API key patterns
+    let sk_re = regex::Regex::new(r"\bsk-[a-zA-Z0-9]{20,}\b").expect("valid regex");
+    record("api_key_sk", &sk_re);
+
+    let ghp_re = regex::Regex::new(r"\bghp_[a-zA-Z0-9]{30,}\b").expect("valid regex");
+    record("api_key_ghp", &ghp_re);
+
+    let glpat_re = regex::Regex::new(r"\bglpat-[a-zA-Z0-9_-]{10,}\b").expect("valid regex");
+    record("api_key_glpat", &glpat_re);
+
+    let xoxb_re = regex::Regex::new(r"\bxoxb-[a-zA-Z0-9]{10,}\b").expect("valid regex");
+    record("api_key_xoxb", &xoxb_re);
+
+    let xoxp_re = regex::Regex::new(r"\bxoxp-[a-zA-Z0-9]{10,}\b").expect("valid regex");
+    record("api_key_xoxp", &xoxp_re);
+
+    ContentScanResult {
+        found_pii: found,
+        redacted_content: if redacted != content {
+            Some(redacted)
+        } else {
+            None
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------

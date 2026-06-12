@@ -937,6 +937,20 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     });
     std::thread::sleep(std::time::Duration::from_millis(300));
 
+    // ── Stdio auth ──────────────────────────────────────────────────────
+    // Optional shared-secret authentication via BRAINIAK_MCP_TOKEN env var.
+    // If set, the client must send a JSON-RPC `auth` method call with a
+    // matching `token` parameter within 3 messages after `initialize`.
+    let auth_token: Option<String> = std::env::var("BRAINIAK_MCP_TOKEN").ok();
+    let mut auth_state = if auth_token.is_some() {
+        eprintln!("brainiak-mcp: stdio auth enabled (BRAINIAK_MCP_TOKEN set)");
+        AuthState::Awaiting
+    } else {
+        AuthState::Authenticated
+    };
+    let mut messages_since_init: usize = 0;
+    const AUTH_GRACE_MESSAGES: usize = 3;
+
     // ── Stdio loop ──────────────────────────────────────────────────────
 
     let stdin = std::io::stdin();
@@ -970,10 +984,75 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
             }
         };
 
-        eprintln!(
-            "brainiak-mcp: dispatching method={:?}",
-            msg.get("method").and_then(|v| v.as_str()).unwrap_or("?")
-        );
+        let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or("?");
+        eprintln!("brainiak-mcp: dispatching method={method:?}");
+
+        // ── Auth protocol ────────────────────────────────────────────────
+        if method == "initialize" {
+            // Client is starting handshake; begin grace window.
+            if auth_token.is_some() {
+                auth_state = AuthState::Awaiting;
+                messages_since_init = 0;
+            }
+        }
+
+        if method == "auth" {
+            let provided = msg
+                .get("params")
+                .and_then(|p| p.get("token"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if let Some(ref expected) = auth_token {
+                if crate::utils::constant_time_eq(provided, expected) {
+                    auth_state = AuthState::Authenticated;
+                    eprintln!("brainiak-mcp: stdio auth succeeded");
+                    let id = msg.get("id").cloned();
+                    let resp = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "authenticated": true }
+                    });
+                    write_jsonrpc_message(&mut out, &resp)?;
+                    continue;
+                } else {
+                    eprintln!("brainiak-mcp: stdio auth failed — invalid token");
+                    let id = msg.get("id").cloned();
+                    let err = jsonrpc_error(id, -32001, "invalid auth token");
+                    write_jsonrpc_message(&mut out, &err)?;
+                    continue;
+                }
+            }
+        }
+
+        // Reject requests if auth is required but not yet satisfied.
+        if auth_state != AuthState::Authenticated && auth_token.is_some() {
+            messages_since_init += 1;
+            if messages_since_init > AUTH_GRACE_MESSAGES {
+                eprintln!(
+                    "brainiak-mcp: auth grace exceeded ({AUTH_GRACE_MESSAGES} messages), closing connection"
+                );
+                let id = msg.get("id").cloned();
+                let err = jsonrpc_error(
+                    id,
+                    -32001,
+                    "authentication required — send auth method with token within 3 messages of initialize",
+                );
+                write_jsonrpc_message(&mut out, &err)?;
+                return Ok(());
+            }
+            // Allow initialize, notifications, and auth through during grace.
+            if method != "initialize" && msg.get("id").is_some() {
+                eprintln!("brainiak-mcp: rejecting unauthenticated request ({method})");
+                let id = msg.get("id").cloned();
+                let err = jsonrpc_error(
+                    id,
+                    -32001,
+                    "authentication required — send auth method with token",
+                );
+                write_jsonrpc_message(&mut out, &err)?;
+                continue;
+            }
+        }
 
         let rt = tokio::runtime::Runtime::new()?;
         match rt.block_on(handle_jsonrpc_message(&msg, base_dir)) {
@@ -996,6 +1075,13 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
 
     #[allow(unreachable_code)]
     Ok(())
+}
+
+/// Auth state for stdio transport.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AuthState {
+    Awaiting,
+    Authenticated,
 }
 
 /// RAII guard that removes the lock file on drop.
@@ -1080,10 +1166,46 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
         {
             Ok(resp) => {
                 let body = resp.text().unwrap_or_default();
-                // The HTTP handler returns the JSON-RPC response directly;
-                // write it back to stdout for the IDE.
-                writeln!(out, "{body}")?;
-                out.flush()?;
+                // Also forward auth headers if BRAINIAK_MCP_TOKEN is set so proxy
+                // instances authenticate correctly to the primary.
+                let auth_token: Option<String> = std::env::var("BRAINIAK_MCP_TOKEN").ok();
+                let req_builder = if let Some(ref token) = auth_token {
+                    client
+                        .post(&url)
+                        .header("Authorization", format!("Bearer {token}"))
+                } else {
+                    client.post(&url)
+                };
+
+                match req_builder
+                    .header("Content-Type", "application/json")
+                    .body(body)
+                    .send()
+                {
+                    Ok(resp) => {
+                        let body = resp.text().unwrap_or_default();
+                        // The HTTP handler returns the JSON-RPC response directly;
+                        // write it back to stdout for the IDE.
+                        writeln!(out, "{body}")?;
+                        out.flush()?;
+                    }
+                    Err(e) => {
+                        // Primary is down — synthesise an error so the IDE doesn't hang.
+                        let msg: serde_json::Value =
+                            serde_json::from_str(trimmed).unwrap_or_default();
+                        let id = msg.get("id").cloned();
+                        let err = jsonrpc_error(
+                            id,
+                            -32603,
+                            &format!("brainiak-mcp proxy: primary unreachable: {e}"),
+                        );
+                        let bytes = serde_json::to_vec(&err)?;
+                        out.write_all(&bytes)?;
+                        out.write_all(b"\n")?;
+                        out.flush()?;
+                    }
+                }
+                continue;
             }
             Err(e) => {
                 // Primary is down — synthesise an error so the IDE doesn't hang.
@@ -1371,14 +1493,16 @@ pub async fn serve_http(port: u16, api_key: Option<String>, base_dir: String) ->
         headers: HeaderMap,
         body: Bytes,
     ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-        // Auth check
-        if let Some(ref expected_key) = state.api_key {
+        // Auth check: explicit api_key passed to serve_http, or BRAINIAK_MCP_TOKEN env var.
+        let env_token = std::env::var("BRAINIAK_MCP_TOKEN").ok();
+        let expected_key = state.api_key.as_ref().or(env_token.as_ref());
+        if let Some(expected) = expected_key {
             let bearer = headers
                 .get("authorization")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.strip_prefix("Bearer "))
                 .unwrap_or_default();
-            if bearer != expected_key {
+            if !crate::utils::constant_time_eq(bearer, expected) {
                 return Err((StatusCode::UNAUTHORIZED, "invalid API key".to_string()));
             }
         }

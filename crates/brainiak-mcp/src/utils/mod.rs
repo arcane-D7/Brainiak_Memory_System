@@ -81,3 +81,15 @@ pub fn default_db_path() -> String {
         .to_string_lossy()
         .into_owned()
 }
+
+/// Constant-time string comparison to prevent timing attacks.
+/// Does NOT short-circuit on length mismatch.
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let len = a.len().max(b.len());
+    let diff = (0..len).fold(0u8, |acc, i| {
+        acc | (a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0))
+    });
+    diff == 0 && a.len() == b.len()
+}

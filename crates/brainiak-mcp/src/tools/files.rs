@@ -353,38 +353,59 @@ pub fn apply_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     }
 
-    // Fallback: direct patch apply
-    let original = match fs::read_to_string(file_path) {
-        Ok(c) => c,
-        Err(e) => {
-            return Ok(ToolResponse {
-                ok: false,
-                output: serde_json::json!({
-                    "error": "read_error",
-                    "message": format!("failed to read {}: {}", file_path, e)
-                }),
-            });
+    // Direct patch apply is disallowed unless BRAINIAK_ALLOW_DIRECT_PATCH env var is set.
+    let allow_direct = std::env::var("BRAINIAK_ALLOW_DIRECT_PATCH")
+        .map(|v| !v.is_empty() && v != "0" && v.to_lowercase() != "false")
+        .unwrap_or(false);
+    if allow_direct {
+        eprintln!(
+            "brainiak-mcp: WARNING — direct patch apply via BRAINIAK_ALLOW_DIRECT_PATCH env override"
+        );
+        let original = match fs::read_to_string(file_path) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "read_error",
+                        "message": format!("failed to read {}: {}", file_path, e)
+                    }),
+                });
+            }
+        };
+        let patched = apply_unified_diff(&original, patch);
+        match fs::write(file_path, &patched) {
+            Ok(_) => {
+                return Ok(ToolResponse {
+                    ok: true,
+                    output: serde_json::json!({
+                        "applied": true,
+                        "file_path": file_path,
+                        "original_lines": original.lines().count(),
+                        "new_lines": patched.lines().count(),
+                        "warning": "BRAINIAK_ALLOW_DIRECT_PATCH was used — direct patching is deprecated"
+                    }),
+                });
+            }
+            Err(e) => {
+                return Ok(ToolResponse {
+                    ok: false,
+                    output: serde_json::json!({
+                        "error": "write_error",
+                        "message": format!("failed to write {}: {}", file_path, e)
+                    }),
+                });
+            }
         }
-    };
-    let patched = apply_unified_diff(&original, patch);
-    match fs::write(file_path, &patched) {
-        Ok(_) => Ok(ToolResponse {
-            ok: true,
-            output: serde_json::json!({
-                "applied": true,
-                "file_path": file_path,
-                "original_lines": original.lines().count(),
-                "new_lines": patched.lines().count(),
-            }),
-        }),
-        Err(e) => Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({
-                "error": "write_error",
-                "message": format!("failed to write {}: {}", file_path, e)
-            }),
-        }),
     }
+
+    Ok(ToolResponse {
+        ok: false,
+        output: serde_json::json!({
+            "error": "staging_required",
+            "message": "staging_id required — use preview_patch first"
+        }),
+    })
 }
 
 /// `run_health_checks` – Run language-specific health checks (cargo check, npm typecheck, etc.).

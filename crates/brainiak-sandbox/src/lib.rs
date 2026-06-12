@@ -51,6 +51,8 @@ pub fn run_task_with_custom(
     if let Some(ct) = custom.iter().find(|t| t.id == task_id) {
         // Validate command: no absolute paths, no shell operators.
         validate_command(&ct.command)?;
+        // Validate args: no shell metacharacters, no path escapes.
+        validate_task_args(ct)?;
         let timeout = ct.timeout_secs.unwrap_or(TASK_TIMEOUT_SECS);
         return spawn_task(task_id, &ct.command, &ct.args, cwd, timeout);
     }
@@ -186,16 +188,53 @@ pub fn find_git_root(base: &str) -> String {
     base.to_string()
 }
 
+/// Forbidden shell meta-characters for command arguments.
+const SHELL_META: &[char] = &['|', ';', '&', '`', '$', '(', ')', '<', '>', '\n', '\r'];
+
 /// Reject commands that look like shell injection attempts.
 fn validate_command(cmd: &str) -> Result<()> {
     if cmd.contains('/') || cmd.contains('\\') {
         return Err(anyhow!("custom task command must not be an absolute path"));
     }
-    let forbidden: &[char] = &['|', ';', '&', '`', '$', '(', ')', '<', '>', '\n', '\r'];
-    if cmd.chars().any(|c| forbidden.contains(&c)) {
+    if cmd.chars().any(|c| SHELL_META.contains(&c)) {
         return Err(anyhow!(
             "custom task command contains forbidden shell characters"
         ));
+    }
+    Ok(())
+}
+
+/// Validate that `args` from JSON don't contain shell metacharacters or path escapes.
+///
+/// Checks:
+/// - No shell metacharacters (`|`, `;`, `&`, `$`, backticks, `()`, `<>`, newlines)
+/// - No `..` path traversal in argument values that look like file paths
+/// - No absolute paths in argument values that look like file paths
+pub fn validate_task_args(task: &CustomTask) -> Result<()> {
+    for arg in &task.args {
+        if arg.chars().any(|c| SHELL_META.contains(&c)) {
+            return Err(anyhow!(
+                "task '{}' arg contains forbidden shell characters: {}",
+                task.id,
+                arg
+            ));
+        }
+        // Path traversal / absolute path check for args that look like paths
+        if arg.contains("..") {
+            return Err(anyhow!(
+                "task '{}' arg contains path traversal: {}",
+                task.id,
+                arg
+            ));
+        }
+        if arg.starts_with('/') || (arg.len() > 1 && arg.as_bytes()[1] == b':') {
+            // Unix absolute path or Windows "C:\" style
+            return Err(anyhow!(
+                "task '{}' arg is an absolute path: {}",
+                task.id,
+                arg
+            ));
+        }
     }
     Ok(())
 }

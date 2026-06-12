@@ -782,9 +782,11 @@ dependencies = [
 name = "brainiak-retrieval"
 version = "0.3.0"
 dependencies = [
+ "brainiak-core",
  "brainiak-git",
  "brainiak-indexer",
  "brainiak-search",
+ "regex",
  "serde",
 ]
 
