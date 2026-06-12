@@ -1,5 +1,15 @@
 # Repository Instructions
 
+## Health Checks
+
+Before every commit, run the workspace health check script:
+
+```
+pwsh -File scripts/health-check.ps1
+```
+
+This script runs all three validation gates (cargo check, cargo test, cargo clippy) and exits 0 only when ALL pass. Do NOT commit if the health check fails. Do NOT run the three cargo commands separately — always use the script.
+
 ## Commit Messages
 
 When generating commit messages in Source Control or chat, follow the repository's Conventional Commits rules from `commitlint.config.mjs`.
