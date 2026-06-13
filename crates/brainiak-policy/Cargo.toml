@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 brainiak-core = { path = "../brainiak-core" }
 serde.workspace = true
+serde_json = { workspace = true }

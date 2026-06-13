@@ -25,6 +25,7 @@ const SkillsPage = lazy(() => import("./pages/SkillsPage"));
 const EventMemoryPage = lazy(() => import("./pages/EventMemoryPage"));
 const KnowledgePage = lazy(() => import("./pages/KnowledgePage"));
 const TechStackPage = lazy(() => import("./pages/TechStackPage"));
+const ApprovalQueuePage = lazy(() => import("./pages/ApprovalQueue"));
 const BackupPage = lazy(() => import("./pages/BackupPage"));
 const AuditPage = lazy(() => import("./pages/AuditPage"));
 const SecurityPage = lazy(() => import("./pages/SecurityPage"));
@@ -66,6 +67,8 @@ function PageContent({ page }: { page: NavPage }) {
 			return <KnowledgePage />;
 		case "Tech Stack":
 			return <TechStackPage />;
+		case "Approval Queue":
+			return <ApprovalQueuePage />;
 		case "Backup":
 			return <BackupPage />;
 		case "Audit":

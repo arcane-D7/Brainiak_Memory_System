@@ -15,6 +15,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 	});
 	const [settingsSaved, setSettingsSaved] = useState(false);
 	const [settingsErr, setSettingsErr] = useState("");
+	const [telemetryEnabled, setTelemetryEnabled] = useState(false);
 
 	useEffect(() => {
 		api.settings
@@ -167,6 +168,68 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						</span>
 					)}
 				</div>
+			</div>
+
+			{/* Privacy & Telemetry */}
+			<div className="card">
+				<div className="card-title">Privacy & Telemetry</div>
+
+				<div
+					className="privacy-notice"
+					style={{
+						background: "var(--surface)",
+						padding: "1rem",
+						borderRadius: "8px",
+						marginBottom: "1rem",
+						fontSize: "0.85rem",
+						lineHeight: "1.5",
+					}}
+				>
+					<h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1rem" }}>Privacy Notice</h3>
+					<p style={{ margin: 0 }}>
+						Brainiak Memory System operates entirely locally. Your code, API keys,
+						and workspace data never leave your machine unless you explicitly
+						configure a remote provider.
+					</p>
+					<ul style={{ margin: "0.5rem 0 0 0", paddingLeft: "1.2rem" }}>
+						<li>
+							<strong>Local Storage:</strong> All data is stored in SQLite
+							databases under <code>~/.brainiak/</code>
+						</li>
+						<li>
+							<strong>API Keys:</strong> Encrypted at rest using AES-256-GCM
+							with Argon2id key derivation
+						</li>
+						<li>
+							<strong>LLM Providers:</strong> Only the content you explicitly
+							send to a model provider leaves your machine
+						</li>
+						<li>
+							<strong>Telemetry:</strong> Anonymous usage statistics collected
+							only with your consent (see below)
+						</li>
+						<li>
+							<strong>Data Deletion:</strong> Delete individual records or entire
+							workspaces from the respective pages
+						</li>
+					</ul>
+				</div>
+
+				<div className="check-row" style={{ marginBottom: 12 }}>
+					<input
+						id="telemetry-toggle"
+						type="checkbox"
+						checked={telemetryEnabled}
+						onChange={(e) => setTelemetryEnabled(e.target.checked)}
+					/>
+					<label htmlFor="telemetry-toggle" style={{ fontSize: "0.82rem" }}>
+						Collect anonymous usage telemetry
+					</label>
+				</div>
+
+				<button type="button" className="btn btn-ghost" onClick={() => setTelemetryEnabled(false)}>
+					Clear telemetry data
+				</button>
 			</div>
 
 			<div className="card">

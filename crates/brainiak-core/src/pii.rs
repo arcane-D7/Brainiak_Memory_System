@@ -20,7 +20,7 @@ pub struct PiiMatch {
 }
 
 static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}").expect("valid email regex")
+    Regex::new(r"(?i)\b[A-Z0-9._%+-]+@[\p{L}0-9.-]+\.[\p{L}]{2,}\b").expect("valid email regex")
 });
 static SSN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d{3}-\d{2}-\d{4}\b").expect("valid SSN regex"));

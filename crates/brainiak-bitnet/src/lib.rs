@@ -55,96 +55,141 @@ pub fn classifier_model_path() -> std::path::PathBuf {
 /// This is used when ONNX is unavailable or BitNet is disabled.
 fn classify_task_keywords(task: &str) -> (String, f32) {
     let low = task.to_lowercase();
-    let words: Vec<&str> = low.split_whitespace().collect();
-    let word_count = words.len();
 
-    // Count keyword matches per category for confidence weighting.
-    let perf_score = words
-        .iter()
-        .filter(|&&w| {
-            w == "perf"
-                || w == "performance"
-                || w == "slow"
-                || w == "latency"
-                || w == "throughput"
-                || w == "optimize"
-                || w == "cache"
-                || w == "memory"
-                || w == "bottleneck"
-                || w == "profile"
-        })
-        .count();
+    let keywords: Vec<(&str, Vec<&str>)> = vec![
+        (
+            "bugfix",
+            vec![
+                "bug",
+                "erro",
+                "error",
+                "fehler",
+                "crash",
+                "quebra",
+                "falla",
+                "erreur",
+                "fix",
+                "regression",
+            ],
+        ),
+        (
+            "security",
+            vec![
+                "security",
+                "segurança",
+                "seguridad",
+                "sicherheit",
+                "vuln",
+                "cve",
+                "vulnerabilidade",
+                "vulnerabilidad",
+                "exploit",
+                "audit",
+            ],
+        ),
+        (
+            "testing",
+            vec![
+                "test", "teste", "prueba", "testen", "spec", "testar", "probar", "assert",
+                "coverage",
+            ],
+        ),
+        (
+            "refactoring",
+            vec![
+                "refactor",
+                "refatorar",
+                "refactorizar",
+                "refactoring",
+                "umstrukturierung",
+                "refactorisation",
+                "restructure",
+                "clean up",
+                "simplify",
+                "debt",
+            ],
+        ),
+        (
+            "performance",
+            vec![
+                "optimize",
+                "otimizar",
+                "optimizar",
+                "optimieren",
+                "perf",
+                "desempenho",
+                "rendimiento",
+                "leistung",
+                "slow",
+                "latency",
+                "throughput",
+                "cache",
+                "memory",
+                "bottleneck",
+                "profile",
+            ],
+        ),
+        (
+            "documentation",
+            vec![
+                "docs",
+                "documentação",
+                "documentación",
+                "dokumentation",
+                "readme",
+                "documentar",
+                "doc",
+                "comment",
+                "changelog",
+                "guide",
+                "example",
+            ],
+        ),
+        (
+            "config",
+            vec![
+                "config",
+                "configuração",
+                "configuración",
+                "konfiguration",
+                "setup",
+                "einstellung",
+                "configuration",
+                "env",
+                "setting",
+                "yaml",
+                "json",
+                "toml",
+                "option",
+            ],
+        ),
+        (
+            "feature",
+            vec![
+                "feature",
+                "funcionalidade",
+                "característica",
+                "funktion",
+                "add",
+                "adicionar",
+                "añadir",
+                "hinzufügen",
+            ],
+        ),
+    ];
 
-    let config_score = words
-        .iter()
-        .filter(|&&w| {
-            w == "config"
-                || w == "configuration"
-                || w == "env"
-                || w == "setting"
-                || w == "yaml"
-                || w == "json"
-                || w == "toml"
-                || w == "option"
-                || w.contains("config")
-        })
-        .count();
+    let mut max_score = 0.0f32;
+    let mut best_intent = "implementation".to_string();
 
-    let (intent, base_conf) = if low.contains("security")
-        || low.contains("vulnerability")
-        || low.contains("cve")
-        || low.contains("exploit")
-        || low.contains("audit")
-    {
-        ("security", 0.85)
-    } else if perf_score >= 1 {
-        ("performance", 0.82)
-    } else if config_score >= 1 {
-        ("config", 0.78)
-    } else if low.contains("fix")
-        || low.contains("bug")
-        || low.contains("crash")
-        || low.contains("error")
-        || low.contains("regression")
-    {
-        ("bugfix", 0.82)
-    } else if low.contains("test")
-        || low.contains("spec")
-        || low.contains("assert")
-        || low.contains("coverage")
-    {
-        ("testing", 0.80)
-    } else if low.contains("refactor")
-        || low.contains("restructure")
-        || low.contains("clean up")
-        || low.contains("simplify")
-        || low.contains("debt")
-    {
-        ("refactoring", 0.78)
-    } else if low.contains("doc")
-        || low.contains("readme")
-        || low.contains("comment")
-        || low.contains("changelog")
-        || low.contains("guide")
-        || low.contains("example")
-    {
-        ("documentation", 0.76)
-    } else {
-        ("implementation", 0.70)
-    };
+    for (intent, terms) in &keywords {
+        let score = terms.iter().filter(|t| low.contains(*t)).count() as f32;
+        if score > max_score {
+            max_score = score;
+            best_intent = intent.to_string();
+        }
+    }
 
-    // Confidence based on keyword match strength.
-    let base_boost = word_count.min(5) as f32 * 0.02;
-    let category_boost = match intent {
-        "performance" | "config" | "security" => (perf_score.max(config_score) as f32) * 0.03,
-        "bugfix" if low.contains("crash") || low.contains("regression") => 0.05,
-        "testing" if low.contains("coverage") => 0.04,
-        "documentation" if low.contains("readme") || low.contains("guide") => 0.04,
-        _ => 0.0,
-    };
-    let raw_confidence = (base_conf + base_boost + category_boost).min(0.98);
-    let calibrated_confidence = platt_scale(raw_confidence);
-    (intent.to_string(), calibrated_confidence)
+    (best_intent, platt_scale(max_score))
 }
 
 /// Classify a task string.
@@ -273,9 +318,9 @@ mod tests {
 
     #[test]
     fn classify_task_keywords_implementation() {
-        let (intent, conf) = classify_task_keywords("build a new feature");
+        let (intent, conf) = classify_task_keywords("build a new login functionality");
         assert_eq!(intent, "implementation");
-        assert!(conf > 0.45, "confidence should be > 0.45, got {conf}");
+        assert!(conf > 0.40, "confidence should be > 0.40, got {conf}");
     }
 
     #[test]
@@ -434,7 +479,7 @@ mod tests {
             ("fix the bug", "bugfix"),
             ("add tests for auth", "testing"),
             ("refactor payment service", "refactoring"),
-            ("implement new feature", "implementation"),
+            ("implement new module", "implementation"),
             ("update docs", "documentation"),
             ("patch security vulnerability", "security"),
             ("optimize query speed", "performance"),

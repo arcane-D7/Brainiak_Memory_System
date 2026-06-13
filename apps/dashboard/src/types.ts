@@ -201,6 +201,20 @@ export interface ExcludedItem {
 	reason: string;
 }
 
+export interface PIIScanResult {
+	id: string;
+	kind: string;
+	file: string;
+	line: number;
+	col: number;
+	severity: string;
+}
+
+export interface BudgetEnforcementResult {
+	tokens_dropped: number;
+	effective_budget: number;
+}
+
 export interface ContextPack {
 	id: string;
 	workspace_id: string;
@@ -222,6 +236,11 @@ export interface ContextPack {
 	redacted: boolean;
 	project_id?: string;
 	display_paths?: Record<string, string>;
+	pii_scan_results?: PIIScanResult[];
+	tokens_dropped?: number;
+	effective_budget?: number;
+	total_tokens?: number;
+	total_candidates?: number;
 }
 
 // ---------------------------------------------------------------------------

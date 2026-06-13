@@ -77,6 +77,10 @@ export default function ContextPackPage() {
 		);
 	};
 
+	const overrideRedaction = async (_id: string) => {
+		// TODO: wire to API override endpoint
+	};
+
 	return (
 		<div className="page">
 			<PageHead prefix="sys.05" title="Context Pack Explorer" />
@@ -242,6 +246,117 @@ export default function ContextPackPage() {
 								))}
 							</ul>
 						</div>
+					)}
+
+					{/* RAI-2502 – PII Scan Results */}
+					{result.pii_scan_results && result.pii_scan_results.length > 0 && (
+						<details className="card" style={{ marginTop: "1rem" }}>
+							<summary style={{ cursor: "pointer", fontWeight: 600 }}>
+								🔒 PII Scan Results ({result.pii_scan_results.length} items found)
+							</summary>
+							<div style={{ marginTop: "0.5rem" }}>
+								<table className="tbl">
+									<thead>
+										<tr>
+											<th scope="col">Type</th>
+											<th scope="col">File</th>
+											<th scope="col">Position</th>
+											<th scope="col">Action</th>
+										</tr>
+									</thead>
+									<tbody>
+										{result.pii_scan_results.map((pii, i) => (
+											<tr key={i}>
+												<td>
+													<span
+														className={`bdg bdg-${
+															pii.severity === "high" ? "r" : "y"
+														}`}
+													>
+														{pii.kind}
+													</span>
+												</td>
+												<td
+													style={{
+														fontFamily: "monospace",
+														fontSize: "0.8rem",
+													}}
+												>
+													{pii.file}
+												</td>
+												<td>
+													L{pii.line}:{pii.col}
+												</td>
+												<td>
+													<button
+														className="btn btn-ghost btn-sm"
+														onClick={() => overrideRedaction(pii.id)}
+														title="Allow this PII in the current session"
+													>
+														Override
+													</button>
+												</td>
+											</tr>
+										))}
+										</tbody>
+									</table>
+								</div>
+							</details>
+						)}
+
+					{/* RAI-2504 — Budget Breakdown */}
+					{result && (
+						<details className="card" style={{ marginTop: "1rem" }}>
+							<summary style={{ cursor: "pointer", fontWeight: 600 }}>
+								📊 Budget Breakdown
+							</summary>
+							<div
+								style={{
+									marginTop: "0.5rem",
+									display: "grid",
+									gridTemplateColumns: "1fr 1fr",
+									gap: "1rem",
+								}}
+							>
+								<div>
+									<div className="stat-label">Total Candidates</div>
+									<div className="stat-value">
+										{result.total_candidates || 0}
+									</div>
+								</div>
+								<div>
+									<div className="stat-label">Files Included</div>
+									<div className="stat-value">
+										{result.files?.length || 0}
+									</div>
+								</div>
+								<div>
+									<div className="stat-label">Tokens Used</div>
+									<div className="stat-value">
+										{result.total_tokens || 0}
+									</div>
+								</div>
+								<div>
+									<div className="stat-label">Tokens Dropped</div>
+									<div
+										className="stat-value"
+										style={{ color: "var(--danger)" }}
+									>
+										{result.tokens_dropped || 0}
+									</div>
+								</div>
+								<div>
+									<div className="stat-label">Effective Budget</div>
+									<div className="stat-value">
+										{result.effective_budget || 12000}
+									</div>
+								</div>
+								<div>
+									<div className="stat-label">Policy Reserve</div>
+									<div className="stat-value">500</div>
+								</div>
+							</div>
+						</details>
 					)}
 				</div>
 			)}

@@ -1944,7 +1944,8 @@ fn main() -> Result<()> {
                             profile.model_provider_id
                         )
                     })?;
-                    let client = brainiak_models::create_client(prov_config)?;
+                    let client: std::sync::Arc<dyn brainiak_models::ModelClient> =
+                        std::sync::Arc::from(brainiak_models::create_client(prov_config)?);
 
                     // Load workspace index if available
                     let ws_id = workspace.as_deref().unwrap_or(&profile.workspace_id);
@@ -1981,7 +1982,7 @@ fn main() -> Result<()> {
                         &task,
                         &index,
                         &policy,
-                        client.as_ref(),
+                        client,
                         &workspace_root,
                     ))?;
                     let finished_at = chrono::Utc::now().to_rfc3339();

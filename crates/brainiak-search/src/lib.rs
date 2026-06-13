@@ -49,7 +49,8 @@ impl Doc {
 ///
 /// Returns a list of `(doc_id, bm25_score)` pairs sorted descending by score.
 /// Documents with score 0 are omitted.
-pub fn bm25_rank(query: &str, docs: &[Doc]) -> Vec<(String, f32)> {
+pub fn bm25_rank(query: &str, docs: &impl AsRef<[Doc]>) -> Vec<(String, f32)> {
+    let docs = docs.as_ref();
     if docs.is_empty() {
         return vec![];
     }

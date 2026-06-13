@@ -2,9 +2,116 @@ use anyhow::{Result, anyhow};
 use brainiak_core::PolicyDecisionKind;
 use brainiak_models::{ChatMessage, ChatRequest, ModelClient, ToolSpec};
 use brainiak_policy::{WorkspacePolicy, evaluate_provider_access};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::Mutex;
 use uuid::Uuid;
+
+// ---------------------------------------------------------------------------
+// Approval queue — human-in-the-loop for PolicyDecisionKind::Ask
+// ---------------------------------------------------------------------------
+
+/// Pending approval request from an agent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalRequest {
+    pub id: String,
+    pub agent_id: String,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+    pub reason: String,
+    pub workspace_id: String,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub status: ApprovalStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ApprovalStatus {
+    Pending,
+    Approved,
+    Denied,
+    Expired,
+}
+
+lazy_static::lazy_static! {
+    static ref APPROVAL_QUEUE: Mutex<Vec<ApprovalRequest>> = Mutex::new(Vec::new());
+}
+
+/// Submit a tool call for human approval.
+pub fn request_approval(
+    agent_id: &str,
+    tool_name: &str,
+    arguments: &serde_json::Value,
+    reason: &str,
+    workspace_id: &str,
+) -> String {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now();
+    let request = ApprovalRequest {
+        id: id.clone(),
+        agent_id: agent_id.to_string(),
+        tool_name: tool_name.to_string(),
+        arguments: arguments.clone(),
+        reason: reason.to_string(),
+        workspace_id: workspace_id.to_string(),
+        created_at: now,
+        expires_at: now + Duration::minutes(5),
+        status: ApprovalStatus::Pending,
+    };
+
+    if let Ok(mut queue) = APPROVAL_QUEUE.lock() {
+        queue.push(request);
+    }
+    id
+}
+
+/// Get all pending approval requests.
+pub fn get_pending_approvals() -> Vec<ApprovalRequest> {
+    if let Ok(queue) = APPROVAL_QUEUE.lock() {
+        let now = Utc::now();
+        let mut pending: Vec<ApprovalRequest> = queue
+            .iter()
+            .filter(|r| r.status == ApprovalStatus::Pending)
+            .cloned()
+            .collect();
+        // Expire old requests
+        for req in &mut pending {
+            if req.expires_at < now {
+                req.status = ApprovalStatus::Expired;
+            }
+        }
+        pending
+    } else {
+        vec![]
+    }
+}
+
+/// Approve or deny a pending request.
+pub fn resolve_approval(request_id: &str, approved: bool) -> Result<bool, String> {
+    if let Ok(mut queue) = APPROVAL_QUEUE.lock() {
+        if let Some(request) = queue.iter_mut().find(|r| r.id == request_id) {
+            if request.status != ApprovalStatus::Pending {
+                return Err("request already resolved".to_string());
+            }
+            if approved {
+                if request.expires_at < Utc::now() {
+                    request.status = ApprovalStatus::Expired;
+                    return Err("request expired".to_string());
+                }
+                request.status = ApprovalStatus::Approved;
+            } else {
+                request.status = ApprovalStatus::Denied;
+            }
+            Ok(approved)
+        } else {
+            Err("request not found".to_string())
+        }
+    } else {
+        Err("queue lock failed".to_string())
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Agent role
@@ -267,7 +374,7 @@ pub async fn run_managed_agent(
     task: &str,
     index: &brainiak_indexer::IndexOutput,
     policy: &WorkspacePolicy,
-    model_client: &dyn ModelClient,
+    model_client: Arc<dyn ModelClient>,
     workspace_root: &str,
 ) -> Result<AgentRunResult> {
     let mut result = AgentRunResult {
@@ -282,7 +389,7 @@ pub async fn run_managed_agent(
 
     // Policy gate: check provider access
     let provider_decision = evaluate_provider_access(&profile.model_provider_id, policy);
-    if provider_decision.decision == PolicyDecisionKind::Deny {
+    if let PolicyDecisionKind::Deny { .. } = provider_decision.decision {
         result.error = Some(format!(
             "policy denied provider '{}': {}",
             profile.model_provider_id, provider_decision.reason
@@ -331,7 +438,8 @@ pub async fn run_managed_agent(
             ..Default::default()
         };
 
-        let response = model_client
+        let resilient = brainiak_models::ResilientModelClient::new(model_client.clone());
+        let response = resilient
             .chat(request)
             .await
             .map_err(|e| anyhow!("model call failed at step {step_num}: {e}"))?;
@@ -400,10 +508,71 @@ pub async fn run_managed_agent(
         for tc in &response.tool_calls {
             let tool_decision =
                 brainiak_policy::evaluate_tool(&tc.name, &profile.workspace_id, policy);
-            let policy_denied = tool_decision.decision == PolicyDecisionKind::Deny;
+            let policy_denied = matches!(tool_decision.decision, PolicyDecisionKind::Deny { .. });
 
             let tool_result = if policy_denied {
                 json!({ "error": format!("policy denied tool '{}'", tc.name) })
+            } else if matches!(tool_decision.decision, PolicyDecisionKind::Ask { .. }) {
+                let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
+                if let PolicyDecisionKind::Ask {
+                    tool_name,
+                    arguments,
+                    reason,
+                    workspace_id,
+                    agent_id,
+                } = &tool_decision.decision
+                {
+                    let request_id =
+                        request_approval(agent_id, tool_name, arguments, reason, workspace_id);
+
+                    // Wait for approval with polling (max 5 minutes)
+                    let start = std::time::Instant::now();
+                    let timeout = std::time::Duration::from_secs(300);
+
+                    loop {
+                        if start.elapsed() > timeout {
+                            return Err(anyhow!("approval request {request_id} timed out"));
+                        }
+
+                        let pending = get_pending_approvals();
+                        if let Some(req) = pending.iter().find(|r| r.id == request_id) {
+                            match req.status {
+                                ApprovalStatus::Approved => {
+                                    break;
+                                }
+                                ApprovalStatus::Denied => {
+                                    return Ok(AgentRunResult {
+                                        agent_id: profile.id.clone(),
+                                        workspace_id: profile.workspace_id.clone(),
+                                        task: task.to_string(),
+                                        steps: vec![AgentStep {
+                                            step: step_num,
+                                            tool_called: Some(tool_name.clone()),
+                                            tool_args: Some(args.clone()),
+                                            tool_result: None,
+                                            policy_denied: true,
+                                            model_response: response.content.clone(),
+                                        }],
+                                        final_response: None,
+                                        success: false,
+                                        error: Some(format!("tool {tool_name} was denied by user")),
+                                    });
+                                }
+                                ApprovalStatus::Expired => {
+                                    return Err(anyhow!("approval request {request_id} expired"));
+                                }
+                                _ => {
+                                    tokio::time::sleep(tokio::time::Duration::from_millis(500))
+                                        .await;
+                                }
+                            }
+                        } else {
+                            tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                        }
+                    }
+                }
+                // After approval, execute the tool
+                dispatch_tool(&tc.name, &args, index, workspace_root)
             } else {
                 let args: Value = serde_json::from_str(&tc.arguments).unwrap_or(Value::Null);
                 dispatch_tool(&tc.name, &args, index, workspace_root)

@@ -133,6 +133,123 @@ pub trait ModelClient: Send + Sync {
 }
 
 // ---------------------------------------------------------------------------
+// ResilientModelClient — retry + failover wrapper
+// ---------------------------------------------------------------------------
+
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::sleep;
+
+/// A resilient wrapper around ModelClient with retry logic, exponential backoff,
+/// and optional fallback to a secondary provider.
+pub struct ResilientModelClient {
+    pub primary: Arc<dyn ModelClient>,
+    pub fallback: Option<Arc<dyn ModelClient>>,
+    pub max_retries: u32,
+    pub base_delay: Duration,
+    pub circuit_breaker_threshold: u32,
+    pub circuit_breaker_reset: Duration,
+    pub timeout_duration: Duration,
+    pub consecutive_failures: std::sync::atomic::AtomicU32,
+}
+
+impl ResilientModelClient {
+    pub fn new(primary: Arc<dyn ModelClient>) -> Self {
+        Self {
+            primary,
+            fallback: None,
+            max_retries: 3,
+            base_delay: Duration::from_millis(500),
+            circuit_breaker_threshold: 5,
+            circuit_breaker_reset: Duration::from_secs(30),
+            timeout_duration: Duration::from_secs(30),
+            consecutive_failures: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    pub fn with_fallback(mut self, fallback: Arc<dyn ModelClient>) -> Self {
+        self.fallback = Some(fallback);
+        self
+    }
+
+    pub fn with_timeout(mut self, duration: Duration) -> Self {
+        self.timeout_duration = duration;
+        self
+    }
+
+    pub fn with_max_retries(mut self, retries: u32) -> Self {
+        self.max_retries = retries;
+        self
+    }
+
+    async fn chat_with_timeout(
+        &self,
+        client: &dyn ModelClient,
+        request: ChatRequest,
+    ) -> Result<ChatResponse> {
+        match tokio::time::timeout(self.timeout_duration, client.chat(request)).await {
+            Ok(Ok(response)) => Ok(response),
+            Ok(Err(e)) => Err(anyhow!("LLM call failed: {e}")),
+            Err(_) => Err(anyhow!(
+                "LLM call timed out after {:?}",
+                self.timeout_duration
+            )),
+        }
+    }
+
+    pub async fn chat(&self, request: ChatRequest) -> Result<ChatResponse> {
+        let mut last_error = None;
+        let consecutive_failures = self
+            .consecutive_failures
+            .load(std::sync::atomic::Ordering::SeqCst);
+
+        if consecutive_failures < self.circuit_breaker_threshold {
+            for attempt in 0..=self.max_retries {
+                match self
+                    .chat_with_timeout(&*self.primary, request.clone())
+                    .await
+                {
+                    Ok(response) => {
+                        self.consecutive_failures
+                            .store(0, std::sync::atomic::Ordering::SeqCst);
+                        return Ok(response);
+                    }
+                    Err(e) if is_retryable(&e) && attempt < self.max_retries => {
+                        last_error = Some(e);
+                        self.consecutive_failures
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let delay = self.base_delay * 2u32.pow(attempt);
+                        sleep(delay).await;
+                    }
+                    Err(e) => {
+                        last_error = Some(e);
+                        self.consecutive_failures
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some(ref fallback) = self.fallback {
+            return self.chat_with_timeout(&**fallback, request).await;
+        }
+
+        Err(last_error.unwrap_or_else(|| anyhow!("all retries exhausted")))
+    }
+}
+
+fn is_retryable(err: &anyhow::Error) -> bool {
+    let msg = err.to_string().to_lowercase();
+    msg.contains("429")
+        || msg.contains("500")
+        || msg.contains("503")
+        || msg.contains("timeout")
+        || msg.contains("rate limit")
+        || msg.contains("too many requests")
+}
+
+// ---------------------------------------------------------------------------
 // Provider config validation
 // ---------------------------------------------------------------------------
 
