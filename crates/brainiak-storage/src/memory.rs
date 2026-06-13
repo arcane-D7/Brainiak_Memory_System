@@ -201,4 +201,30 @@ impl Storage {
             .query_row(&sql, param_refs.as_slice(), |row| row.get(0))?;
         Ok(count as usize)
     }
+
+    // --- deletion helpers (UX-2402) ---
+
+    pub fn delete_episode(&self, workspace_id: &str, episode_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM memory_episodes WHERE id = ?1 AND workspace_id = ?2",
+            params![episode_id, workspace_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_fact(&self, workspace_id: &str, fact_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM memory_facts WHERE id = ?1 AND workspace_id = ?2",
+            params![fact_id, workspace_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_conversation(&self, workspace_id: &str, conv_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM conversations WHERE id = ?1 AND workspace_id = ?2",
+            params![conv_id, workspace_id],
+        )?;
+        Ok(())
+    }
 }

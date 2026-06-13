@@ -159,8 +159,8 @@ export default function AuditPage() {
 											fontWeight: 700,
 											fontSize: "0.9rem",
 											flexShrink: 0,
-										}}
-									>
+										}}										role="img"
+										aria-label={c.ok ? "passed" : "failed"}									>
 										{c.ok ? "✓" : "✗"}
 									</span>
 									<div>
@@ -381,10 +381,10 @@ export default function AuditPage() {
 				<table className="tbl">
 					<thead>
 						<tr>
-							<th>Workspace</th>
-							<th>Event Type</th>
-							<th>Detail</th>
-							<th>Timestamp</th>
+							<th scope="col">Workspace</th>
+							<th scope="col">Event Type</th>
+							<th scope="col">Detail</th>
+							<th scope="col">Timestamp</th>
 						</tr>
 					</thead>
 					<tbody>

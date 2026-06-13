@@ -1,5 +1,7 @@
 # Backup & Restore Guide
 
+*Last updated: 2026-06-13*
+
 Brainiak provides a built-in backup and restore system that protects your workspace memory, knowledge base, and configuration using strong encryption and efficient compression.
 
 ---
@@ -15,11 +17,12 @@ Each backup is a self-contained archive with the following layers:
 | Manifest | JSON | Track files, versions, and integrity hashes |
 | Device key | Hardware-derived or env secret | Uniquely tie the archive to your device |
 
-The device key is derived from your environment (or a configured secret) and is used to encrypt the AES-256-GCM key that secures the archive. This means:
+The device key is derived via **Argon2id** from your master password and is used to encrypt the AES-256-GCM key that secures the archive. This means:
 
-- Backups can only be restored on the same device (or a device with the same secret).
+- Backups can only be restored with the same master password.
 - The manifest includes SHA-256 hashes of every file for integrity verification.
 - Compression with zstd keeps backups small while remaining fast.
+- AES-256-GCM provides authenticated encryption — tampered backups are detected immediately.
 
 ---
 
@@ -122,6 +125,13 @@ brainiak backup run --include session --include logs
 ## Cloud Sync
 
 Brainiak supports pushing backups to and pulling from cloud storage for off-site redundancy.
+
+### Key Management
+
+- **Key derivation**: Argon2id (memory-hard, resistant to GPU/ASIC attacks)
+- **Storage**: Keys are never written to disk in plaintext
+- **Windows protection**: The key file permissions are restricted via `icacls` to the owner only
+- **Rotation**: Re-run `brainiak backup setup` to derive a new key with a new password
 
 ### Setup cloud sync
 

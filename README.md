@@ -1,5 +1,7 @@
 # Brainiak Memory System
 
+*Last updated: 2026-06-13*
+
 > **Public Alpha — v0.3.0**  
 > Local-first. Experimental. Not yet stable.
 
@@ -57,7 +59,9 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 - **Model provider registry** — SQLite-backed; supports Ollama, OpenAI-compatible, NVIDIA NIM, OpenRouter, TGI, vLLM, custom HTTP
 - **REST API** — ~35 endpoints covering workspaces, memory, context, providers, backup, graph, audit, conversations, skills, settings
 - **Dashboard** — React management UI with workspace, memory, graph, providers, backup, conversations, skills, settings pages
-- **Encrypted local backups** — manifest-based, AES-GCM encrypted
+- **Encrypted local backups** — manifest-based, AES-256-GCM encrypted with Argon2id key derivation
+- **Multi-device sync** — 5 sync providers (S3, GCS, Azure, R2, Supabase)
+- **Tauri desktop app** — native Windows/macOS/Linux desktop with system tray
 - **`brainiak doctor`** — installation health check
 - **`brainiak smoke-test`** — end-to-end functional test
 - **`brainiak release-check`** — pre-release validation

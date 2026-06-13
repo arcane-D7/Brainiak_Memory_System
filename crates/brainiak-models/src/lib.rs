@@ -247,27 +247,25 @@ pub struct OpenAiCompatibleClient {
 
 impl OpenAiCompatibleClient {
     pub fn new(config: RemoteModelProviderConfig) -> Result<Self> {
-        let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
+        let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
 
-        // Certificate pinning best-effort:
+        // Certificate pinning integration:
+        // When `certificate_pins` are configured, build a client that only
+        // trusts the pinned certificates via build_pinned_client().
         // When `verify_tls` is false, accept self-signed certs (dev only).
-        // Full SHA-256 certificate pinning with reqwest requires a custom
-        // TLS connector; the `certificate_pins` field is validated but does
-        // not yet enforce pinning. See security docs.
-        builder = builder.danger_accept_invalid_certs(!config.verify_tls);
-
-        let http = builder.build()?;
-        let pinning_verifier = PinningVerifier::new(&config.certificate_pins);
-        if pinning_verifier.is_active() {
-            // TODO(SEC-2003): Full reqwest certificate pinning requires a custom
-            // TLS connector (openssl or rustls). Currently the PinningVerifier
-            // validates pin data but does NOT enforce in the TLS handshake.
-            // See crates/brainiak-core/src/tls.rs for the verification logic.
+        let http = if !config.certificate_pins.is_empty() {
+            let pinned = brainiak_core::tls::build_pinned_client(&config.certificate_pins)?;
             eprintln!(
                 "brainiak-models: certificate pinning active for provider {}",
                 config.id
             );
-        }
+            pinned
+        } else {
+            builder
+                .danger_accept_invalid_certs(!config.verify_tls)
+                .build()?
+        };
+        let pinning_verifier = PinningVerifier::new(&config.certificate_pins);
         Ok(Self {
             config,
             http,
@@ -776,15 +774,43 @@ print(json.dumps([[float(v) for v in emb] for emb in embeddings]))"#,
     }
 }
 
-/// Convenience: compute embeddings locally using the Python subprocess fallback.
+/// OnnxEmbeddingPipeline — async wrapper around LocalEmbeddingPipeline.
 ///
-/// Returns `Err` when sentence-transformers is not installed or the subprocess fails.
-/// Callers should fall back to remote providers when this returns an error.
-///
-/// TODO(Sprint 17): Replace with real ONNX inference once tract-onnx is integrated.
-pub fn embed_local(texts: &[&str]) -> Result<Vec<Vec<f32>>> {
-    let pipeline = LocalEmbeddingPipeline::new();
-    pipeline.embed(texts)
+/// Provides the async interface expected by the embedding pre-computation
+/// pipeline. Internally delegates to the Python subprocess fallback (same
+/// as LocalEmbeddingPipeline) wrapped in tokio::task::spawn_blocking.
+#[derive(Debug, Clone, Default)]
+pub struct OnnxEmbeddingPipeline {
+    inner: LocalEmbeddingPipeline,
+}
+
+impl OnnxEmbeddingPipeline {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Check whether the underlying Python pipeline is available.
+    pub fn is_available(&self) -> bool {
+        self.inner.is_available()
+    }
+
+    /// Compute embeddings synchronously (delegates to LocalEmbeddingPipeline).
+    pub fn embed_sync(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+        self.inner.embed(&refs)
+    }
+
+    /// Compute embeddings asynchronously (spawn_blocking around the sync Python call).
+    pub async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        let texts: Vec<String> = texts.to_vec();
+        let inner = self.inner.clone();
+        tokio::task::spawn_blocking(move || {
+            let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+            inner.embed(&refs)
+        })
+        .await
+        .map_err(|e| anyhow!("embedding task panicked: {e}"))?
+    }
 }
 
 // ---------------------------------------------------------------------------

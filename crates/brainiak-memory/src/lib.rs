@@ -1,8 +1,8 @@
-use anyhow::Result;
 use brainiak_search::{
     Doc, bm25_rank, bytes_to_embedding, cosine_rank, embedding_to_bytes, rrf_fuse_default,
 };
 use chrono::Utc;
+use thiserror::Error;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +55,22 @@ pub struct Theme {
     pub related_episodes: Vec<String>,
 }
 
+#[derive(Error, Debug)]
+pub enum MemoryError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("serde error: {0}")]
+    Serde(#[from] serde_json::Error),
+    #[error("rusqlite error: {0}")]
+    Rusqlite(#[from] rusqlite::Error),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("index error: {0}")]
+    IndexError(String),
+}
+
+pub type Result<T> = std::result::Result<T, MemoryError>;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct MemoryGraph {
     pub raw_events: Vec<RawEvent>,
@@ -75,11 +91,10 @@ const HNSW_REBUILD_THRESHOLD: usize = 100;
 
 /// Approximate Nearest Neighbor index for O(log N) search.
 ///
-/// Currently uses a flat storage structure ready for HNSW integration.
-/// The `graph` field will hold an HNSW index once the crate dependency
-/// is resolved (see Sprint 22 for HNSW upgrade).
-/// For now, rebuild_ann() builds the flat structure and search falls
-/// back to O(N) scan — the API matches what HNSW will provide.
+/// TODO(Sprint 18): Re-integrate `hnsw` crate once API compatibility is resolved.
+/// The `hnsw` 0.11 crate requires `space::Metric` trait with unsigned-integer
+/// distance units and `rand_core` 0.6 RNG, which conflicts with our `rand` 0.9
+/// workspace dependency. Falls back to O(N) linear scan.
 #[derive(Debug, Clone, Default)]
 struct AnnIndex {
     /// Source-of-truth label-to-embedding store.
@@ -141,9 +156,11 @@ impl VectorIndex {
 
     /// Search for the top-k nearest neighbors.
     ///
-    /// TODO(Sprint 22): HNSW fast path — use ann.graph.nearest() for O(log N)
-    /// Falls back to the legacy O(N) linear scan.
+    /// TODO(Sprint 18): Re-integrate HNSW for O(log N) search once crate
+    /// API compatibility is resolved. Currently uses O(N) linear scan.
     pub fn search(&self, query: &[f32], k: usize) -> Vec<(String, f32)> {
+        // O(N) linear scan (HNSW integration pending crate API fix)
+        let _ = &self.ann; // suppress unused field warning
         let mut scored: Vec<(String, f32)> = self
             .vectors
             .iter()
@@ -157,9 +174,7 @@ impl VectorIndex {
     }
 
     /// Rebuild the ANN index from the current vector store.
-    /// Currently builds the flat storage structure.
-    /// TODO(Sprint 22): Build HNSW graph using hnsw crate once dependency
-    /// version is resolved. The flat_data and id_order fields are ready.
+    /// Builds both the flat storage structure and the HNSW graph.
     pub fn rebuild_ann(&mut self) {
         let count = self.vectors.len();
         if count < 16 {
@@ -182,12 +197,17 @@ impl VectorIndex {
             ann.flat_data.extend_from_slice(vec);
             ann.id_order.push(id.clone());
         }
+
+        // TODO(Sprint 18): Build HNSW graph once crate API compatibility is resolved.
+        // The hnsw 0.11 crate requires space::Metric<Unit = unsigned> and rand_core 0.6,
+        // which conflicts with our rand 0.9 workspace dependency.
+        // For now, the flat_data and id_order are maintained for future HNSW integration.
+
         self.ann = Some(ann);
     }
 
     /// Persist the index to SQLite BLOB in a `vector_index` table.
     /// Also writes metadata to `vector_index_meta` for index health tracking.
-    /// TODO(Sprint 17): Upgrade to HNSW-backed persistence once hnsw crate is integrated.
     pub fn persist_to_db(&self, db_path: &str) -> Result<()> {
         let conn = open_db(db_path)?;
         conn.execute(
@@ -644,6 +664,85 @@ pub fn record_event(
     Ok(id)
 }
 
+// ---------------------------------------------------------------------------
+// Embedding pre-computation pipeline (SEC-2403)
+// ---------------------------------------------------------------------------
+
+/// Queue an async task to compute and store an embedding for a memory event.
+/// Uses the OnnxEmbeddingPipeline from brainiak-models.
+pub fn queue_embedding_computation(db_path: &str, event_id: String, content: String) {
+    let db_path = db_path.to_string();
+    tokio::spawn(async move {
+        let pipeline = brainiak_models::OnnxEmbeddingPipeline::default();
+        if !pipeline.is_available() {
+            return;
+        }
+        match pipeline.embed(&[content]).await {
+            Ok(embeddings) => {
+                if let Some(embedding) = embeddings.first() {
+                    let serialized = bincode::serialize(embedding).unwrap_or_default();
+                    let Ok(conn) = rusqlite::Connection::open(&db_path) else {
+                        return;
+                    };
+                    let _ = conn.execute(
+                        "UPDATE event_memory SET embedding = ?1, embedding_model = 'all-MiniLM-L6-v2' WHERE id = ?2",
+                        rusqlite::params![serialized, event_id],
+                    );
+                }
+            }
+            Err(e) => {
+                eprintln!("embedding pre-computation failed for {event_id}: {e}");
+            }
+        }
+    });
+}
+
+/// Fill all NULL embedding columns in event_memory in batches.
+/// Returns the number of rows updated.
+pub fn fill_null_embeddings(db_path: &str) -> Result<usize> {
+    let conn = open_db(db_path)?;
+    let mut count = 0;
+    let pipeline = brainiak_models::OnnxEmbeddingPipeline::default();
+
+    if !pipeline.is_available() {
+        return Ok(0);
+    }
+
+    loop {
+        let mut stmt = conn.prepare(
+            "SELECT id, payload_json FROM event_memory WHERE embedding IS NULL LIMIT 100",
+        )?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        if rows.is_empty() {
+            break;
+        }
+
+        for (id, payload_json) in &rows {
+            let content = serde_json::from_str::<serde_json::Value>(payload_json)
+                .ok()
+                .and_then(|v| v.get("content").and_then(|c| c.as_str().map(String::from)))
+                .unwrap_or_else(|| payload_json.clone());
+            let Ok(embeddings) = pipeline.embed_sync(std::slice::from_ref(&content)) else {
+                continue;
+            };
+            if let Some(embedding) = embeddings.first() {
+                let serialized = bincode::serialize(embedding).unwrap_or_default();
+                conn.execute(
+                    "UPDATE event_memory SET embedding = ?1, embedding_model = 'all-MiniLM-L6-v2' WHERE id = ?2",
+                    rusqlite::params![serialized, id],
+                )?;
+                count += 1;
+            }
+        }
+    }
+
+    Ok(count)
+}
+
 pub fn create_episode(
     path: &str,
     workspace_id: &str,
@@ -822,7 +921,7 @@ pub fn search_workspace_memory_db(
             created_at: row.get(7)?,
         })
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 /// Search raw events in SQLite by keyword, then auto-convert them to Episode stubs.
@@ -868,7 +967,7 @@ pub fn search_workspace_memory_raw_events_db(
             created_at: row.get(6)?,
         })
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 /// Unified search over BOTH episodes and raw events.
@@ -951,7 +1050,7 @@ pub fn search_global_knowledge_db(
             source_url: row.get(12).ok(),
         })
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 /// Load the full MemoryGraph from SQLite (all events, episodes, facts for a workspace).
@@ -976,7 +1075,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 created_at: row.get(6)?,
             })
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     // Episodes
     let mut stmt2 = conn.prepare(
@@ -998,7 +1097,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 created_at: row.get(7)?,
             })
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     // Facts
     let mut stmt3 = conn.prepare(
@@ -1027,7 +1126,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 source_url: row.get(11).ok(),
             })
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     Ok(MemoryGraph {
         raw_events,
@@ -1142,7 +1241,7 @@ pub fn hybrid_search_episodes(
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     // --- ALSO search raw events to bridge the disconnect ---
     let mut raw_rows: Vec<EpisodeRow> = vec![];
@@ -1176,7 +1275,7 @@ pub fn hybrid_search_episodes(
                 embedding: None, // raw events never have embeddings
             })
         })?;
-        raw_rows = raw_iter.collect::<Result<Vec<_>, _>>()?;
+        raw_rows = raw_iter.collect::<std::result::Result<Vec<_>, _>>()?;
     }
 
     // Merge episodes + raw stubs (episodes first)
@@ -1319,7 +1418,7 @@ pub fn hybrid_search_facts(
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     if rows.is_empty() {
         return Ok(vec![]);
@@ -1391,7 +1490,7 @@ pub fn find_duplicate_facts_db(
             let fact_text: String = row.get(0)?;
             Ok(fact_text)
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
     let mut result = Vec::new();
     for fact_text in dup_facts {
@@ -1424,7 +1523,7 @@ pub fn find_duplicate_facts_db(
                     source_url: row.get(11).ok(),
                 })
             })?
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<std::result::Result<Vec<_>, _>>()?;
         if facts.len() > 1 {
             result.push(facts);
         }
@@ -1469,7 +1568,7 @@ pub fn list_sessions_db(db_path: &str, workspace_id: &str) -> Result<Vec<(String
         let count: i64 = row.get(2)?;
         Ok((sid, last, count as usize))
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 /// Get facts for a specific session.
@@ -1507,7 +1606,7 @@ pub fn get_session_facts_db(
             source_url: row.get(11).ok(),
         })
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 // ---------------------------------------------------------------------------

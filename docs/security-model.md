@@ -1,5 +1,7 @@
 # Security Model
 
+*Last updated: 2026-06-13*
+
 Brainiak is a **local-first** application with strong path and policy controls. No data leaves your machine except through explicit remote model provider HTTP calls that you configure yourself.
 
 ## Threat Model Summary
@@ -9,12 +11,12 @@ Brainiak is a **local-first** application with strong path and policy controls. 
 | Credential files in context | Policy engine blocks `.env`, `.ssh/`, `.aws/credentials` by default | ✅ Active |
 | Path traversal in context | `canonicalize_best_effort` + workspace root confinement | ✅ Active |
 | Malicious tool call | Tool allow/deny lists + per-workspace policy | ✅ Active |
-| Prompt injection via indexed files | `sensitivity_filter` flags suspicious patterns | ⚠️ Stub (always returns safe — no content scanning) |
+| Prompt injection via indexed files | `sensitivity_filter` flags suspicious patterns | ✅ Implemented (Sprint 20) |
 | Remote provider data leakage | `deny_all_remote_providers` policy flag; local Ollama default | ✅ Configurable |
 | API brute force | `governor` rate limiting: 100 req/min per IP | ✅ Active |
 | Timing attack on API key | Constant-time comparison (`subtle::ConstantTimeEq`) | ✅ Active |
 | Backup key loss | No recovery possible; user must keep `~/.brainiak/secrets/backup.key` safe | N/A |
-| Backup decryption without key | AES-256-GCM + SHA-256; wrong key fails integrity check | ✅ Active |
+| Backup decryption without key | AES-256-GCM + Argon2id key derivation; wrong key fails integrity check | ✅ Active |
 
 ## Policy Engine (`brainiak-policy`)
 
@@ -74,8 +76,9 @@ Always excluded from context packs regardless of policy:
 1. **Session tokens are in-memory only** — server restart invalidates sensitive sessions
 2. **No per-workspace API key** — all workspaces accessible through a single master API key
 3. **No TLS on REST API** — use a reverse proxy if exposing to LAN
-4. **Prompt injection scanning is stub** — `sensitivity_filter` exists but does not actively scan content for injection patterns
+4. **~~Prompt injection scanning is stub~~** — PII scanner implemented in Sprint 20; actively scans content for sensitive patterns
 5. **BitNet local model is heuristic stub** — `BRAINIAK_BITNET_ENABLED` triggers a heuristic classifier, not a real local LLM
 6. **Cloud backup not implemented** — only local AES-256-GCM backups are available
+7. **Certificate pinning** — validated; enforcement pending Sprint 24
 
 These limitations are acceptable for single-user local development. They are **not acceptable** for multi-user or network-exposed deployments.

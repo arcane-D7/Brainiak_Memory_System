@@ -1,10 +1,10 @@
-use anyhow::Result;
 use ignore::WalkBuilder;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use thiserror::Error;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -47,6 +47,22 @@ pub struct IndexOutput {
     #[serde(default)]
     pub symbol_embeddings: HashMap<String, Vec<f32>>,
 }
+
+#[derive(Error, Debug)]
+pub enum IndexerError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("regex error: {0}")]
+    Regex(#[from] regex::Error),
+    #[error("serde error: {0}")]
+    Serde(#[from] serde_json::Error),
+    #[error("walkdir error: {0}")]
+    Walkdir(#[from] walkdir::Error),
+    #[error("not found: {0}")]
+    NotFound(String),
+}
+
+pub type Result<T> = std::result::Result<T, IndexerError>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CachedHashes {
@@ -580,7 +596,7 @@ pub struct FileChangeEvent {
 ///
 /// TODO(Sprint 18): Replace polling with `notify` crate for true OS-level
 /// filesystem events once cross-platform deployment is verified.
-pub fn start_watching<F>(workspace_root: &str, mut on_change: F) -> anyhow::Result<WatchGuard>
+pub fn start_watching<F>(workspace_root: &str, mut on_change: F) -> Result<WatchGuard>
 where
     F: FnMut(FileChangeEvent) + Send + 'static,
 {
@@ -655,7 +671,7 @@ where
     })
 }
 
-fn scan_mtime(root: &PathBuf, out: &mut HashMap<PathBuf, SystemTime>) -> anyhow::Result<()> {
+fn scan_mtime(root: &PathBuf, out: &mut HashMap<PathBuf, SystemTime>) -> Result<()> {
     if root.is_file() {
         let meta = std::fs::metadata(root)?;
         if let Ok(mtime) = meta.modified() {

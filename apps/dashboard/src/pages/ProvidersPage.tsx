@@ -133,11 +133,11 @@ export default function ProvidersPage() {
 				<table className="tbl">
 					<thead>
 						<tr>
-							<th>ID</th>
-							<th>Kind</th>
-							<th>Base URL</th>
-							<th>Model</th>
-							<th></th>
+							<th scope="col">ID</th>
+							<th scope="col">Kind</th>
+							<th scope="col">Base URL</th>
+							<th scope="col">Model</th>
+							<th scope="col"></th>
 						</tr>
 					</thead>
 					<tbody>

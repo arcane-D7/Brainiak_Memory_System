@@ -11,3 +11,4 @@ brainiak-search.workspace = true
 brainiak-git.workspace = true
 serde.workspace = true
 regex.workspace = true
+thiserror.workspace = true

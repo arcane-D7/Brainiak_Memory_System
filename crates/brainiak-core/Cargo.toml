@@ -16,3 +16,6 @@ rand.workspace = true
 sha2.workspace = true
 base64.workspace = true
 regex.workspace = true
+reqwest.workspace = true
+anyhow.workspace = true
+hex = "0.4"

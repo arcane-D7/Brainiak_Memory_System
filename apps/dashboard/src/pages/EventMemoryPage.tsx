@@ -230,12 +230,12 @@ export default function EventMemoryPage() {
 					<table className="tbl" style={{ margin: 0 }}>
 						<thead>
 							<tr>
-								<th>Type</th>
-								<th>Source</th>
-								<th>Project</th>
-								<th style={{ minWidth: 220 }}>Payload</th>
-								<th>Sens.</th>
-								<th>Created</th>
+								<th scope="col">Type</th>
+								<th scope="col">Source</th>
+								<th scope="col">Project</th>
+								<th scope="col" style={{ minWidth: 220 }}>Payload</th>
+								<th scope="col">Sens.</th>
+								<th scope="col">Created</th>
 							</tr>
 						</thead>
 						<tbody>
