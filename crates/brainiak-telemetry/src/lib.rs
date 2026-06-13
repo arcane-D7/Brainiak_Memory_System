@@ -7,10 +7,30 @@
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tracing_subscriber::{EnvFilter, fmt};
 use uuid::Uuid;
+
+static TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Enable or disable telemetry collection.
+pub fn set_telemetry_enabled(enabled: bool) {
+    TELEMETRY_ENABLED.store(enabled, Ordering::SeqCst);
+}
+
+/// Check if telemetry is currently enabled.
+pub fn is_telemetry_enabled() -> bool {
+    TELEMETRY_ENABLED.load(Ordering::SeqCst)
+}
+
+/// Clear all stored telemetry data in a session.
+pub fn clear_telemetry(session: &TelemetrySession) {
+    let mut inner = session.inner.lock().unwrap();
+    inner.counters = SessionCounters::default();
+    inner.events.clear();
+}
 
 // ---------------------------------------------------------------------------
 // Event types
@@ -104,6 +124,9 @@ impl TelemetrySession {
 
     /// Record a context-pack preparation with the token budget consumed.
     pub fn record_context_pack(&self, token_budget: u64) {
+        if !is_telemetry_enabled() {
+            return;
+        }
         let mut inner = self.inner.lock().unwrap();
         inner.counters.context_packs += 1;
         inner.counters.tokens_estimated += token_budget;
@@ -120,6 +143,9 @@ impl TelemetrySession {
 
     /// Record a policy denial.
     pub fn record_policy_denial(&self, tool: &str, reason: &str) {
+        if !is_telemetry_enabled() {
+            return;
+        }
         let mut inner = self.inner.lock().unwrap();
         inner.counters.policy_denials += 1;
         inner.events.push(TelemetryEvent {
@@ -228,6 +254,7 @@ mod tests {
 
     #[test]
     fn session_counters_increment() {
+        set_telemetry_enabled(true);
         let s = TelemetrySession::new();
         s.record_tool_call("prepare_context_pack", 42);
         s.record_context_pack(4_000);
@@ -239,6 +266,7 @@ mod tests {
         assert_eq!(c.policy_denials, 1);
         assert_eq!(c.llm_calls, 1);
         assert_eq!(c.tokens_estimated, 4_000 + 1_500);
+        set_telemetry_enabled(false);
     }
 
     #[test]

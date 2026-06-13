@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { visualizer } from "rollup-plugin-visualizer";
 
 export default defineConfig({
 	server: {
@@ -22,4 +23,12 @@ export default defineConfig({
 			},
 		},
 	},
+	plugins: [
+		process.env.ANALYZE &&
+			visualizer({
+				filename: "dist/stats.html",
+				open: true,
+				gzipSize: true,
+			}),
+	].filter(Boolean),
 });

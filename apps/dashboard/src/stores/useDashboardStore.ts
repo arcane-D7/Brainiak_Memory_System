@@ -19,6 +19,7 @@ export type NavPage =
 	| "Backup"
 	| "Audit"
 	| "Security"
+	| "Approval Queue"
 	| "Settings";
 
 interface DashboardState {

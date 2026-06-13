@@ -16,7 +16,8 @@
 
 param(
     [switch]$Verbose,
-    [switch]$WithUI
+    [switch]$WithUI,
+    [switch]$WithBench
 )
 
 $ErrorActionPreference = "Continue"
@@ -124,6 +125,16 @@ if (Test-Path $dashboardDir) {
     Invoke-Gate -Name "BIOME" -Block { Push-Location $dashboardDir; npx biome check src 2>&1; Pop-Location }
 } else {
     Write-Host "  [SKIP] Dashboard not found at $dashboardDir" -ForegroundColor DarkYellow
+}
+
+# ── Benchmark Gate (optional, requires -WithBench) ──────────────────────
+Write-Host ""
+if ($WithBench) {
+    Write-Host "  ── Benchmarks ────────────────────────────────" -ForegroundColor Magenta
+    Write-Host "  Running cargo bench..." -ForegroundColor Yellow
+    Invoke-Gate -Name "BENCH" -Block { cargo bench --workspace 2>&1 }
+} else {
+    Write-Host "  [SKIP] BENCH (use -WithBench to include benchmark gate)" -ForegroundColor DarkGray
 }
 
 # ── Tauri Desktop Build (optional, requires -WithUI) ────────────────────

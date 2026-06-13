@@ -1,0 +1,16 @@
+[package]
+name = "brainiak-bench"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+brainiak-search = { path = "../brainiak-search" }
+brainiak-memory = { path = "../brainiak-memory" }
+brainiak-models = { path = "../brainiak-models" }
+brainiak-storage = { path = "../brainiak-storage" }
+criterion = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[[bench]]
+name = "benchmarks"
+harness = false

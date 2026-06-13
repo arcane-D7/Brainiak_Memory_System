@@ -2400,6 +2400,45 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
     })))
 }
 
+// ---------------------------------------------------------------------------
+// Approvals (AGE-2501)
+// ---------------------------------------------------------------------------
+
+async fn get_pending_approvals_handler() -> ApiResult<Value> {
+    let pending = brainiak_agents::get_pending_approvals();
+    let items: Vec<Value> = pending
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.id,
+                "agent_id": r.agent_id,
+                "tool_name": r.tool_name,
+                "arguments": r.arguments,
+                "reason": r.reason,
+                "workspace_id": r.workspace_id,
+                "created_at": r.created_at.to_rfc3339(),
+                "status": format!("{:?}", r.status),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "requests": items, "count": items.len() })))
+}
+
+#[derive(Deserialize)]
+struct ResolveApprovalBody {
+    approved: bool,
+}
+
+async fn resolve_approval_handler(
+    Path(id): Path<String>,
+    Json(body): Json<ResolveApprovalBody>,
+) -> Result<Json<Value>, ApiError> {
+    match brainiak_agents::resolve_approval(&id, body.approved) {
+        Ok(_) => Ok(Json(json!({ "status": "resolved" }))),
+        Err(e) => Err(ApiError(anyhow::anyhow!(e))),
+    }
+}
+
 async fn ops_audit_knowledge(State(state): State<SharedState>) -> ApiResult<Value> {
     let s = state.lock().await;
     let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
@@ -2868,6 +2907,12 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/subagents/ide-file",
             get(read_ide_agent_file).put(write_ide_agent_file),
         )
+        // Approvals (AGE-2501)
+        .route(
+            "/api/v1/approvals/pending",
+            get(get_pending_approvals_handler),
+        )
+        .route("/api/v1/approvals/{id}", post(resolve_approval_handler))
         // Settings
         .route("/api/v1/settings", get(get_settings).put(save_settings))
         .layer(middleware::from_fn_with_state(

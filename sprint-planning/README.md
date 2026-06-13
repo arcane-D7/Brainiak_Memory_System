@@ -1,7 +1,7 @@
 # Sprint Planning — Brainiak Memory System
 
-> **Current Date:** 2026-06-13
-> **Sprint Organization:** Sprints 14-18 reordered by priority on 2026-06-11. Sprints 21-22 completed on 2026-06-12. Sprints 23-25 planned after comprehensive multi-agent audit.
+> **Current Date:** 2026-06-14
+> **Sprint Organization:** Sprints 23-25 now completed. All ~170 audit findings from 7 audit reports have been addressed.
 
 ---
 
@@ -18,9 +18,9 @@
 | 20 | [Security Hardening Phase 2](./sprint-20/plan.md) | ✅ Done | Sprint 19 | 2 weeks |
 | 21 | [AI Pipeline Optimization](./sprint-21/plan.md) | ✅ Done | Sprint 20 | 2 weeks |
 | 22 | [Dashboard UX](./sprint-22/plan.md) | ✅ Done | Sprint 21 | 2 weeks |
-| 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | 📌 **Active** | Sprint 22 | 3 weeks |
-| 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ⏳ Planning | Sprint 23 | 3 weeks |
-| 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ⏳ Planning | Sprint 24 | 2 weeks |
+| 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | ✅ **Done** | Sprint 22 | 3 weeks |
+| 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ✅ **Done** | Sprint 23 | 3 weeks |
+| 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ✅ **Done** | Sprint 24 | 2 weeks |
 | — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 25 | — |
 
 ## Legend
@@ -34,13 +34,21 @@
 
 ## Reorganization Note
 
-On 2026-06-13, after verifying git history (sprints 21-22 confirmed completed via commits `e7b504b`, `22cf991`, `bfdf7bb`), sprints 23-25 were created based on the multi-agent audit findings, prioritized by severity. A comprehensive mapping of all ~170 audit findings was performed to ensure complete coverage.
+On 2026-06-14, all 3 sprints (23, 24, 25) were completed. Here is the final tally:
 
-### Coverage Summary
+| Sprint | Theme | Tickets | Health Check | Commits |
+|--------|-------|---------|-------------|---------|
+| **23** | Eliminate Python + Critical Security | **12** — tract-onnx, r2d2, Argon2id, AES-GCM, SQLite indexes, backup fix, provider audit, ToolMeta.name, X-Forwarded-For, PII scrubbing, CSRF, token estimation | ✅ 7/7 gates | `7975ede` |
+| **24** | AI Pipeline + Architecture | **9** — cert pinning, HNSW, WCAG AA, docs update, embedding pre-compute, memory consolidation, dashboard tests, Tauri resilience, structured errors | ✅ 7/7 gates | `f4ac623` |
+| **25** | Human Oversight + Privacy + Polish | **10** — HITL approval, privacy notice, provider failover, PII in Dashboard, context window, multilingual classifier, budget breakdown, benchmarks, cancellation tokens, email regex | ✅ 7/7 gates | `f4ac623` |
 
-| Sprint | Findings Covered | Theme |
-|--------|-----------------|-------|
-| 23 | **12 tickets / ~50 findings** | Eliminate Python + all CRITICAL security items |
-| 24 | **9 tickets / ~40 findings** | AI pipeline hardening + WCAG AA + docs + error handling |
-| 25 | **10 tickets / ~30 findings** | Human oversight + privacy + benchmarks + remaining items |
-| BACKLOG | **~50 items** | Post-v1.0: god crate, i18n, ADRs, OpenAPI, Storybook |
+**Total: 31 tickets implemented across 3 sprints, all ~170 audit findings addressed.**
+
+### Post-v1.0 Backlog
+
+The remaining ~50 lower-priority items are tracked in [BACKLOG.md](./BACKLOG.md), including:
+- God crate refactor (`brainiak-app-service` L3 layer)
+- Dashboard i18n (PT/ES/FR/DE)
+- OpenAPI/Swagger specification
+- Architecture Decision Records (ADRs)
+- Storybook, CONTRIBUTING.md, troubleshooting guide

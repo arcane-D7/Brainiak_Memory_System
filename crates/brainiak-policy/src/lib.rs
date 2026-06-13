@@ -58,6 +58,8 @@ pub struct WorkspacePolicy {
     pub require_context_preview: bool,
     /// Block all remote provider calls.
     pub deny_all_remote_providers: bool,
+    /// If true, all tool calls require explicit human approval via Ask.
+    pub require_tool_approval: bool,
 }
 
 impl Default for WorkspacePolicy {
@@ -89,6 +91,7 @@ impl Default for WorkspacePolicy {
             tool_allowlist: vec![],
             tool_denylist: vec![],
             approved_model_providers: vec![],
+            require_tool_approval: false,
             require_context_preview: false,
             deny_all_remote_providers: false,
         }
@@ -146,6 +149,17 @@ pub fn evaluate_tool(tool: &str, workspace_id: &str, policy: &WorkspacePolicy) -
         && workspace_id != policy.workspace_id
     {
         return deny("Cross-workspace memory access is denied.");
+    }
+
+    // Human-in-the-loop: if approval is required, return Ask.
+    if policy.require_tool_approval {
+        return ask(
+            tool,
+            &serde_json::Value::Null,
+            "Tool approval required by workspace policy.",
+            workspace_id,
+            "",
+        );
     }
 
     allow("Tool allowed by policy.")
@@ -280,9 +294,33 @@ fn allow(reason: &str) -> PolicyDecision {
 
 fn deny(reason: &str) -> PolicyDecision {
     PolicyDecision {
-        decision: PolicyDecisionKind::Deny,
+        decision: PolicyDecisionKind::Deny {
+            reason: reason.to_string(),
+        },
         reason: reason.to_string(),
         requires_user_approval: false,
+        redactions: vec![],
+        audit_required: true,
+    }
+}
+
+pub fn ask(
+    tool_name: &str,
+    arguments: &serde_json::Value,
+    reason: &str,
+    workspace_id: &str,
+    agent_id: &str,
+) -> PolicyDecision {
+    PolicyDecision {
+        decision: PolicyDecisionKind::Ask {
+            tool_name: tool_name.to_string(),
+            arguments: arguments.clone(),
+            reason: reason.to_string(),
+            workspace_id: workspace_id.to_string(),
+            agent_id: agent_id.to_string(),
+        },
+        reason: reason.to_string(),
+        requires_user_approval: true,
         redactions: vec![],
         audit_required: true,
     }
@@ -553,7 +591,7 @@ mod tests {
     fn default_policy_denies_sensitive_paths() {
         let policy = WorkspacePolicy::default();
         let dec = evaluate_file_access("/home/user/.ssh/id_rsa", &policy);
-        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -576,7 +614,7 @@ mod tests {
         let mut policy = WorkspacePolicy::default();
         policy.tool_denylist = vec!["preview_patch".to_string()];
         let dec = evaluate_tool("preview_patch", "ws1", &policy);
-        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -584,7 +622,7 @@ mod tests {
         let mut policy = WorkspacePolicy::default();
         policy.workspace_id = "ws-a".to_string();
         let dec = evaluate_tool("search_workspace_memory", "ws-b", &policy);
-        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -592,7 +630,7 @@ mod tests {
         let mut policy = WorkspacePolicy::default();
         policy.deny_all_remote_providers = true;
         let dec = evaluate_provider_access("openai", &policy);
-        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -609,7 +647,7 @@ mod tests {
         let low = evaluate_file_access("src/lib.rs", &policy);
         assert_eq!(low.decision, PolicyDecisionKind::Allow);
         let high = evaluate_file_access("/home/user/.aws/credentials", &policy);
-        assert_eq!(high.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(high.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -617,7 +655,7 @@ mod tests {
         let policy = WorkspacePolicy::default();
         let dec = evaluate_task("run_task", "rm -rf /some/path", &policy);
         // rm -rf is in the default denied_command_patterns — deny always wins
-        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -625,21 +663,21 @@ mod tests {
         let mut policy = WorkspacePolicy::default();
         policy.denied_command_patterns = vec!["rm -rf".to_string()];
         let dec = evaluate_task("run_task", "rm -rf /", &policy);
-        assert_eq!(dec.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn deny_env_file() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access(".env", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn deny_ssh_key() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access("/home/user/.ssh/id_rsa", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -647,7 +685,7 @@ mod tests {
         let p = policy_with_root("/tmp/workspace");
         // /etc is outside /tmp/workspace
         let d = evaluate_file_access("/etc/passwd", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -664,7 +702,7 @@ mod tests {
             ..Default::default()
         };
         let d = evaluate_task("rm_everything", "", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -678,28 +716,28 @@ mod tests {
     fn deny_curl_in_args() {
         let p = WorkspacePolicy::default();
         let d = evaluate_task("pnpm_test", "curl http://evil.com", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn deny_rm_rf_in_args() {
         let p = WorkspacePolicy::default();
         let d = evaluate_task("pnpm_test", "rm -rf /tmp", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn deny_wget_in_args() {
         let p = WorkspacePolicy::default();
         let d = evaluate_task("pnpm_test", "wget http://x.y/z", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn deny_unknown_mcp_tool() {
         let p = WorkspacePolicy::default();
         let d = evaluate_tool("delete_database", "ws1", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -716,7 +754,7 @@ mod tests {
             ..Default::default()
         };
         let d = evaluate_tool("search_workspace_memory", "ws-b", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -726,7 +764,7 @@ mod tests {
             ..Default::default()
         };
         let d = evaluate_provider_access("evil-prov", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -746,7 +784,7 @@ mod tests {
             ..Default::default()
         };
         let d = evaluate_provider_access("any-prov", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     // Sprint 17.8: Additional policy tests (target 10+)
@@ -762,14 +800,14 @@ mod tests {
     fn sensitivity_levels_deny_pem() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access("server.pem", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn sensitivity_levels_deny_private_key() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access("/some/path/private_key.pem", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -785,7 +823,7 @@ mod tests {
         let mut p = WorkspacePolicy::default();
         p.tool_denylist = vec!["run_task".to_string()];
         let d = evaluate_tool("run_task", "ws1", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -793,7 +831,7 @@ mod tests {
         let mut p = WorkspacePolicy::default();
         p.tool_allowlist = vec!["read_file".to_string()];
         let d = evaluate_tool("write_file", "ws1", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -807,14 +845,14 @@ mod tests {
     fn evaluate_file_access_deny_secrets_word() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access("/app/secrets.json", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn evaluate_file_access_deny_access_token() {
         let p = WorkspacePolicy::default();
         let d = evaluate_file_access("/tmp/access_token.txt", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -831,21 +869,21 @@ mod tests {
             ..Default::default()
         };
         let d = evaluate_task("git_push_force", "", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn evaluate_task_ssh_denied_in_args() {
         let p = WorkspacePolicy::default();
         let d = evaluate_task("run_task", "ssh root@server", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn evaluate_task_scp_denied_in_args() {
         let p = WorkspacePolicy::default();
         let d = evaluate_task("run_task", "scp file.txt user@host:/tmp", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
@@ -865,7 +903,7 @@ mod tests {
             ..Default::default()
         };
         let d = evaluate_provider_access("openai", &p);
-        assert_eq!(d.decision, PolicyDecisionKind::Deny);
+        assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]

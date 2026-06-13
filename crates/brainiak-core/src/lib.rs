@@ -267,8 +267,16 @@ pub enum GraphEdgeKind {
 #[serde(rename_all = "snake_case")]
 pub enum PolicyDecisionKind {
     Allow,
-    Deny,
-    Ask,
+    Deny {
+        reason: String,
+    },
+    Ask {
+        tool_name: String,
+        arguments: serde_json::Value,
+        reason: String,
+        workspace_id: String,
+        agent_id: String,
+    },
     Sandbox,
     Redact,
 }
