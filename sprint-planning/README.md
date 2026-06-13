@@ -1,7 +1,7 @@
 # Sprint Planning — Brainiak Memory System
 
-> **Current Date:** 2026-06-11  
-> **Sprint Organization:** Reordered by priority on 2026-06-11. Sprint numbers now reflect execution sequence.
+> **Current Date:** 2026-06-13
+> **Sprint Organization:** Sprints 14-18 reordered by priority on 2026-06-11. Sprints 21-22 completed on 2026-06-12. Sprints 23-25 planned after comprehensive multi-agent audit.
 
 ---
 
@@ -9,17 +9,19 @@
 
 | # | Sprint | Status | Dependencies | Duration |
 |---|--------|--------|-------------|----------|
-| 14 | [MCP Cleanup: ToolRegistry + Branch-Aware Delta Indexing](./sprint-14/plan.md) | ⏳ Planning | Sprint 18 (ast crate) | 1 week |
-| 15 | [Documentation Sprint: Version Sync, CHANGELOG, Architecture, Getting Started](./sprint-15/plan.md) | 📌 Active | None | 1 week |
-| 16 | [Security Hardening: Auth, Egress Gateway & Platform Equity](./sprint-16/plan.md) | ⏳ Planning | Sprint 15 | 1 week |
+| 14 | [MCP Cleanup](./sprint-14/plan.md) | ⏳ Planning | Sprint 18 | 1 week |
+| 15 | [Documentation Sprint](./sprint-15/plan.md) | 📌 Active | None | 1 week |
+| 16 | [Security Hardening](./sprint-16/plan.md) | ⏳ Planning | Sprint 15 | 1 week |
 | 17 | [Data Governance & AI Infrastructure](./sprint-17/plan.md) | ⏳ Planning | Sprint 16 | 2 weeks |
-| 18 | [Agentic Control Plane: AST, Skeletonization, LSIF](./sprint-18/plan.md) | ⏳ Planning | Sprint 17 | 1 week |
-
-## Archived / Redirected Sprints
-
-| # | Status | Redirect |
-|---|--------|----------|
-| 13 | ⏹️ Archived | Content moved to [Sprint 18](./sprint-18/plan.md) |
+| 18 | [Agentic Control Plane](./sprint-18/plan.md) | ⏳ Planning | Sprint 17 | 1 week |
+| 19 | [AuthMode Enforcement](./sprint-19/plan.md) | ✅ Done | — | 1 week |
+| 20 | [Security Hardening Phase 2](./sprint-20/plan.md) | ✅ Done | Sprint 19 | 2 weeks |
+| 21 | [AI Pipeline Optimization](./sprint-21/plan.md) | ✅ Done | Sprint 20 | 2 weeks |
+| 22 | [Dashboard UX](./sprint-22/plan.md) | ✅ Done | Sprint 21 | 2 weeks |
+| 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | 📌 **Active** | Sprint 22 | 3 weeks |
+| 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ⏳ Planning | Sprint 23 | 3 weeks |
+| 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ⏳ Planning | Sprint 24 | 2 weeks |
+| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 25 | — |
 
 ## Legend
 
@@ -32,9 +34,13 @@
 
 ## Reorganization Note
 
-On 2026-06-11, sprints 13–18 were reordered by priority:
-- **Sprint 14** — unchanged (MCP Cleanup)
-- **Sprint 15** — promoted from 18 (Documentation Sprint moves earlier)
-- **Sprint 16** — promoted from 15 (Security Hardening moves earlier)
-- **Sprint 17** — merged former 16 (Data Governance) + 17 (AI Infrastructure)
-- **Sprint 18** — demoted from 13 (Agentic Control Plane moves later, after AI infra)
+On 2026-06-13, after verifying git history (sprints 21-22 confirmed completed via commits `e7b504b`, `22cf991`, `bfdf7bb`), sprints 23-25 were created based on the multi-agent audit findings, prioritized by severity. A comprehensive mapping of all ~170 audit findings was performed to ensure complete coverage.
+
+### Coverage Summary
+
+| Sprint | Findings Covered | Theme |
+|--------|-----------------|-------|
+| 23 | **12 tickets / ~50 findings** | Eliminate Python + all CRITICAL security items |
+| 24 | **9 tickets / ~40 findings** | AI pipeline hardening + WCAG AA + docs + error handling |
+| 25 | **10 tickets / ~30 findings** | Human oversight + privacy + benchmarks + remaining items |
+| BACKLOG | **~50 items** | Post-v1.0: god crate, i18n, ADRs, OpenAPI, Storybook |
