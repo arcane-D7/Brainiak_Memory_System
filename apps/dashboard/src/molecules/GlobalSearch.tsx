@@ -18,6 +18,34 @@ export const GlobalSearch = memo(function GlobalSearch() {
 	>([]);
 	const [busy, setBusy] = useState(false);
 	const [open, setOpen] = useState(false);
+	const [highlightedIndex, setHighlightedIndex] = useState(-1);
+
+	const selectResult = useCallback((r: typeof results[number]) => {
+		setOpen(false);
+		// eslint-disable-next-line no-console
+		console.log("selected", r);
+	}, []);
+
+	const handleKeyDown = useCallback(
+		(e: React.KeyboardEvent) => {
+			if (!open) return;
+			if (e.key === "ArrowDown") {
+				e.preventDefault();
+				setHighlightedIndex((i) => Math.min(i + 1, results.length - 1));
+			} else if (e.key === "ArrowUp") {
+				e.preventDefault();
+				setHighlightedIndex((i) => Math.max(i - 1, 0));
+			} else if (e.key === "Enter") {
+				e.preventDefault();
+				if (highlightedIndex >= 0) {
+					selectResult(results[highlightedIndex]);
+				}
+			} else if (e.key === "Escape") {
+				setOpen(false);
+			}
+		},
+		[open, results, highlightedIndex, selectResult],
+	);
 
 	const doSearch = useCallback(async () => {
 		if (!q.trim() || !current) return;
@@ -60,10 +88,14 @@ export const GlobalSearch = memo(function GlobalSearch() {
 					style={{ width: 220, fontSize: "0.76rem", padding: "4px 10px" }}
 					placeholder="Search symbols, files…"
 					value={q}
-					onChange={(e) => setQ(e.target.value)}
+					onChange={(e) => {
+						setQ(e.target.value);
+						setHighlightedIndex(-1);
+					}}
 					onFocus={() => {
 						if (results.length > 0) setOpen(true);
 					}}
+					onKeyDown={handleKeyDown}
 					onBlur={() => setTimeout(() => setOpen(false), 200)}
 				/>
 				<select
@@ -96,9 +128,15 @@ export const GlobalSearch = memo(function GlobalSearch() {
 						boxShadow: "0 8px 30px oklch(0% 0 0 / 0.6)",
 					}}
 				>
-					{results.slice(0, 12).map((r) => (
-						<div
-							key={`${r.kind}-${r.name ?? ""}-${r.path ?? ""}-${r.file ?? ""}`}
+						{results.slice(0, 12).map((r, i) => (
+							<div
+								key={`${r.kind}-${r.name ?? ""}-${r.path ?? ""}-${r.file ?? ""}`}
+								role="option"
+								aria-selected={i === highlightedIndex}
+								id={`search-result-${i}`}
+							tabIndex={0}
+							onMouseEnter={() => setHighlightedIndex(i)}
+							onClick={() => selectResult(r)}
 							style={{
 								padding: "5px 10px",
 								fontSize: "0.73rem",

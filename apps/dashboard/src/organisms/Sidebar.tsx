@@ -53,6 +53,7 @@ export const Sidebar = memo(function Sidebar() {
 
 			<div style={{ padding: "8px 12px" }}>
 				<select
+					aria-label="Select workspace"
 					className="field"
 					style={{ width: "100%", fontSize: "0.72rem", padding: "4px 8px" }}
 					value={current}

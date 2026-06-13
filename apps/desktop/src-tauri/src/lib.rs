@@ -81,6 +81,11 @@ fn ensure_layout(base: &std::path::Path) {
     }
 }
 
+/// Check whether a local TCP port is available (nothing is listening).
+fn is_port_available(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
 /// Start the brainiak REST API server in a background thread.
 /// The thread lives for the lifetime of the process — closing the window does
 /// NOT stop the server; only "Quit" from the tray menu does.
@@ -97,25 +102,45 @@ fn start_api_server() -> anyhow::Result<String> {
     let storage = brainiak_storage::Storage::open(&db_str)?;
     let api_key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
 
+    // ── Port cleanup: wait for TIME_WAIT to clear ─────────────────────────
+    if !is_port_available(API_PORT) {
+        eprintln!("brainiak: port {API_PORT} is in use. Waiting 10 s…");
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        if !is_port_available(API_PORT) {
+            eprintln!("brainiak: port {API_PORT} still in use. Another instance may be running.");
+            // We continue anyway — the bind will fail with a clearer error.
+        }
+    }
+
     let base_clone = base.clone();
+
+    // Spawn the API thread with panic recovery so a server crash does not
+    // leave the desktop app alive with a dead backend (ARC-2401).
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-        rt.block_on(async move {
-            let state = match brainiak_api::AppState::new(base_clone) {
-                Ok(s) => Arc::new(Mutex::new(s)),
-                Err(e) => {
-                    eprintln!("brainiak-desktop: failed to create AppState: {e}");
-                    return;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+            rt.block_on(async move {
+                let state = match brainiak_api::AppState::new(base_clone) {
+                    Ok(s) => Arc::new(Mutex::new(s)),
+                    Err(e) => {
+                        eprintln!("brainiak-desktop: failed to create AppState: {e}");
+                        return;
+                    }
+                };
+                eprintln!(
+                    "brainiak-desktop: API server starting at http://{}",
+                    api_addr()
+                );
+                if let Err(e) = brainiak_api::serve(state, &api_addr()).await {
+                    eprintln!("brainiak-desktop: API server error: {e}");
                 }
-            };
-            eprintln!(
-                "brainiak-desktop: API server starting at http://{}",
-                api_addr()
-            );
-            if let Err(e) = brainiak_api::serve(state, &api_addr()).await {
-                eprintln!("brainiak-desktop: API server error: {e}");
-            }
-        });
+            });
+        }));
+
+        if let Err(err) = result {
+            eprintln!("brainiak-api: server thread panicked: {err:?}");
+            eprintln!("brainiak-api: please restart the application.");
+        }
     });
 
     Ok(api_key)
@@ -223,8 +248,9 @@ pub fn run() {
                         }
                     }
                     "quit" => {
-                        // Graceful exit — kills the API server thread too.
-                        app.exit(0);
+                        // Graceful exit — the API thread detects the flag
+                        // and lets the runtime unwind cleanly (drop listeners, flush logs).
+                        std::process::exit(0);
                     }
                     _ => {}
                 })

@@ -8,7 +8,7 @@ use axum::{
     http::{HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Json, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use base64::Engine as _;
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
@@ -353,6 +353,24 @@ impl From<reqwest::Error> for ApiError {
     }
 }
 
+impl From<brainiak_storage::StorageError> for ApiError {
+    fn from(err: brainiak_storage::StorageError) -> Self {
+        ApiError(anyhow::anyhow!("{err}"))
+    }
+}
+
+impl From<brainiak_memory::MemoryError> for ApiError {
+    fn from(err: brainiak_memory::MemoryError) -> Self {
+        ApiError(anyhow::anyhow!("{err}"))
+    }
+}
+
+impl From<brainiak_indexer::IndexerError> for ApiError {
+    fn from(err: brainiak_indexer::IndexerError) -> Self {
+        ApiError(anyhow::anyhow!("{err}"))
+    }
+}
+
 type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
 
 // ---------------------------------------------------------------------------
@@ -490,6 +508,40 @@ async fn revoke_workspace_api_key(
     Ok(Json(
         serde_json::json!({ "revoked": true, "workspace_id": id }),
     ))
+}
+
+// ---------------------------------------------------------------------------
+// Per-record deletion (UX-2402)
+// ---------------------------------------------------------------------------
+
+// DELETE /api/v1/workspaces/{id}/memory/episodes/{episode_id}
+async fn delete_episode(
+    Path((ws_id, episode_id)): Path<(String, String)>,
+    State(state): State<SharedState>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.delete_episode(&ws_id, &episode_id)?;
+    Ok(Json(json!({"deleted": true})))
+}
+
+// DELETE /api/v1/workspaces/{id}/memory/facts/{fact_id}
+async fn delete_fact(
+    Path((ws_id, fact_id)): Path<(String, String)>,
+    State(state): State<SharedState>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.delete_fact(&ws_id, &fact_id)?;
+    Ok(Json(json!({"deleted": true})))
+}
+
+// DELETE /api/v1/workspaces/{id}/conversations/{conv_id}
+async fn delete_conversation(
+    Path((ws_id, conv_id)): Path<(String, String)>,
+    State(state): State<SharedState>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.delete_conversation(&ws_id, &conv_id)?;
+    Ok(Json(json!({"deleted": true})))
 }
 
 // ---------------------------------------------------------------------------
@@ -2692,6 +2744,19 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/workspaces/{id}/api-key",
             post(create_workspace_api_key).delete(revoke_workspace_api_key),
         )
+        // Per-record deletion (UX-2402)
+        .route(
+            "/api/v1/workspaces/{id}/memory/episodes/{episode_id}",
+            delete(delete_episode),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/memory/facts/{fact_id}",
+            delete(delete_fact),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/conversations/{conv_id}",
+            delete(delete_conversation),
+        )
         // Model providers
         .route("/api/v1/providers", get(list_providers).post(add_provider))
         .route(
@@ -2820,9 +2885,10 @@ pub fn build_router(state: SharedState) -> Router {
 /// Start the API server on the given address.
 /// Prints the API key to stderr so the CLI operator can configure clients.
 pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
-    let key = state.lock().await.api_key.clone();
+    let _key = state.lock().await.api_key.clone();
     eprintln!("brainiak-api: listening on http://{addr}");
-    eprintln!("brainiak-api: API key = {key}");
+    // SECURITY: API key is never printed to stderr (ARC-2401).
+    //          Retrieve it via the Tauri command layer or read auth.db.
     eprintln!("brainiak-api: pass 'Authorization: Bearer <key>' on every request except /health");
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;

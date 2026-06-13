@@ -1,5 +1,7 @@
 # Brainiak Memory System — Architecture
 
+*Last updated: 2026-06-13*
+
 This document describes the high-level architecture, data flows, and key design decisions of the Brainiak Memory System.
 
 ---
@@ -69,6 +71,9 @@ flowchart TB
         memory_domain["brainiak-memory-domain"]
         policy_domain["brainiak-policy-domain"]
         model_domain["brainiak-model-domain"]
+        bitnet["brainiak-bitnet"]
+        conversations["brainiak-conversations"]
+        techstack["brainiak-techstack"]
     end
 
     subgraph L1["L1 Infrastructure"]
@@ -78,6 +83,8 @@ flowchart TB
         git_adapter["brainiak-git-adapter"]
         crypto["brainiak-crypto"]
         llm_client["brainiak-llm-client"]
+        ast["brainiak-ast"]
+        sandbox["brainiak-sandbox"]
     end
 
     subgraph L0["L0 Foundation"]
@@ -100,8 +107,8 @@ flowchart TB
 | Layer | Responsibility |
 |-------|---------------|
 | **L0 Foundation** | Shared types, configuration schemas, procedural macros, logging, telemetry |
-| **L1 Infrastructure** | SQLite access, BM25/vector search, embedding generation, Git parsing, crypto, LLM HTTP clients |
-| **L2 Domain** | Business entities and rules: workspace, memory, policy, index, model |
+| **L1 Infrastructure** | SQLite access, BM25/vector search, embedding generation, Git parsing, crypto, LLM HTTP clients, AST parsing, sandbox execution |
+| **L2 Domain** | Business entities and rules: workspace, memory, policy, index, model, BitNet, conversations, tech stack |
 | **L3 Application** | Orchestration: task engine, context pack builder, backup scheduler |
 | **L4 Presentation** | User-facing surfaces: CLI, MCP server, REST API, web dashboard, desktop app |
 
@@ -217,7 +224,7 @@ Brainiak uses a single SQLite database per workspace. WAL mode is enabled for co
 | **Local-first** | All data stays on the user's machine by default; no external dependency for core functionality. |
 | **Workspace isolation** | Each project gets its own DB + index; prevents cross-contamination and simplifies backup. |
 | **Encrypted backups** | AES-256-GCM with PBKDF2 key derivation; master password never stored. |
-| **Modular crate graph** | 25 small crates compile in parallel and allow consumers to depend only on what they need. |
+| **Modular crate graph** | 25 small crates (incl. bitnet, conversations, techstack, ast, sandbox) compile in parallel and allow consumers to depend only on what they need. |
 | **Rust everywhere** | Type safety, performance, and single-binary deployment. |
 
 ---

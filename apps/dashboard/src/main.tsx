@@ -25,7 +25,7 @@ import "./i18n";
   --danger:     oklch(58%   0.16   22);
   --t1:         oklch(87%   0.006 210);
   --t2:         oklch(63%   0.007 210);
-  --t3:         oklch(42%   0.007 210);
+  --t3:         oklch(55%   0.007 210); /* was 42% — fixed for WCAG AA 4.5:1 contrast */
 }
 
 .light {
@@ -240,6 +240,12 @@ pre code { background: transparent; padding: 0; color: inherit; }
   font-family: 'JetBrains Mono', monospace; border: 1px solid var(--border); line-height: 1.6;
 }
 .tag-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dot-live, .page, .fadeSlideUp {
+    animation: none !important;
+  }
+}
 `;
 	const el = document.createElement("style");
 	el.textContent = css;

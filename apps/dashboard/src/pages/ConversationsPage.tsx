@@ -249,11 +249,11 @@ export default function ConversationsPage() {
 					<table className="tbl" style={{ margin: 0 }}>
 						<thead>
 							<tr>
-								<th>Title</th>
-								<th>Msgs</th>
-								<th>Source</th>
-								<th>Imported</th>
-								<th></th>
+								<th scope="col">Title</th>
+								<th scope="col">Msgs</th>
+								<th scope="col">Source</th>
+								<th scope="col">Imported</th>
+								<th scope="col"></th>
 							</tr>
 						</thead>
 						<tbody>

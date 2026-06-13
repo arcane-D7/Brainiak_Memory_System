@@ -1,5 +1,7 @@
 # Brainiak Memory System — Getting Started
 
+*Last updated: 2026-06-13*
+
 A 10-step tutorial to install, configure, and start using Brainiak with your AI coding agent.
 
 ---
@@ -181,7 +183,23 @@ Then open http://localhost:3000 in your browser.
 
 ---
 
-## 10. Add a Model Provider (Optional)
+## 10. Tauri Desktop App (Optional)
+
+Run Brainiak as a native desktop application:
+
+```bash
+# Windows
+.\scripts\BuildAndRun.ps1
+
+# macOS / Linux
+./scripts/build-and-run.sh
+```
+
+The desktop app bundles the REST API + embedded dashboard UI.
+
+---
+
+## 11. Add a Model Provider (Optional)
 
 Brainiak can route LLM calls through multiple providers:
 
@@ -199,7 +217,7 @@ brainiak model list
 
 ---
 
-## 11. Create an Encrypted Backup
+## 12. Create an Encrypted Backup
 
 Set up automatic backups of your workspace:
 
@@ -215,7 +233,7 @@ All backups are encrypted at rest with AES-256-GCM using a key derived from your
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|

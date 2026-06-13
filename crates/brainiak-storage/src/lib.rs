@@ -1,5 +1,5 @@
-use anyhow::Result;
 use brainiak_core::{RuntimeMode, StorageMode};
+use thiserror::Error;
 
 #[cfg(test)]
 use brainiak_core::{Project, Workspace};
@@ -7,6 +7,26 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 pub use model_providers::{provider_config_to_stored, stored_to_provider_config};
+
+#[derive(Error, Debug)]
+pub enum StorageError {
+    #[error("connection failed: {0}")]
+    ConnectionFailed(String),
+    #[error("query failed: {0}")]
+    QueryFailed(String),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("migration failed: {0}")]
+    MigrationFailed(String),
+    #[error("serde error: {0}")]
+    Serde(#[from] serde_json::Error),
+    #[error("rusqlite error: {0}")]
+    Rusqlite(#[from] rusqlite::Error),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, StorageError>;
 
 pub struct Storage {
     conn: Connection,
@@ -137,8 +157,10 @@ pub struct StoredFact {
 
 impl Storage {
     pub fn open(path: &str) -> Result<Self> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        let conn =
+            Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+            .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
         let storage = Self { conn };
         storage.migrate()?;
         Ok(storage)
@@ -451,6 +473,8 @@ impl Storage {
         self.add_column_if_not_exists("memory_raw_events", "embedding_model", "TEXT")?;
         self.add_column_if_not_exists("memory_raw_events", "project_id", "TEXT")?;
         self.add_column_if_not_exists("memory_facts", "source_url", "TEXT")?;
+        self.add_column_if_not_exists("event_memory", "embedding", "BLOB")?;
+        self.add_column_if_not_exists("event_memory", "embedding_model", "TEXT")?;
 
         Ok(())
     }
@@ -465,15 +489,15 @@ impl Storage {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_')
         {
-            return Err(anyhow::anyhow!(
+            return Err(StorageError::QueryFailed(format!(
                 "invalid SQL identifier (table={table:?}, column={column:?})"
-            ));
+            )));
         }
         let exists: bool = {
             let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
             let names: Vec<String> = stmt
                 .query_map([], |row| row.get::<_, String>(1))?
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<std::result::Result<Vec<_>, _>>()?;
             names.iter().any(|n| n == column)
         };
         if !exists {
@@ -619,7 +643,7 @@ impl Storage {
     {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params, f)?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
     // --- event_memory MOVED to event_memory.rs ---
@@ -762,7 +786,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
-            .collect::<Result<Vec<_>, _>>()
+            .collect::<std::result::Result<Vec<_>, _>>()
             .unwrap();
         assert!(
             versions.contains(&99),

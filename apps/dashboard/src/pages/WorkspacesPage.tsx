@@ -101,11 +101,11 @@ export default function WorkspacesPage() {
 				<table className="tbl">
 					<thead>
 						<tr>
-							<th>ID</th>
-							<th>Name</th>
-							<th>Storage</th>
-							<th>Runtime</th>
-							<th></th>
+							<th scope="col">ID</th>
+							<th scope="col">Name</th>
+							<th scope="col">Storage</th>
+							<th scope="col">Runtime</th>
+							<th scope="col"></th>
 						</tr>
 					</thead>
 					<tbody>

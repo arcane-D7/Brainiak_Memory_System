@@ -212,11 +212,11 @@ export default function SubagentsPage() {
 						<table className="tbl">
 							<thead>
 								<tr>
-									<th>ID</th>
-									<th>Profile</th>
-									<th>Provider</th>
-									<th>Workspace</th>
-									<th>Kind</th>
+									<th scope="col">ID</th>
+									<th scope="col">Profile</th>
+									<th scope="col">Provider</th>
+									<th scope="col">Workspace</th>
+									<th scope="col">Kind</th>
 								</tr>
 							</thead>
 							<tbody>

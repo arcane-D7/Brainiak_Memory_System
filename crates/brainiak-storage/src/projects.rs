@@ -1,5 +1,5 @@
 use crate::Storage;
-use anyhow::Result;
+use crate::{Result, StorageError};
 use brainiak_core::{Project, ProjectIndexStatus, ProjectRelation, Workspace};
 use chrono::{DateTime, Utc};
 use rusqlite::params;
@@ -148,7 +148,7 @@ impl Storage {
                     .unwrap_or_else(|_| Utc::now()),
             })
         })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
     /// Return the root directory of a workspace by looking up any project
@@ -161,10 +161,10 @@ impl Storage {
         if let Some(row) = rows.next()? {
             Ok(row.get::<_, String>(0)?)
         } else {
-            Err(anyhow::anyhow!(
+            Err(StorageError::NotFound(format!(
                 "no projects registered for workspace {} — cannot resolve root",
                 workspace_id
-            ))
+            )))
         }
     }
 
@@ -341,7 +341,7 @@ impl Storage {
                     .unwrap_or_else(|_| Utc::now()),
             })
         })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
     pub fn delete_project_relation(&self, relation_id: &str) -> Result<()> {

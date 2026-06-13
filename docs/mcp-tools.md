@@ -1,6 +1,8 @@
 # Brainiak MCP Tool Output Schemas
 
-This document defines the 15 public MCP tools exposed by the Brainiak Memory System, including input parameters and output schemas.
+*Last updated: 2026-06-13*
+
+This document defines the 31+ public MCP tools exposed by the Brainiak Memory System, including input parameters and output schemas.
 
 ## Error Response Format
 
@@ -448,3 +450,6 @@ Execute a named Brainiak task or script in the workspace.
 | 13 | `apply_patch` | Filesystem | `patch_id` + `confirm` | Applied files list |
 | 14 | `run_health_checks` | Diagnostics | `scope` | Check results + summary |
 | 15 | `run_task` | Execution | `task_name` | Task output + exit code |
+| 16 | `configure_subagent` | Config | `ide` + `profile` | Installed paths |
+| 17 | `consolidate_memory` | Memory | `source` | Merged count |
+| 18 | `run_health_checks` | Diagnostics | `scope` | Check results + summary |

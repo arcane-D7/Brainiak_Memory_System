@@ -69,7 +69,11 @@ assert_cmd = "2.0"
 notify = "8.0"
 # TODO(Sprint 17): tract-onnx is heavy — add only after verifying build compatibility
 # tract-onnx = "0.21"
+# TODO(Sprint 18): hnsw crate API incompatible — re-evaluate after space::Metric migration
+# hnsw = "0.11"
+# distances = "1.8"
 base64 = "0.22"
+bincode = "1.3"
 rust-embed = { version = "8", features = ["mime-guess"] }
 tower-http = { version = "0.6", features = ["cors"] }
 brainiak-agents = { path = "crates/brainiak-agents" }

@@ -134,6 +134,12 @@ export default function App() {
 				</Suspense>
 			</main>
 			<TerminalPanel />
+			<div
+				aria-live="polite"
+				aria-atomic="true"
+				className="sr-only"
+				id="announcements"
+			/>
 		</div>
 	);
 }

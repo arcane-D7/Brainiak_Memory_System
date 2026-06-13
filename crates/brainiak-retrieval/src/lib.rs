@@ -2,6 +2,7 @@ use brainiak_core::PiiMatch;
 use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
 use brainiak_search::{Doc, bm25_rank, estimate_tokens as search_estimate_tokens};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContextBudget {
@@ -34,6 +35,18 @@ pub struct RetrievedSnippet {
     pub content: String,
     pub reason: String,
 }
+
+#[derive(Error, Debug)]
+pub enum RetrievalError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("index error: {0}")]
+    IndexError(String),
+}
+
+pub type Result<T> = std::result::Result<T, RetrievalError>;
 
 // ---------------------------------------------------------------------------
 // Ranking
