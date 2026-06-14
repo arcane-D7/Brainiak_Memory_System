@@ -21,7 +21,7 @@
 | 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | ✅ Done | Sprint 22 | 3 weeks |
 | 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ✅ Done | Sprint 23 | 3 weeks |
 | 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ✅ Done | Sprint 24 | 2 weeks |
-| 26 | [Security, Policy & Sync Control](./sprint-26/plan.md) | 📌 **Active** | Sprint 25 | 3 weeks |
+| 26 | [Security, Policy & Sync Control](./sprint-26/plan.md) | ✅ **Done** | Sprint 25 | 2 weeks |
 | 27 | [Agent Control & Missing Pages](./sprint-27/plan.md) | ⏳ Planned | Sprint 26 | 2 weeks |
 | 28 | [AI Transparency & Production Polish](./sprint-28/plan.md) | ⏳ Planned | Sprint 27 | 2 weeks |
 | — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 28 | — |
