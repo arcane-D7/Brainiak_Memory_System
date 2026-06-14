@@ -5,7 +5,7 @@
 > **Theme:** Close critical UX gaps (policy editor, delete flows, sync UI), fix SHA-256 password hashing, wire telemetry toggle
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 25 (Human Oversight, Privacy & Production Polish)
-> **Status:** 🔲 Planned
+> **Status:** ✅ Complete (all 7 tickets implemented, health check passes)
 
 ---
 
