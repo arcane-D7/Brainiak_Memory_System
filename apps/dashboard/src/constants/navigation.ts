@@ -16,6 +16,7 @@ export type NavPage =
 	| "Backup"
 	| "Audit"
 	| "Security"
+	| "Policy"
 	| "Settings";
 
 export const NAV_SECTIONS = [
@@ -45,6 +46,6 @@ export const NAV_SECTIONS = [
 	},
 	{
 		heading: "Operations",
-		pages: ["Backup", "Audit", "Security", "Settings"] as NavPage[],
+		pages: ["Backup", "Audit", "Security", "Policy", "Settings"] as NavPage[],
 	},
 ] as const;

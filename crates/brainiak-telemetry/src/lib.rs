@@ -109,6 +109,9 @@ impl TelemetrySession {
 
     /// Record a tool-call event with its wall-clock duration.
     pub fn record_tool_call(&self, tool_name: &str, duration_ms: u64) {
+        if !is_telemetry_enabled() {
+            return;
+        }
         let mut inner = self.inner.lock().unwrap();
         inner.counters.tool_calls += 1;
         inner.events.push(TelemetryEvent {
@@ -278,6 +281,7 @@ mod tests {
 
     #[test]
     fn drain_clears_buffer() {
+        set_telemetry_enabled(true);
         let s = TelemetrySession::new();
         s.record_tool_call("find_symbol", 10);
         let events = s.drain_events();

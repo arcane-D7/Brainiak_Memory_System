@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
 
 type Fact = {
 	id: string;
@@ -325,6 +326,7 @@ export default function KnowledgePage() {
 	const [page, setPage] = useState(0);
 	const [expandedId, setExpandedId] = useState<string | null>(null);
 	const [modalFact, setModalFact] = useState<Fact | null>(null);
+	const [showDelete, setShowDelete] = useState<string | null>(null);
 	const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
 	const [projects, setProjects] = useState<ProjectInfo[]>([]);
 	// Manual fact creation
@@ -715,6 +717,18 @@ export default function KnowledgePage() {
 						}}
 					>
 						View Full ↗
+					</button>
+					<button
+						type="button"
+						className="btn-ghost"
+						style={{ fontSize: "0.62rem", padding: "1px 7px", color: "var(--danger)" }}
+						onClick={(e) => {
+							e.stopPropagation();
+							setShowDelete(f.id);
+						}}
+						title="Delete fact"
+					>
+						🗑️
 					</button>
 				</div>
 
@@ -1308,6 +1322,26 @@ export default function KnowledgePage() {
 						▶
 					</button>
 				</div>
+			)}
+
+			{showDelete && workspaceId && (
+				<ConfirmDialog
+					title="Delete Fact"
+					message="Permanently delete this knowledge fact? This cannot be undone."
+					confirmLabel="Delete"
+					variant="danger"
+					onConfirm={async () => {
+						try {
+							// biome-ignore lint/suspicious/noExplicitAny: api knowledge method has dynamic typing
+							await (api as any).knowledge?.delete?.(workspaceId, showDelete);
+							setFacts((prev) => prev.filter((f) => f.id !== showDelete));
+						} catch (e: unknown) {
+							setError(String(e));
+						}
+						setShowDelete(null);
+					}}
+					onCancel={() => setShowDelete(null)}
+				/>
 			)}
 
 			{/* ── Fact detail modal ── */}

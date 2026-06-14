@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import type { Conversation, ConversationMessage, Workspace } from "../types";
 
 function usePersistedState<T>(
@@ -38,6 +39,7 @@ export default function ConversationsPage() {
 	const [openConvId, setOpenConvId] = useState<string | null>(null);
 	const [messages, setMessages] = useState<ConversationMessage[]>([]);
 	const [msgLoading, setMsgLoading] = useState(false);
+	const [showDelete, setShowDelete] = useState<string | null>(null);
 
 	useEffect(() => {
 		api.workspaces
@@ -483,6 +485,25 @@ export default function ConversationsPage() {
 						)}
 					</div>
 				</div>
+			)}
+			{showDelete && wsId && (
+				<ConfirmDialog
+					title="Delete Conversation"
+					message={`Permanently delete this conversation? This cannot be undone.`}
+					confirmLabel="Delete"
+					variant="danger"
+					onConfirm={async () => {
+						try {
+							await api.conversations.delete(wsId, showDelete);
+							setConvs((prev) => prev.filter((c) => c.id !== showDelete));
+						} catch (e: unknown) {
+							const msg = e instanceof Error ? e.message : String(e);
+							window.__termPush?.(`[delete] ${msg}`);
+						}
+						setShowDelete(null);
+					}}
+					onCancel={() => setShowDelete(null)}
+				/>
 			)}
 		</div>
 	);

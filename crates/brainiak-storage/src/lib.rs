@@ -440,12 +440,31 @@ impl Storage {
               created_at TEXT NOT NULL,
               PRIMARY KEY (workspace_id, id)
             );
+            -- Policies (Sprint 26)
+            CREATE TABLE IF NOT EXISTS policies (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL DEFAULT '',
+              kind TEXT NOT NULL DEFAULT 'Allow',
+              tool_pattern TEXT NOT NULL DEFAULT '*',
+              workspace_scope TEXT NOT NULL DEFAULT 'all',
+              priority INTEGER NOT NULL DEFAULT 0,
+              active INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL,
+              updated_at TEXT
+            );
             -- Workspace API Keys (Sprint 16)
             CREATE TABLE IF NOT EXISTS workspace_api_keys (
               workspace_id TEXT PRIMARY KEY,
               key_hash TEXT NOT NULL,
               created_at TEXT NOT NULL
             );
+            -- Telemetry Config (Sprint 26)
+            CREATE TABLE IF NOT EXISTS telemetry_config (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                is_enabled INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO telemetry_config (id, is_enabled, updated_at) VALUES (1, 0, datetime('now'));
             ",
         )?;
 
@@ -550,6 +569,128 @@ impl Storage {
     /// Set the embedding model name.
     pub fn set_embedding_model(&self, model: &str) -> Result<()> {
         self.put_config("embedding_model", model)
+    }
+
+    // --- telemetry_config ---
+
+    pub fn get_telemetry_enabled(&self) -> Result<bool> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT is_enabled FROM telemetry_config WHERE id=1")?;
+        let mut rows = stmt.query(params![])?;
+        if let Some(row) = rows.next()? {
+            let val: i64 = row.get(0)?;
+            Ok(val != 0)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub fn set_telemetry_enabled(&self, enabled: bool) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO telemetry_config(id,is_enabled,updated_at) VALUES (1,?1,?2) ON CONFLICT(id) DO UPDATE SET is_enabled=excluded.is_enabled, updated_at=excluded.updated_at",
+            params![if enabled { 1 } else { 0 }, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn count_telemetry_events(&self) -> Result<i64> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM memory_raw_events WHERE event_type LIKE 'telemetry.%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        Ok(count)
+    }
+
+    // --- policies ---
+
+    pub fn list_policies(&self) -> Result<Vec<serde_json::Value>> {
+        let mut stmt = self.conn.prepare("SELECT id, name, kind, tool_pattern, workspace_scope, priority, active, created_at FROM policies ORDER BY priority DESC")?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "name": row.get::<_, String>(1)?,
+                "kind": row.get::<_, String>(2)?,
+                "tool_pattern": row.get::<_, String>(3)?,
+                "workspace_scope": row.get::<_, String>(4)?,
+                "priority": row.get::<_, i64>(5)?,
+                "active": row.get::<_, i64>(6)? != 0,
+                "created_at": row.get::<_, String>(7)?,
+            }))
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn create_policy(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("Allow");
+        let tool_pattern = body
+            .get("tool_pattern")
+            .and_then(|v| v.as_str())
+            .unwrap_or("*");
+        let workspace_scope = body
+            .get("workspace_scope")
+            .and_then(|v| v.as_str())
+            .unwrap_or("all");
+        let priority = body.get("priority").and_then(|v| v.as_i64()).unwrap_or(0);
+        let active = body.get("active").and_then(|v| v.as_bool()).unwrap_or(true);
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO policies(id,name,kind,tool_pattern,workspace_scope,priority,active,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![&id, name, kind, tool_pattern, workspace_scope, priority, if active { 1 } else { 0 }, &now],
+        )?;
+        Ok(serde_json::json!({
+            "id": id,
+            "name": name,
+            "kind": kind,
+            "tool_pattern": tool_pattern,
+            "workspace_scope": workspace_scope,
+            "priority": priority,
+            "active": active,
+            "created_at": now,
+        }))
+    }
+
+    pub fn update_policy(&self, id: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
+        let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("Allow");
+        let tool_pattern = body
+            .get("tool_pattern")
+            .and_then(|v| v.as_str())
+            .unwrap_or("*");
+        let workspace_scope = body
+            .get("workspace_scope")
+            .and_then(|v| v.as_str())
+            .unwrap_or("all");
+        let priority = body.get("priority").and_then(|v| v.as_i64()).unwrap_or(0);
+        let active = body.get("active").and_then(|v| v.as_bool()).unwrap_or(true);
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE policies SET name=?1, kind=?2, tool_pattern=?3, workspace_scope=?4, priority=?5, active=?6, updated_at=?7 WHERE id=?8",
+            params![name, kind, tool_pattern, workspace_scope, priority, if active { 1 } else { 0 }, &now, id],
+        )?;
+        Ok(serde_json::json!({
+            "id": id,
+            "name": name,
+            "kind": kind,
+            "tool_pattern": tool_pattern,
+            "workspace_scope": workspace_scope,
+            "priority": priority,
+            "active": active,
+            "updated_at": now,
+        }))
+    }
+
+    pub fn delete_policy(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM policies WHERE id=?1", params![id])?;
+        Ok(())
     }
 
     // --- workspace_api_keys ---

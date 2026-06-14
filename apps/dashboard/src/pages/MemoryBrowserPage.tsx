@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { usePersistedState } from "../hooks/usePersistedState";
 import type { Workspace } from "../types";
 
@@ -25,6 +26,7 @@ export default function MemoryBrowserPage() {
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [expandedId, setExpandedId] = useState<string | null>(null);
+	const [showDelete, setShowDelete] = useState<string | null>(null);
 	// Record form
 	const [recContent, setRecContent] = useState("");
 	const [recType, setRecType] = useState("manual.entry");
@@ -194,25 +196,33 @@ export default function MemoryBrowserPage() {
 						const title = ep.title ?? ep.kind ?? "Episode";
 						const body = ep.summary ?? ep.content ?? "";
 						return (
-							<button
-								type="button"
+							<div
 								key={ep.id || `ep-${i}`}
 								className="card"
 								style={{
+									position: "relative",
 									borderLeft: `3px solid var(--accent)`,
-									cursor: "pointer",
-									textAlign: "left",
-									width: "100%",
-									fontFamily: "inherit",
-									fontSize: "inherit",
-									color: "inherit",
-								}}
-								onClick={() => setExpandedId(isExp ? null : ep.id || null)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter" || e.key === " ")
-										setExpandedId(isExp ? null : ep.id || null);
 								}}
 							>
+								<button
+									type="button"
+									style={{
+										cursor: "pointer",
+										textAlign: "left",
+										width: "100%",
+										fontFamily: "inherit",
+										fontSize: "inherit",
+										color: "inherit",
+										background: "transparent",
+										border: "none",
+										padding: 0,
+									}}
+									onClick={() => setExpandedId(isExp ? null : ep.id || null)}
+									onKeyDown={(e) => {
+										if (e.key === "Enter" || e.key === " ")
+											setExpandedId(isExp ? null : ep.id || null);
+									}}
+								>
 								<div
 									style={{
 										display: "flex",
@@ -297,7 +307,27 @@ export default function MemoryBrowserPage() {
 										id: {ep.id}
 									</div>
 								)}
-							</button>
+								</button>
+								<button
+									type="button"
+									className="btn btn-ghost btn-sm"
+									onClick={(e) => {
+										e.stopPropagation();
+										setShowDelete(ep.id);
+									}}
+									title="Delete episode"
+									style={{
+										position: "absolute",
+										top: 8,
+										right: 8,
+										color: "var(--danger)",
+										fontSize: "0.75rem",
+										padding: "2px 6px",
+									}}
+								>
+									🗑️
+								</button>
+							</div>
 						);
 					})}
 				</div>

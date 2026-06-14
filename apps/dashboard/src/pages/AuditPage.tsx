@@ -1,11 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { api, apiFetch } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import type { AuditEvent } from "../types";
 
+const EVENT_TYPES = [
+	"all", "tool_call", "llm_call", "policy_decision", "context_pack_prepared",
+	"backup_created", "backup_restored", "workspace_created", "workspace_deleted",
+	"provider_added", "provider_removed", "agent_run", "agent_cancelled",
+	"sync_push", "sync_pull", "memory_delete", "conversation_delete",
+	"fact_delete", "settings_change", "password_change", "error",
+];
+
 export default function AuditPage() {
 	const [events, setEvents] = useState<AuditEvent[]>([]);
+	const [workspaces, setWorkspaces] = useState<Array<{ id: string; name: string }>>([]);
+	const [filters, setFilters] = useState({
+		eventType: "all",
+		dateFrom: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
+		dateTo: new Date().toISOString().slice(0, 10),
+		workspaceId: "all",
+	});
 	const [doctor, setDoctor] = useState<{
 		status: string;
 		checks: Array<{ check: string; ok: boolean; detail: string }>;
@@ -34,12 +49,50 @@ export default function AuditPage() {
 	const [dupError, setDupError] = useState("");
 	const [merging, setMerging] = useState<Set<string>>(new Set());
 
+	// Fetch workspaces for dropdown
 	useEffect(() => {
-		api.audit
+		api.workspaces
 			.list()
-			.then((d) => setEvents(d.events ?? []))
-			.catch((e) => setError(String(e)));
+			.then((w) => setWorkspaces(w.map((ws) => ({ id: ws.id, name: ws.name }))))
+			.catch(() => setWorkspaces([]));
 	}, []);
+
+	const fetchFiltered = useCallback(async () => {
+		const params = new URLSearchParams();
+		if (filters.eventType !== "all") params.set("event_type", filters.eventType);
+		if (filters.dateFrom) params.set("date_from", filters.dateFrom);
+		if (filters.dateTo) params.set("date_to", filters.dateTo);
+		if (filters.workspaceId !== "all") params.set("workspace_id", filters.workspaceId);
+
+		const res = await apiFetch(`/audit?${params}`) as { events: AuditEvent[] };
+		setEvents(res.events ?? []);
+	}, [filters]);
+
+	useEffect(() => {
+		fetchFiltered().catch((e) => setError(String(e)));
+	}, [fetchFiltered]);
+
+	const exportCSV = useCallback(async () => {
+		const params = new URLSearchParams();
+		params.set("format", "csv");
+		if (filters.eventType !== "all") params.set("event_type", filters.eventType);
+		if (filters.dateFrom) params.set("date_from", filters.dateFrom);
+		if (filters.dateTo) params.set("date_to", filters.dateTo);
+		if (filters.workspaceId !== "all") params.set("workspace_id", filters.workspaceId);
+
+		const res = await fetch(`/api/v1/audit/export?${params}`, {
+			headers: { Authorization: `Bearer ${localStorage.getItem("brainiak_api_key") ?? ""}` },
+		});
+		if (res.ok) {
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `audit-${filters.dateFrom}-${filters.dateTo}.csv`;
+			a.click();
+			URL.revokeObjectURL(url);
+		}
+	}, [filters]);
 
 	const runDoctor = async () => {
 		setDoctorBusy(true);
@@ -371,46 +424,125 @@ export default function AuditPage() {
 			</div>
 
 			{/* Audit log */}
-			{events.length === 0 ? (
+			<div className="card" style={{ marginTop: 16 }}>
 				<div
-					style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						marginBottom: 14,
+					}}
 				>
-					No audit events recorded.
+					<div className="card-title" style={{ marginBottom: 0 }}>
+						Audit Trail
+					</div>
+					<button
+						type="button"
+						className="btn-ghost"
+						onClick={exportCSV}
+					>
+						📥 Export CSV
+					</button>
 				</div>
-			) : (
-				<table className="tbl">
-					<thead>
-						<tr>
-							<th scope="col">Workspace</th>
-							<th scope="col">Event Type</th>
-							<th scope="col">Detail</th>
-							<th scope="col">Timestamp</th>
-						</tr>
-					</thead>
-					<tbody>
-						{events.map((e, i) => (
-							<tr key={e.id ?? i}>
-								<td>
-									<code>{e.workspace_id}</code>
-								</td>
-								<td>
-									<Bdg c="a">{e.event_type}</Bdg>
-								</td>
-								<td style={{ color: "var(--t2)" }}>{e.detail}</td>
-								<td
-									style={{
-										color: "var(--t3)",
-										fontFamily: "'JetBrains Mono', monospace",
-										fontSize: "0.74rem",
-									}}
-								>
-									{e.created_at ?? "—"}
-								</td>
-							</tr>
+
+				{/* Filter bar */}
+				<div
+					className="frow"
+					style={{ gap: 10, flexWrap: "wrap", marginBottom: 14, alignItems: "center" }}
+				>
+					<select
+						value={filters.eventType}
+						onChange={(e) =>
+							setFilters((prev) => ({ ...prev, eventType: e.target.value }))
+						}
+						className="select"
+						style={{ minWidth: 160, fontSize: "0.78rem" }}
+					>
+						{EVENT_TYPES.map((t) => (
+							<option key={t} value={t}>
+								{t === "all" ? "All events" : t}
+							</option>
 						))}
-					</tbody>
-				</table>
-			)}
+					</select>
+
+					<select
+						value={filters.workspaceId}
+						onChange={(e) =>
+							setFilters((prev) => ({ ...prev, workspaceId: e.target.value }))
+						}
+						className="select"
+						style={{ minWidth: 160, fontSize: "0.78rem" }}
+					>
+						<option value="all">All workspaces</option>
+						{workspaces.map((w) => (
+							<option key={w.id} value={w.id}>
+								{w.name}
+							</option>
+						))}
+					</select>
+
+					<input
+						type="date"
+						value={filters.dateFrom}
+						onChange={(e) =>
+							setFilters((prev) => ({ ...prev, dateFrom: e.target.value }))
+						}
+						className="select"
+						style={{ fontSize: "0.78rem" }}
+					/>
+					<span style={{ color: "var(--t3)", fontSize: "0.78rem" }}>→</span>
+					<input
+						type="date"
+						value={filters.dateTo}
+						onChange={(e) =>
+							setFilters((prev) => ({ ...prev, dateTo: e.target.value }))
+						}
+						className="select"
+						style={{ fontSize: "0.78rem" }}
+					/>
+				</div>
+
+				{events.length === 0 ? (
+					<div
+						style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
+					>
+						No audit events match the selected filters.
+					</div>
+				) : (
+					<table className="tbl">
+						<thead>
+							<tr>
+								<th scope="col">Workspace</th>
+								<th scope="col">Event Type</th>
+								<th scope="col">Detail</th>
+								<th scope="col">Timestamp</th>
+							</tr>
+						</thead>
+						<tbody>
+							{events.map((e, i) => (
+								<tr key={e.id ?? i}>
+									<td>
+										<code>{e.workspace_id}</code>
+									</td>
+									<td>
+										<Bdg c="a">{e.event_type}</Bdg>
+									</td>
+									<td style={{ color: "var(--t2)" }}>{e.detail}</td>
+									<td
+										style={{
+											color: "var(--t3)",
+											fontFamily: "'JetBrains Mono', monospace",
+											fontSize: "0.74rem",
+										}}
+									>
+										{e.created_at ?? "—"}
+									</td>
+								</tr>
+							))}
+							</tbody>
+						</table>
+					)}
+			</div>
 		</div>
 	);
 }
