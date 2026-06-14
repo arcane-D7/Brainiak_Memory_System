@@ -9,6 +9,17 @@ export default function SecurityPage() {
 	const [pwdMsg, setPwdMsg] = useState("");
 	const [pwdSet, setPwdSet] = useState(false);
 
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Bdg } from "../atoms/Bdg";
+import { PageHead } from "../atoms/PageHead";
+
+export default function SecurityPage() {
+	const [curPwd, setCurPwd] = useState("");
+	const [newPwd, setNewPwd] = useState("");
+	const [pwdMsg, setPwdMsg] = useState("");
+	const [pwdSet, setPwdSet] = useState(false);
+
 	useEffect(() => {
 		api.settings
 			.get()

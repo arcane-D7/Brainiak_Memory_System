@@ -1,7 +1,7 @@
 # Sprint Planning — Brainiak Memory System
 
 > **Current Date:** 2026-06-14
-> **Sprint Organization:** Sprints 23-25 now completed. All ~170 audit findings from 7 audit reports have been addressed.
+> **Sprint Organization:** Sprints 23-25 completed. Sprints 26-28 planned after Dashboard User Control audit.
 
 ---
 
@@ -18,10 +18,13 @@
 | 20 | [Security Hardening Phase 2](./sprint-20/plan.md) | ✅ Done | Sprint 19 | 2 weeks |
 | 21 | [AI Pipeline Optimization](./sprint-21/plan.md) | ✅ Done | Sprint 20 | 2 weeks |
 | 22 | [Dashboard UX](./sprint-22/plan.md) | ✅ Done | Sprint 21 | 2 weeks |
-| 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | ✅ **Done** | Sprint 22 | 3 weeks |
-| 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ✅ **Done** | Sprint 23 | 3 weeks |
-| 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ✅ **Done** | Sprint 24 | 2 weeks |
-| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 25 | — |
+| 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | ✅ Done | Sprint 22 | 3 weeks |
+| 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ✅ Done | Sprint 23 | 3 weeks |
+| 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ✅ Done | Sprint 24 | 2 weeks |
+| 26 | [Security, Policy & Sync Control](./sprint-26/plan.md) | 📌 **Active** | Sprint 25 | 3 weeks |
+| 27 | [Agent Control & Missing Pages](./sprint-27/plan.md) | ⏳ Planned | Sprint 26 | 2 weeks |
+| 28 | [AI Transparency & Production Polish](./sprint-28/plan.md) | ⏳ Planned | Sprint 27 | 2 weeks |
+| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 28 | — |
 
 ## Legend
 
@@ -52,3 +55,17 @@ The remaining ~50 lower-priority items are tracked in [BACKLOG.md](./BACKLOG.md)
 - OpenAPI/Swagger specification
 - Architecture Decision Records (ADRs)
 - Storybook, CONTRIBUTING.md, troubleshooting guide
+
+---
+
+## Sprints 26-28: Dashboard Feature Coverage Gap (User Control Audits)
+
+Four new user-control-focused audits identified a **58% feature coverage gap** in the Dashboard. These sprints close that gap.
+
+| Sprint | Theme | Status | File |
+|--------|-------|--------|------|
+| **26** | Security & Policy Control | ⏳ Planned | [`sprint-planning/BACKLOG.md#sprint-26`](./BACKLOG.md#sprint-26) |
+| **27** | Agent Control & Missing Pages | ⏳ Planned | [`sprint-planning/BACKLOG.md#sprint-27`](./BACKLOG.md#sprint-27) |
+| **28** | AI Transparency & Polish | ⏳ Planned | [`sprint-planning/BACKLOG.md#sprint-28`](./BACKLOG.md#sprint-28) |
+
+**Combined sprint plans:** [`BACKLOG.md`](./BACKLOG.md)
