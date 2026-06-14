@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import type { Provider } from "../types";
 
 export default function ProvidersPage() {
 	const [providers, setProviders] = useState<Provider[]>([]);
 	const [error, setError] = useState("");
+	const [showDelete, setShowDelete] = useState<string | null>(null);
 	const [form, setForm] = useState({
 		id: "",
 		kind: "open_ai_compatible",
@@ -201,6 +203,19 @@ export default function ProvidersPage() {
 						))}
 					</tbody>
 				</table>
+			)}
+			{showDelete && (
+				<ConfirmDialog
+					title="Delete Provider"
+					message={`Permanently delete provider "${providers.find((p) => p.id === showDelete)?.id ?? showDelete}"? This cannot be undone.`}
+					confirmLabel="Delete"
+					variant="danger"
+					onConfirm={() => {
+						remove(showDelete);
+						setShowDelete(null);
+					}}
+					onCancel={() => setShowDelete(null)}
+				/>
 			)}
 		</div>
 	);

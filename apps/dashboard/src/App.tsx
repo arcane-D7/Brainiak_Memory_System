@@ -29,6 +29,7 @@ const ApprovalQueuePage = lazy(() => import("./pages/ApprovalQueue"));
 const BackupPage = lazy(() => import("./pages/BackupPage"));
 const AuditPage = lazy(() => import("./pages/AuditPage"));
 const SecurityPage = lazy(() => import("./pages/SecurityPage"));
+const PolicyPage = lazy(() => import("./pages/PolicyPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 const PageFallback = memo(function PageFallback() {
@@ -75,6 +76,8 @@ function PageContent({ page }: { page: NavPage }) {
 			return <AuditPage />;
 		case "Security":
 			return <SecurityPage />;
+		case "Policy":
+			return <PolicyPage />;
 		case "Settings":
 			return (
 				<SettingsPage

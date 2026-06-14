@@ -64,6 +64,22 @@ export async function apiFetch(
 }
 
 // Typed helpers
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface PolicyRule {
+	id: string;
+	name: string;
+	kind: "Allow" | "Deny" | "Ask";
+	tool_pattern: string;
+	workspace_scope: string;
+	priority: number;
+	active: boolean;
+	created_at?: string;
+	updated_at?: string;
+}
+
 export const api = {
 	health: () =>
 		apiFetch("/health") as Promise<{ status: string; version?: string }>,
@@ -179,6 +195,8 @@ export const api = {
 					event_type: eventType ?? "manual.entry",
 				}),
 			}),
+		delete: (wsId: string, id: string) =>
+			apiFetch(`/workspaces/${wsId}/memory/episodes/${id}`, { method: "DELETE" }),
 	},
 
 	// Phase 3+ — Tech Stack
@@ -267,6 +285,8 @@ export const api = {
 				total_messages: number;
 				results: unknown[];
 			}>,
+		delete: (workspace: string, id: string) =>
+			apiFetch(`/workspaces/${workspace}/conversations/${id}`, { method: "DELETE" }),
 	},
 
 	// Phase 6 — Event memory
@@ -305,6 +325,32 @@ export const api = {
 		get: () => apiFetch("/settings") as Promise<import("./types").Settings>,
 		save: (s: import("./types").SettingsSave) =>
 			apiFetch("/settings", { method: "PUT", body: JSON.stringify(s) }),
+	},
+
+	policies: {
+		list: () =>
+			apiFetch("/policies") as Promise<{ policies: PolicyRule[] }>,
+		create: (p: Partial<PolicyRule>) =>
+			apiFetch("/policies", { method: "POST", body: JSON.stringify(p) }),
+		update: (id: string, p: Partial<PolicyRule>) =>
+			apiFetch(`/policies/${id}`, { method: "PUT", body: JSON.stringify(p) }),
+		delete: (id: string) =>
+			apiFetch(`/policies/${id}`, { method: "DELETE" }),
+		test: (toolName: string, workspaceId: string) =>
+			apiFetch("/policies/test", {
+				method: "POST",
+				body: JSON.stringify({ tool_name: toolName, workspace_id: workspaceId }),
+			}) as Promise<{ matched_rule: string }>,
+	},
+
+	telemetry: {
+		status: () =>
+			apiFetch("/telemetry/status") as Promise<{ enabled: boolean; events_collected: number }>,
+		set: (enabled: boolean) =>
+			apiFetch("/telemetry/config", {
+				method: "POST",
+				body: JSON.stringify({ enabled }),
+			}) as Promise<{ enabled: boolean }>,
 	},
 
 	embedding: {
@@ -429,5 +475,7 @@ export const api = {
 				method: "POST",
 				body: JSON.stringify(body),
 			}) as Promise<{ ok: boolean; merged: number }>,
+		delete: (workspace: string, id: string) =>
+			apiFetch(`/workspaces/${workspace}/memory/facts/${id}`, { method: "DELETE" }),
 	},
 };

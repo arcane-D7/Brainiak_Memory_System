@@ -8,9 +8,10 @@ use axum::{
     http::{HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Json, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use base64::Engine as _;
+use brainiak_auth::{hash_password, verify_password};
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
     add_fact_db, find_duplicate_facts_db, get_session_facts_db, hybrid_search_episodes,
@@ -376,6 +377,94 @@ type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
 // ---------------------------------------------------------------------------
 // Health
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Policies (Sprint 26)
+// ---------------------------------------------------------------------------
+
+async fn list_policies(State(state): State<SharedState>) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let policies = s.storage.list_policies()?;
+    Ok(Json(json!({ "policies": policies })))
+}
+
+async fn create_policy(
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let policy = s.storage.create_policy(&body)?;
+    Ok(Json(json!(policy)))
+}
+
+async fn update_policy(
+    Path(id): Path<String>,
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let policy = s.storage.update_policy(&id, &body)?;
+    Ok(Json(json!(policy)))
+}
+
+async fn delete_policy(
+    Path(id): Path<String>,
+    State(state): State<SharedState>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.delete_policy(&id)?;
+    Ok(Json(json!({ "deleted": true })))
+}
+
+#[derive(Deserialize)]
+struct TestPolicyBody {
+    tool_name: String,
+    workspace_id: String,
+}
+
+async fn test_policy(
+    State(_state): State<SharedState>,
+    Json(body): Json<TestPolicyBody>,
+) -> ApiResult<Value> {
+    let decision = brainiak_policy::evaluate_tool(
+        &body.tool_name,
+        &body.workspace_id,
+        &brainiak_policy::WorkspacePolicy::default(),
+    );
+    Ok(Json(json!({
+        "tool_name": body.tool_name,
+        "workspace_id": body.workspace_id,
+        "matched_rule": format!("{:?}", decision.decision),
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry (Sprint 26)
+// ---------------------------------------------------------------------------
+
+async fn telemetry_status(State(state): State<SharedState>) -> ApiResult<Value> {
+    let s = state.lock().await;
+    let enabled = s.storage.get_telemetry_enabled()?;
+    let count = s.storage.count_telemetry_events()?;
+    Ok(Json(
+        json!({ "enabled": enabled, "events_collected": count }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct TelemetryConfigBody {
+    enabled: bool,
+}
+
+async fn telemetry_config(
+    State(state): State<SharedState>,
+    Json(body): Json<TelemetryConfigBody>,
+) -> ApiResult<Value> {
+    let s = state.lock().await;
+    s.storage.set_telemetry_enabled(body.enabled)?;
+    brainiak_telemetry::set_telemetry_enabled(body.enabled);
+    Ok(Json(json!({ "enabled": body.enabled })))
+}
 
 async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
@@ -874,6 +963,9 @@ async fn run_backup(
 #[derive(Deserialize)]
 struct AuditQuery {
     workspace_id: Option<String>,
+    event_type: Option<String>,
+    date_from: Option<String>,
+    date_to: Option<String>,
 }
 
 async fn list_audit_events(
@@ -881,25 +973,58 @@ async fn list_audit_events(
     Query(q): Query<AuditQuery>,
 ) -> ApiResult<Value> {
     let s = state.lock().await;
-    let workspace_id = q.workspace_id.as_deref().unwrap_or("");
-    let events = if workspace_id.is_empty() {
-        // Return last 200 events across all workspaces, sorted by time descending.
-        let workspaces = s.storage.list_workspaces()?;
-        let mut all = Vec::new();
-        for ws in &workspaces {
-            let mut evs = s.storage.list_audit_events(&ws.id, 200).unwrap_or_default();
-            all.append(&mut evs);
-        }
-        all.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        all.truncate(200);
-        all
-    } else {
-        s.storage.list_audit_events(workspace_id, 200)?
-    };
+    let events = s.storage.search_audit_events(
+        q.workspace_id.as_deref().filter(|w| !w.is_empty()),
+        q.event_type.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+        500,
+    )?;
     let count = events.len();
     Ok(Json(
         serde_json::json!({ "events": events, "count": count }),
     ))
+}
+
+#[derive(Deserialize)]
+struct AuditExportQuery {
+    workspace_id: Option<String>,
+    event_type: Option<String>,
+    date_from: Option<String>,
+    date_to: Option<String>,
+    #[serde(default)]
+    format: String,
+}
+
+async fn export_audit_csv(
+    State(state): State<SharedState>,
+    Query(q): Query<AuditExportQuery>,
+) -> Result<Response, ApiError> {
+    if q.format != "csv" {
+        return Err(ApiError(anyhow::anyhow!(
+            "unsupported format: {}",
+            q.format
+        )));
+    }
+    let s = state.lock().await;
+    let csv = s.storage.export_audit_csv(
+        q.workspace_id.as_deref().filter(|w| !w.is_empty()),
+        q.event_type.as_deref(),
+        q.date_from.as_deref(),
+        q.date_to.as_deref(),
+    )?;
+    Ok(Response::builder()
+        .header("content-type", "text/csv; charset=utf-8")
+        .header(
+            "content-disposition",
+            format!(
+                "attachment; filename=\"audit-{}-{}.csv\"",
+                q.date_from.as_deref().unwrap_or("all"),
+                q.date_to.as_deref().unwrap_or("all"),
+            ),
+        )
+        .body(Body::from(csv))
+        .unwrap())
 }
 
 // ---------------------------------------------------------------------------
@@ -2705,14 +2830,12 @@ async fn save_settings(
     if let Some(ref new_pw) = req.new_password {
         let existing_hash = s.storage.get_config("setting.password_hash").ok().flatten();
         if let Some(ref hash) = existing_hash {
-            // Verify current password (bcrypt-like via SHA-256 + stored hash prefix check)
             let current = req.current_password.as_deref().unwrap_or("");
-            let provided_hash = format!("{:x}", sha2::Sha256::digest(current.as_bytes()));
-            if &provided_hash != hash {
+            if !verify_password(current, hash).map_err(ApiError::from)? {
                 return Err(ApiError(anyhow::anyhow!("incorrect current password")));
             }
         }
-        let new_hash = format!("{:x}", sha2::Sha256::digest(new_pw.as_bytes()));
+        let new_hash = hash_password(new_pw).map_err(ApiError::from)?;
         s.storage.put_config("setting.password_hash", &new_hash)?;
     }
 
@@ -2820,6 +2943,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/backup/{id}/restore", post(restore_backup))
         // Audit
         .route("/api/v1/audit", get(list_audit_events))
+        .route("/api/v1/audit/export", get(export_audit_csv))
         // Memory
         .route(
             "/api/v1/memory/{workspace_id}/episodes",
@@ -2913,6 +3037,16 @@ pub fn build_router(state: SharedState) -> Router {
             get(get_pending_approvals_handler),
         )
         .route("/api/v1/approvals/{id}", post(resolve_approval_handler))
+        // Policies (Sprint 26)
+        .route("/api/v1/policies", get(list_policies).post(create_policy))
+        .route(
+            "/api/v1/policies/{id}",
+            put(update_policy).delete(delete_policy),
+        )
+        .route("/api/v1/policies/test", post(test_policy))
+        // Telemetry (Sprint 26)
+        .route("/api/v1/telemetry/status", get(telemetry_status))
+        .route("/api/v1/telemetry/config", post(telemetry_config))
         // Settings
         .route("/api/v1/settings", get(get_settings).put(save_settings))
         .layer(middleware::from_fn_with_state(

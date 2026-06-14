@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { useDashboardStore } from "../stores/useDashboardStore";
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
 
 export default function WorkspacesPage() {
 	const workspaces = useDashboardStore((s) => s.workspaces);
@@ -13,6 +14,7 @@ export default function WorkspacesPage() {
 			.catch(() => {});
 	};
 	const [error, setError] = useState("");
+	const [showDelete, setShowDelete] = useState<string | null>(null);
 	const [form, setForm] = useState({
 		id: "",
 		name: "",
@@ -125,7 +127,7 @@ export default function WorkspacesPage() {
 									<button
 										type="button"
 										className="btn-danger"
-										onClick={() => remove(ws.id)}
+										onClick={() => setShowDelete(ws.id)}
 									>
 										Delete
 									</button>
@@ -134,6 +136,19 @@ export default function WorkspacesPage() {
 						))}
 					</tbody>
 				</table>
+			)}
+			{showDelete && (
+				<ConfirmDialog
+					title="Delete Workspace"
+					message={`Permanently delete workspace "${workspaces.find((w) => w.id === showDelete)?.name ?? showDelete}"? This cannot be undone.`}
+					confirmLabel="Delete"
+					variant="danger"
+					onConfirm={() => {
+						remove(showDelete);
+						setShowDelete(null);
+					}}
+					onCancel={() => setShowDelete(null)}
+				/>
 			)}
 		</div>
 	);

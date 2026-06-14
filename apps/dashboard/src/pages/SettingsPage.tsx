@@ -15,7 +15,12 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 	});
 	const [settingsSaved, setSettingsSaved] = useState(false);
 	const [settingsErr, setSettingsErr] = useState("");
+	const [pwForm, setPwForm] = useState({ current: "", new: "", confirm: "" });
+	const [pwSaved, setPwSaved] = useState(false);
+	const [pwErr, setPwErr] = useState("");
 	const [telemetryEnabled, setTelemetryEnabled] = useState(false);
+	const [telemetrySaved, setTelemetrySaved] = useState(false);
+	const [telemetryErr, setTelemetryErr] = useState("");
 
 	useEffect(() => {
 		api.settings
@@ -33,7 +38,23 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 				}));
 			})
 			.catch(() => {});
+		api.telemetry
+			.status()
+			.then((t) => setTelemetryEnabled(t.enabled))
+			.catch(() => {});
 	}, []);
+
+	const toggleTelemetry = async (enabled: boolean) => {
+		setTelemetryErr("");
+		try {
+			const res = await api.telemetry.set(enabled);
+			setTelemetryEnabled(res.enabled);
+			setTelemetrySaved(true);
+			setTimeout(() => setTelemetrySaved(false), 2500);
+		} catch (e) {
+			setTelemetryErr(String(e));
+		}
+	};
 
 	const saveKey = () => {
 		setApiKey(key.trim());
@@ -56,6 +77,29 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 			setTimeout(() => setSettingsSaved(false), 2500);
 		} catch (e) {
 			setSettingsErr(String(e));
+		}
+	};
+
+	const savePassword = async () => {
+		setPwErr("");
+		if (pwForm.new !== pwForm.confirm) {
+			setPwErr("New passwords do not match.");
+			return;
+		}
+		if (!pwForm.new) {
+			setPwErr("Enter a new password.");
+			return;
+		}
+		try {
+			await api.settings.save({
+				current_password: pwForm.current,
+				new_password: pwForm.new,
+			});
+			setPwSaved(true);
+			setPwForm({ current: "", new: "", confirm: "" });
+			setTimeout(() => setPwSaved(false), 2500);
+		} catch (e) {
+			setPwErr(String(e));
 		}
 	};
 
@@ -170,6 +214,45 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 				</div>
 			</div>
 
+			{/* Password */}
+			<div className="card">
+				<div className="card-title">Password</div>
+				<div className="fg2" style={{ marginBottom: 14 }}>
+					<input
+						className="field"
+						type="password"
+						placeholder="Current password (if set)"
+						value={pwForm.current}
+						onChange={(e) => setPwForm((f) => ({ ...f, current: e.target.value }))}
+					/>
+					<input
+						className="field"
+						type="password"
+						placeholder="New password"
+						value={pwForm.new}
+						onChange={(e) => setPwForm((f) => ({ ...f, new: e.target.value }))}
+					/>
+					<input
+						className="field"
+						type="password"
+						placeholder="Confirm new password"
+						value={pwForm.confirm}
+						onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
+					/>
+				</div>
+				{pwErr && <div className="msg-err" style={{ marginBottom: 8 }}>{pwErr}</div>}
+				<div className="frow">
+					<button type="button" className="btn" onClick={savePassword}>
+						Save Password
+					</button>
+					{pwSaved && (
+						<span style={{ color: "var(--accent)", fontSize: "0.78rem" }}>
+							Saved ✓
+						</span>
+					)}
+				</div>
+			</div>
+
 			{/* Privacy & Telemetry */}
 			<div className="card">
 				<div className="card-title">Privacy & Telemetry</div>
@@ -220,14 +303,24 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						id="telemetry-toggle"
 						type="checkbox"
 						checked={telemetryEnabled}
-						onChange={(e) => setTelemetryEnabled(e.target.checked)}
+						onChange={(e) => toggleTelemetry(e.target.checked)}
 					/>
 					<label htmlFor="telemetry-toggle" style={{ fontSize: "0.82rem" }}>
 						Collect anonymous usage telemetry
 					</label>
+					{telemetrySaved && (
+						<span style={{ color: "var(--accent)", fontSize: "0.78rem", marginLeft: 8 }}>
+							Saved ✓
+						</span>
+					)}
 				</div>
+				{telemetryErr && (
+					<div className="msg-err" style={{ marginBottom: 8 }}>
+						{telemetryErr}
+					</div>
+				)}
 
-				<button type="button" className="btn btn-ghost" onClick={() => setTelemetryEnabled(false)}>
+				<button type="button" className="btn btn-ghost" onClick={() => toggleTelemetry(false)}>
 					Clear telemetry data
 				</button>
 			</div>

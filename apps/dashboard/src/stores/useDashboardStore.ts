@@ -20,6 +20,7 @@ export type NavPage =
 	| "Audit"
 	| "Security"
 	| "Approval Queue"
+	| "Policy"
 	| "Settings";
 
 interface DashboardState {
