@@ -10,6 +10,7 @@ async-stream = "0.3"
 axum.workspace = true
 brainiak-core.workspace = true
 brainiak-models.workspace = true
+brainiak-storage.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 hmac = "0.12"
