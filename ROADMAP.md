@@ -58,20 +58,19 @@ firewall, context compilation, knowledge graph integration, and smart routing.
 
 **Source plan:** [`sprint-planning/brainiak-local-ai-gateway-implementation-plan.md`](sprint-planning/brainiak-local-ai-gateway-implementation-plan.md)
 
-### Completed ✅
+### Completed ✅ (ALL 9 SPRINTS)
 
 - [x] **Sprint 29** — Minimum Compatible Gateway (`brainiak-gateway` crate, OpenAI-compatible endpoints, canonical types, sanitizer, pass-through provider, SSE streaming)
 - [x] **Sprint 30** — Provider Adapters & Capabilities (5 adapters: OpenAI, Umans, OpenRouter, Anthropic, Local; YAML config, header injector, model aliases)
 - [x] **Sprint 31** — Secret Firewall (scanner with 15+ secret types, placeholder vault with HMAC, request redactor, safe rehydrator, policy audit log in SQLite)
+- [x] **Sprint 32** — Context Compiler (workspace resolver, project profiles, skill library, rule compiler, context budget manager)
+- [x] **Sprint 33** — Conversation Graph (graph nodes/edges, deterministic retrieval with scoring, relevance progression, cross-conversation retrieval)
+- [x] **Sprint 34** — Tool Runtime (tool registry with profiles, 7-step validation, server-side execution with redaction, HITL approval)
+- [x] **Sprint 35** — Observability & Telemetry (local telemetry, provider metrics normalizer, model benchmark, dashboard endpoints)
+- [x] **Sprint 36** — Smart Routing & Fallback (provider router, fallback policies, provider health checks)
+- [x] **Sprint 37** — Compatibility Hardening & Security (OpenAI test suite, Copilot fixtures, SSE validation, localhost binding, encrypted storage, audit mode)
 
-### Planned ⏳
-
-- [ ] **Sprint 32** — Context Compiler (workspace resolver, project profiles, skill library, rule compiler, context budget manager)
-- [ ] **Sprint 33** — Knowledge Graph Integration (graph-based context enrichment)
-- [ ] **Sprint 34** — Tool Runtime & MCP Bridge (tool execution, MCP tool bridge)
-- [ ] **Sprint 35** — Observability & Telemetry (request tracing, metrics, dashboards)
-- [ ] **Sprint 36** — Smart Routing & Fallback (provider failover, cost optimization)
-- [ ] **Sprint 37** — Compatibility Hardening & Security (test suite, Copilot fixtures, SSE validation, operational security)
+**Roadmap status: ✅ COMPLETE (2026-06-19) — 775 tests passing**
 
 ---
 

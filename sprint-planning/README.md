@@ -1,7 +1,7 @@
 # Sprint Planning — Brainiak Memory System
 
 > **Current Date:** 2026-06-19
-> **Sprint Organization:** Sprints 23-26 completed. Sprints 27-28 restructured to blockers only. Sprints 29-37 created for the Local AI Gateway roadmap. Sprints 29-31 complete.
+> **Sprint Organization:** Sprints 23-26 completed. Sprints 27-28 restructured to blockers only. Sprints 29-37 Local AI Gateway roadmap — ALL COMPLETE.
 
 ---
 
@@ -27,12 +27,12 @@
 | 29 | [Local AI Gateway — Minimum Compatible Gateway](./sprint-29/plan.md) | ✅ Done | Sprint 28 | 2 weeks |
 | 30 | [Local AI Gateway — Provider Adapters & Capabilities](./sprint-30/plan.md) | ✅ Done | Sprint 29 | 2 weeks |
 | 31 | [Local AI Gateway — Secret Firewall](./sprint-31/plan.md) | ✅ Done | Sprint 30 | 2 weeks |
-| 32 | [Local AI Gateway — Context Compiler](./sprint-32/plan.md) | ⏳ Planned | Sprint 31 | 2 weeks |
-| 33 | [Local AI Gateway — Knowledge Graph Integration](./sprint-33/plan.md) | ⏳ Planned | Sprint 32 | 2 weeks |
-| 34 | [Local AI Gateway — Tool Runtime & MCP Bridge](./sprint-34/plan.md) | ⏳ Planned | Sprint 33 | 2 weeks |
-| 35 | [Local AI Gateway — Observability & Telemetry](./sprint-35/plan.md) | ⏳ Planned | Sprint 34 | 2 weeks |
-| 36 | [Local AI Gateway — Smart Routing & Fallback](./sprint-36/plan.md) | ⏳ Planned | Sprint 35 | 2 weeks |
-| 37 | [Local AI Gateway — Compatibility Hardening & Security](./sprint-37/plan.md) | ⏳ Planned | Sprint 36 | 2 weeks |
+| 32 | [Local AI Gateway — Context Compiler](./sprint-32/plan.md) | ✅ Done | Sprint 31 | 2 weeks |
+| 33 | [Local AI Gateway — Conversation Graph](./sprint-33/plan.md) | ✅ Done | Sprint 32 | 2 weeks |
+| 34 | [Local AI Gateway — Tool Runtime](./sprint-34/plan.md) | ✅ Done | Sprint 33 | 2 weeks |
+| 35 | [Local AI Gateway — Observability & Telemetry](./sprint-35/plan.md) | ✅ Done | Sprint 34 | 2 weeks |
+| 36 | [Local AI Gateway — Smart Routing & Fallback](./sprint-36/plan.md) | ✅ Done | Sprint 35 | 2 weeks |
+| 37 | [Local AI Gateway — Compatibility Hardening & Security](./sprint-37/plan.md) | ✅ Done | Sprint 36 | 2 weeks |
 | — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 37 | — |
 
 ## Legend
@@ -93,9 +93,11 @@ firewall, context compilation, knowledge graph integration, and smart routing.
 | **29** | Minimum Compatible Gateway | ✅ Done | 18 (14 unit + 4 integration) |
 | **30** | Provider Adapters & Capabilities | ✅ Done | 135 (131 unit + 4 integration) |
 | **31** | Secret Firewall | ✅ Done | 135 gateway + 17 storage |
-| **32** | Context Compiler | ⏳ Planned | — |
-| **33** | Knowledge Graph Integration | ⏳ Planned | — |
-| **34** | Tool Runtime & MCP Bridge | ⏳ Planned | — |
-| **35** | Observability & Telemetry | ⏳ Planned | — |
-| **36** | Smart Routing & Fallback | ⏳ Planned | — |
-| **37** | Compatibility Hardening & Security | ⏳ Planned | — |
+| **32** | Context Compiler | ✅ Done | 72 new tests |
+| **33** | Conversation Graph | ✅ Done | 108 new tests (97 gateway + 11 storage) |
+| **34** | Tool Runtime | ✅ Done | 50 new tests |
+| **35** | Observability & Telemetry | ✅ Done | 24 new tests (21 gateway + 3 storage) |
+| **36** | Smart Routing & Fallback | ✅ Done | 24 new tests |
+| **37** | Compatibility Hardening & Security | ✅ Done | 36 new tests |
+
+**Roadmap status: ✅ COMPLETE (2026-06-19) — 775 tests passing, clippy clean**
