@@ -11,7 +11,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-**Local AI Gateway** (`brainiak-gateway` crate — Sprints 29-31)
+**Local AI Gateway** (`brainiak-gateway` crate — Sprints 29-37 COMPLETE)
 
 - OpenAI-compatible local proxy for GitHub Copilot BYOK
 - Endpoints: `GET /health`, `GET /v1/models`, `POST /v1/chat/completions` (streaming + non-streaming)
@@ -29,13 +29,49 @@ Versions follow [Semantic Versioning](https://semver.org/).
   - Request redactor (all surfaces: messages, tool calls, parameters)
   - Safe rehydrator (rejects model-invented placeholders, policy-controlled)
   - Policy audit log (`policy_audit_log` SQLite table with query by request/workspace/date)
-- 152 tests (135 gateway + 17 storage), clippy clean
+- Context compiler:
+  - Workspace resolver (alias-based + path inference fallback)
+  - Project profiles (`brainiak.profiles.yaml` with per-project stack, rules, skills, tools)
+  - Skill library (external to Copilot, index.json loader, wildcard selection)
+  - Rule compiler (6 priority-ordered sections, budget-aware)
+  - Context budget manager (Minimal/Default/DeepDebug profiles)
+- Conversation graph:
+  - Graph nodes (17 types) and edges (11 types) with SQLite storage
+  - Deterministic retrieval with scoring formula (semantic, project, files, task, recency, pinned)
+  - Relevance progression (9 lifecycle states: candidate→selected→used→validated→pinned, stale, superseded, contradicted, discarded)
+  - Cross-conversation retrieval (same-project, security-filtered, pinned decisions)
+- Tool runtime:
+  - Tool registry with 9 categories and 4 profiles (readonly, coder, troubleshooter, web_debug)
+  - Tool call validation (7 checks: exists, schema, workspace boundary, path safety, secret policy, destructive, approval)
+  - Server-side execution with secret redaction on tool results
+  - HITL approval for sensitive actions (delete, write outside, read .env, git push, deploy)
+- Observability & telemetry:
+  - Local telemetry with 20+ metrics per request (TTFT, latency, tokens, retries, rate limits)
+  - Provider metrics normalizer (OpenAI, Anthropic, OpenRouter, Umans)
+  - Model benchmark with 8 ranking categories (debugging, latency, cost, stability)
+  - Internal dashboard endpoints (`/dashboard`, `/metrics/models`, `/metrics/providers`, etc.)
+  - `gateway_telemetry` SQLite table with indexes
+- Smart routing & fallback:
+  - Provider router (task type, capabilities, latency/cost targets, privacy level, context size)
+  - Fallback policies (rate limit, 5xx, timeout triggers with configurable chain)
+  - Provider health checks (error rate, rate limit count, avg latency, availability)
+  - Health status: healthy/degraded/unhealthy used in routing decisions
+- Compatibility hardening & security:
+  - OpenAI compatibility test suite (12 integration tests)
+  - Copilot-specific fixtures (5 JSON payloads: simple-chat, code-edit, tool-call, streaming, large-context)
+  - SSE compatibility validation (strict `data: {...}\ndata: [DONE]` format)
+  - Localhost binding (`127.0.0.1` default) + optional bearer token auth (`BRAINIAK_GATEWAY_TOKEN`)
+  - Encrypted local storage (AES-256-GCM key derivation)
+  - Audit mode (diagnostic mode, pre-redaction prompt never saved by default)
+- 775 tests total, clippy clean
 
 ### Changed
 
-- `GatewayState` extended with optional `gateway_config` for provider aliases
+- `GatewayState` extended with optional `gateway_config` for provider aliases and `metrics_collector` for telemetry
 - `GET /v1/models` returns aliases when gateway config is present
-- `brainiak-storage` migration adds `policy_audit_log` table with indexes
+- `build_router()` now includes metrics endpoints (`/dashboard`, `/metrics/*`)
+- `serve()` defaults to `127.0.0.1` binding (not `0.0.0.0`)
+- `brainiak-storage` migrations add `policy_audit_log`, `conversation_nodes`, `conversation_edges`, `gateway_telemetry` tables with indexes
 
 ## [0.3.0] - 2026-06-09
 
