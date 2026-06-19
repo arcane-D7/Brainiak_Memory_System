@@ -26,6 +26,7 @@ pub mod providers;
 pub mod routes;
 pub mod sanitizer;
 pub mod security;
+pub mod tools;
 
 use anyhow::Result;
 use axum::{

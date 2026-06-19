@@ -82,6 +82,11 @@ impl Redactor {
         &self.vault
     }
 
+    /// Returns a reference to the scanner.
+    pub fn scanner(&self) -> &SecretScanner {
+        &self.scanner
+    }
+
     /// Redacts secrets from a canonical request.
     ///
     /// This scans all messages in the request, replaces secrets with
@@ -205,6 +210,29 @@ impl Redactor {
         result.push_str(&text[last_end..]);
 
         (result, placeholders, counts)
+    }
+
+    /// Redacts secrets from an arbitrary text string.
+    ///
+    /// Returns the redacted text with known secrets replaced by `[REDACTED]`.
+    /// This is useful for sanitizing tool output before returning it to callers.
+    pub fn redact_output(&self, text: &str) -> String {
+        let matches = self.scanner.scan(text);
+        if matches.is_empty() {
+            return text.to_string();
+        }
+
+        let mut result = String::with_capacity(text.len());
+        let mut last_end = 0;
+
+        for m in &matches {
+            result.push_str(&text[last_end..m.start]);
+            result.push_str("[REDACTED]");
+            last_end = m.end;
+        }
+
+        result.push_str(&text[last_end..]);
+        result
     }
 
     /// Redacts secrets from a JSON value (used for tool calls, parameters, etc.).
