@@ -24,6 +24,7 @@ pub mod header_injector;
 pub mod openai;
 pub mod providers;
 pub mod routes;
+pub mod routing;
 pub mod sanitizer;
 pub mod security;
 pub mod telemetry;
