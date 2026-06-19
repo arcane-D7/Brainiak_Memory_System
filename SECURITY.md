@@ -215,6 +215,38 @@ Brainiak treats all repository content as untrusted input. However:
 
 ---
 
+## Local AI Gateway — Secret Firewall (Sprint 31)
+
+The `brainiak-gateway` crate includes a **secret firewall** that prevents secrets, API keys, tokens, and private keys from leaving the local environment when proxying requests to remote model providers.
+
+### How It Works
+
+1. **Secret Scanner** — Detects 15+ secret types (OpenAI, Anthropic, GitHub, JWT, private keys, AWS, Google, Azure, Stripe, Supabase, database URLs, high-entropy strings) using regex and Shannon entropy analysis
+2. **Placeholder Vault** — Detected secrets are replaced with secure placeholders (`<SECRET_REF:req_id:item_id>`) and stored in memory only (never persisted to disk). Private keys use a `NeverStore` policy. HMAC-SHA256 fingerprints allow verification without storing the secret in clear text
+3. **Request Redactor** — All request surfaces (messages, tool calls, tool parameters) are scanned and redacted before the request is forwarded to the provider
+4. **Safe Rehydrator** — Placeholders in provider responses are rehydrated only when authorized. Model-invented placeholders are rejected
+5. **Policy Audit Log** — All redaction and rehydration events are logged to the `policy_audit_log` SQLite table, queryable by request ID, workspace, or date range
+
+### Configuration
+
+The gateway reads provider configuration from `brainiak.providers.yaml`:
+
+```yaml
+providers:
+  umans:
+    base_url: https://api.code.umans.ai/v1
+    api_key_env: UMANS_API_KEY
+    kind: umans
+    models:
+      - alias: brainiak/home_app/debug
+        upstream_model: umans-coder
+        reasoning_effort: medium
+```
+
+API keys are resolved from environment variables — they are never stored in the config file.
+
+---
+
 ## Alpha Security Limitations
 
 This is an **alpha release**. Known security limitations:

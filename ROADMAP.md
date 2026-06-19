@@ -50,6 +50,31 @@
 - [x] PlanetScale sync provider (`PlanetScaleSync` with MySQL HTTP API gRPC-web, tests passing)
 - [x] Implemented sync providers are complete (Supabase, Turso, Neon, PlanetScale, Mongo Atlas all done)
 
+## Local AI Gateway Roadmap (June 2026)
+
+A 9-sprint roadmap implementing the Brainiak Local AI Gateway — an OpenAI-compatible
+local proxy that allows GitHub Copilot BYOK to use Brainiak as a proxy with secret
+firewall, context compilation, knowledge graph integration, and smart routing.
+
+**Source plan:** [`sprint-planning/brainiak-local-ai-gateway-implementation-plan.md`](sprint-planning/brainiak-local-ai-gateway-implementation-plan.md)
+
+### Completed ✅
+
+- [x] **Sprint 29** — Minimum Compatible Gateway (`brainiak-gateway` crate, OpenAI-compatible endpoints, canonical types, sanitizer, pass-through provider, SSE streaming)
+- [x] **Sprint 30** — Provider Adapters & Capabilities (5 adapters: OpenAI, Umans, OpenRouter, Anthropic, Local; YAML config, header injector, model aliases)
+- [x] **Sprint 31** — Secret Firewall (scanner with 15+ secret types, placeholder vault with HMAC, request redactor, safe rehydrator, policy audit log in SQLite)
+
+### Planned ⏳
+
+- [ ] **Sprint 32** — Context Compiler (workspace resolver, project profiles, skill library, rule compiler, context budget manager)
+- [ ] **Sprint 33** — Knowledge Graph Integration (graph-based context enrichment)
+- [ ] **Sprint 34** — Tool Runtime & MCP Bridge (tool execution, MCP tool bridge)
+- [ ] **Sprint 35** — Observability & Telemetry (request tracing, metrics, dashboards)
+- [ ] **Sprint 36** — Smart Routing & Fallback (provider failover, cost optimization)
+- [ ] **Sprint 37** — Compatibility Hardening & Security (test suite, Copilot fixtures, SSE validation, operational security)
+
+---
+
 ## MCP Improvements (June 2026)
 
 See [`docs/mcp-action-plan-2026-06-08.md`](docs/mcp-action-plan-2026-06-08.md) for the full action plan.

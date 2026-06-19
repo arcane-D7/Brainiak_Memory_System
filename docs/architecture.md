@@ -1,6 +1,6 @@
 # Brainiak Memory System — Architecture
 
-*Last updated: 2026-06-13*
+*Last updated: 2026-06-19*
 
 This document describes the high-level architecture, data flows, and key design decisions of the Brainiak Memory System.
 
@@ -21,6 +21,7 @@ flowchart TB
     subgraph Brainiak["Brainiak Core"]
         MCP["MCP Server<br/>stdio / sse"]
         REST["REST API<br/>Axum"]
+        Gateway["Local AI Gateway<br/>OpenAI-compatible proxy"]
         Core["Application Core<br/>tools / policies / tasks"]
         Store["Storage Layer<br/>SQLite + WAL"]
     end
@@ -32,11 +33,14 @@ flowchart TB
     end
 
     IDE -->|MCP stdio| MCP
+    IDE -->|OpenAI-compatible| Gateway
     CLI -->|gRPC / REST| REST
     Dashboard -->|HTTP| REST
     Desktop -->|HTTP| REST
     MCP --> Core
     REST --> Core
+    Gateway --> Core
+    Gateway -->|proxy| LLM
     Core --> Store
     Core -->|embeddings| LLM
     Core -->|index source| VCS
@@ -46,7 +50,7 @@ flowchart TB
 
 ## 2. Crate Dependency Graph
 
-The Rust workspace is organised into 5 logical layers containing 25 crates.
+The Rust workspace is organised into 5 logical layers containing 26 crates.
 
 ```mermaid
 flowchart TB
@@ -56,6 +60,7 @@ flowchart TB
         desktop["brainiak-desktop"]
         mcp_server["brainiak-mcp-server"]
         rest_api["brainiak-rest-api"]
+        gateway["brainiak-gateway"]
     end
 
     subgraph L3["L3 Application"]
@@ -110,7 +115,7 @@ flowchart TB
 | **L1 Infrastructure** | SQLite access, BM25/vector search, embedding generation, Git parsing, crypto, LLM HTTP clients, AST parsing, sandbox execution |
 | **L2 Domain** | Business entities and rules: workspace, memory, policy, index, model, BitNet, conversations, tech stack |
 | **L3 Application** | Orchestration: task engine, context pack builder, backup scheduler |
-| **L4 Presentation** | User-facing surfaces: CLI, MCP server, REST API, web dashboard, desktop app |
+| **L4 Presentation** | User-facing surfaces: CLI, MCP server, REST API, web dashboard, desktop app, local AI gateway |
 
 ---
 
