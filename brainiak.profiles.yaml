@@ -1,0 +1,55 @@
+# Brainiak Project Profiles
+#
+# This file defines per-project configuration for the Brainiak Local AI Gateway.
+# Each project profile specifies the stack, rules, skills, and tools that
+# Brainiak should inject when the workspace is active.
+#
+# The project ID (map key) is used as the `id` field in ProjectProfile.
+# Skill include/exclude patterns support `*` wildcards (e.g. `ckm-*`).
+
+projects:
+  # Home App — Next.js + Turborepo + Convex full-stack application
+  home_app:
+    root: "C:/Users/mafsc/Documents/Projects/home_app"
+    stack:
+      - nextjs
+      - turborepo
+      - convex
+    rules:
+      - AGENTS.md
+      - .github/copilot-instructions.md
+    skills:
+      include:
+        - search-first
+        - frontend-patterns
+        - backend-patterns
+        - tdd-workflow
+        - security-review
+      exclude:
+        - ckm-*
+        - pdf
+        - docx
+    tools:
+      profile: "web-dev"
+
+  # Brainiak Memory System — Rust + React + Tauri desktop application
+  brainiak:
+    root: "C:/Users/mafsc/Documents/Projects/Brainiak_Memory_System"
+    stack:
+      - rust
+      - react
+      - tauri
+    rules:
+      - AGENTS.md
+      - .github/copilot-instructions.md
+    skills:
+      include:
+        - rust-patterns
+        - testing
+        - debugging
+        - security-review
+      exclude:
+        - ckm-*
+        - pdf
+    tools:
+      profile: "systems-dev"
