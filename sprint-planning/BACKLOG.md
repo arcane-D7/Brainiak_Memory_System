@@ -1109,3 +1109,91 @@ But the Dashboard has no page to view these logs. Users cannot see:
 | DistilBERT-ONNX for neural intent | 2 sprints | LOW | Beyond heuristic + embedding |
 | AI-specific telemetry schema (cost, latency per provider) | 0.5 sprint | MEDIUM | Per-provider token tracking |
 | LLM-generated episode summaries | 1 sprint | MEDIUM | Enhances consolidation quality |
+
+---
+
+# Deferred Tickets from Sprint 27 (2026-06-19)
+
+> Moved to backlog to prioritize Local AI Gateway roadmap (Sprints 29-37)
+
+| Ticket | Description | Story Points | Original Sprint |
+|--------|-------------|--------------|-----------------|
+| UX-2701 | Agent Run History Page with step-by-step traces | 13 | Sprint 27 |
+| UX-2704 | Subagent Create/Edit/Delete UI | 8 | Sprint 27 |
+| UX-2705 | Sandbox Tasks Page | 8 | Sprint 27 |
+| UX-2706 | Per-Workspace API Key Management | 5 | Sprint 27 |
+
+## UX-2701: Agent Run History Page
+
+**Problem:** Backend has full `AgentRunResult` with step-by-step traces. Dashboard has zero visibility.
+**Solution:** Create AgentHistoryPage showing list of past runs with expandable step traces, filters by role/workspace/status/date.
+**Files:** `apps/dashboard/src/pages/AgentHistoryPage.tsx` (NEW), navigation, routing.
+
+## UX-2704: Subagent Create/Edit/Delete UI
+
+**Problem:** Backend supports full CRUD for subagent profiles. Dashboard only lists and generates config files.
+**Solution:** Add create/edit/delete/clone forms to SubagentsPage with tool deny list, provider, system prompt, max steps.
+**Files:** `apps/dashboard/src/pages/SubagentsPage.tsx`.
+
+## UX-2705: Sandbox Tasks Page
+
+**Problem:** Backend supports custom sandbox tasks. No Dashboard UI exists.
+**Solution:** Create SandboxTasksPage with task list, create/edit form, test run button, delete.
+**Files:** `apps/dashboard/src/pages/SandboxTasksPage.tsx` (NEW), navigation, routing.
+
+## UX-2706: Per-Workspace API Key Management
+
+**Problem:** Backend has per-workspace API key endpoints. Dashboard has no per-workspace key management.
+**Solution:** Add workspace API keys section to SecurityPage with generate/revoke.
+**Files:** `apps/dashboard/src/pages/SecurityPage.tsx`.
+
+---
+
+# Deferred Tickets from Sprint 28 (2026-06-19)
+
+> Moved to backlog to prioritize Local AI Gateway roadmap (Sprints 29-37)
+
+| Ticket | Description | Story Points | Original Sprint |
+|--------|-------------|--------------|-----------------|
+| UX-2802 | Provider Secret Rotation UI | 5 | Sprint 28 |
+| RAI-2801 | AI Transparency in Dashboard | 8 | Sprint 28 |
+| RAI-2802 | AI Consent Toggles | 5 | Sprint 28 |
+| RAI-2803 | Keyboard Shortcuts for Approval Queue | 3 | Sprint 28 |
+| UX-2803 | Data Retention TTL + Export | 8 | Sprint 28 |
+| UX-2804 | Provider Request Log | 5 | Sprint 28 |
+
+## UX-2802: Provider Secret Rotation UI
+
+**Problem:** Provider secrets encrypted at rest but no way to view (masked) or rotate from Dashboard.
+**Solution:** Masked view, copy button, rotate button on ProvidersPage.
+**Files:** `apps/dashboard/src/pages/ProvidersPage.tsx`.
+
+## RAI-2801: AI Transparency in Dashboard
+
+**Problem:** No model identity, intent reasoning, or LLM payload preview.
+**Solution:** Model badge, intent keywords display, payload preview expandable on ContextPackPage.
+**Files:** `apps/dashboard/src/pages/ContextPackPage.tsx`.
+
+## RAI-2802: AI Consent Toggles
+
+**Problem:** No opt-out for intent classification or embeddings.
+**Solution:** Toggles on SettingsPage: "Use AI intent classification", "Auto-compute embeddings". Default ON. Persist to backend.
+**Files:** `apps/dashboard/src/pages/SettingsPage.tsx`.
+
+## RAI-2803: Keyboard Shortcuts for Approval Queue
+
+**Problem:** No keyboard shortcuts for approval queue.
+**Solution:** Alt+A = approve first pending. Alt+D = deny first pending. Show shortcuts in button labels.
+**Files:** `apps/dashboard/src/pages/ApprovalQueue.tsx`.
+
+## UX-2803: Data Retention TTL + Export
+
+**Problem:** No retention controls. No data export.
+**Solution:** TTL fields for episodes, facts, conversations, telemetry. Cleanup job. Export workspace button (JSON).
+**Files:** `apps/dashboard/src/pages/SettingsPage.tsx`, `crates/brainiak-storage/src/lib.rs`.
+
+## UX-2804: Provider Request Log
+
+**Problem:** Provider audit logging exists but no Dashboard view.
+**Solution:** New section showing recent LLM calls: provider, model, tokens, latency, finish_reason, error. Filter by provider, date.
+**Files:** `apps/dashboard/src/pages/AuditPage.tsx` or new ProviderLogPage.tsx.

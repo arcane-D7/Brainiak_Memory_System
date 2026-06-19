@@ -1,20 +1,21 @@
-# Sprint 28: AI Transparency & Production Polish
+# Sprint 28: Critical Bug Fix — PII Override
 
-> **Date:** 2026-06-14
+> **Date:** 2026-06-19
 > **Sprint:** 28
-> **Theme:** Complete AI transparency, consent controls, and Dashboard production polish
-> **Duration:** 2 weeks
-> **Dependencies:** Sprint 27 (Agent Control & Missing Pages)
+> **Theme:** Fix broken PII override button — wire TODO stub to backend
+> **Duration:** 3 days (reduced from 2 weeks)
+> **Dependencies:** Sprint 27 (Critical Blockers)
 > **Status:** ⏳ Planned
-> **Audit Reference:** docs/audit/audit-sprint-26+/responsible-ai-control-audit.md, docs/audit/audit-sprint-26+/ux-control-audit.md, docs/audit/audit-sprint-26+/feature-completeness-audit.md
+> **Restructured:** 2026-06-19 — Non-bugfix tickets deferred to BACKLOG to prioritize Local AI Gateway roadmap
 
 ---
 
 ## 1. Executive Summary
 
-With security policies and agent controls in place from Sprints 26-27, Sprint 28 focuses on AI transparency, consent, and production polish. The audits found that users cannot see which AI model processes their data, cannot override PII redaction, cannot rotate provider secrets, and have no data retention controls.
+Sprint 28 was restructured to focus exclusively on a **critical bug fix**. The original sprint had 7 tickets (39 story points); only 1 is a bug fix. The remaining 6 tickets (Secret Rotation, AI Transparency, Consent Toggles, Keyboard Shortcuts, Data Retention, Provider Logs) have been moved to `BACKLOG.md`.
 
-**Target:** Dashboard feature coverage from 75% → 85%
+**Bug fix addressed:**
+- **PII Override button is a TODO stub** — users can see redacted content but cannot unredact, making the feature non-functional
 
 ---
 
@@ -23,106 +24,64 @@ With security policies and agent controls in place from Sprints 26-27, Sprint 28
 | # | Goal | KPI | Audit Reference |
 |---|------|-----|-----------------|
 | G1 | Wire PII override to backend | Override button actually works | UX #9, RAI |
-| G2 | Provider secret rotation UI | Masked view + rotate button | SEC, Feature |
-| G3 | AI transparency: model identity + confidence reasoning + payload preview | Users can see what LLM receives | RAI #1-5 |
-| G4 | AI consent toggles (intent, embeddings) | Opt-out available for both | RAI #6-8 |
-| G5 | Keyboard shortcuts for Approval Queue | Alt+A approve, Alt+D deny | RAI #28 |
-| G6 | Data retention TTL settings + workspace export | TTL config + export button | SEC #34, #33 |
-| G7 | Provider request log in Dashboard | Recent LLM calls visible with tokens/latency | RAI #17 |
 
 ---
 
 ## 3. Technical Specification
 
-### UX-2801: Wire PII Override to Backend
+### UX-2801: Wire PII Override to Backend (BUG FIX)
 
-**Files:** ContextPackPage.tsx, brainiak-api
+**Priority:** P0 — BUG FIX (broken feature)
+**Story Points:** 5
+**Owner:** Full-stack
 
-**Problem:** PII override button is a // TODO stub. Users can see redacted content but cannot unredact.
+**Files:** 
+- `apps/dashboard/src/pages/ContextPackPage.tsx`
+- `crates/brainiak-api/src/lib.rs`
 
-**Solution:** POST /api/context/pii-override {workspace, file, line, pii_type}. Store overrides in SQLite. Respect on next context pack generation.
+**Problem:** PII override button is a `// TODO` stub. Users can see redacted content but cannot unredact. The button exists in the UI but does nothing when clicked.
 
-**Acceptance:** PII override button works. Overrides persist. Audit logged.
+**Solution:** 
+1. Add `POST /api/v1/context/pii-override` endpoint accepting `{workspace, file, line, pii_type}`
+2. Store overrides in SQLite `pii_overrides` table
+3. Respect overrides on next context pack generation
+4. Wire the frontend button to call the new endpoint
+5. Show success/error feedback in the UI
+6. Log audit event for each override
 
-### UX-2802: Provider Secret Rotation UI
-
-**Files:** ProvidersPage.tsx
-
-**Problem:** Provider secrets encrypted at rest but no way to view (masked) or rotate from Dashboard.
-
-**Solution:** Masked view (sk-****...****), copy button, rotate button (generates new key, encrypts, stores).
-
-**Acceptance:** Masked view. Copy button. Rotate generates new key. Audit logged.
-
-### RAI-2801: AI Transparency in Dashboard
-
-**Files:** ContextPackPage.tsx
-
-**Problem:** No model identity, intent reasoning, or LLM payload preview.
-
-**Solution:** Model badge (provider+model). Intent matching keywords display. Payload preview expandable.
-
-**Acceptance:** Model shown. Keywords shown. Payload preview.
-
-### RAI-2802: AI Consent Toggles
-
-**Files:** SettingsPage.tsx
-
-**Problem:** No opt-out for intent classification or embeddings.
-
-**Solution:** Toggles: "Use AI intent classification", "Auto-compute embeddings". Default ON. Persist to backend.
-
-**Acceptance:** Toggles work. Disabling stops classification/embedding.
-
-### RAI-2803: Keyboard Shortcuts for Approval Queue
-
-**Files:** ApprovalQueue.tsx
-
-**Solution:** Alt+A = approve first pending. Alt+D = deny first pending. Show shortcuts in button labels.
-
-**Acceptance:** Shortcuts work. Visual hints visible.
-
-### UX-2803: Data Retention TTL + Export
-
-**Files:** SettingsPage.tsx, brainiak-storage
-
-**Problem:** No retention controls. No data export.
-
-**Solution:** TTL fields (days, 0=forever) for episodes, facts, conversations, telemetry. Cleanup job. Export workspace button (JSON).
-
-**Acceptance:** TTLs configurable. Cleanup runs on schedule. Export downloads JSON.
-
-### UX-2804: Provider Request Log
-
-**Files:** AuditPage.tsx or new ProviderLogPage.tsx
-
-**Problem:** Provider audit logging exists (Sprint 23) but no Dashboard view.
-
-**Solution:** New tab/section showing recent LLM calls: provider, model, tokens, latency, finish_reason, error. Filter by provider, date.
-
-**Acceptance:** LLM calls visible. Filterable. Token counts shown.
+**Acceptance:**
+- [ ] PII override button works (calls backend API)
+- [ ] Overrides persist in SQLite (survive restart)
+- [ ] Override respected on next context pack generation
+- [ ] Audit log entry created for each override action
+- [ ] Success/error feedback shown in UI
 
 ---
 
-## 4. Story Points
+## 4. Files Changed
+
+| File | What |
+|------|------|
+| `apps/dashboard/src/pages/ContextPackPage.tsx` | Wire PII override button to API |
+| `crates/brainiak-api/src/lib.rs` | Add POST /api/v1/context/pii-override endpoint |
+| `crates/brainiak-storage/src/lib.rs` | Add pii_overrides table migration |
+
+## 5. Story Points
 
 | Ticket | Points |
 |--------|--------|
 | UX-2801: PII override API | 5 |
-| UX-2802: Provider secret rotation | 5 |
-| RAI-2801: AI transparency | 8 |
-| RAI-2802: AI consent toggles | 5 |
-| RAI-2803: Keyboard shortcuts | 3 |
-| UX-2803: Data retention + export | 8 |
-| UX-2804: Provider request log | 5 |
-| **Total** | **39** |
+| **Total** | **5** |
 
-## 5. Deferred to Post-v1.0
+## 6. Deferred to BACKLOG
 
-| Ticket | Reason |
-|--------|--------|
-| MCP Tool Inspector page | Lower priority |
-| Desktop/Tauri native features | Platform-specific |
-| Multi-language AI classifier | Backend complexity |
-| ARIA-live for streaming AI | Accessibility debt |
-| Session management/MFA | Enterprise feature |
+| Ticket | Reason | Destination |
+|--------|--------|-------------|
+| UX-2802: Provider secret rotation | Feature, not bugfix | BACKLOG.md |
+| RAI-2801: AI transparency | Feature, not bugfix | BACKLOG.md |
+| RAI-2802: AI consent toggles | Feature, not bugfix | BACKLOG.md |
+| RAI-2803: Keyboard shortcuts | Polish, not bugfix | BACKLOG.md |
+| UX-2803: Data retention + export | Feature, not bugfix | BACKLOG.md |
+| UX-2804: Provider request log | Feature, not bugfix | BACKLOG.md |
+
+These were deferred on 2026-06-19 to prioritize the Local AI Gateway roadmap (Sprints 29-37).
