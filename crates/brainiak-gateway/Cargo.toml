@@ -1,0 +1,29 @@
+[package]
+name = "brainiak-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-stream = "0.3"
+axum.workspace = true
+brainiak-core.workspace = true
+brainiak-models.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+hmac = "0.12"
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

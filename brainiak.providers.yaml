@@ -1,0 +1,78 @@
+# Brainiak Gateway — Provider Configuration
+#
+# This file defines the providers, their capabilities, custom headers, and
+# model aliases that the Brainiak Gateway uses internally.
+#
+# API keys are NEVER stored here — they are read from environment variables
+# referenced by `api_key_env`.
+#
+# Sprint 30: Provider Adapters & Capabilities
+
+providers:
+  umans:
+    base_url: "https://api.code.umans.ai/v1"
+    api_key_env: "UMANS_API_KEY"
+    kind: "openai_compatible"
+    default_headers:
+      X-Umans-Websearch-Provider: "native"
+    models:
+      kimi-debugger:
+        upstream_model: "umans-kimi-k2.7"
+        reasoning_effort: "medium"
+        websearch_provider: "native"
+        max_completion_tokens: 12000
+      kimi-research:
+        upstream_model: "umans-kimi-k2.7"
+        reasoning_effort: "high"
+        websearch_provider: "exa"
+        max_completion_tokens: 32000
+      glm-coder:
+        upstream_model: "umans-glm-5.2"
+        reasoning_effort: "low"
+        max_completion_tokens: 8000
+
+  openrouter:
+    base_url: "https://openrouter.ai/api/v1"
+    api_key_env: "OPENROUTER_API_KEY"
+    kind: "openrouter"
+    default_headers:
+      HTTP-Referer: "http://localhost"
+      X-Title: "Brainiak Gateway"
+    models:
+      deepseek-flash:
+        upstream_model: "deepseek/deepseek-v4-flash:nitro"
+        max_completion_tokens: 16000
+      claude-sonnet:
+        upstream_model: "anthropic/claude-sonnet-4.6:nitro"
+        max_completion_tokens: 16000
+
+  anthropic:
+    base_url: "https://api.anthropic.com/v1"
+    api_key_env: "ANTHROPIC_API_KEY"
+    kind: "anthropic"
+    default_headers:
+      anthropic-version: "2023-06-01"
+    models:
+      claude-opus:
+        upstream_model: "claude-opus-4-8"
+        max_completion_tokens: 16000
+
+# Model aliases — Copilot sees these simple names, Brainiak resolves internally.
+# Format: brainiak/<workspace>/<task>
+aliases:
+  brainiak/home_app/debug:
+    provider: "umans"
+    model: "kimi-debugger"
+    workspace_id: "home_app"
+  brainiak/home_app/research:
+    provider: "umans"
+    model: "kimi-research"
+    workspace_id: "home_app"
+  brainiak/llm-worker/fast:
+    provider: "openrouter"
+    model: "deepseek-flash"
+    workspace_id: "llm-worker"
+  brainiak/global/minimal:
+    provider: "umans"
+    model: "glm-coder"
+    workspace_id: "global"
