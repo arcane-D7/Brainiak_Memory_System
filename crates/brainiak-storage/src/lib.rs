@@ -34,6 +34,7 @@ pub struct Storage {
 
 pub mod agent_runs;
 pub mod audit_events;
+pub mod conversation_graph;
 pub mod conversations;
 pub mod custom_tasks;
 pub mod event_memory;
@@ -46,6 +47,8 @@ pub mod projects;
 pub mod subagent_profiles;
 pub mod workflow_skills;
 pub mod workspaces;
+
+pub use conversation_graph::{StoredConversationEdge, StoredConversationNode};
 
 #[derive(Debug, Clone)]
 pub struct OnlineStorageConfig {
@@ -505,6 +508,35 @@ impl Storage {
             CREATE INDEX IF NOT EXISTS idx_policy_audit_request ON policy_audit_log(request_id);
             CREATE INDEX IF NOT EXISTS idx_policy_audit_workspace ON policy_audit_log(workspace_id);
             CREATE INDEX IF NOT EXISTS idx_policy_audit_timestamp ON policy_audit_log(timestamp);
+            -- Conversation Graph (Sprint 33 — Conversation Graph)
+            CREATE TABLE IF NOT EXISTS conversation_nodes (
+              id TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL,
+              conversation_id TEXT NOT NULL,
+              node_type TEXT NOT NULL,
+              timestamp TEXT NOT NULL,
+              content_redacted TEXT NOT NULL,
+              content_hash TEXT NOT NULL,
+              embedding_id TEXT,
+              source TEXT NOT NULL DEFAULT 'copilot',
+              security_label TEXT NOT NULL DEFAULT 'internal',
+              confidence REAL NOT NULL DEFAULT 0.5,
+              metadata TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE TABLE IF NOT EXISTS conversation_edges (
+              id TEXT PRIMARY KEY,
+              source_node_id TEXT NOT NULL,
+              target_node_id TEXT NOT NULL,
+              edge_type TEXT NOT NULL,
+              weight REAL NOT NULL DEFAULT 1.0,
+              created_at TEXT NOT NULL,
+              metadata TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX IF NOT EXISTS idx_conv_nodes_conversation ON conversation_nodes(conversation_id);
+            CREATE INDEX IF NOT EXISTS idx_conv_nodes_project ON conversation_nodes(project_id);
+            CREATE INDEX IF NOT EXISTS idx_conv_nodes_type ON conversation_nodes(node_type);
+            CREATE INDEX IF NOT EXISTS idx_conv_edges_source ON conversation_edges(source_node_id);
+            CREATE INDEX IF NOT EXISTS idx_conv_edges_target ON conversation_edges(target_node_id);
             ",
         )?;
 
