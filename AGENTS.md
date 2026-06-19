@@ -7,7 +7,7 @@ This is the **Brainiak Memory System** repository — a Rust-based workspace wit
 ## Architecture
 
 ```
-crates/               → 25 Rust crates (brainiak-core, brainiak-api, brainiak-mcp, etc.)
+crates/               → 26 Rust crates (brainiak-core, brainiak-api, brainiak-mcp, brainiak-gateway, etc.)
 apps/cli/             → CLI binary
 apps/dashboard/       → React 19 SPA (Vite 7, TypeScript)
 apps/desktop/         → Tauri v2 desktop app

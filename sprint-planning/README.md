@@ -1,7 +1,7 @@
 # Sprint Planning — Brainiak Memory System
 
-> **Current Date:** 2026-06-14
-> **Sprint Organization:** Sprints 23-25 completed. Sprints 26-28 planned after Dashboard User Control audit.
+> **Current Date:** 2026-06-19
+> **Sprint Organization:** Sprints 23-26 completed. Sprints 27-28 restructured to blockers only. Sprints 29-37 created for the Local AI Gateway roadmap. Sprints 29-31 complete.
 
 ---
 
@@ -21,10 +21,19 @@
 | 23 | [Critical Security & Performance Fixes](./sprint-23/plan.md) | ✅ Done | Sprint 22 | 3 weeks |
 | 24 | [AI Pipeline Production Readiness & Architecture](./sprint-24/plan.md) | ✅ Done | Sprint 23 | 3 weeks |
 | 25 | [Human Oversight, Privacy & Production Polish](./sprint-25/plan.md) | ✅ Done | Sprint 24 | 2 weeks |
-| 26 | [Security, Policy & Sync Control](./sprint-26/plan.md) | ✅ **Done** | Sprint 25 | 2 weeks |
-| 27 | [Agent Control & Missing Pages](./sprint-27/plan.md) | ⏳ Planned | Sprint 26 | 2 weeks |
-| 28 | [AI Transparency & Production Polish](./sprint-28/plan.md) | ⏳ Planned | Sprint 27 | 2 weeks |
-| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 28 | — |
+| 26 | [Security, Policy & Sync Control](./sprint-26/plan.md) | ✅ Done | Sprint 25 | 2 weeks |
+| 27 | [Critical Blockers — Agent Safety & Data Persistence](./sprint-27/plan.md) | ⏳ Planned (restructured) | Sprint 26 | 1 week |
+| 28 | [Critical Bug Fix — PII Override](./sprint-28/plan.md) | ⏳ Planned (restructured) | Sprint 27 | 3 days |
+| 29 | [Local AI Gateway — Minimum Compatible Gateway](./sprint-29/plan.md) | ✅ Done | Sprint 28 | 2 weeks |
+| 30 | [Local AI Gateway — Provider Adapters & Capabilities](./sprint-30/plan.md) | ✅ Done | Sprint 29 | 2 weeks |
+| 31 | [Local AI Gateway — Secret Firewall](./sprint-31/plan.md) | ✅ Done | Sprint 30 | 2 weeks |
+| 32 | [Local AI Gateway — Context Compiler](./sprint-32/plan.md) | ⏳ Planned | Sprint 31 | 2 weeks |
+| 33 | [Local AI Gateway — Knowledge Graph Integration](./sprint-33/plan.md) | ⏳ Planned | Sprint 32 | 2 weeks |
+| 34 | [Local AI Gateway — Tool Runtime & MCP Bridge](./sprint-34/plan.md) | ⏳ Planned | Sprint 33 | 2 weeks |
+| 35 | [Local AI Gateway — Observability & Telemetry](./sprint-35/plan.md) | ⏳ Planned | Sprint 34 | 2 weeks |
+| 36 | [Local AI Gateway — Smart Routing & Fallback](./sprint-36/plan.md) | ⏳ Planned | Sprint 35 | 2 weeks |
+| 37 | [Local AI Gateway — Compatibility Hardening & Security](./sprint-37/plan.md) | ⏳ Planned | Sprint 36 | 2 weeks |
+| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 37 | — |
 
 ## Legend
 
@@ -58,14 +67,35 @@ The remaining ~50 lower-priority items are tracked in [BACKLOG.md](./BACKLOG.md)
 
 ---
 
-## Sprints 26-28: Dashboard Feature Coverage Gap (User Control Audits)
+## Sprints 27-28: Restructured to Blockers Only (2026-06-19)
 
-Four new user-control-focused audits identified a **58% feature coverage gap** in the Dashboard. These sprints close that gap.
+Sprints 27 and 28 were restructured to prioritize only critical blockers and bug fixes.
+Non-priority tickets were deferred to the [BACKLOG](./BACKLOG.md) to make room for the
+Local AI Gateway roadmap (Sprints 29-37).
 
-| Sprint | Theme | Status | File |
-|--------|-------|--------|------|
-| **26** | Security & Policy Control | ⏳ Planned | [`sprint-planning/BACKLOG.md#sprint-26`](./BACKLOG.md#sprint-26) |
-| **27** | Agent Control & Missing Pages | ⏳ Planned | [`sprint-planning/BACKLOG.md#sprint-27`](./BACKLOG.md#sprint-27) |
-| **28** | AI Transparency & Polish | ⏳ Planned | [`sprint-planning/BACKLOG.md#sprint-28`](./BACKLOG.md#sprint-28) |
+| Sprint | Theme | Status | Tickets |
+|--------|-------|--------|---------|
+| **27** | Critical Blockers — Agent Safety & Data Persistence | ⏳ Planned | UX-2702 (Agent Cancellation), UX-2703 (HITL SQLite) |
+| **28** | Critical Bug Fix — PII Override | ⏳ Planned | UX-2801 (PII Override wiring) |
 
-**Combined sprint plans:** [`BACKLOG.md`](./BACKLOG.md)
+---
+
+## Sprints 29-37: Local AI Gateway Roadmap (2026-06-19)
+
+A 9-sprint roadmap implementing the Brainiak Local AI Gateway — an OpenAI-compatible
+local proxy that allows GitHub Copilot BYOK to use Brainiak as a proxy with secret
+firewall, context compilation, knowledge graph integration, and smart routing.
+
+**Source plan:** [`brainiak-local-ai-gateway-implementation-plan.md`](./brainiak-local-ai-gateway-implementation-plan.md)
+
+| Sprint | Theme | Status | Tests |
+|--------|-------|--------|-------|
+| **29** | Minimum Compatible Gateway | ✅ Done | 18 (14 unit + 4 integration) |
+| **30** | Provider Adapters & Capabilities | ✅ Done | 135 (131 unit + 4 integration) |
+| **31** | Secret Firewall | ✅ Done | 135 gateway + 17 storage |
+| **32** | Context Compiler | ⏳ Planned | — |
+| **33** | Knowledge Graph Integration | ⏳ Planned | — |
+| **34** | Tool Runtime & MCP Bridge | ⏳ Planned | — |
+| **35** | Observability & Telemetry | ⏳ Planned | — |
+| **36** | Smart Routing & Fallback | ⏳ Planned | — |
+| **37** | Compatibility Hardening & Security | ⏳ Planned | — |

@@ -9,7 +9,33 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
----
+### Added
+
+**Local AI Gateway** (`brainiak-gateway` crate — Sprints 29-31)
+
+- OpenAI-compatible local proxy for GitHub Copilot BYOK
+- Endpoints: `GET /health`, `GET /v1/models`, `POST /v1/chat/completions` (streaming + non-streaming)
+- Canonical internal types separating Copilot format from provider format
+- Response sanitizer (strips provider extras, normalizes usage)
+- SSE streaming with `data: [DONE]` terminator
+- 5 provider adapters with per-provider capabilities:
+  - OpenAI-compatible, Umans (reasoning effort, websearch), OpenRouter, Anthropic (format conversion), Local (Ollama)
+- `brainiak.providers.yaml` configuration with providers, models, and aliases
+- Model alias resolver (`brainiak/home_app/debug` → provider + upstream model)
+- Header injector (custom headers, reasoning effort, websearch provider)
+- Secret firewall:
+  - Secret scanner (15+ types: OpenAI, Anthropic, GitHub, JWT, private keys, AWS, Google, Azure, Stripe, Supabase, DB URLs, high-entropy)
+  - Placeholder vault (memory-only, HMAC-SHA256 fingerprinting, `NeverStore` policy for private keys)
+  - Request redactor (all surfaces: messages, tool calls, parameters)
+  - Safe rehydrator (rejects model-invented placeholders, policy-controlled)
+  - Policy audit log (`policy_audit_log` SQLite table with query by request/workspace/date)
+- 152 tests (135 gateway + 17 storage), clippy clean
+
+### Changed
+
+- `GatewayState` extended with optional `gateway_config` for provider aliases
+- `GET /v1/models` returns aliases when gateway config is present
+- `brainiak-storage` migration adds `policy_audit_log` table with indexes
 
 ## [0.3.0] - 2026-06-09
 

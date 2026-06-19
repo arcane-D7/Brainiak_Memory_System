@@ -1,6 +1,6 @@
 # Brainiak Memory System
 
-*Last updated: 2026-06-13*
+*Last updated: 2026-06-19*
 
 > **Public Alpha — v0.3.0**  
 > Local-first. Experimental. Not yet stable.
@@ -44,6 +44,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 | Managed agents | 6 profiles, tool-loop (experimental) |
 | Backup | Local AES-GCM encrypted (stable) |
 | Sync | 5 sync providers implemented |
+| Local AI Gateway | OpenAI-compatible proxy, 5 adapters, secret firewall (alpha) |
 | BitNet local model | Heuristic stub, flag-controlled |
 
 ---
@@ -57,6 +58,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 - **Workspace memory search** — lexical + semantic search across recorded decisions
 - **Knowledge graph** — themes, episodes, relationships stored in SQLite
 - **Model provider registry** — SQLite-backed; supports Ollama, OpenAI-compatible, NVIDIA NIM, OpenRouter, TGI, vLLM, custom HTTP
+- **Local AI Gateway** — OpenAI-compatible local proxy (`brainiak-gateway`) with 5 provider adapters, model aliases, secret firewall, and policy audit logging
 - **REST API** — ~35 endpoints covering workspaces, memory, context, providers, backup, graph, audit, conversations, skills, settings
 - **Dashboard** — React management UI with workspace, memory, graph, providers, backup, conversations, skills, settings pages
 - **Encrypted local backups** — manifest-based, AES-256-GCM encrypted with Argon2id key derivation

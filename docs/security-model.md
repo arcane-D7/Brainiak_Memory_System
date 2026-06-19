@@ -1,6 +1,6 @@
 # Security Model
 
-*Last updated: 2026-06-13*
+*Last updated: 2026-06-19*
 
 Brainiak is a **local-first** application with strong path and policy controls. No data leaves your machine except through explicit remote model provider HTTP calls that you configure yourself.
 
@@ -13,6 +13,7 @@ Brainiak is a **local-first** application with strong path and policy controls. 
 | Malicious tool call | Tool allow/deny lists + per-workspace policy | ✅ Active |
 | Prompt injection via indexed files | `sensitivity_filter` flags suspicious patterns | ✅ Implemented (Sprint 20) |
 | Remote provider data leakage | `deny_all_remote_providers` policy flag; local Ollama default | ✅ Configurable |
+| Secrets in gateway requests | Secret firewall: scanner + placeholder vault + redactor + safe rehydrator | ✅ Active (Sprint 31) |
 | API brute force | `governor` rate limiting: 100 req/min per IP | ✅ Active |
 | Timing attack on API key | Constant-time comparison (`subtle::ConstantTimeEq`) | ✅ Active |
 | Backup key loss | No recovery possible; user must keep `~/.brainiak/secrets/backup.key` safe | N/A |
