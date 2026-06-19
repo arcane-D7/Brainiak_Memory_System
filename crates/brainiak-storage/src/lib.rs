@@ -45,10 +45,12 @@ pub mod model_providers;
 pub mod policy_audit;
 pub mod projects;
 pub mod subagent_profiles;
+pub mod telemetry;
 pub mod workflow_skills;
 pub mod workspaces;
 
 pub use conversation_graph::{StoredConversationEdge, StoredConversationNode};
+pub use telemetry::StoredTelemetry;
 
 #[derive(Debug, Clone)]
 pub struct OnlineStorageConfig {
@@ -537,6 +539,40 @@ impl Storage {
             CREATE INDEX IF NOT EXISTS idx_conv_nodes_type ON conversation_nodes(node_type);
             CREATE INDEX IF NOT EXISTS idx_conv_edges_source ON conversation_edges(source_node_id);
             CREATE INDEX IF NOT EXISTS idx_conv_edges_target ON conversation_edges(target_node_id);
+            -- Gateway Telemetry (Sprint 35 — Observability & Dashboard)
+            CREATE TABLE IF NOT EXISTS gateway_telemetry (
+              id TEXT PRIMARY KEY,
+              request_id TEXT NOT NULL,
+              conversation_id TEXT,
+              workspace_id TEXT,
+              provider TEXT NOT NULL DEFAULT '',
+              model_requested TEXT NOT NULL DEFAULT '',
+              model_served TEXT NOT NULL DEFAULT '',
+              status_code INTEGER NOT NULL DEFAULT 0,
+              ttft_ms INTEGER NOT NULL DEFAULT 0,
+              total_latency_ms INTEGER NOT NULL DEFAULT 0,
+              input_tokens INTEGER NOT NULL DEFAULT 0,
+              output_tokens INTEGER NOT NULL DEFAULT 0,
+              reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+              cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+              cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+              tokens_per_second REAL NOT NULL DEFAULT 0.0,
+              retry_count INTEGER NOT NULL DEFAULT 0,
+              rate_limit_count INTEGER NOT NULL DEFAULT 0,
+              error_type TEXT,
+              websearch_provider TEXT,
+              websearch_used INTEGER NOT NULL DEFAULT 0,
+              context_tokens_injected INTEGER NOT NULL DEFAULT 0,
+              skills_injected INTEGER NOT NULL DEFAULT 0,
+              tools_injected INTEGER NOT NULL DEFAULT 0,
+              secrets_redacted INTEGER NOT NULL DEFAULT 0,
+              timestamp TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_request ON gateway_telemetry(request_id);
+            CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_provider ON gateway_telemetry(provider);
+            CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_model ON gateway_telemetry(model_served);
+            CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_timestamp ON gateway_telemetry(timestamp);
+            CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_workspace ON gateway_telemetry(workspace_id);
             ",
         )?;
 

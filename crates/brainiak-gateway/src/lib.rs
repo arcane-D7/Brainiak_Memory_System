@@ -26,6 +26,7 @@ pub mod providers;
 pub mod routes;
 pub mod sanitizer;
 pub mod security;
+pub mod telemetry;
 pub mod tools;
 
 use anyhow::Result;
@@ -56,6 +57,8 @@ pub struct GatewayState {
     /// The gateway configuration loaded from `brainiak.providers.yaml` (Sprint 30).
     /// When present, model aliases and provider adapters are used.
     pub gateway_config: Option<crate::config::GatewayConfig>,
+    /// Recent request metrics for the observability dashboard (Sprint 35).
+    pub metrics_collector: Arc<crate::telemetry::MetricsCollector>,
 }
 
 pub type SharedState = Arc<GatewayState>;
@@ -66,6 +69,7 @@ impl GatewayState {
         Self {
             provider_config,
             gateway_config: None,
+            metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
         }
     }
 
@@ -77,6 +81,7 @@ impl GatewayState {
         Self {
             provider_config,
             gateway_config: Some(gateway_config),
+            metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
         }
     }
 }
@@ -117,6 +122,13 @@ impl IntoResponse for GatewayError {
 /// - `GET  /health` — liveness probe
 /// - `GET  /v1/models` — list available models (OpenAI-compatible)
 /// - `POST /v1/chat/completions` — chat completion (streaming + non-streaming)
+/// - `GET  /dashboard` — observability overview (Sprint 35)
+/// - `GET  /metrics/models` — model stats & rankings
+/// - `GET  /metrics/providers` — provider stats
+/// - `GET  /metrics/redactions` — redaction counts
+/// - `GET  /metrics/conversations` — conversation stats
+/// - `GET  /metrics/context` — context injection stats
+/// - `GET  /metrics/errors` — error stats
 pub fn build_router(state: SharedState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin([
@@ -140,6 +152,13 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/health", get(routes::health))
         .route("/v1/models", get(routes::list_models))
         .route("/v1/chat/completions", post(routes::chat_completions))
+        .route("/dashboard", get(routes::dashboard))
+        .route("/metrics/models", get(routes::models))
+        .route("/metrics/providers", get(routes::providers))
+        .route("/metrics/redactions", get(routes::redactions))
+        .route("/metrics/conversations", get(routes::conversations))
+        .route("/metrics/context", get(routes::context))
+        .route("/metrics/errors", get(routes::errors))
         .layer(cors)
         .with_state(state)
 }

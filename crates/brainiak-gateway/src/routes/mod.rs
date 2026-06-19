@@ -7,8 +7,10 @@
 
 pub mod chat_completions;
 pub mod health;
+pub mod metrics;
 pub mod models;
 
 pub use chat_completions::chat_completions;
 pub use health::health;
+pub use metrics::{context, conversations, dashboard, errors, models, providers, redactions};
 pub use models::list_models;
