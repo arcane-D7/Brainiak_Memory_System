@@ -1,0 +1,53 @@
+{
+  "model": "brainiak-copilot-tools",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a coding assistant with access to file tools."
+    },
+    {
+      "role": "user",
+      "content": "List the source files in this workspace."
+    }
+  ],
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "stream": false,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "list_files",
+        "description": "List files in the current workspace.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "directory": {
+              "type": "string",
+              "description": "Relative directory path."
+            }
+          },
+          "required": ["directory"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "read_file",
+        "description": "Read the contents of a file.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path."
+            }
+          },
+          "required": ["path"]
+        }
+      }
+    }
+  ],
+  "tool_choice": "auto"
+}

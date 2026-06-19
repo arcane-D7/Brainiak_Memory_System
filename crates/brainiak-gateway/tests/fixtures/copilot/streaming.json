@@ -1,0 +1,13 @@
+{
+  "model": "brainiak-copilot",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Write a haiku about async Rust."
+    }
+  ],
+  "temperature": 0.9,
+  "max_tokens": 256,
+  "stream": true,
+  "n": 1
+}

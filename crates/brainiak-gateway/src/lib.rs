@@ -33,12 +33,15 @@ pub mod tools;
 use anyhow::Result;
 use axum::{
     Router,
+    extract::{Extension, Request},
     http::{HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
 };
 use brainiak_core::RemoteModelProviderConfig;
 use serde_json::json;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 
@@ -84,6 +87,73 @@ impl GatewayState {
             gateway_config: Some(gateway_config),
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Optional bearer-token authentication
+// ---------------------------------------------------------------------------
+
+/// Bearer token authentication configured from the environment.
+#[derive(Debug, Clone)]
+pub struct GatewayAuth {
+    token: String,
+}
+
+impl GatewayAuth {
+    /// Loads authentication from `BRAINIAK_GATEWAY_TOKEN` when set.
+    pub fn from_env() -> Option<Self> {
+        std::env::var("BRAINIAK_GATEWAY_TOKEN")
+            .ok()
+            .filter(|t| !t.is_empty())
+            .map(Self::new)
+    }
+
+    /// Creates authentication with a fixed token.
+    pub fn new(token: String) -> Self {
+        Self { token }
+    }
+
+    /// Checks a raw `Authorization` header value for a matching Bearer token.
+    ///
+    /// The comparison is performed in constant time to avoid timing side-channels.
+    pub fn validate_token(&self, header: &str) -> bool {
+        let Some(token) = header.strip_prefix("Bearer ") else {
+            return false;
+        };
+        constant_time_str_eq(token, &self.token)
+    }
+}
+
+fn constant_time_str_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.bytes()
+        .zip(b.bytes())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
+}
+
+async fn require_auth(
+    Extension(auth): Extension<Arc<GatewayAuth>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let authorized = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .map(|h| auth.validate_token(h))
+        .unwrap_or(false);
+
+    if authorized {
+        next.run(request).await
+    } else {
+        let body = json!({
+            "error": { "message": "unauthorized", "type": "auth_error" }
+        });
+        (StatusCode::UNAUTHORIZED, Json(body)).into_response()
     }
 }
 
@@ -164,20 +234,149 @@ pub fn build_router(state: SharedState) -> Router {
         .with_state(state)
 }
 
+/// Resolves the address the gateway should bind to.
+///
+/// A bare port (`8080`) is interpreted as `127.0.0.1:8080`. A full address
+/// is returned as-is, allowing explicit `0.0.0.0` binding when required.
+fn resolve_bind_addr(addr: &str) -> Result<SocketAddr> {
+    if let Ok(socket) = addr.parse::<SocketAddr>() {
+        return Ok(socket);
+    }
+    if let Ok(port) = addr.parse::<u16>() {
+        return Ok(SocketAddr::from(([127, 0, 0, 1], port)));
+    }
+    anyhow::bail!("invalid bind address: {addr}")
+}
+
 /// Start the gateway server on the given address.
 ///
 /// # Security
 ///
 /// The gateway binds to `127.0.0.1` by default. Binding to `0.0.0.0`
-/// requires explicit configuration (Sprint 37 will enforce this).
+/// requires passing a full `0.0.0.0:<port>` address.
 pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
-    eprintln!("brainiak-gateway: listening on http://{addr}");
+    let bind_addr = resolve_bind_addr(addr)?;
+
+    eprintln!("brainiak-gateway: listening on http://{bind_addr}");
     eprintln!(
         "brainiak-gateway: upstream provider = {}",
         state.provider_config.id
     );
+
     let app = build_router(state);
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let app = if let Some(auth) = GatewayAuth::from_env() {
+        app.layer(middleware::from_fn(require_auth))
+            .layer(Extension(Arc::new(auth)))
+    } else {
+        app
+    };
+
+    let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
+    use chrono::Utc;
+    use std::net::{IpAddr, Ipv4Addr};
+    use tower::ServiceExt;
+
+    fn test_state() -> Arc<GatewayState> {
+        let config = RemoteModelProviderConfig {
+            id: "test-provider".to_string(),
+            kind: ModelProviderKind::OpenAiCompatible,
+            base_url: "http://localhost:9999/v1".to_string(),
+            chat_path: "/chat/completions".to_string(),
+            embed_path: "/embeddings".to_string(),
+            models_path: Some("/models".to_string()),
+            api_key_secret_ref: None,
+            default_model: Some("test-model".to_string()),
+            supports_tool_calls: true,
+            supports_streaming: true,
+            supports_json_mode: false,
+            extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: true,
+            created_at: Utc::now(),
+        };
+        Arc::new(GatewayState::new(config))
+    }
+
+    #[test]
+    fn bind_addr_defaults_to_loopback() {
+        let addr = resolve_bind_addr("8080").unwrap();
+        assert_eq!(addr.ip(), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+        assert_eq!(addr.port(), 8080);
+    }
+
+    #[test]
+    fn bind_addr_parses_full_address() {
+        let addr = resolve_bind_addr("0.0.0.0:8080").unwrap();
+        assert_eq!(addr.ip(), IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)));
+        assert_eq!(addr.port(), 8080);
+    }
+
+    #[test]
+    fn bind_addr_rejects_invalid_input() {
+        assert!(resolve_bind_addr("not-an-address").is_err());
+    }
+
+    #[test]
+    fn gateway_auth_validates_bearer_token() {
+        let auth = GatewayAuth::new("secret-token".to_string());
+        assert!(auth.validate_token("Bearer secret-token"));
+        assert!(!auth.validate_token("Bearer wrong-token"));
+        assert!(!auth.validate_token("Basic secret-token"));
+        assert!(!auth.validate_token(""));
+    }
+
+    #[test]
+    fn gateway_auth_from_env_requires_non_empty_value() {
+        // SAFETY: tests run sequentially and no other thread reads this var.
+        unsafe {
+            std::env::set_var("BRAINIAK_GATEWAY_TOKEN", "");
+        }
+        assert!(GatewayAuth::from_env().is_none());
+        unsafe {
+            std::env::remove_var("BRAINIAK_GATEWAY_TOKEN");
+        }
+    }
+
+    #[tokio::test]
+    async fn auth_middleware_blocks_unauthenticated() {
+        let state = test_state();
+        let auth = GatewayAuth::new("secret".to_string());
+        let app = build_router(state)
+            .layer(middleware::from_fn(require_auth))
+            .layer(Extension(Arc::new(auth)));
+
+        let req = Request::builder()
+            .uri("/health")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn auth_middleware_accepts_valid_token() {
+        let state = test_state();
+        let auth = GatewayAuth::new("secret".to_string());
+        let app = build_router(state)
+            .layer(middleware::from_fn(require_auth))
+            .layer(Extension(Arc::new(auth)));
+
+        let req = Request::builder()
+            .uri("/health")
+            .header("authorization", "Bearer secret")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
 }

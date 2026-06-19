@@ -15,6 +15,8 @@
 //! All redaction/rehydration events are logged to the policy audit log.
 
 pub mod audit;
+pub mod audit_mode;
+pub mod encryption;
 pub mod redactor;
 pub mod rehydrator;
 pub mod scanner;
