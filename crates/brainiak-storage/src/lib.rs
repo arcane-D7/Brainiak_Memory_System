@@ -41,6 +41,7 @@ pub mod graph;
 pub mod mcp_clients;
 pub mod memory;
 pub mod model_providers;
+pub mod policy_audit;
 pub mod projects;
 pub mod subagent_profiles;
 pub mod workflow_skills;
@@ -104,6 +105,26 @@ pub struct StoredAuditEvent {
     pub actor: String,
     pub decision: String,
     pub created_at: String,
+}
+
+/// A policy audit event row — stores redaction/rehydration events (Sprint 31).
+///
+/// Secrets are NEVER stored in clear text — only counts and metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredPolicyAuditEvent {
+    pub id: String,
+    pub request_id: String,
+    pub timestamp: String,
+    pub workspace_id: Option<String>,
+    pub provider: String,
+    pub model: String,
+    pub secrets_detected: u32,
+    pub secrets_redacted: u32,
+    pub pii_detected: u32,
+    pub blocked_items: u32,
+    pub rehydrated_items: u32,
+    pub policy_decision: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone)]
@@ -465,6 +486,25 @@ impl Storage {
                 updated_at TEXT NOT NULL
             );
             INSERT OR IGNORE INTO telemetry_config (id, is_enabled, updated_at) VALUES (1, 0, datetime('now'));
+            -- Policy Audit Log (Sprint 31 — Secret Firewall)
+            CREATE TABLE IF NOT EXISTS policy_audit_log (
+              id TEXT PRIMARY KEY,
+              request_id TEXT NOT NULL,
+              timestamp TEXT NOT NULL,
+              workspace_id TEXT,
+              provider TEXT NOT NULL DEFAULT '',
+              model TEXT NOT NULL DEFAULT '',
+              secrets_detected INTEGER NOT NULL DEFAULT 0,
+              secrets_redacted INTEGER NOT NULL DEFAULT 0,
+              pii_detected INTEGER NOT NULL DEFAULT 0,
+              blocked_items INTEGER NOT NULL DEFAULT 0,
+              rehydrated_items INTEGER NOT NULL DEFAULT 0,
+              policy_decision TEXT NOT NULL DEFAULT 'allow',
+              reason TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_policy_audit_request ON policy_audit_log(request_id);
+            CREATE INDEX IF NOT EXISTS idx_policy_audit_workspace ON policy_audit_log(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_policy_audit_timestamp ON policy_audit_log(timestamp);
             ",
         )?;
 
