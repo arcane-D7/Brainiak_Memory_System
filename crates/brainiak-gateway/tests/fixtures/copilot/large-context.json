@@ -1,0 +1,28 @@
+{
+  "model": "brainiak-copilot-large",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are reviewing a large codebase. Here is the context window."
+    },
+    {
+      "role": "user",
+      "content": "Summarize the architecture based on the provided files and dependencies."
+    }
+  ],
+  "temperature": 0.4,
+  "max_tokens": 8192,
+  "stream": false,
+  "context": {
+    "files": [
+      "crates/brainiak-gateway/src/lib.rs",
+      "crates/brainiak-gateway/src/routes/chat_completions.rs",
+      "crates/brainiak-gateway/src/openai/streaming.rs"
+    ],
+    "symbols": [
+      "GatewayState",
+      "chat_completions",
+      "format_sse_chunk"
+    ]
+  }
+}

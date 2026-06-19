@@ -1,0 +1,28 @@
+{
+  "model": "brainiak-copilot",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful coding assistant."
+    },
+    {
+      "role": "user",
+      "content": "Refactor the following function to use Result instead of panicking."
+    },
+    {
+      "role": "assistant",
+      "content": "Sure, here is the refactored version."
+    }
+  ],
+  "temperature": 0.2,
+  "max_tokens": 4096,
+  "stream": false,
+  "file_context": {
+    "path": "src/main.rs",
+    "language": "rust",
+    "selection": {
+      "start": { "line": 10, "character": 0 },
+      "end": { "line": 25, "character": 1 }
+    }
+  }
+}
