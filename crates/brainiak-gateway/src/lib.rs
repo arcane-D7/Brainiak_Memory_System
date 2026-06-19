@@ -18,6 +18,7 @@ pub mod aliases;
 pub mod canonical;
 pub mod capabilities;
 pub mod config;
+pub mod context;
 pub mod header_injector;
 pub mod openai;
 pub mod providers;
