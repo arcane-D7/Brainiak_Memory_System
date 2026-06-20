@@ -106,6 +106,22 @@ impl GatewayState {
     }
 
     /// Creates a new gateway state with a provider config, gateway config, and
+    /// a storage backend.
+    pub fn with_storage(
+        provider_config: RemoteModelProviderConfig,
+        gateway_config: crate::config::GatewayConfig,
+        storage: Arc<std::sync::Mutex<brainiak_storage::Storage>>,
+    ) -> Self {
+        Self {
+            provider_config,
+            gateway_config: Some(gateway_config),
+            metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
+            storage: Some(storage),
+            pipeline: None,
+        }
+    }
+
+    /// Creates a new gateway state with a provider config, gateway config, and
     /// a pre-built pipeline (Sprint 38).
     ///
     /// When the pipeline is set, the chat handler delegates to
@@ -121,6 +137,60 @@ impl GatewayState {
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
             storage: None,
             pipeline: Some(pipeline),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Storage helpers
+// ---------------------------------------------------------------------------
+
+/// Resolves the storage database path from environment, config, or default.
+///
+/// Priority:
+/// 1. `BRAINIAK_STORAGE_PATH` environment variable
+/// 2. `config.storage.path` from YAML config
+/// 3. `~/.brainiak/gateway.db` default
+pub fn resolve_storage_path(config: &crate::config::GatewayConfig) -> Option<std::path::PathBuf> {
+    // 1. Check BRAINIAK_STORAGE_PATH env var
+    if let Ok(path) = std::env::var("BRAINIAK_STORAGE_PATH")
+        && !path.is_empty()
+    {
+        return Some(std::path::PathBuf::from(path));
+    }
+    // 2. Check config.storage.path
+    if let Some(ref path) = config.storage.path
+        && !path.is_empty()
+    {
+        return Some(std::path::PathBuf::from(path));
+    }
+    // 3. Default: ~/.brainiak/gateway.db
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()?;
+    Some(
+        std::path::PathBuf::from(home)
+            .join(".brainiak")
+            .join("gateway.db"),
+    )
+}
+
+/// Opens the storage database, returning `None` on failure (graceful fallback).
+///
+/// If the database cannot be opened, a warning is logged and the gateway
+/// continues running in memory-only mode.
+pub fn open_storage(
+    config: &crate::config::GatewayConfig,
+) -> Option<Arc<std::sync::Mutex<brainiak_storage::Storage>>> {
+    let path = resolve_storage_path(config)?;
+    match brainiak_storage::Storage::open(path.to_str()?) {
+        Ok(storage) => {
+            tracing::info!(path = %path.display(), "storage opened");
+            Some(Arc::new(std::sync::Mutex::new(storage)))
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "failed to open storage — running in-memory only");
+            None
         }
     }
 }

@@ -38,9 +38,11 @@ use crate::aliases;
 use crate::canonical::{BrainiakCanonicalRequest, BrainiakCanonicalUsage, BrainiakTelemetry};
 use crate::capabilities::ProviderCapabilities;
 use crate::config::GatewayConfig;
+use crate::context::ContextCompiler;
 use crate::header_injector;
 use crate::openai::response::ChatCompletionResponse;
 use crate::providers::PassThroughProvider;
+use crate::routing::router::TaskType;
 use crate::sanitizer;
 use crate::security::{PolicyAuditLogger, Redactor};
 use crate::telemetry::metrics::{MetricsCollector, RequestMetrics};
@@ -104,6 +106,8 @@ pub struct GatewayPipeline {
     metrics_collector: Arc<MetricsCollector>,
     /// Thread-safe policy audit logger.
     audit_logger: Arc<PolicyAuditLogger>,
+    /// Context compiler for workspace resolution, skill loading, and rule compilation.
+    context_compiler: ContextCompiler,
 }
 
 impl GatewayPipeline {
@@ -119,6 +123,7 @@ impl GatewayPipeline {
             provider_config,
             metrics_collector,
             audit_logger,
+            context_compiler: ContextCompiler::new(),
         }
     }
 
@@ -141,7 +146,6 @@ impl GatewayPipeline {
 
         let canonical = self.apply_resolution(canonical, &resolved_model, &workspace_id);
         let resolved_model_str = resolved_model.as_str();
-        let workspace_id_str = workspace_id.as_deref();
 
         // ── Step 5: Select provider adapter ───────────────────────────
         let adapter_kind = if let Some(ref pc) = provider_config {
@@ -153,6 +157,27 @@ impl GatewayPipeline {
         // TODO(Sprint 39+): dispatch to the actual adapter (UmansAdapter, OpenRouterAdapter, etc.)
         // For now, PassThroughProvider handles all kinds uniformly.
         let provider = PassThroughProvider::new(self.provider_config.clone());
+
+        // ── Step 6: Resolve workspace ───────────────────────────────
+        let workspace_id = if workspace_id.is_none() {
+            let resolved = self
+                .context_compiler
+                .workspace_resolver()
+                .resolve_from_alias(&canonical.model);
+            if let Some(ref ws) = resolved {
+                tracing::debug!(step = 6, workspace = %ws, "resolved workspace from alias");
+            } else {
+                tracing::debug!(step = 6, "no workspace resolved from alias");
+            }
+            resolved
+        } else {
+            workspace_id.clone()
+        };
+        let workspace_id_str = workspace_id.as_deref();
+
+        // ── Step 7: Classify task type ───────────────────────────────
+        let task_type = self.classify_task(&canonical);
+        tracing::debug!(step = 7, task_type = ?task_type, "classified task type");
 
         // ── Step 8: Redact secrets ───────────────────────────────────
         tracing::debug!(step = 8, request_id, "redacting secrets");
@@ -173,6 +198,18 @@ impl GatewayPipeline {
             redaction.secrets_detected as u32,
             redaction.secrets_redacted as u32,
         );
+
+        // ── Step 10: Compile context ─────────────────────────────────
+        let (context_tokens_injected, skills_injected) = if let Some(ref ws) = workspace_id {
+            let context = self.context_compiler.compile(&canonical, ws, &task_type);
+            let tokens = context.total_token_estimate as u32;
+            let skills = context.selected_skills.len() as u32;
+            tracing::debug!(step = 10, tokens, skills, "context compiled and injected");
+            (tokens, skills)
+        } else {
+            tracing::debug!(step = 10, "no workspace — skipping context compilation");
+            (0, 0)
+        };
 
         // ── Step 12: Build provider request (handled by adapter) ─────
         // PassThroughProvider::chat() converts canonical → ChatRequest internally.
@@ -231,8 +268,8 @@ impl GatewayPipeline {
             error_type: None,
             websearch_provider: None,
             websearch_used: false,
-            context_tokens_injected: 0,
-            skills_injected: 0,
+            context_tokens_injected,
+            skills_injected,
             tools_injected: 0,
             secrets_redacted: redaction.secrets_redacted as u32,
             timestamp: chrono::Utc::now(),
@@ -259,8 +296,8 @@ impl GatewayPipeline {
             error_type: None,
             websearch_provider: None,
             websearch_used: false,
-            context_tokens_injected: 0,
-            skills_injected: 0,
+            context_tokens_injected: telemetry.context_tokens_injected,
+            skills_injected: telemetry.skills_injected,
             tools_injected: 0,
             secrets_redacted: telemetry.secrets_redacted,
             timestamp: telemetry.timestamp,
@@ -294,7 +331,6 @@ impl GatewayPipeline {
 
         let canonical = self.apply_resolution(canonical, &resolved_model, &workspace_id);
         let resolved_model_str = resolved_model.as_str();
-        let workspace_id_str = workspace_id.as_deref();
 
         // ── Step 5: Select provider adapter ───────────────────────────
         let adapter_kind = if let Some(ref pc) = provider_config {
@@ -306,6 +342,27 @@ impl GatewayPipeline {
         // TODO(Sprint 39+): dispatch to the actual adapter (UmansAdapter, OpenRouterAdapter, etc.)
         // For now, PassThroughProvider handles all kinds uniformly.
         let provider = PassThroughProvider::new(self.provider_config.clone());
+
+        // ── Step 6: Resolve workspace ───────────────────────────────
+        let workspace_id = if workspace_id.is_none() {
+            let resolved = self
+                .context_compiler
+                .workspace_resolver()
+                .resolve_from_alias(&canonical.model);
+            if let Some(ref ws) = resolved {
+                tracing::debug!(step = 6, workspace = %ws, "resolved workspace from alias (streaming)");
+            } else {
+                tracing::debug!(step = 6, "no workspace resolved from alias (streaming)");
+            }
+            resolved
+        } else {
+            workspace_id.clone()
+        };
+        let workspace_id_str = workspace_id.as_deref();
+
+        // ── Step 7: Classify task type ───────────────────────────────
+        let task_type = self.classify_task(&canonical);
+        tracing::debug!(step = 7, task_type = ?task_type, "classified task type (streaming)");
 
         // ── Step 8: Redact secrets ───────────────────────────────────
         tracing::debug!(step = 8, request_id, "redacting secrets (streaming)");
@@ -325,6 +382,26 @@ impl GatewayPipeline {
             redaction.secrets_detected as u32,
             redaction.secrets_redacted as u32,
         );
+
+        // ── Step 10: Compile context ─────────────────────────────────
+        let (context_tokens_injected, skills_injected) = if let Some(ref ws) = workspace_id {
+            let context = self.context_compiler.compile(&canonical, ws, &task_type);
+            let tokens = context.total_token_estimate as u32;
+            let skills = context.selected_skills.len() as u32;
+            tracing::debug!(
+                step = 10,
+                tokens,
+                skills,
+                "context compiled and injected (streaming)"
+            );
+            (tokens, skills)
+        } else {
+            tracing::debug!(
+                step = 10,
+                "no workspace — skipping context compilation (streaming)"
+            );
+            (0, 0)
+        };
 
         // ── Step 13: Inject headers ──────────────────────────────────
         if let (Some(pc), Some(mc)) = (&provider_config, &model_config) {
@@ -375,8 +452,8 @@ impl GatewayPipeline {
             error_type: None,
             websearch_provider: None,
             websearch_used: false,
-            context_tokens_injected: 0,
-            skills_injected: 0,
+            context_tokens_injected,
+            skills_injected,
             tools_injected: 0,
             secrets_redacted: redaction.secrets_redacted as u32,
             timestamp: chrono::Utc::now(),
@@ -472,6 +549,38 @@ impl GatewayPipeline {
         cloned.model = resolved_model.to_string();
         cloned.workspace_id.clone_from(workspace_id);
         cloned
+    }
+
+    /// Classifies the task type from the canonical request using simple heuristics.
+    ///
+    /// Heuristics:
+    /// - Messages containing "debug" or "error" → `TaskType::Debug`
+    /// - Messages containing "search" or "research" → `TaskType::WebResearch`
+    /// - If tools are present → `TaskType::ToolUse`
+    /// - Otherwise → `TaskType::SimpleQuestion`
+    fn classify_task(&self, canonical: &BrainiakCanonicalRequest) -> TaskType {
+        // Check if tools are present
+        if canonical.tools.is_some() {
+            return TaskType::ToolUse;
+        }
+
+        // Scan message content for keywords
+        let combined: String = canonical
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<&str>>()
+            .join(" ")
+            .to_lowercase();
+
+        if combined.contains("debug") || combined.contains("error") {
+            return TaskType::Debug;
+        }
+        if combined.contains("search") || combined.contains("research") {
+            return TaskType::WebResearch;
+        }
+
+        TaskType::SimpleQuestion
     }
 
     /// Returns a reference to the metrics collector (for testing and dashboards).
