@@ -402,7 +402,7 @@ impl GatewayPipeline {
     /// When `config` is `None`, returns fallback values (model unchanged,
     /// provider = "pass_through").
     #[allow(clippy::type_complexity)]
-    fn resolve_alias(
+    pub fn resolve_alias(
         &self,
         canonical: &BrainiakCanonicalRequest,
         request_id: &str,
@@ -474,8 +474,18 @@ impl GatewayPipeline {
         cloned
     }
 
+    /// Returns a reference to the metrics collector (for testing and dashboards).
+    pub fn metrics_collector(&self) -> &MetricsCollector {
+        &self.metrics_collector
+    }
+
+    /// Returns a reference to the audit logger (for testing and dashboards).
+    pub fn audit_logger(&self) -> &PolicyAuditLogger {
+        &self.audit_logger
+    }
+
     /// Returns the capabilities for a given provider name.
-    fn provider_capabilities(&self, provider_name: &str) -> ProviderCapabilities {
+    pub fn provider_capabilities(&self, provider_name: &str) -> ProviderCapabilities {
         match provider_name {
             "umans" => ProviderCapabilities::umans(),
             "openrouter" => ProviderCapabilities::openrouter(),
