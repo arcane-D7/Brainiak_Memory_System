@@ -1,0 +1,29 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "cargo clippy gateway",
+			"type": "shell",
+			"command": "cargo clippy -p brainiak-gateway -- -D warnings",
+			"problemMatcher": [
+				"$rustc"
+			]
+		},
+		{
+			"label": "cargo clippy storage",
+			"type": "shell",
+			"command": "cargo clippy -p brainiak-storage -- -D warnings",
+			"problemMatcher": [
+				"$rustc"
+			]
+		},
+		{
+			"label": "cargo test gateway storage",
+			"type": "shell",
+			"command": "cargo test -p brainiak-gateway -p brainiak-storage",
+			"problemMatcher": [
+				"$rustc"
+			]
+		}
+	]
+}

@@ -768,6 +768,7 @@ dependencies = [
  "axum",
  "brainiak-core",
  "brainiak-models",
+ "brainiak-storage",
  "chrono",
  "futures-util",
  "hmac",
