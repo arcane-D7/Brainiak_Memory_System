@@ -15,12 +15,18 @@
 //! Copilot stays clean — Brainiak injects minimal, relevant context.
 
 pub mod budget;
+pub mod compiled;
+pub mod compiler;
 pub mod profile;
 pub mod rule_compiler;
 pub mod skill_loader;
 pub mod workspace_resolver;
 
 pub use budget::{BudgetItem, BudgetManager, BudgetProfile, ContextBudget};
+pub use compiled::{
+    CompiledContext, DecisionNode, DiscardedContextItem, FileSnippet, SelectedSkill,
+};
+pub use compiler::ContextCompiler;
 pub use profile::{ProfileError, ProfilesConfig, ProjectProfile, SkillFilter, ToolConfig};
 pub use rule_compiler::{CompiledRules, RuleCompiler, RuleSection, SkillContent};
 pub use skill_loader::{SkillError, SkillIndex, SkillIndexEntry, SkillLibrary};
