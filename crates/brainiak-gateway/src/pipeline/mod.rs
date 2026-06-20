@@ -484,6 +484,77 @@ impl GatewayPipeline {
             _ => ProviderCapabilities::openai_compatible(),
         }
     }
+
+    /// Records the final telemetry for a completed streaming request.
+    ///
+    /// This method is called by the chat handler after the streaming response
+    /// has been fully sent to the client. It calculates TTFT (time to first
+    /// token) and tokens-per-second, then records the final metrics.
+    ///
+    /// # Arguments
+    ///
+    /// * `stream_result` - The stream result returned by `execute_stream()`
+    /// * `ttft_ms` - Time to first token in milliseconds
+    /// * `output_tokens` - Number of output tokens generated
+    /// * `input_tokens` - Number of input tokens in the request
+    /// * `secrets_redacted` - Number of secrets redacted during the request
+    pub fn record_stream_completion(
+        &self,
+        stream_result: &StreamResult,
+        ttft_ms: u64,
+        output_tokens: u32,
+        input_tokens: u32,
+        secrets_redacted: u32,
+    ) {
+        let total_latency_ms = stream_result.start_time.elapsed().as_millis() as u64;
+
+        // Calculate tokens per second based on generation duration
+        // (total latency minus TTFT = generation time)
+        let generation_ms = total_latency_ms.saturating_sub(ttft_ms);
+        let tokens_per_second = if generation_ms > 0 {
+            (output_tokens as f64 / generation_ms as f64) * 1000.0
+        } else {
+            0.0
+        };
+
+        tracing::debug!(
+            step = 16,
+            request_id = %stream_result.request_id,
+            ttft_ms,
+            total_latency_ms,
+            output_tokens,
+            tokens_per_second,
+            "recording final stream telemetry"
+        );
+
+        self.metrics_collector.record(RequestMetrics {
+            request_id: stream_result.request_id.clone(),
+            conversation_id: None,
+            workspace_id: None,
+            provider: stream_result.provider.clone(),
+            model_requested: stream_result.model.clone(),
+            model_served: stream_result.model.clone(),
+            status_code: 200,
+            ttft_ms,
+            total_latency_ms,
+            input_tokens,
+            output_tokens,
+            reasoning_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            tokens_per_second,
+            retry_count: 0,
+            rate_limit_count: 0,
+            error_type: None,
+            websearch_provider: None,
+            websearch_used: false,
+            context_tokens_injected: 0,
+            skills_injected: 0,
+            tools_injected: 0,
+            secrets_redacted,
+            timestamp: chrono::Utc::now(),
+        });
+    }
 }
 
 #[cfg(test)]
@@ -741,5 +812,36 @@ aliases:
                 .content
                 .contains("<SECRET_REF:req-A")
         );
+    }
+
+    #[tokio::test]
+    async fn record_stream_completion_calculates_ttft_and_tps() {
+        // Verify that record_stream_completion correctly calculates
+        // tokens-per-second and records TTFT.
+        let pipeline = make_pipeline();
+
+        // Simulate a stream result with a small delay
+        let start = std::time::Instant::now();
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+
+        let stream_result = StreamResult {
+            receiver: tokio::sync::mpsc::channel(1).1,
+            start_time: start,
+            request_id: "test-stream-001".to_string(),
+            model: "gpt-4".to_string(),
+            provider: "pass_through".to_string(),
+        };
+
+        pipeline.record_stream_completion(&stream_result, 5, 100, 50, 0);
+
+        // Verify the metrics were recorded
+        let recent = pipeline.metrics_collector.get_recent(1);
+        assert_eq!(recent.len(), 1);
+        let metrics = &recent[0];
+        assert_eq!(metrics.request_id, "test-stream-001");
+        assert_eq!(metrics.ttft_ms, 5);
+        assert_eq!(metrics.output_tokens, 100);
+        assert_eq!(metrics.input_tokens, 50);
+        assert!(metrics.tokens_per_second > 0.0);
     }
 }
