@@ -45,7 +45,7 @@ use crate::openai::response::ChatCompletionResponse;
 use crate::providers::PassThroughProvider;
 use crate::routing::router::TaskType;
 use crate::sanitizer;
-use crate::security::{PolicyAuditLogger, Redactor};
+use crate::security::{PolicyAuditLogger, Redactor, Rehydrator};
 use crate::telemetry::metrics::{MetricsCollector, RequestMetrics};
 
 // ---------------------------------------------------------------------------
@@ -207,6 +207,8 @@ impl GatewayPipeline {
         tracing::debug!(step = 8, request_id, "redacting secrets");
         let redactor = Redactor::new();
         let redaction = redactor.redact(&canonical, request_id);
+        let authorized_placeholders = redaction.placeholders.clone();
+        let shared_vault = redactor.vault().share();
         tracing::debug!(
             step = 8,
             secrets_redacted = redaction.secrets_redacted,
@@ -263,9 +265,29 @@ impl GatewayPipeline {
 
         // ── Step 17: Sanitize response ───────────────────────────────
         tracing::debug!(step = 17, "sanitizing response");
-        let (response, usage) =
+        let (mut response, usage) =
             sanitizer::sanitize_response(&raw_response, request_id, resolved_model_str)
                 .map_err(|e| anyhow::anyhow!("sanitization failed: {e}"))?;
+
+        // ── Step 18: Rehydrate secrets ───────────────────────────────
+        let _rehydration_count = {
+            let rehydrator = Rehydrator::new(shared_vault);
+            let response_text = extract_response_text(&response);
+            let rehydration_result = rehydrator.rehydrate(&response_text, &authorized_placeholders);
+
+            if rehydration_result.rehydrated_count > 0 {
+                update_response_text(&mut response, &rehydration_result.rehydrated_text);
+            }
+
+            tracing::debug!(
+                step = 18,
+                rehydrated = rehydration_result.rehydrated_count,
+                rejected_invented = rehydration_result.rejected_invented_count,
+                "rehydration complete"
+            );
+
+            rehydration_result.rehydrated_count
+        };
 
         // ── Step 10: Build conversation graph (Sprint 39) ───────────
         // Extract the first user message for the UserRequest node
@@ -942,6 +964,27 @@ impl GatewayPipeline {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Helper functions
+// ---------------------------------------------------------------------------
+
+/// Extracts the response text from the first choice's message content.
+fn extract_response_text(response: &ChatCompletionResponse) -> String {
+    response
+        .choices
+        .first()
+        .and_then(|c| c.message.content.as_deref())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// Updates the first choice's message content with the given text.
+fn update_response_text(response: &mut ChatCompletionResponse, text: &str) {
+    if let Some(choice) = response.choices.first_mut() {
+        choice.message.content = Some(text.to_string());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1374,5 +1417,219 @@ aliases:
             Some(storage),
         );
         assert!(pipeline.storage.is_some());
+    }
+
+    // ------------------------------------------------------------------
+    // Rehydration tests (Sprint 39)
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn rehydration_rehydrates_authorized_placeholders() {
+        // Verify that the Rehydrator replaces authorized placeholders
+        // with the original secrets.
+        let redactor = Redactor::new();
+        let canonical = BrainiakCanonicalRequest {
+            model: "gpt-4".to_string(),
+            messages: vec![crate::canonical::BrainiakCanonicalMessage {
+                role: "user".to_string(),
+                content: "My key is sk-abc123def456ghi789jkl012mno345pqr678".to_string(),
+                ..Default::default()
+            }],
+            stream: false,
+            ..Default::default()
+        };
+        let redaction = redactor.redact(&canonical, "test-rehydrate-001");
+        let shared_vault = redactor.vault().share();
+
+        // Simulate a response that contains the placeholder
+        let placeholder_str = redaction.placeholders[0].to_placeholder_string();
+        let response_text = format!("Your key is {placeholder_str}");
+
+        let rehydrator = Rehydrator::new(shared_vault);
+        let result = rehydrator.rehydrate(&response_text, &redaction.placeholders);
+
+        assert_eq!(result.rehydrated_count, 1);
+        assert!(
+            result
+                .rehydrated_text
+                .contains("sk-abc123def456ghi789jkl012mno345pqr678")
+        );
+        assert!(!result.rehydrated_text.contains("<SECRET_REF:"));
+    }
+
+    #[test]
+    fn rehydration_rejects_model_invented_placeholders() {
+        // Verify that model-invented placeholders (not in the authorized set)
+        // are rejected and not rehydrated.
+        let redactor = Redactor::new();
+        let canonical = BrainiakCanonicalRequest {
+            model: "gpt-4".to_string(),
+            messages: vec![crate::canonical::BrainiakCanonicalMessage {
+                role: "user".to_string(),
+                content: "My key is sk-abc123def456ghi789jkl012mno345pqr678".to_string(),
+                ..Default::default()
+            }],
+            stream: false,
+            ..Default::default()
+        };
+        let redaction = redactor.redact(&canonical, "test-reject-001");
+        let shared_vault = redactor.vault().share();
+
+        // Simulate a response where the model invented a placeholder
+        let response_text = "Your key is <SECRET_REF:test-reject-001:999>".to_string();
+
+        let rehydrator = Rehydrator::new(shared_vault);
+        let result = rehydrator.rehydrate(&response_text, &redaction.placeholders);
+
+        assert_eq!(result.rehydrated_count, 0);
+        assert_eq!(result.rejected_invented_count, 1);
+        // The invented placeholder should remain as-is
+        assert!(
+            result
+                .rehydrated_text
+                .contains("<SECRET_REF:test-reject-001:999>")
+        );
+    }
+
+    #[test]
+    fn secret_vault_share_creates_independent_reference() {
+        // Verify that SecretVault::share() creates a new vault that shares
+        // the same internal entries.
+        let vault = crate::security::SecretVault::new();
+        let placeholder = vault.store(
+            "req_1",
+            0,
+            "sk-test-key",
+            crate::security::SecretType::OpenAiKey,
+            crate::security::vault::StoragePolicy::MemoryOnly,
+            true,
+        );
+
+        let shared = vault.share();
+        // The shared vault should see the same entries
+        assert!(shared.contains(&placeholder));
+        assert_eq!(shared.retrieve(&placeholder).unwrap(), "sk-test-key");
+
+        // Adding to the shared vault should be visible in the original
+        let p2 = shared.store(
+            "req_1",
+            1,
+            "another-secret",
+            crate::security::SecretType::GitHubToken,
+            crate::security::vault::StoragePolicy::MemoryOnly,
+            true,
+        );
+        assert!(vault.contains(&p2));
+    }
+
+    #[test]
+    fn extract_response_text_returns_first_choice_content() {
+        let response = ChatCompletionResponse {
+            id: "test".to_string(),
+            object: "chat.completion".to_string(),
+            created: 0,
+            model: "gpt-4".to_string(),
+            choices: vec![crate::openai::response::Choice {
+                index: 0,
+                message: crate::openai::response::Message {
+                    role: "assistant".to_string(),
+                    content: Some("Hello world".to_string()),
+                    tool_calls: None,
+                },
+                finish_reason: Some("stop".to_string()),
+                logprobs: None,
+            }],
+            usage: None,
+            system_fingerprint: None,
+        };
+
+        assert_eq!(extract_response_text(&response), "Hello world");
+    }
+
+    #[test]
+    fn extract_response_text_returns_empty_for_no_choices() {
+        let response = ChatCompletionResponse {
+            id: "test".to_string(),
+            object: "chat.completion".to_string(),
+            created: 0,
+            model: "gpt-4".to_string(),
+            choices: vec![],
+            usage: None,
+            system_fingerprint: None,
+        };
+
+        assert_eq!(extract_response_text(&response), "");
+    }
+
+    #[test]
+    fn update_response_text_modifies_first_choice() {
+        let mut response = ChatCompletionResponse {
+            id: "test".to_string(),
+            object: "chat.completion".to_string(),
+            created: 0,
+            model: "gpt-4".to_string(),
+            choices: vec![crate::openai::response::Choice {
+                index: 0,
+                message: crate::openai::response::Message {
+                    role: "assistant".to_string(),
+                    content: Some("Original".to_string()),
+                    tool_calls: None,
+                },
+                finish_reason: Some("stop".to_string()),
+                logprobs: None,
+            }],
+            usage: None,
+            system_fingerprint: None,
+        };
+
+        update_response_text(&mut response, "Updated");
+        assert_eq!(
+            response.choices[0].message.content.as_deref(),
+            Some("Updated")
+        );
+    }
+
+    #[test]
+    fn rehydration_end_to_end_redact_then_rehydrate() {
+        // Integration test: redact a secret, simulate a response with the
+        // placeholder, then rehydrate it back.
+        let redactor = Redactor::new();
+        let canonical = BrainiakCanonicalRequest {
+            model: "gpt-4".to_string(),
+            messages: vec![crate::canonical::BrainiakCanonicalMessage {
+                role: "user".to_string(),
+                content: "My API key is sk-abc123def456ghi789jkl012mno345pqr678".to_string(),
+                ..Default::default()
+            }],
+            stream: false,
+            ..Default::default()
+        };
+        let redaction = redactor.redact(&canonical, "test-e2e-001");
+
+        // Verify the secret was redacted
+        assert!(redaction.secrets_redacted >= 1);
+        let redacted_content = &redaction.redacted_request.messages[0].content;
+        assert!(!redacted_content.contains("sk-abc123def456ghi789jkl012mno345pqr678"));
+        assert!(redacted_content.contains("<SECRET_REF:"));
+
+        // Share the vault and create a rehydrator
+        let shared_vault = redactor.vault().share();
+        let rehydrator = Rehydrator::new(shared_vault);
+
+        // Simulate a provider response that echoes the placeholder
+        let placeholder_str = redaction.placeholders[0].to_placeholder_string();
+        let response_text = format!("Your API key is {placeholder_str}");
+
+        let result = rehydrator.rehydrate(&response_text, &redaction.placeholders);
+
+        // Verify the secret is rehydrated in the response
+        assert_eq!(result.rehydrated_count, 1);
+        assert_eq!(result.rejected_invented_count, 0);
+        assert!(
+            result
+                .rehydrated_text
+                .contains("sk-abc123def456ghi789jkl012mno345pqr678")
+        );
+        assert!(!result.rehydrated_text.contains("<SECRET_REF:"));
     }
 }
