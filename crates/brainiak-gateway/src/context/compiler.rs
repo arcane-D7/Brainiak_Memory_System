@@ -17,6 +17,8 @@ use crate::context::compiled::{
 use crate::context::rule_compiler::RuleCompiler;
 use crate::context::workspace_resolver::WorkspaceResolver;
 use crate::graph::nodes::GraphNode;
+use crate::graph::retrieval::Retriever;
+use crate::graph::scoring::RetrievalContext;
 use crate::routing::router::TaskType;
 
 // ---------------------------------------------------------------------------
@@ -42,6 +44,8 @@ pub struct ContextCompiler {
     rule_compiler: RuleCompiler,
     /// Manages token budgets per context category.
     budget_manager: BudgetManager,
+    /// Retrieves relevant graph nodes for memory injection.
+    graph_retriever: Retriever,
 }
 
 impl Default for ContextCompiler {
@@ -58,6 +62,7 @@ impl ContextCompiler {
             workspace_resolver: WorkspaceResolver::new(),
             rule_compiler: RuleCompiler::new(),
             budget_manager: BudgetManager::new(),
+            graph_retriever: Retriever::new(),
         }
     }
 
@@ -91,6 +96,35 @@ impl ContextCompiler {
             TaskType::SimpleQuestion => BudgetProfile::Minimal,
             _ => BudgetProfile::Default,
         }
+    }
+
+    /// Retrieves and ranks memory nodes from candidate graph nodes.
+    ///
+    /// Uses the internal `Retriever` to score and rank candidate nodes against
+    /// a retrieval context derived from the request. Returns the top-ranked
+    /// nodes, respecting `max_nodes` and the token `budget`.
+    ///
+    /// # Arguments
+    ///
+    /// * `candidate_nodes` — The candidate graph nodes to score and rank.
+    /// * `context` — The retrieval context (project, conversation, query).
+    /// * `max_nodes` — The maximum number of nodes to return.
+    /// * `budget` — The maximum total token cost of returned nodes.
+    ///
+    /// # Returns
+    ///
+    /// The top-ranked [`GraphNode`]s that fit within the budget.
+    pub fn retrieve_memory_nodes(
+        &self,
+        candidate_nodes: &[GraphNode],
+        context: &RetrievalContext,
+        max_nodes: usize,
+        budget: u32,
+    ) -> Vec<GraphNode> {
+        let scored = self
+            .graph_retriever
+            .retrieve(candidate_nodes, context, max_nodes, budget);
+        scored.into_iter().map(|s| s.node).collect()
     }
 
     /// Compiles a context for the given request, workspace, and task type.
@@ -178,13 +212,17 @@ impl ContextCompiler {
     /// retrieval. When `None` is provided, empty vectors are returned for
     /// those categories.
     ///
+    /// When `candidate_nodes` is provided, the retriever scores and ranks
+    /// them against a retrieval context derived from the request, returning
+    /// the top-ranked nodes (max 10, budget from `max_memory_tokens`).
+    ///
     /// # Arguments
     ///
     /// * `request` — The canonical request.
     /// * `workspace` — The resolved workspace ID.
     /// * `task_type` — The type of task.
     /// * `skills` — Optional selected skills to include.
-    /// * `memory_nodes` — Optional graph nodes for memory retrieval.
+    /// * `candidate_nodes` — Optional candidate graph nodes for retrieval.
     /// * `file_snippets` — Optional file snippets to include.
     ///
     /// # Returns
@@ -196,7 +234,7 @@ impl ContextCompiler {
         workspace: &str,
         task_type: &TaskType,
         skills: Option<Vec<SelectedSkill>>,
-        memory_nodes: Option<Vec<GraphNode>>,
+        candidate_nodes: Option<&[GraphNode]>,
         file_snippets: Option<Vec<FileSnippet>>,
     ) -> CompiledContext {
         let budget = self.select_budget_profile(task_type).to_budget();
@@ -217,8 +255,29 @@ impl ContextCompiler {
         // --- Tools ---
         let selected_tools = request.tools.clone().unwrap_or_default();
 
-        // --- Memory nodes ---
-        let memory_nodes = memory_nodes.unwrap_or_default();
+        // --- Memory nodes (retrieved from candidate nodes if provided) ---
+        let memory_nodes = if let Some(candidates) = candidate_nodes {
+            if candidates.is_empty() {
+                Vec::new()
+            } else {
+                let query = request
+                    .messages
+                    .first()
+                    .map(|m| m.content.as_str())
+                    .unwrap_or("");
+                let retrieval_context = RetrievalContext::new(workspace, workspace, query);
+                let max_nodes = 10;
+                let max_memory_budget = budget.max_memory_tokens;
+                self.retrieve_memory_nodes(
+                    candidates,
+                    &retrieval_context,
+                    max_nodes,
+                    max_memory_budget,
+                )
+            }
+        } else {
+            Vec::new()
+        };
 
         // --- File snippets ---
         let file_snippets = file_snippets.unwrap_or_default();
@@ -567,7 +626,7 @@ mod tests {
             "home_app",
             &TaskType::CodeEdit,
             None,
-            Some(nodes),
+            Some(&nodes),
             None,
         );
 
@@ -652,7 +711,7 @@ mod tests {
             "home_app",
             &TaskType::SimpleQuestion,
             None,
-            Some(nodes),
+            Some(&nodes),
             None,
         );
 
@@ -712,7 +771,7 @@ mod tests {
             "home_app",
             &TaskType::CodeEdit,
             None,
-            Some(nodes),
+            Some(&nodes),
             None,
         );
 
@@ -744,15 +803,84 @@ mod tests {
     fn compile_with_empty_nodes_returns_empty() {
         let compiler = ContextCompiler::new();
         let request = make_request();
+        let empty: Vec<GraphNode> = vec![];
         let ctx = compiler.compile_with(
             &request,
             "home_app",
             &TaskType::CodeEdit,
             None,
-            Some(vec![]),
+            Some(&empty),
             None,
         );
         assert!(ctx.memory_nodes.is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // Graph retrieval integration
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn retrieve_memory_nodes_returns_top_ranked() {
+        let compiler = ContextCompiler::new();
+        let nodes = vec![
+            make_node("n1", "fix the build error in the main function"),
+            make_node("n2", "unrelated content about gardening"),
+        ];
+        let context = RetrievalContext::new("proj_1", "conv_1", "fix the build error");
+        let result = compiler.retrieve_memory_nodes(&nodes, &context, 10, 10_000);
+        assert_eq!(result.len(), 2);
+        // n1 should rank higher (semantic similarity)
+        assert_eq!(result[0].id, "n1");
+    }
+
+    #[test]
+    fn retrieve_memory_nodes_respects_max_nodes() {
+        let compiler = ContextCompiler::new();
+        let nodes = vec![
+            make_node("n1", "fix the build error"),
+            make_node("n2", "fix the build error"),
+            make_node("n3", "fix the build error"),
+        ];
+        let context = RetrievalContext::new("proj_1", "conv_1", "fix the build error");
+        let result = compiler.retrieve_memory_nodes(&nodes, &context, 2, 10_000);
+        assert_eq!(result.len(), 2);
+    }
+
+    #[test]
+    fn retrieve_memory_nodes_respects_token_budget() {
+        let compiler = ContextCompiler::new();
+        let nodes = vec![
+            make_node("n1", "fix the build error in the main function"),
+            make_node("n2", "another relevant node about builds"),
+            make_node("n3", "third node about errors"),
+        ];
+        let context = RetrievalContext::new("proj_1", "conv_1", "fix the build error");
+        // Very small budget — should only fit 1-2 nodes
+        let result = compiler.retrieve_memory_nodes(&nodes, &context, 10, 5);
+        assert!(result.len() <= 2);
+    }
+
+    #[test]
+    fn compile_with_candidate_nodes_uses_retriever() {
+        let compiler = ContextCompiler::new();
+        let request = make_request();
+        let nodes = vec![
+            make_node("n1", "fix the build error in the main function"),
+            make_node("n2", "unrelated content about gardening"),
+        ];
+
+        let ctx = compiler.compile_with(
+            &request,
+            "proj_1",
+            &TaskType::CodeEdit,
+            None,
+            Some(&nodes),
+            None,
+        );
+
+        // n1 should be ranked higher and included
+        assert!(!ctx.memory_nodes.is_empty());
+        assert_eq!(ctx.memory_nodes[0].id, "n1");
     }
 
     #[test]

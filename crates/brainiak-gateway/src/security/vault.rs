@@ -204,6 +204,16 @@ impl SecretVault {
             .unwrap_or(false)
     }
 
+    /// Creates a shared reference to this vault — the new vault points to the
+    /// same internal entries. This allows the redactor and rehydrator to
+    /// share the same secret mappings.
+    pub fn share(&self) -> SecretVault {
+        SecretVault {
+            entries: Arc::clone(&self.entries),
+            machine_key: self.machine_key.clone(),
+        }
+    }
+
     /// Removes all entries for a specific request ID.
     pub fn clear_request(&self, request_id: &str) {
         let mut entries = self.entries.lock().unwrap();
