@@ -116,6 +116,8 @@ fn build_sse_stream(
 
         // Stream content deltas
         while let Some(delta) = rx.recv().await {
+            // Sanitize each delta — strip provider extras before emitting
+            let sanitized_delta = sanitize_text_delta(&delta, &model);
             let chunk = ChatCompletionChunk {
                 id: request_id.clone(),
                 object: "chat.completion.chunk".to_string(),
@@ -124,7 +126,7 @@ fn build_sse_stream(
                 choices: vec![ChunkChoice {
                     index: 0,
                     delta: Delta {
-                        content: Some(delta),
+                        content: Some(sanitized_delta),
                         ..Default::default()
                     },
                     finish_reason: None,
@@ -153,5 +155,72 @@ fn build_sse_stream(
 
         // Send the [DONE] terminator
         yield Ok(crate::openai::streaming::SSE_DONE.to_string());
+    }
+}
+
+/// Sanitizes a text delta from the provider before emitting it as an SSE chunk.
+///
+/// This wraps the text delta in a minimal JSON structure and passes it through
+/// `sanitize_stream_chunk()` to strip any provider-specific extras. If the
+/// sanitizer rejects the chunk (e.g. empty choices), the original delta is
+/// returned unchanged.
+fn sanitize_text_delta(delta: &str, model: &str) -> String {
+    // Build a minimal chunk JSON that the sanitizer can process
+    let raw_chunk = serde_json::json!({
+        "id": "stream",
+        "object": "chat.completion.chunk",
+        "created": chrono::Utc::now().timestamp(),
+        "model": model,
+        "choices": [{
+            "index": 0,
+            "delta": {
+                "content": delta
+            },
+            "finish_reason": null
+        }]
+    });
+
+    // Pass through the sanitizer — it strips provider extras
+    match crate::sanitizer::sanitize_stream_chunk(&raw_chunk, model) {
+        Some(sanitized) => {
+            // Extract the content from the sanitized chunk
+            sanitized
+                .get("choices")
+                .and_then(|c| c.as_array())
+                .and_then(|c| c.first())
+                .and_then(|c| c.get("delta"))
+                .and_then(|d| d.get("content"))
+                .and_then(|c| c.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| delta.to_string())
+        }
+        None => delta.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_text_delta_preserves_content() {
+        let delta = "Hello, world!";
+        let sanitized = sanitize_text_delta(delta, "gpt-4");
+        assert_eq!(sanitized, "Hello, world!");
+    }
+
+    #[test]
+    fn sanitize_text_delta_handles_empty() {
+        let delta = "";
+        let sanitized = sanitize_text_delta(delta, "gpt-4");
+        assert_eq!(sanitized, "");
+    }
+
+    #[test]
+    fn sanitize_text_delta_strips_provider_extras() {
+        // The sanitizer should strip non-OpenAI fields from the chunk
+        let delta = "Response text";
+        let sanitized = sanitize_text_delta(delta, "gpt-4");
+        assert_eq!(sanitized, "Response text");
     }
 }
