@@ -42,6 +42,7 @@ use crate::context::ContextCompiler;
 use crate::graph::{EdgeType, GraphEdge, GraphNode, NodeType};
 use crate::header_injector;
 use crate::openai::response::ChatCompletionResponse;
+use crate::policy::{ContentType, PolicyEngine, PolicyInputs, RequestMode, RiskScorer};
 use crate::providers::PassThroughProvider;
 use crate::routing::router::TaskType;
 use crate::sanitizer;
@@ -107,6 +108,10 @@ pub struct GatewayPipeline {
     metrics_collector: Arc<MetricsCollector>,
     /// Thread-safe policy audit logger.
     audit_logger: Arc<PolicyAuditLogger>,
+    /// Policy engine for precheck decisions.
+    policy_engine: PolicyEngine,
+    /// Risk scorer for policy evaluation.
+    risk_scorer: RiskScorer,
     /// Context compiler for workspace resolution, skill loading, and rule compilation.
     context_compiler: ContextCompiler,
     /// Optional persistent storage for conversation graph nodes and edges.
@@ -126,7 +131,9 @@ impl GatewayPipeline {
             config: gateway_config,
             provider_config,
             metrics_collector,
-            audit_logger,
+            audit_logger: audit_logger.clone(),
+            policy_engine: PolicyEngine::new(audit_logger),
+            risk_scorer: RiskScorer::new(),
             context_compiler: ContextCompiler::new(),
             storage: None,
         }
@@ -145,7 +152,9 @@ impl GatewayPipeline {
             config: gateway_config,
             provider_config,
             metrics_collector,
-            audit_logger,
+            audit_logger: audit_logger.clone(),
+            policy_engine: PolicyEngine::new(audit_logger),
+            risk_scorer: RiskScorer::new(),
             context_compiler: ContextCompiler::new(),
             storage,
         }
@@ -170,6 +179,31 @@ impl GatewayPipeline {
 
         let canonical = self.apply_resolution(canonical, &resolved_model, &workspace_id);
         let resolved_model_str = resolved_model.as_str();
+
+        // ── Provider access policy check (UX-4008) ───────────────────
+        {
+            let workspace_policy = brainiak_policy::WorkspacePolicy::default(); // TODO: load from storage
+            let provider_decision =
+                brainiak_policy::evaluate_provider_access(&provider_name, &workspace_policy);
+            if let brainiak_core::PolicyDecisionKind::Deny { reason } = &provider_decision.decision
+            {
+                tracing::warn!(
+                    provider = %provider_name,
+                    reason = %reason,
+                    "provider access denied by policy"
+                );
+                return Err(anyhow::anyhow!(
+                    "Provider '{}' denied by policy: {}",
+                    provider_name,
+                    reason
+                ));
+            }
+            tracing::debug!(
+                provider = %provider_name,
+                decision = ?provider_decision.decision,
+                "provider access policy check passed"
+            );
+        }
 
         // ── Step 5: Select provider adapter ───────────────────────────
         let adapter_kind = if let Some(ref pc) = provider_config {
@@ -202,6 +236,44 @@ impl GatewayPipeline {
         // ── Step 7: Classify task type ───────────────────────────────
         let task_type = self.classify_task(&canonical);
         tracing::debug!(step = 7, task_type = ?task_type, "classified task type");
+
+        // ── Step 11: Policy precheck ─────────────────────────────────
+        let policy_inputs = PolicyInputs {
+            content_type: self.classify_content(&canonical),
+            workspace_id: workspace_id.clone(),
+            provider_id: Some(provider_name.clone()),
+            model: Some(resolved_model_str.to_string()),
+            request_mode: if canonical.stream {
+                Some(RequestMode::Streaming)
+            } else {
+                Some(RequestMode::Sync)
+            },
+            risk_score: self.risk_scorer.score(&PolicyInputs {
+                workspace_id: workspace_id.clone(),
+                provider_id: Some(provider_name.clone()),
+                context_size: canonical.messages.iter().map(|m| m.content.len()).sum(),
+                ..Default::default()
+            }),
+            context_size: canonical.messages.iter().map(|m| m.content.len()).sum(),
+            ..Default::default()
+        };
+        let policy_decision = self.policy_engine.evaluate(&policy_inputs);
+        tracing::debug!(step = 11, decision = ?policy_decision.kind, "policy precheck");
+
+        match &policy_decision.kind {
+            brainiak_core::PolicyDecisionKind::Deny { reason } => {
+                return Err(anyhow::anyhow!("Request blocked by policy: {}", reason));
+            }
+            brainiak_core::PolicyDecisionKind::LocalOnly { reason } => {
+                tracing::info!(reason, "policy decision: route to local provider only");
+                // TODO: route to local provider — for now, just log
+            }
+            brainiak_core::PolicyDecisionKind::Summarize { reason } => {
+                tracing::info!(reason, "policy decision: summarize content");
+                // TODO: summarize before sending — for now, just log
+            }
+            _ => {}
+        }
 
         // ── Step 8: Redact secrets ───────────────────────────────────
         tracing::debug!(step = 8, request_id, "redacting secrets");
@@ -430,6 +502,31 @@ impl GatewayPipeline {
         let canonical = self.apply_resolution(canonical, &resolved_model, &workspace_id);
         let resolved_model_str = resolved_model.as_str();
 
+        // ── Provider access policy check (UX-4008) ───────────────────
+        {
+            let workspace_policy = brainiak_policy::WorkspacePolicy::default(); // TODO: load from storage
+            let provider_decision =
+                brainiak_policy::evaluate_provider_access(&provider_name, &workspace_policy);
+            if let brainiak_core::PolicyDecisionKind::Deny { reason } = &provider_decision.decision
+            {
+                tracing::warn!(
+                    provider = %provider_name,
+                    reason = %reason,
+                    "provider access denied by policy (streaming)"
+                );
+                return Err(anyhow::anyhow!(
+                    "Provider '{}' denied by policy: {}",
+                    provider_name,
+                    reason
+                ));
+            }
+            tracing::debug!(
+                provider = %provider_name,
+                decision = ?provider_decision.decision,
+                "provider access policy check passed (streaming)"
+            );
+        }
+
         // ── Step 5: Select provider adapter ───────────────────────────
         let adapter_kind = if let Some(ref pc) = provider_config {
             crate::providers::select_adapter(&pc.kind)
@@ -461,6 +558,47 @@ impl GatewayPipeline {
         // ── Step 7: Classify task type ───────────────────────────────
         let task_type = self.classify_task(&canonical);
         tracing::debug!(step = 7, task_type = ?task_type, "classified task type (streaming)");
+
+        // ── Step 11: Policy precheck ─────────────────────────────────
+        let policy_inputs = PolicyInputs {
+            content_type: self.classify_content(&canonical),
+            workspace_id: workspace_id.clone(),
+            provider_id: Some(provider_name.clone()),
+            model: Some(resolved_model_str.to_string()),
+            request_mode: if canonical.stream {
+                Some(RequestMode::Streaming)
+            } else {
+                Some(RequestMode::Sync)
+            },
+            risk_score: self.risk_scorer.score(&PolicyInputs {
+                workspace_id: workspace_id.clone(),
+                provider_id: Some(provider_name.clone()),
+                context_size: canonical.messages.iter().map(|m| m.content.len()).sum(),
+                ..Default::default()
+            }),
+            context_size: canonical.messages.iter().map(|m| m.content.len()).sum(),
+            ..Default::default()
+        };
+        let policy_decision = self.policy_engine.evaluate(&policy_inputs);
+        tracing::debug!(step = 11, decision = ?policy_decision.kind, "policy precheck (streaming)");
+
+        match &policy_decision.kind {
+            brainiak_core::PolicyDecisionKind::Deny { reason } => {
+                return Err(anyhow::anyhow!("Request blocked by policy: {}", reason));
+            }
+            brainiak_core::PolicyDecisionKind::LocalOnly { reason } => {
+                tracing::info!(
+                    reason,
+                    "policy decision: route to local provider only (streaming)"
+                );
+                // TODO: route to local provider — for now, just log
+            }
+            brainiak_core::PolicyDecisionKind::Summarize { reason } => {
+                tracing::info!(reason, "policy decision: summarize content (streaming)");
+                // TODO: summarize before sending — for now, just log
+            }
+            _ => {}
+        }
 
         // ── Step 8: Redact secrets ───────────────────────────────────
         tracing::debug!(step = 8, request_id, "redacting secrets (streaming)");
@@ -647,6 +785,38 @@ impl GatewayPipeline {
         cloned.model = resolved_model.to_string();
         cloned.workspace_id.clone_from(workspace_id);
         cloned
+    }
+
+    /// Classifies the content type from the canonical request using simple heuristics.
+    ///
+    /// Scans messages for patterns indicating private keys, secrets, PII, or
+    /// configuration content. Returns `None` when no specific content type
+    /// can be determined.
+    fn classify_content(&self, canonical: &BrainiakCanonicalRequest) -> Option<ContentType> {
+        let combined: String = canonical
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<&str>>()
+            .join(" ")
+            .to_lowercase();
+
+        if combined.contains("-----begin")
+            && (combined.contains("private key") || combined.contains("pgp"))
+        {
+            return Some(ContentType::PrivateKey);
+        }
+        if combined.contains("sk-") || combined.contains("ghp_") || combined.contains("gho_") {
+            return Some(ContentType::Secrets);
+        }
+        if combined.contains("password") || combined.contains("pwd=") {
+            return Some(ContentType::Pii);
+        }
+        if combined.contains(".env") || combined.contains("environment") {
+            return Some(ContentType::Configuration);
+        }
+
+        None
     }
 
     /// Classifies the task type from the canonical request using simple heuristics.
