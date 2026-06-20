@@ -23,6 +23,7 @@ pub mod graph;
 pub mod header_injector;
 pub mod openai;
 pub mod pipeline;
+pub mod policy;
 pub mod providers;
 pub mod routes;
 pub mod routing;
