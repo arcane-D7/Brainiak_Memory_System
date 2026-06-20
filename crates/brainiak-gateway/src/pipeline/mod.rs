@@ -667,4 +667,79 @@ aliases:
         );
         assert!(pipeline.provider_capabilities("unknown").supports_streaming);
     }
+
+    #[test]
+    fn redaction_redacts_secrets_before_provider_call() {
+        // Verify that the Redactor (used in step 8 of the pipeline) replaces
+        // secrets with placeholders before the request reaches the provider.
+        let redactor = Redactor::new();
+        let canonical = BrainiakCanonicalRequest {
+            model: "gpt-4".to_string(),
+            messages: vec![crate::canonical::BrainiakCanonicalMessage {
+                role: "user".to_string(),
+                content: "My key is sk-abc123def456ghi789jkl012mno345pqr678".to_string(),
+                ..Default::default()
+            }],
+            stream: false,
+            ..Default::default()
+        };
+        let result = redactor.redact(&canonical, "test-redact-001");
+
+        // The secret must be detected and redacted
+        assert!(result.secrets_detected >= 1, "should detect the OpenAI key");
+        assert!(result.secrets_redacted >= 1, "should redact the OpenAI key");
+
+        // The redacted content must NOT contain the raw secret
+        let redacted_content = &result.redacted_request.messages[0].content;
+        assert!(
+            !redacted_content.contains("sk-abc123def456ghi789jkl012mno345pqr678"),
+            "raw secret must not reach the provider"
+        );
+        // The redacted content MUST contain a placeholder
+        assert!(
+            redacted_content.contains("<SECRET_REF:"),
+            "secret must be replaced with a placeholder"
+        );
+    }
+
+    #[test]
+    fn redaction_creates_request_scoped_vault() {
+        // Verify that each Redactor::new() call creates a fresh vault
+        // (request-scoped), so secrets from one request don't leak to another.
+        let redactor1 = Redactor::new();
+        let redactor2 = Redactor::new();
+
+        let canonical1 = BrainiakCanonicalRequest {
+            model: "gpt-4".to_string(),
+            messages: vec![crate::canonical::BrainiakCanonicalMessage {
+                role: "user".to_string(),
+                content: "sk-abc123def456ghi789jkl012mno345pqr678".to_string(),
+                ..Default::default()
+            }],
+            stream: false,
+            ..Default::default()
+        };
+        let result1 = redactor1.redact(&canonical1, "req-A");
+
+        let canonical2 = BrainiakCanonicalRequest {
+            model: "gpt-4".to_string(),
+            messages: vec![crate::canonical::BrainiakCanonicalMessage {
+                role: "user".to_string(),
+                content: "Hello world".to_string(),
+                ..Default::default()
+            }],
+            stream: false,
+            ..Default::default()
+        };
+        let result2 = redactor2.redact(&canonical2, "req-B");
+
+        // The second request must not have any placeholders from the first
+        assert_eq!(result1.secrets_redacted, 1);
+        assert_eq!(result2.secrets_redacted, 0);
+        assert!(
+            !result2.redacted_request.messages[0]
+                .content
+                .contains("<SECRET_REF:req-A")
+        );
+    }
 }
