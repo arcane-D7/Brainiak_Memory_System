@@ -1,7 +1,7 @@
 # Sprint Planning — Brainiak Memory System
 
-> **Current Date:** 2026-06-19
-> **Sprint Organization:** Sprints 23-26 completed. Sprints 27-28 restructured to blockers only. Sprints 29-37 Local AI Gateway roadmap — ALL COMPLETE.
+> **Current Date:** 2026-06-20
+> **Sprint Organization:** Sprints 23-26 completed. Sprints 27-28 restructured to blockers only. Sprints 29-37 Local AI Gateway roadmap — ALL COMPLETE. Sprints 38-44 Gateway Pipeline Integration — PLANNED (based on Post-Sprint 37 Audit).
 
 ---
 
@@ -33,7 +33,14 @@
 | 35 | [Local AI Gateway — Observability & Telemetry](./sprint-35/plan.md) | ✅ Done | Sprint 34 | 2 weeks |
 | 36 | [Local AI Gateway — Smart Routing & Fallback](./sprint-36/plan.md) | ✅ Done | Sprint 35 | 2 weeks |
 | 37 | [Local AI Gateway — Compatibility Hardening & Security](./sprint-37/plan.md) | ✅ Done | Sprint 36 | 2 weeks |
-| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 37 | — |
+| 38 | [GatewayPipeline — Vertical Slice Integration](./sprint-38/plan.md) | ⏳ Planned | Sprint 37 | 2 weeks |
+| 39 | [Context Compilation & Conversation Graph Runtime](./sprint-39/plan.md) | ⏳ Planned | Sprint 38 | 2 weeks |
+| 40 | [Policy Engine & Secret Firewall Integration](./sprint-40/plan.md) | ⏳ Planned | Sprint 39 | 2 weeks |
+| 41 | [Tool Runtime & Multi-Turn Tool Loop](./sprint-41/plan.md) | ⏳ Planned | Sprint 40 | 2 weeks |
+| 42 | [Smart Routing, Fallback & Error Normalization](./sprint-42/plan.md) | ⏳ Planned | Sprint 41 | 2 weeks |
+| 43 | [Security Test Suite & Copilot Compatibility Hardening](./sprint-43/plan.md) | ⏳ Planned | Sprint 42 | 2 weeks |
+| 44 | [Storage Hardening, Dashboard & Production Safety](./sprint-44/plan.md) | ⏳ Planned | Sprint 43 | 2 weeks |
+| — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 44 | — |
 
 ## Legend
 
@@ -101,3 +108,57 @@ firewall, context compilation, knowledge graph integration, and smart routing.
 | **37** | Compatibility Hardening & Security | ✅ Done | 36 new tests |
 
 **Roadmap status: ✅ COMPLETE (2026-06-19) — 775 tests passing, clippy clean**
+
+---
+
+## Sprints 38-44: Gateway Pipeline Integration Roadmap
+
+> **Audit Reference:** [Post-Sprint 37 Audit Report](../docs/audit/audit-post-sprint-37.md)
+> **Overall Audit Score:** 4.7/10 — Excellent module architecture, near-zero runtime orchestration
+> **Key Finding:** 13 of 20 pipeline steps are NOT WIRED. Current flow is a 5-step pass-through.
+
+### Pipeline Step Wiring Progression
+
+| Sprint | Steps Wired | Cumulative | Theme |
+|--------|-------------|------------|-------|
+| 37 (baseline) | 0 new | 5/20 | Pass-through: validate → canonical → PassThroughProvider → sanitize → return |
+| 38 | +6 (4,5,9,12,13,16) | 11/20 | GatewayPipeline vertical slice |
+| 39 | +5 (6,7,10,18,19) | 16/20 | Context compilation & graph runtime |
+| 40 | +1 (8) | 17/20 | Policy engine & secret firewall |
+| 41 | +2 (11,15) | 19/20 | Tool runtime & multi-turn tool loop |
+| 42 | +1 (14,20) | 20/20 | Smart routing, fallback & error normalization |
+| 43 | — | 20/20 | Security test suite & Copilot compatibility |
+| 44 | — | 20/20 | Storage hardening, dashboard & production safety |
+
+### Sprint Summary
+
+| # | Sprint | Theme | Tickets | Duration |
+|---|--------|-------|:-------:|----------|
+| 38 | [GatewayPipeline](./sprint-38/plan.md) | Vertical Slice Integration | 7 | 2 weeks |
+| 39 | [Context & Graph](./sprint-39/plan.md) | Context Compilation & Conversation Graph Runtime | 8 | 2 weeks |
+| 40 | [Policy Engine](./sprint-40/plan.md) | Policy Engine & Secret Firewall Integration | 8 | 2 weeks |
+| 41 | [Tool Runtime](./sprint-41/plan.md) | Tool Runtime & Multi-Turn Tool Loop | 6 | 2 weeks |
+| 42 | [Smart Routing](./sprint-42/plan.md) | Smart Routing, Fallback & Error Normalization | 7 | 2 weeks |
+| 43 | [Security Tests](./sprint-43/plan.md) | Security Test Suite & Copilot Compatibility Hardening | 7 | 2 weeks |
+| 44 | [Storage & Prod](./sprint-44/plan.md) | Storage Hardening, Dashboard & Production Safety | 8 | 2 weeks |
+| | **Total** | | **51** | **14 weeks** |
+
+### Audit Score Progression
+
+| Area | Sprint 37 | Target after Sprint 44 |
+|------|:---:|:---:|
+| Architecture | 8.5/10 | 9.0/10 |
+| Module Design | 8.0/10 | 9.0/10 |
+| Runtime Integration | 3.5/10 | **9.5/10** |
+| Security Model | 5.0/10 | **9.0/10** |
+| Provider Capability Layer | 5.5/10 | **9.0/10** |
+| Context/Graph Engine | 2.0/10 | **9.0/10** |
+| Tool Runtime | 4.0/10 | **9.0/10** |
+| Telemetry & Observability | 4.2/10 | **9.0/10** |
+| Copilot Compatibility | 7.0/10 | **9.5/10** |
+| Policy & Safety | 5.9/10 | **9.0/10** |
+| Storage & Persistence | 5.0/10 | **9.0/10** |
+| Test Coverage | 6.5/10 | **9.0/10** |
+| **Overall** | **4.7/10** | **9.2/10** |
+
+**Roadmap status: ⏳ PLANNED (2026-06-20) — 7 sprints, 51 tickets, 14 weeks**
