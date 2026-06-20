@@ -144,7 +144,14 @@ impl GatewayPipeline {
         let workspace_id_str = workspace_id.as_deref();
 
         // ── Step 5: Select provider adapter ───────────────────────────
-        tracing::debug!(step = 5, provider = %provider_name, "selecting provider adapter");
+        let adapter_kind = if let Some(ref pc) = provider_config {
+            crate::providers::select_adapter(&pc.kind)
+        } else {
+            crate::providers::select_adapter("openai_compatible")
+        };
+        tracing::debug!(step = 5, provider = %provider_name, adapter = ?adapter_kind, "selected provider adapter");
+        // TODO(Sprint 39+): dispatch to the actual adapter (UmansAdapter, OpenRouterAdapter, etc.)
+        // For now, PassThroughProvider handles all kinds uniformly.
         let provider = PassThroughProvider::new(self.provider_config.clone());
 
         // ── Step 8: Redact secrets ───────────────────────────────────
@@ -290,7 +297,14 @@ impl GatewayPipeline {
         let workspace_id_str = workspace_id.as_deref();
 
         // ── Step 5: Select provider adapter ───────────────────────────
-        tracing::debug!(step = 5, provider = %provider_name, "selecting provider adapter");
+        let adapter_kind = if let Some(ref pc) = provider_config {
+            crate::providers::select_adapter(&pc.kind)
+        } else {
+            crate::providers::select_adapter("openai_compatible")
+        };
+        tracing::debug!(step = 5, provider = %provider_name, adapter = ?adapter_kind, "selected provider adapter (streaming)");
+        // TODO(Sprint 39+): dispatch to the actual adapter (UmansAdapter, OpenRouterAdapter, etc.)
+        // For now, PassThroughProvider handles all kinds uniformly.
         let provider = PassThroughProvider::new(self.provider_config.clone());
 
         // ── Step 8: Redact secrets ───────────────────────────────────
