@@ -279,6 +279,14 @@ pub enum PolicyDecisionKind {
     },
     Sandbox,
     Redact,
+    /// Route to local model only (for secret-heavy requests).
+    LocalOnly {
+        reason: String,
+    },
+    /// Summarize content instead of sending raw (for large sensitive content).
+    Summarize {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
