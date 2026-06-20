@@ -770,6 +770,7 @@ dependencies = [
  "brainiak-models",
  "brainiak-storage",
  "chrono",
+ "futures",
  "futures-util",
  "hmac",
  "regex",
