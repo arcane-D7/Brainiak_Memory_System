@@ -21,6 +21,8 @@ pub struct GatewayConfig {
     pub providers: HashMap<String, ProviderConfig>,
     #[serde(default)]
     pub aliases: HashMap<String, AliasConfig>,
+    #[serde(default)]
+    pub storage: StorageConfig,
 }
 
 /// Configuration for a single provider.
@@ -117,6 +119,15 @@ pub struct ResolvedAlias {
     pub model_config: Option<ModelConfig>,
     pub provider_config: ProviderConfig,
     pub workspace_id: Option<String>,
+}
+
+/// Storage configuration for the gateway.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StorageConfig {
+    /// Path to the SQLite database file.
+    /// Default: ~/.brainiak/gateway.db
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// Configuration error type.
