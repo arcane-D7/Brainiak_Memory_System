@@ -66,6 +66,15 @@ pub struct GatewayState {
     pub gateway_config: Option<crate::config::GatewayConfig>,
     /// Recent request metrics for the observability dashboard (Sprint 35).
     pub metrics_collector: Arc<crate::telemetry::MetricsCollector>,
+    /// Optional persistent storage for telemetry, audit logs, and conversation
+    /// graph (Sprint 38). When `None`, all data is kept in memory only.
+    /// Wrapped in `Mutex` because `rusqlite::Connection` is `!Sync`.
+    pub storage: Option<Arc<std::sync::Mutex<brainiak_storage::Storage>>>,
+    /// Optional central pipeline orchestrator (Sprint 38). When `Some`, the
+    /// chat handler delegates to `pipeline.execute()` instead of the old
+    /// pass-through path. When `None`, the handler falls back to the old path
+    /// for backward compatibility.
+    pub pipeline: Option<Arc<crate::pipeline::GatewayPipeline>>,
 }
 
 pub type SharedState = Arc<GatewayState>;
@@ -77,6 +86,8 @@ impl GatewayState {
             provider_config,
             gateway_config: None,
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
+            storage: None,
+            pipeline: None,
         }
     }
 
@@ -89,6 +100,27 @@ impl GatewayState {
             provider_config,
             gateway_config: Some(gateway_config),
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
+            storage: None,
+            pipeline: None,
+        }
+    }
+
+    /// Creates a new gateway state with a provider config, gateway config, and
+    /// a pre-built pipeline (Sprint 38).
+    ///
+    /// When the pipeline is set, the chat handler delegates to
+    /// `pipeline.execute()` instead of the old pass-through path.
+    pub fn with_pipeline(
+        provider_config: RemoteModelProviderConfig,
+        gateway_config: crate::config::GatewayConfig,
+        pipeline: Arc<crate::pipeline::GatewayPipeline>,
+    ) -> Self {
+        Self {
+            provider_config,
+            gateway_config: Some(gateway_config),
+            metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
+            storage: None,
+            pipeline: Some(pipeline),
         }
     }
 }
