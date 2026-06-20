@@ -22,6 +22,7 @@ pub mod context;
 pub mod graph;
 pub mod header_injector;
 pub mod openai;
+pub mod pipeline;
 pub mod providers;
 pub mod routes;
 pub mod routing;
@@ -29,6 +30,8 @@ pub mod sanitizer;
 pub mod security;
 pub mod telemetry;
 pub mod tools;
+
+pub use pipeline::GatewayPipeline;
 
 use anyhow::Result;
 use axum::{
