@@ -38,6 +38,8 @@ pub enum SecretType {
     SupabaseKey,
     GenericHighEntropy,
     PasswordInUrl,
+    /// Raw .env file content (KEY=VALUE patterns).
+    EnvFile,
 }
 
 impl SecretType {
@@ -60,6 +62,7 @@ impl SecretType {
             Self::SupabaseKey => "Supabase Key",
             Self::GenericHighEntropy => "High-Entropy String",
             Self::PasswordInUrl => "Password in URL",
+            Self::EnvFile => "Environment File Content",
         }
     }
 }
@@ -320,6 +323,15 @@ fn default_patterns() -> Vec<(SecretType, Regex)> {
             SecretType::PasswordInUrl,
             Regex::new(r"https?://[^:\s]+:[^@\s]+@[\w.-]+").unwrap(),
         ),
+        // .env file content: KEY=VALUE patterns with long values.
+        // Matches common env variable names ending in _KEY, _URL, _TOKEN, _SECRET,
+        // _PASS, _PASSWORD, _SID, _URI, _DSN, plus common standalone names.
+        // The value must be at least 20 chars to avoid flagging short settings.
+        // NOTE: _ID is intentionally excluded to avoid overlapping with AWS access key IDs.
+        (
+            SecretType::EnvFile,
+            Regex::new(r"(?m)^[A-Z][A-Z0-9_]*(?:_KEY|_URL|_TOKEN|_SECRET|_PASS(?:WORD)?|_SID|_URI|_DSN|_HOST|_PORT|_NAME|_USER|_REGION)\s*=\s*.{20,}$").unwrap(),
+        ),
     ]
 }
 
@@ -546,5 +558,46 @@ MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDdQ...
         assert_eq!(SecretType::OpenAiKey.label(), "OpenAI API Key");
         assert_eq!(SecretType::GitHubToken.label(), "GitHub Token");
         assert_eq!(SecretType::PrivateKey.label(), "Private Key");
+        assert_eq!(SecretType::EnvFile.label(), "Environment File Content");
+    }
+
+    #[test]
+    fn detects_env_file_database_url() {
+        let scanner = SecretScanner::new();
+        let matches = scanner.scan("DATABASE_URL=postgresql://user:password@host:5432/db");
+        assert!(
+            matches.iter().any(|m| m.secret_type == SecretType::EnvFile),
+            "should detect DATABASE_URL as EnvFile"
+        );
+    }
+
+    #[test]
+    fn detects_env_file_api_key() {
+        let scanner = SecretScanner::new();
+        let matches = scanner.scan("API_KEY=sk-abc123def456ghi789jkl012");
+        assert!(
+            matches.iter().any(|m| m.secret_type == SecretType::EnvFile),
+            "should detect API_KEY as EnvFile"
+        );
+    }
+
+    #[test]
+    fn does_not_flag_short_env_value() {
+        let scanner = SecretScanner::new();
+        let matches = scanner.scan("NORMAL_TEXT=short");
+        assert!(
+            !matches.iter().any(|m| m.secret_type == SecretType::EnvFile),
+            "should NOT detect short values as EnvFile"
+        );
+    }
+
+    #[test]
+    fn does_not_flag_non_env_pattern() {
+        let scanner = SecretScanner::new();
+        let matches = scanner.scan("not_a_env_pattern");
+        assert!(
+            !matches.iter().any(|m| m.secret_type == SecretType::EnvFile),
+            "should NOT detect patterns without = sign as EnvFile"
+        );
     }
 }
