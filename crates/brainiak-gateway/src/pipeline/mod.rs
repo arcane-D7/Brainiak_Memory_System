@@ -39,6 +39,7 @@ use crate::canonical::{BrainiakCanonicalRequest, BrainiakCanonicalUsage, Brainia
 use crate::capabilities::ProviderCapabilities;
 use crate::config::GatewayConfig;
 use crate::context::ContextCompiler;
+use crate::graph::{EdgeType, GraphEdge, GraphNode, NodeType};
 use crate::header_injector;
 use crate::openai::response::ChatCompletionResponse;
 use crate::providers::PassThroughProvider;
@@ -108,6 +109,9 @@ pub struct GatewayPipeline {
     audit_logger: Arc<PolicyAuditLogger>,
     /// Context compiler for workspace resolution, skill loading, and rule compilation.
     context_compiler: ContextCompiler,
+    /// Optional persistent storage for conversation graph nodes and edges.
+    /// When `None`, nodes and edges are created in memory only (for telemetry).
+    storage: Option<Arc<std::sync::Mutex<brainiak_storage::Storage>>>,
 }
 
 impl GatewayPipeline {
@@ -124,6 +128,26 @@ impl GatewayPipeline {
             metrics_collector,
             audit_logger,
             context_compiler: ContextCompiler::new(),
+            storage: None,
+        }
+    }
+
+    /// Creates a new pipeline with an optional storage backend for persisting
+    /// conversation graph nodes and edges.
+    pub fn with_storage(
+        provider_config: RemoteModelProviderConfig,
+        gateway_config: Option<GatewayConfig>,
+        metrics_collector: Arc<MetricsCollector>,
+        audit_logger: Arc<PolicyAuditLogger>,
+        storage: Option<Arc<std::sync::Mutex<brainiak_storage::Storage>>>,
+    ) -> Self {
+        Self {
+            config: gateway_config,
+            provider_config,
+            metrics_collector,
+            audit_logger,
+            context_compiler: ContextCompiler::new(),
+            storage,
         }
     }
 
@@ -242,6 +266,58 @@ impl GatewayPipeline {
         let (response, usage) =
             sanitizer::sanitize_response(&raw_response, request_id, resolved_model_str)
                 .map_err(|e| anyhow::anyhow!("sanitization failed: {e}"))?;
+
+        // ── Step 10: Build conversation graph (Sprint 39) ───────────
+        // Extract the first user message for the UserRequest node
+        let user_prompt = canonical
+            .messages
+            .first()
+            .map(|m| m.content.as_str())
+            .unwrap_or("");
+        let conversation_id = request_id;
+        let project_id = workspace_id_str.unwrap_or("default");
+        let sanitized_content = response
+            .choices
+            .first()
+            .map(|c| c.message.content.as_deref().unwrap_or(""))
+            .unwrap_or("");
+
+        let nodes = self.create_graph_nodes(
+            request_id,
+            project_id,
+            conversation_id,
+            user_prompt,
+            redaction.secrets_redacted as u32,
+            context_tokens_injected,
+            skills_injected,
+            0, // memory_nodes — not yet tracked
+            &provider_name,
+            resolved_model_str,
+            sanitized_content,
+        );
+
+        // Create edges between the nodes
+        let user_request_id = &nodes[0].id;
+        let _sanitized_id = &nodes[1].id;
+        let context_id = &nodes[2].id;
+        let provider_id = &nodes[3].id;
+        let response_id = &nodes[4].id;
+
+        let _edges = self.create_graph_edges(
+            request_id,
+            user_request_id,
+            _sanitized_id,
+            context_id,
+            provider_id,
+            response_id,
+        );
+
+        tracing::debug!(
+            step = 10,
+            nodes_created = nodes.len(),
+            conversation_id,
+            "conversation graph built"
+        );
 
         // ── Step 16: Capture telemetry ───────────────────────────────
         let total_latency_ms = pipeline_start.elapsed().as_millis() as u64;
@@ -674,6 +750,196 @@ impl GatewayPipeline {
             timestamp: chrono::Utc::now(),
         });
     }
+
+    // ------------------------------------------------------------------
+    // Conversation graph node creation (Sprint 39)
+    // ------------------------------------------------------------------
+
+    /// Creates conversation graph nodes for the current pipeline execution.
+    ///
+    /// At least 5 nodes are created per request:
+    /// 1. `UserRequest` — after step 3 (canonical conversion)
+    /// 2. `SecretReference` — after step 8 (redaction)
+    /// 3. `Decision` — after step 10 (context compilation)
+    /// 4. `ToolCall` — after step 14 (provider call)
+    /// 5. `AssistantAnswer` — after step 17 (sanitization)
+    ///
+    /// If storage is available, nodes are persisted to SQLite. If persistence
+    /// fails, a warning is logged but the request is not failed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_graph_nodes(
+        &self,
+        request_id: &str,
+        project_id: &str,
+        conversation_id: &str,
+        user_prompt: &str,
+        secrets_redacted: u32,
+        context_tokens_injected: u32,
+        skills_injected: u32,
+        memory_nodes: u32,
+        provider_name: &str,
+        model: &str,
+        sanitized_content: &str,
+    ) -> Vec<GraphNode> {
+        let nodes = vec![
+            // 1. UserRequest node
+            GraphNode::new(
+                format!("{request_id}_user_request"),
+                project_id,
+                conversation_id,
+                NodeType::UserRequest,
+                user_prompt,
+            ),
+            // 2. SanitizedPrompt node (SecretReference)
+            GraphNode::new(
+                format!("{request_id}_sanitized"),
+                project_id,
+                conversation_id,
+                NodeType::SecretReference,
+                format!("Redacted {secrets_redacted} secrets from prompt"),
+            ),
+            // 3. ContextCompilation node (Decision)
+            GraphNode::new(
+                format!("{request_id}_context"),
+                project_id,
+                conversation_id,
+                NodeType::Decision,
+                format!(
+                    "Compiled context: {context_tokens_injected} tokens, {skills_injected} skills, {memory_nodes} memory nodes"
+                ),
+            ),
+            // 4. ProviderCall node (ToolCall)
+            GraphNode::new(
+                format!("{request_id}_provider"),
+                project_id,
+                conversation_id,
+                NodeType::ToolCall,
+                format!("Called provider: {provider_name}, model: {model}"),
+            ),
+            // 5. AssistantResponse node (AssistantAnswer)
+            GraphNode::new(
+                format!("{request_id}_response"),
+                project_id,
+                conversation_id,
+                NodeType::AssistantAnswer,
+                sanitized_content,
+            ),
+        ];
+
+        // Persist nodes if storage is available
+        if let Some(ref storage) = self.storage {
+            if let Ok(lock) = storage.lock() {
+                for node in &nodes {
+                    let stored = brainiak_storage::StoredConversationNode {
+                        id: node.id.clone(),
+                        project_id: node.project_id.clone(),
+                        conversation_id: node.conversation_id.clone(),
+                        node_type: node.node_type.as_str().to_string(),
+                        timestamp: node.timestamp.to_rfc3339(),
+                        content_redacted: node.content_redacted.clone(),
+                        content_hash: node.content_hash.clone(),
+                        embedding_id: node.embedding_id.clone(),
+                        source: node.source.clone(),
+                        security_label: node.security_label.as_str().to_string(),
+                        confidence: node.confidence,
+                        metadata: node.metadata.to_string(),
+                    };
+                    if let Err(e) = lock.append_conversation_node(&stored) {
+                        tracing::warn!(
+                            request_id,
+                            node_id = %node.id,
+                            error = %e,
+                            "failed to persist conversation node"
+                        );
+                    }
+                }
+            } else {
+                tracing::warn!(
+                    request_id,
+                    "storage lock poisoned — skipping node persistence"
+                );
+            }
+        }
+
+        nodes
+    }
+
+    /// Creates conversation graph edges between nodes created in
+    /// `create_graph_nodes()`.
+    ///
+    /// At least 3 edges are created per request:
+    /// 1. `SameTaskAs` — UserRequest → AssistantResponse
+    /// 2. `DependsOn` — AssistantResponse → ProviderCall
+    /// 3. `ValidatedBy` — UserRequest → ContextCompilation
+    ///
+    /// If storage is available, edges are persisted to SQLite. If persistence
+    /// fails, a warning is logged but the request is not failed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_graph_edges(
+        &self,
+        request_id: &str,
+        user_request_id: &str,
+        _sanitized_id: &str,
+        context_id: &str,
+        provider_id: &str,
+        response_id: &str,
+    ) -> Vec<GraphEdge> {
+        let edges = vec![
+            // 1. SameTaskAs — UserRequest → AssistantResponse
+            GraphEdge::new(
+                format!("{request_id}_edge_1"),
+                user_request_id,
+                response_id,
+                EdgeType::SameTaskAs,
+            ),
+            // 2. DependsOn — AssistantResponse → ProviderCall
+            GraphEdge::new(
+                format!("{request_id}_edge_2"),
+                response_id,
+                provider_id,
+                EdgeType::DependsOn,
+            ),
+            // 3. ValidatedBy — UserRequest → ContextCompilation
+            GraphEdge::new(
+                format!("{request_id}_edge_3"),
+                user_request_id,
+                context_id,
+                EdgeType::ValidatedBy,
+            ),
+        ];
+
+        // Persist edges if storage is available
+        if let Some(ref storage) = self.storage {
+            if let Ok(lock) = storage.lock() {
+                for edge in &edges {
+                    let stored = brainiak_storage::StoredConversationEdge {
+                        id: edge.id.clone(),
+                        source_node_id: edge.source_node_id.clone(),
+                        target_node_id: edge.target_node_id.clone(),
+                        edge_type: edge.edge_type.as_str().to_string(),
+                        weight: edge.weight,
+                        created_at: edge.created_at.to_rfc3339(),
+                        metadata: edge.metadata.to_string(),
+                    };
+                    if let Err(e) = lock.append_conversation_edge(&stored) {
+                        tracing::warn!(
+                            request_id,
+                            edge_id = %edge.id,
+                            error = %e,
+                            "failed to persist conversation edge"
+                        );
+                    }
+                }
+            } else {
+                tracing::warn!(
+                    request_id,
+                    "storage lock poisoned — skipping edge persistence"
+                );
+            }
+        }
+
+        edges
+    }
 }
 
 #[cfg(test)]
@@ -962,5 +1228,151 @@ aliases:
         assert_eq!(metrics.output_tokens, 100);
         assert_eq!(metrics.input_tokens, 50);
         assert!(metrics.tokens_per_second > 0.0);
+    }
+
+    // ------------------------------------------------------------------
+    // Graph node tests (Sprint 39)
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn create_graph_nodes_creates_five_nodes() {
+        let pipeline = make_pipeline();
+        let nodes = pipeline.create_graph_nodes(
+            "test-req-001",
+            "proj_1",
+            "test-req-001",
+            "How do I fix the build?",
+            2,
+            512,
+            3,
+            5,
+            "umans",
+            "kimi-k2.7",
+            "You can try running cargo build.",
+        );
+
+        assert_eq!(nodes.len(), 5);
+
+        // Node 1: UserRequest
+        assert_eq!(nodes[0].id, "test-req-001_user_request");
+        assert_eq!(nodes[0].node_type, NodeType::UserRequest);
+        assert_eq!(nodes[0].project_id, "proj_1");
+        assert_eq!(nodes[0].conversation_id, "test-req-001");
+        assert_eq!(nodes[0].content_redacted, "How do I fix the build?");
+
+        // Node 2: SecretReference
+        assert_eq!(nodes[1].id, "test-req-001_sanitized");
+        assert_eq!(nodes[1].node_type, NodeType::SecretReference);
+        assert_eq!(nodes[1].content_redacted, "Redacted 2 secrets from prompt");
+
+        // Node 3: Decision (ContextCompilation)
+        assert_eq!(nodes[2].id, "test-req-001_context");
+        assert_eq!(nodes[2].node_type, NodeType::Decision);
+        assert!(nodes[2].content_redacted.contains("512 tokens"));
+
+        // Node 4: ToolCall (ProviderCall)
+        assert_eq!(nodes[3].id, "test-req-001_provider");
+        assert_eq!(nodes[3].node_type, NodeType::ToolCall);
+        assert_eq!(
+            nodes[3].content_redacted,
+            "Called provider: umans, model: kimi-k2.7"
+        );
+
+        // Node 5: AssistantAnswer
+        assert_eq!(nodes[4].id, "test-req-001_response");
+        assert_eq!(nodes[4].node_type, NodeType::AssistantAnswer);
+        assert_eq!(
+            nodes[4].content_redacted,
+            "You can try running cargo build."
+        );
+    }
+
+    #[test]
+    fn create_graph_edges_creates_three_edges() {
+        let pipeline = make_pipeline();
+        let edges = pipeline.create_graph_edges(
+            "test-req-001",
+            "test-req-001_user_request",
+            "test-req-001_sanitized",
+            "test-req-001_context",
+            "test-req-001_provider",
+            "test-req-001_response",
+        );
+
+        assert_eq!(edges.len(), 3);
+
+        // Edge 1: SameTaskAs — UserRequest → AssistantResponse
+        assert_eq!(edges[0].id, "test-req-001_edge_1");
+        assert_eq!(edges[0].edge_type, EdgeType::SameTaskAs);
+        assert_eq!(edges[0].source_node_id, "test-req-001_user_request");
+        assert_eq!(edges[0].target_node_id, "test-req-001_response");
+
+        // Edge 2: DependsOn — AssistantResponse → ProviderCall
+        assert_eq!(edges[1].id, "test-req-001_edge_2");
+        assert_eq!(edges[1].edge_type, EdgeType::DependsOn);
+        assert_eq!(edges[1].source_node_id, "test-req-001_response");
+        assert_eq!(edges[1].target_node_id, "test-req-001_provider");
+
+        // Edge 3: ValidatedBy — UserRequest → ContextCompilation
+        assert_eq!(edges[2].id, "test-req-001_edge_3");
+        assert_eq!(edges[2].edge_type, EdgeType::ValidatedBy);
+        assert_eq!(edges[2].source_node_id, "test-req-001_user_request");
+        assert_eq!(edges[2].target_node_id, "test-req-001_context");
+    }
+
+    #[test]
+    fn create_graph_nodes_conversation_id_links_all_nodes() {
+        let pipeline = make_pipeline();
+        let nodes = pipeline.create_graph_nodes(
+            "test-req-002",
+            "proj_1",
+            "conv_42",
+            "Hello",
+            0,
+            0,
+            0,
+            0,
+            "pass_through",
+            "gpt-4",
+            "Hi there!",
+        );
+
+        let conv_ids: Vec<&str> = nodes.iter().map(|n| n.conversation_id.as_str()).collect();
+        assert_eq!(
+            conv_ids,
+            ["conv_42", "conv_42", "conv_42", "conv_42", "conv_42"]
+        );
+    }
+
+    #[test]
+    fn with_storage_sets_storage_field() {
+        let storage = Arc::new(std::sync::Mutex::new(
+            brainiak_storage::Storage::open(":memory:").unwrap(),
+        ));
+        let provider_config = RemoteModelProviderConfig {
+            id: "test".to_string(),
+            kind: brainiak_core::ModelProviderKind::OpenAiCompatible,
+            base_url: "https://api.example.com/v1".to_string(),
+            chat_path: "/v1/chat/completions".to_string(),
+            embed_path: String::new(),
+            models_path: None,
+            api_key_secret_ref: Some("env:TEST_API_KEY".to_string()),
+            default_model: Some("gpt-4".to_string()),
+            supports_tool_calls: true,
+            supports_streaming: true,
+            supports_json_mode: false,
+            extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: true,
+            created_at: chrono::Utc::now(),
+        };
+        let pipeline = GatewayPipeline::with_storage(
+            provider_config,
+            None,
+            Arc::new(MetricsCollector::default()),
+            Arc::new(PolicyAuditLogger::new()),
+            Some(storage),
+        );
+        assert!(pipeline.storage.is_some());
     }
 }
