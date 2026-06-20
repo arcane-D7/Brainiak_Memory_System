@@ -124,19 +124,97 @@ impl AuditEvent {
             ..Default::default()
         }
     }
+
+    /// Creates a new audit event for an ALLOW policy decision.
+    pub fn for_allow(
+        request_id: &str,
+        workspace_id: Option<&str>,
+        provider: &str,
+        model: &str,
+        reason: &str,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            timestamp: Utc::now(),
+            workspace_id: workspace_id.map(|s| s.to_string()),
+            provider: provider.to_string(),
+            model: model.to_string(),
+            policy_decision: "allow".to_string(),
+            reason: reason.to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// Creates a new audit event for an ASK_APPROVAL policy decision.
+    pub fn for_ask_approval(
+        request_id: &str,
+        workspace_id: Option<&str>,
+        provider: &str,
+        model: &str,
+        reason: &str,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            timestamp: Utc::now(),
+            workspace_id: workspace_id.map(|s| s.to_string()),
+            provider: provider.to_string(),
+            model: model.to_string(),
+            policy_decision: "ask_approval".to_string(),
+            reason: reason.to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// Creates a new audit event for a LOCAL_ONLY policy decision.
+    pub fn for_local_only(
+        request_id: &str,
+        workspace_id: Option<&str>,
+        provider: &str,
+        model: &str,
+        reason: &str,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            timestamp: Utc::now(),
+            workspace_id: workspace_id.map(|s| s.to_string()),
+            provider: provider.to_string(),
+            model: model.to_string(),
+            policy_decision: "local_only".to_string(),
+            reason: reason.to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// Creates a new audit event for a SUMMARIZE policy decision.
+    pub fn for_summarize(
+        request_id: &str,
+        workspace_id: Option<&str>,
+        provider: &str,
+        model: &str,
+        reason: &str,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            timestamp: Utc::now(),
+            workspace_id: workspace_id.map(|s| s.to_string()),
+            provider: provider.to_string(),
+            model: model.to_string(),
+            policy_decision: "summarize".to_string(),
+            reason: reason.to_string(),
+            ..Default::default()
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Logger
 // ---------------------------------------------------------------------------
 
-/// A policy audit logger that stores events in memory.
-///
-/// In production, events should also be persisted to the `policy_audit_log`
-/// table in SQLite (via brainiak-storage). For Sprint 31, the logger stores
-/// events in memory and provides query methods.
+/// A policy audit logger that stores events in memory and optionally
+/// persists them to SQLite via `brainiak_storage::Storage`.
 pub struct PolicyAuditLogger {
     events: std::sync::Mutex<Vec<AuditEvent>>,
+    storage: Option<std::sync::Arc<std::sync::Mutex<brainiak_storage::Storage>>>,
 }
 
 impl Default for PolicyAuditLogger {
@@ -146,15 +224,53 @@ impl Default for PolicyAuditLogger {
 }
 
 impl PolicyAuditLogger {
-    /// Creates a new empty audit logger.
+    /// Creates a new empty audit logger with no SQLite persistence.
     pub fn new() -> Self {
         Self {
             events: std::sync::Mutex::new(Vec::new()),
+            storage: None,
+        }
+    }
+
+    /// Creates a new audit logger with SQLite persistence.
+    pub fn with_storage(
+        storage: std::sync::Arc<std::sync::Mutex<brainiak_storage::Storage>>,
+    ) -> Self {
+        Self {
+            events: std::sync::Mutex::new(Vec::new()),
+            storage: Some(storage),
+        }
+    }
+
+    /// Persists an audit event to SQLite if storage is available.
+    fn persist_event(&self, event: &AuditEvent) {
+        if let Some(ref storage) = self.storage
+            && let Ok(s) = storage.lock()
+        {
+            let stored = brainiak_storage::StoredPolicyAuditEvent {
+                id: event.id.clone(),
+                request_id: event.request_id.clone(),
+                timestamp: event.timestamp.to_rfc3339(),
+                workspace_id: event.workspace_id.clone(),
+                provider: event.provider.clone(),
+                model: event.model.clone(),
+                secrets_detected: event.secrets_detected,
+                secrets_redacted: event.secrets_redacted,
+                pii_detected: event.pii_detected,
+                blocked_items: event.blocked_items,
+                rehydrated_items: event.rehydrated_items,
+                policy_decision: event.policy_decision.clone(),
+                reason: event.reason.clone(),
+            };
+            if let Err(e) = s.append_policy_audit_event(&stored) {
+                tracing::warn!(error = %e, "failed to persist audit event to SQLite");
+            }
         }
     }
 
     /// Logs an audit event.
     pub fn log(&self, event: AuditEvent) {
+        self.persist_event(&event);
         self.events.lock().unwrap().push(event);
     }
 
@@ -168,14 +284,16 @@ impl PolicyAuditLogger {
         secrets_detected: u32,
         secrets_redacted: u32,
     ) {
-        self.log(AuditEvent::for_redaction(
+        let event = AuditEvent::for_redaction(
             request_id,
             workspace_id,
             provider,
             model,
             secrets_detected,
             secrets_redacted,
-        ));
+        );
+        self.persist_event(&event);
+        self.events.lock().unwrap().push(event);
     }
 
     /// Logs a rehydration event.
@@ -188,14 +306,16 @@ impl PolicyAuditLogger {
         rehydrated_items: u32,
         rejected_invented: u32,
     ) {
-        self.log(AuditEvent::for_rehydration(
+        let event = AuditEvent::for_rehydration(
             request_id,
             workspace_id,
             provider,
             model,
             rehydrated_items,
             rejected_invented,
-        ));
+        );
+        self.persist_event(&event);
+        self.events.lock().unwrap().push(event);
     }
 
     /// Returns all events for a specific request ID.
@@ -396,5 +516,110 @@ mod tests {
         let e1 = AuditEvent::for_redaction("req_1", None, "umans", "kimi", 1, 1);
         let e2 = AuditEvent::for_redaction("req_1", None, "umans", "kimi", 1, 1);
         assert_ne!(e1.id, e2.id);
+    }
+
+    #[test]
+    fn for_allow_creates_event() {
+        let event = AuditEvent::for_allow("req_1", Some("ws_1"), "umans", "kimi", "policy allowed");
+        assert_eq!(event.policy_decision, "allow");
+        assert_eq!(event.request_id, "req_1");
+        assert_eq!(event.reason, "policy allowed");
+    }
+
+    #[test]
+    fn for_ask_approval_creates_event() {
+        let event =
+            AuditEvent::for_ask_approval("req_1", None, "umans", "kimi", "needs human approval");
+        assert_eq!(event.policy_decision, "ask_approval");
+        assert_eq!(event.reason, "needs human approval");
+    }
+
+    #[test]
+    fn for_local_only_creates_event() {
+        let event =
+            AuditEvent::for_local_only("req_1", None, "umans", "kimi", "local processing only");
+        assert_eq!(event.policy_decision, "local_only");
+    }
+
+    #[test]
+    fn for_summarize_creates_event() {
+        let event = AuditEvent::for_summarize("req_1", None, "umans", "kimi", "summarized");
+        assert_eq!(event.policy_decision, "summarize");
+    }
+
+    #[test]
+    fn with_storage_persists_to_sqlite() {
+        let storage = std::sync::Arc::new(std::sync::Mutex::new(
+            brainiak_storage::Storage::open(":memory:").unwrap(),
+        ));
+        let logger = PolicyAuditLogger::with_storage(storage.clone());
+
+        logger.log_redaction("req_sqlite", Some("ws_sqlite"), "umans", "kimi", 5, 5);
+
+        // Verify the event was persisted to SQLite
+        let s = storage.lock().unwrap();
+        let events = s.list_policy_audit_by_request("req_sqlite").unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].secrets_detected, 5);
+        assert_eq!(events[0].secrets_redacted, 5);
+        assert_eq!(events[0].policy_decision, "redact");
+    }
+
+    #[test]
+    fn with_storage_persists_rehydration() {
+        let storage = std::sync::Arc::new(std::sync::Mutex::new(
+            brainiak_storage::Storage::open(":memory:").unwrap(),
+        ));
+        let logger = PolicyAuditLogger::with_storage(storage.clone());
+
+        logger.log_rehydration("req_rehydrate", None, "umans", "kimi", 3, 1);
+
+        let s = storage.lock().unwrap();
+        let events = s.list_policy_audit_by_request("req_rehydrate").unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].rehydrated_items, 3);
+        assert_eq!(events[0].blocked_items, 1);
+        assert_eq!(events[0].policy_decision, "rehydrate");
+    }
+
+    #[test]
+    fn with_storage_persists_custom_event() {
+        let storage = std::sync::Arc::new(std::sync::Mutex::new(
+            brainiak_storage::Storage::open(":memory:").unwrap(),
+        ));
+        let logger = PolicyAuditLogger::with_storage(storage.clone());
+
+        let event = AuditEvent::for_allow("req_allow", None, "umans", "kimi", "allowed by policy");
+        logger.log(event);
+
+        let s = storage.lock().unwrap();
+        let events = s.list_policy_audit_by_request("req_allow").unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].policy_decision, "allow");
+    }
+
+    #[test]
+    fn events_survive_restart() {
+        // Simulate a "restart" by creating a new logger with the same storage
+        let storage = std::sync::Arc::new(std::sync::Mutex::new(
+            brainiak_storage::Storage::open(":memory:").unwrap(),
+        ));
+
+        // First session
+        {
+            let logger = PolicyAuditLogger::with_storage(storage.clone());
+            logger.log_redaction("req_restart", None, "umans", "kimi", 2, 2);
+        }
+
+        // Second session (new logger, same storage)
+        {
+            let logger = PolicyAuditLogger::with_storage(storage.clone());
+            logger.log_redaction("req_restart2", None, "umans", "kimi", 1, 1);
+        }
+
+        // Events from both sessions should be in SQLite
+        let s = storage.lock().unwrap();
+        let all = s.search_policy_audit(None, None, None, 100).unwrap();
+        assert_eq!(all.len(), 2);
     }
 }

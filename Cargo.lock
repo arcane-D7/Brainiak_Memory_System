@@ -763,6 +763,7 @@ dependencies = [
 name = "brainiak-gateway"
 version = "0.3.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "async-stream",
  "axum",
@@ -774,6 +775,7 @@ dependencies = [
  "futures",
  "futures-util",
  "hmac",
+ "rand 0.9.4",
  "regex",
  "serde",
  "serde_json",

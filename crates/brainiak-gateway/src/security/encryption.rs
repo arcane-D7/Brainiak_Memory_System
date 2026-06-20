@@ -1,19 +1,19 @@
 //! Local encryption helpers for the Brainiak Gateway.
 //!
-//! This module provides a placeholder, AES-GCM-compatible encryption API.
-//! Because the `aes-gcm` crate is not currently in the workspace, the actual
-//! confidentiality layer is implemented as a strongly documented **XOR
-//! placeholder** with HMAC-SHA256 authentication. It must be replaced
-//! with a real AES-256-GCM implementation before handling production secrets.
+//! This module provides AES-256-GCM encryption for local secrets.
+//! Uses the `aes-gcm` crate for authenticated encryption with random nonces.
 
+use aes_gcm::{
+    Aes256Gcm, Key, Nonce,
+    aead::{Aead, KeyInit},
+};
 use hmac::{Hmac, Mac};
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use uuid::Uuid;
+use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 const EXPECTED_KEY_LEN: usize = 32;
-const PLACEHOLDER_ALGORITHM: &str = "aes-256-gcm";
 
 /// An encrypted payload with its nonce and authentication tag.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub struct EncryptionConfig {
 }
 
 fn default_algorithm() -> String {
-    PLACEHOLDER_ALGORITHM.to_string()
+    "aes-256-gcm".to_string()
 }
 
 impl Default for EncryptionConfig {
@@ -57,115 +57,65 @@ pub enum EncryptionError {
     HmacError(String),
 }
 
-/// A local, in-memory encryption primitive.
+/// A local encryption primitive using AES-256-GCM.
 ///
-/// **Security note:** this is currently a placeholder that provides
-/// confidentiality through XOR with a repeated key stream. It does not
-/// offer the security guarantees of AES-256-GCM. The HMAC-SHA256 tag
-/// provides integrity for the placeholder ciphertext.
-#[derive(Debug, Clone)]
+/// Provides authenticated encryption with random nonces. The GCM
+/// authentication tag is appended to the ciphertext by the `aes-gcm` crate.
 pub struct LocalEncryption {
-    config: EncryptionConfig,
+    cipher: Aes256Gcm,
 }
 
 impl LocalEncryption {
-    /// Creates a new encryption primitive with the supplied key bytes.
+    /// Creates a new encryption primitive with a 32-byte key.
     ///
-    /// The key is stored as-is; validation happens at encryption/decryption
-    /// time so the constructor matches the requested signature.
-    pub fn new(key: &[u8]) -> Self {
-        Self {
-            config: EncryptionConfig {
-                key: key.to_vec(),
-                algorithm: default_algorithm(),
-            },
+    /// Returns `EncryptionError::InvalidKeyLength` if the key is not 32 bytes.
+    pub fn new(key: &[u8]) -> Result<Self, EncryptionError> {
+        if key.len() != EXPECTED_KEY_LEN {
+            return Err(EncryptionError::InvalidKeyLength(key.len()));
         }
+        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
+        Ok(Self { cipher })
     }
 
-    /// Encrypts plaintext bytes.
+    /// Encrypts plaintext bytes using AES-256-GCM.
     ///
-    /// Returns `EncryptedData` with a fresh nonce and an HMAC-SHA256 tag
-    /// computed over `nonce || ciphertext`.
+    /// Returns `EncryptedData` with a fresh random 12-byte nonce.
+    /// The GCM authentication tag is appended to the ciphertext.
     pub fn encrypt(&self, data: &[u8]) -> Result<EncryptedData, EncryptionError> {
-        self.check_config()?;
-
-        // Placeholder: use a random 12-byte nonce (AES-GCM IV size).
-        let nonce = Uuid::new_v4().as_bytes()[..12].to_vec();
-
-        // Placeholder confidentiality layer: XOR with the key stream.
-        let ciphertext: Vec<u8> = data
-            .iter()
-            .zip(self.config.key.iter().cycle())
-            .map(|(d, k)| d ^ k)
-            .collect();
-
-        let tag = self.compute_tag(&nonce, &ciphertext)?;
-
+        let mut nonce_bytes = [0u8; 12];
+        rand::rng().fill_bytes(&mut nonce_bytes);
+        let nonce = Nonce::from_slice(&nonce_bytes);
+        let ciphertext = self
+            .cipher
+            .encrypt(nonce, data)
+            .map_err(|e| EncryptionError::HmacError(e.to_string()))?;
         Ok(EncryptedData {
             ciphertext,
-            nonce,
-            tag,
+            nonce: nonce_bytes.to_vec(),
+            tag: Vec::new(), // GCM tag is appended to ciphertext by aes-gcm
         })
     }
 
-    /// Decrypts an `EncryptedData` bundle after verifying its HMAC tag.
+    /// Decrypts an `EncryptedData` bundle.
+    ///
+    /// Returns `EncryptionError::TagMismatch` if the authentication tag
+    /// is invalid (wrong key or tampered ciphertext).
     pub fn decrypt(&self, encrypted: &EncryptedData) -> Result<Vec<u8>, EncryptionError> {
-        self.check_config()?;
-
-        let mut mac = self.new_mac()?;
-        mac.update(&encrypted.nonce);
-        mac.update(&encrypted.ciphertext);
-        mac.verify_slice(&encrypted.tag)
-            .map_err(|_| EncryptionError::TagMismatch)?;
-
-        let plaintext: Vec<u8> = encrypted
-            .ciphertext
-            .iter()
-            .zip(self.config.key.iter().cycle())
-            .map(|(c, k)| c ^ k)
-            .collect();
-
-        Ok(plaintext)
+        let nonce = Nonce::from_slice(&encrypted.nonce);
+        self.cipher
+            .decrypt(nonce, encrypted.ciphertext.as_ref())
+            .map_err(|_| EncryptionError::TagMismatch)
     }
 
     /// Derives a 32-byte key from a password and a salt using HMAC-SHA256.
     ///
-    /// If the password is unsuitable for HMAC, the fallback is a raw
-    /// SHA-256(password || salt) derivation.
+    /// This is a simple key derivation function suitable for local use.
+    /// For production, prefer PBKDF2 or Argon2.
     pub fn derive_key(password: &str, salt: &[u8]) -> Vec<u8> {
-        if let Ok(mut mac) = HmacSha256::new_from_slice(password.as_bytes()) {
-            mac.update(salt);
-            return mac.finalize().into_bytes().to_vec();
-        }
-
-        let mut hasher = Sha256::new();
-        hasher.update(password.as_bytes());
-        hasher.update(salt);
-        hasher.finalize().to_vec()
-    }
-
-    fn check_config(&self) -> Result<(), EncryptionError> {
-        if self.config.algorithm != PLACEHOLDER_ALGORITHM {
-            return Err(EncryptionError::UnsupportedAlgorithm(
-                self.config.algorithm.clone(),
-            ));
-        }
-        if self.config.key.len() != EXPECTED_KEY_LEN {
-            return Err(EncryptionError::InvalidKeyLength(self.config.key.len()));
-        }
-        Ok(())
-    }
-
-    fn new_mac(&self) -> Result<HmacSha256, EncryptionError> {
-        HmacSha256::new_from_slice(&self.config.key)
-            .map_err(|_| EncryptionError::HmacError("invalid key for HMAC".to_string()))
-    }
-
-    fn compute_tag(&self, nonce: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, EncryptionError> {
-        let mut mac = self.new_mac()?;
-        mac.update(nonce);
-        mac.update(ciphertext);
-        Ok(mac.finalize().into_bytes().to_vec())
+        let mut mac = <HmacSha256 as Mac>::new_from_slice(password.as_bytes())
+            .expect("HMAC accepts any key length");
+        mac.update(salt);
+        mac.finalize().into_bytes().to_vec()
     }
 }
 
@@ -186,67 +136,65 @@ mod tests {
 
     #[test]
     fn encrypt_decrypt_roundtrip() {
-        let enc = LocalEncryption::new(&dummy_key());
+        let enc = LocalEncryption::new(&dummy_key()).unwrap();
         let plaintext = b"Brainiak gateway secret payload";
         let encrypted = enc.encrypt(plaintext).unwrap();
 
         assert_eq!(encrypted.nonce.len(), 12);
         assert!(!encrypted.ciphertext.is_empty());
-        assert!(!encrypted.tag.is_empty());
+        // With AES-GCM, tag is appended to ciphertext, so tag field is empty
+        assert!(encrypted.tag.is_empty());
 
         let decrypted = enc.decrypt(&encrypted).unwrap();
         assert_eq!(decrypted, plaintext);
     }
 
     #[test]
-    fn encryption_nonce_changes() {
-        let enc = LocalEncryption::new(&dummy_key());
-        let first = enc.encrypt(b"x").unwrap();
-        let second = enc.encrypt(b"x").unwrap();
-        assert_ne!(first.nonce, second.nonce);
+    fn aes256_gcm_roundtrip() {
+        let enc = LocalEncryption::new(&dummy_key()).unwrap();
+        let plaintext = b"AES-256-GCM roundtrip test";
+        let encrypted = enc.encrypt(plaintext).unwrap();
+        let decrypted = enc.decrypt(&encrypted).unwrap();
+        assert_eq!(decrypted, plaintext);
     }
 
     #[test]
-    fn wrong_key_fails_decryption() {
-        let enc = LocalEncryption::new(&dummy_key());
+    fn aes256_gcm_different_nonce_each_time() {
+        let enc = LocalEncryption::new(&dummy_key()).unwrap();
+        let first = enc.encrypt(b"same data").unwrap();
+        let second = enc.encrypt(b"same data").unwrap();
+        assert_ne!(first.nonce, second.nonce);
+        assert_ne!(first.ciphertext, second.ciphertext);
+    }
+
+    #[test]
+    fn aes256_gcm_wrong_key_fails() {
+        let enc = LocalEncryption::new(&dummy_key()).unwrap();
         let encrypted = enc.encrypt(b"secret").unwrap();
 
-        let other = LocalEncryption::new(&[
-            32u8, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
-            53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-        ]);
+        let other_key: Vec<u8> = (32..64).collect();
+        let other = LocalEncryption::new(&other_key).unwrap();
         let result = other.decrypt(&encrypted);
         assert!(matches!(result, Err(EncryptionError::TagMismatch)));
     }
 
     #[test]
+    fn aes256_gcm_invalid_key_length() {
+        let result = LocalEncryption::new(&[0u8; 16]);
+        assert!(matches!(result, Err(EncryptionError::InvalidKeyLength(16))));
+
+        let result = LocalEncryption::new(&[0u8; 8]);
+        assert!(matches!(result, Err(EncryptionError::InvalidKeyLength(8))));
+    }
+
+    #[test]
     fn tampered_ciphertext_fails_decryption() {
-        let enc = LocalEncryption::new(&dummy_key());
+        let enc = LocalEncryption::new(&dummy_key()).unwrap();
         let mut encrypted = enc.encrypt(b"secret").unwrap();
         encrypted.ciphertext[0] ^= 0xFF;
 
         let result = enc.decrypt(&encrypted);
         assert!(matches!(result, Err(EncryptionError::TagMismatch)));
-    }
-
-    #[test]
-    fn wrong_key_length_fails() {
-        let enc = LocalEncryption::new(&bad_key());
-        let result = enc.encrypt(b"secret");
-        assert!(matches!(result, Err(EncryptionError::InvalidKeyLength(16))));
-    }
-
-    #[test]
-    fn unsupported_algorithm_fails() {
-        let mut config = EncryptionConfig::default();
-        config.key = dummy_key();
-        config.algorithm = "aes-128-cbc".to_string();
-        let enc = LocalEncryption { config };
-        let result = enc.encrypt(b"secret");
-        assert!(matches!(
-            result,
-            Err(EncryptionError::UnsupportedAlgorithm(_))
-        ));
     }
 
     #[test]
@@ -263,7 +211,7 @@ mod tests {
 
     #[test]
     fn empty_plaintext_roundtrip() {
-        let enc = LocalEncryption::new(&dummy_key());
+        let enc = LocalEncryption::new(&dummy_key()).unwrap();
         let encrypted = enc.encrypt(b"").unwrap();
         let decrypted = enc.decrypt(&encrypted).unwrap();
         assert!(decrypted.is_empty());
