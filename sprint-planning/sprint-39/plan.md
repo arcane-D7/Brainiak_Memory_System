@@ -5,7 +5,7 @@
 > **Theme:** Wire context compiler and conversation graph into the pipeline
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 38 (GatewayPipeline)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete
 > **Audit Reference:** Context/Graph Engine 2.0/10
 
 ---
@@ -298,14 +298,16 @@ let rehydrated = self.rehydrator.rehydrate(&sanitized, &vault)?;
 ## 5. Acceptance Criteria
 
 ```
-CompiledContext struct exists with all 9 fields.
-ContextCompiler orchestrates workspace, skills, rules, budget, and graph retrieval.
-Context is compiled before every provider call.
-Storage is wired into GatewayState and persists across restarts.
-Conversation graph nodes are created on every request.
-Conversation graph edges are created on every request.
-Graph retrieval works and feeds into context compilation.
-Safe rehydration works after response.
-All existing tests still pass.
-Health check: 7/7 gates pass.
+✅ CompiledContext struct exists with all 9 fields.
+✅ ContextCompiler orchestrates workspace, skills, rules, budget, and graph retrieval.
+✅ Context is compiled before every provider call.
+✅ Storage is wired into GatewayState and persists across restarts.
+✅ Conversation graph nodes are created on every request.
+✅ Conversation graph edges are created on every request.
+✅ Graph retrieval works and feeds into context compilation.
+✅ Safe rehydration works after response.
+✅ All existing tests still pass.
+✅ Health check: 7/7 gates pass.
 ```
+
+> **Completion Note:** All 8 tickets (UX-3901 through UX-3908) were implemented and verified. The pipeline now wires 16 of 20 steps. Health check passes all 7 gates.
