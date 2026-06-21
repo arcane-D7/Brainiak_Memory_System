@@ -41,11 +41,16 @@ pub mod event_memory;
 pub mod graph;
 pub mod mcp_clients;
 pub mod memory;
+pub mod model_benchmarks;
 pub mod model_providers;
 pub mod policy_audit;
 pub mod projects;
+pub mod provider_metrics;
+pub mod requests;
+pub mod responses;
 pub mod subagent_profiles;
 pub mod telemetry;
+pub mod tool_events;
 pub mod workflow_skills;
 pub mod workspaces;
 
@@ -179,6 +184,73 @@ pub struct StoredFact {
     pub confidence: f64,
     pub sensitivity: String,
     pub created_at: String,
+}
+
+// ---------------------------------------------------------------------------
+// UX-4401: New storage table row types
+// ---------------------------------------------------------------------------
+
+/// A raw request log row (UX-4401).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredRequest {
+    pub id: String,
+    pub request_id: String,
+    pub conversation_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub model: String,
+    pub provider: String,
+    pub timestamp: String,
+    pub status: u16,
+    pub streaming: bool,
+}
+
+/// A sanitized response log row (UX-4401).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredResponse {
+    pub id: String,
+    pub request_id: String,
+    pub response_summary: String,
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+    pub latency_ms: u64,
+    pub timestamp: String,
+}
+
+/// A per-provider metrics row (UX-4401).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredProviderMetric {
+    pub id: String,
+    pub provider_id: String,
+    pub p50_latency_ms: u64,
+    pub p95_latency_ms: u64,
+    pub error_rate: f64,
+    pub rate_limit_count: u32,
+    pub total_requests: u32,
+    pub updated_at: String,
+}
+
+/// A per-model benchmark row (UX-4401).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredModelBenchmark {
+    pub id: String,
+    pub model_id: String,
+    pub category: String,
+    pub score: f64,
+    pub rank: u32,
+    pub updated_at: String,
+}
+
+/// A tool call event row (UX-4401).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredToolEvent {
+    pub id: String,
+    pub request_id: String,
+    pub tool_name: String,
+    pub args_hash: String,
+    pub result_status: String,
+    pub duration_ms: u64,
+    pub redacted: bool,
+    pub timestamp: String,
 }
 
 impl Storage {
@@ -577,6 +649,74 @@ impl Storage {
             CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_model ON gateway_telemetry(model_served);
             CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_timestamp ON gateway_telemetry(timestamp);
             CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_workspace ON gateway_telemetry(workspace_id);
+            -- UX-4401: Raw request log
+            CREATE TABLE IF NOT EXISTS requests (
+              id TEXT PRIMARY KEY,
+              request_id TEXT NOT NULL,
+              conversation_id TEXT,
+              workspace_id TEXT,
+              model TEXT NOT NULL DEFAULT '',
+              provider TEXT NOT NULL DEFAULT '',
+              timestamp TEXT NOT NULL,
+              status INTEGER NOT NULL DEFAULT 0,
+              streaming INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_requests_conversation ON requests(conversation_id);
+            CREATE INDEX IF NOT EXISTS idx_requests_workspace ON requests(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_requests_timestamp ON requests(timestamp DESC);
+            -- UX-4401: Sanitized response log
+            CREATE TABLE IF NOT EXISTS responses (
+              id TEXT PRIMARY KEY,
+              request_id TEXT NOT NULL,
+              response_summary TEXT NOT NULL DEFAULT '',
+              input_tokens INTEGER NOT NULL DEFAULT 0,
+              output_tokens INTEGER NOT NULL DEFAULT 0,
+              latency_ms INTEGER NOT NULL DEFAULT 0,
+              timestamp TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_responses_request ON responses(request_id);
+            CREATE INDEX IF NOT EXISTS idx_responses_timestamp ON responses(timestamp DESC);
+            -- UX-4401: Per-provider metrics
+            CREATE TABLE IF NOT EXISTS provider_metrics (
+              id TEXT PRIMARY KEY,
+              provider_id TEXT NOT NULL,
+              p50_latency_ms INTEGER NOT NULL DEFAULT 0,
+              p95_latency_ms INTEGER NOT NULL DEFAULT 0,
+              error_rate REAL NOT NULL DEFAULT 0.0,
+              rate_limit_count INTEGER NOT NULL DEFAULT 0,
+              total_requests INTEGER NOT NULL DEFAULT 0,
+              updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_provider_metrics_provider ON provider_metrics(provider_id);
+            -- UX-4401: Per-model benchmarks
+            CREATE TABLE IF NOT EXISTS model_benchmarks (
+              id TEXT PRIMARY KEY,
+              model_id TEXT NOT NULL,
+              category TEXT NOT NULL DEFAULT 'general',
+              score REAL NOT NULL DEFAULT 0.0,
+              rank INTEGER NOT NULL DEFAULT 0,
+              updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_model_benchmarks_model ON model_benchmarks(model_id);
+            CREATE INDEX IF NOT EXISTS idx_model_benchmarks_category ON model_benchmarks(category);
+            -- UX-4401: Tool call history
+            CREATE TABLE IF NOT EXISTS tool_events (
+              id TEXT PRIMARY KEY,
+              request_id TEXT NOT NULL,
+              tool_name TEXT NOT NULL,
+              args_hash TEXT NOT NULL DEFAULT '',
+              result_status TEXT NOT NULL DEFAULT 'success',
+              duration_ms INTEGER NOT NULL DEFAULT 0,
+              redacted INTEGER NOT NULL DEFAULT 0,
+              timestamp TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tool_events_request ON tool_events(request_id);
+            CREATE INDEX IF NOT EXISTS idx_tool_events_name ON tool_events(tool_name);
+            CREATE INDEX IF NOT EXISTS idx_tool_events_timestamp ON tool_events(timestamp DESC);
+            -- UX-4404: Missing indexes on existing tables
+            CREATE INDEX IF NOT EXISTS idx_audit_events_workspace ON audit_events(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_nodes_workspace_kind ON graph_nodes(workspace_id, kind);
+            CREATE INDEX IF NOT EXISTS idx_graph_edges_workspace_source ON graph_edges(workspace_id, source_id);
             ",
         )?;
 
@@ -1219,5 +1359,119 @@ mod tests {
             result.is_err(),
             "SQL injection in table name should be rejected"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests_ux4401 {
+    use super::*;
+    use tempfile::NamedTempFile;
+
+    fn open_test_storage() -> Storage {
+        let tmp = NamedTempFile::new().unwrap();
+        Storage::open(tmp.path().to_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn test_requests_table_crud() {
+        let storage = open_test_storage();
+        let row = StoredRequest {
+            id: "req-1".to_string(),
+            request_id: "r-001".to_string(),
+            conversation_id: Some("conv-1".to_string()),
+            workspace_id: Some("ws-1".to_string()),
+            model: "gpt-4".to_string(),
+            provider: "openai".to_string(),
+            timestamp: "2026-06-20T10:00:00Z".to_string(),
+            status: 200,
+            streaming: false,
+        };
+        storage.append_request(&row).unwrap();
+        let list = storage.list_requests(10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].request_id, "r-001");
+        assert_eq!(list[0].status, 200);
+    }
+
+    #[test]
+    fn test_responses_table_crud() {
+        let storage = open_test_storage();
+        let row = StoredResponse {
+            id: "resp-1".to_string(),
+            request_id: "r-001".to_string(),
+            response_summary: "Hello!".to_string(),
+            input_tokens: 10,
+            output_tokens: 5,
+            latency_ms: 150,
+            timestamp: "2026-06-20T10:00:00Z".to_string(),
+        };
+        storage.append_response(&row).unwrap();
+        let found = storage.get_response_by_request("r-001").unwrap();
+        assert!(found.is_some());
+        assert_eq!(found.unwrap().response_summary, "Hello!");
+    }
+
+    #[test]
+    fn test_provider_metrics_upsert() {
+        let storage = open_test_storage();
+        let row = StoredProviderMetric {
+            id: "pm-1".to_string(),
+            provider_id: "umans".to_string(),
+            p50_latency_ms: 500,
+            p95_latency_ms: 1200,
+            error_rate: 0.02,
+            rate_limit_count: 3,
+            total_requests: 1000,
+            updated_at: "2026-06-20T10:00:00Z".to_string(),
+        };
+        storage.upsert_provider_metric(&row).unwrap();
+        // Upsert again with updated values
+        let mut row2 = row.clone();
+        row2.error_rate = 0.01;
+        storage.upsert_provider_metric(&row2).unwrap();
+        let list = storage.list_provider_metrics().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].error_rate, 0.01);
+    }
+
+    #[test]
+    fn test_model_benchmarks_crud() {
+        let storage = open_test_storage();
+        let row = StoredModelBenchmark {
+            id: "mb-1".to_string(),
+            model_id: "kimi-k2.7".to_string(),
+            category: "coding".to_string(),
+            score: 0.95,
+            rank: 1,
+            updated_at: "2026-06-20T10:00:00Z".to_string(),
+        };
+        storage.upsert_model_benchmark(&row).unwrap();
+        let list = storage.list_model_benchmarks().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].model_id, "kimi-k2.7");
+        let by_cat = storage.list_model_benchmarks_by_category("coding").unwrap();
+        assert_eq!(by_cat.len(), 1);
+    }
+
+    #[test]
+    fn test_tool_events_crud() {
+        let storage = open_test_storage();
+        let row = StoredToolEvent {
+            id: "te-1".to_string(),
+            request_id: "r-001".to_string(),
+            tool_name: "read_file".to_string(),
+            args_hash: "abc123".to_string(),
+            result_status: "success".to_string(),
+            duration_ms: 42,
+            redacted: true,
+            timestamp: "2026-06-20T10:00:00Z".to_string(),
+        };
+        storage.append_tool_event(&row).unwrap();
+        let list = storage.list_tool_events(10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].tool_name, "read_file");
+        assert!(list[0].redacted);
+        let by_req = storage.list_tool_events_by_request("r-001").unwrap();
+        assert_eq!(by_req.len(), 1);
     }
 }
