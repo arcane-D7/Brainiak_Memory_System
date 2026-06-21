@@ -76,6 +76,8 @@ pub struct GatewayState {
     /// pass-through path. When `None`, the handler falls back to the old path
     /// for backward compatibility.
     pub pipeline: Option<Arc<crate::pipeline::GatewayPipeline>>,
+    /// Persistent telemetry store for SQLite persistence (UX-4206).
+    pub telemetry_store: Option<Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,
 }
 
 pub type SharedState = Arc<GatewayState>;
@@ -89,6 +91,7 @@ impl GatewayState {
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
             storage: None,
             pipeline: None,
+            telemetry_store: None,
         }
     }
 
@@ -103,6 +106,7 @@ impl GatewayState {
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
             storage: None,
             pipeline: None,
+            telemetry_store: None,
         }
     }
 
@@ -119,6 +123,7 @@ impl GatewayState {
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
             storage: Some(storage),
             pipeline: None,
+            telemetry_store: None,
         }
     }
 
@@ -138,6 +143,25 @@ impl GatewayState {
             metrics_collector: Arc::new(crate::telemetry::MetricsCollector::default()),
             storage: None,
             pipeline: Some(pipeline),
+            telemetry_store: None,
+        }
+    }
+
+    /// Opens a TelemetryStore from the storage path (UX-4206).
+    pub fn open_telemetry_store(
+        config: &crate::config::GatewayConfig,
+    ) -> Option<Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>> {
+        let path = crate::resolve_storage_path(config)?;
+        let path_str = path.to_str()?;
+        match crate::telemetry::TelemetryStore::open(path_str) {
+            Ok(store) => {
+                tracing::info!(path = %path.display(), "telemetry store opened");
+                Some(Arc::new(std::sync::Mutex::new(store)))
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, path = %path.display(), "failed to open telemetry store");
+                None
+            }
         }
     }
 }

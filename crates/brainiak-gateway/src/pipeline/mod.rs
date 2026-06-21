@@ -138,6 +138,8 @@ pub struct GatewayPipeline {
     fallback_manager: FallbackManager,
     /// Health checker for provider health tracking (UX-4203).
     health_checker: std::sync::Mutex<HealthChecker>,
+    /// Persistent telemetry store (UX-4206).
+    telemetry_store: Option<Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,
 }
 
 impl GatewayPipeline {
@@ -162,6 +164,7 @@ impl GatewayPipeline {
             provider_router: ProviderRouter,
             fallback_manager: FallbackManager::new(FallbackConfig::default()),
             health_checker: std::sync::Mutex::new(HealthChecker::default()),
+            telemetry_store: None,
         }
     }
 
@@ -188,7 +191,17 @@ impl GatewayPipeline {
             provider_router: ProviderRouter,
             fallback_manager: FallbackManager::new(FallbackConfig::default()),
             health_checker: std::sync::Mutex::new(HealthChecker::default()),
+            telemetry_store: None,
         }
+    }
+
+    /// Sets the telemetry store for SQLite persistence (UX-4206).
+    pub fn with_telemetry_store(
+        mut self,
+        store: Option<Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,
+    ) -> Self {
+        self.telemetry_store = store;
+        self
     }
 
     /// Executes the non-streaming full 20-step pipeline.
@@ -551,7 +564,7 @@ impl GatewayPipeline {
             timestamp: chrono::Utc::now(),
         };
 
-        self.metrics_collector.record(RequestMetrics {
+        let metrics = RequestMetrics {
             request_id: telemetry.request_id.clone(),
             conversation_id: None,
             workspace_id: telemetry.workspace_id.clone(),
@@ -581,7 +594,17 @@ impl GatewayPipeline {
             placeholders_rehydrated: _rehydration_count as u32,
             policy_decision: format!("{:?}", policy_decision.kind),
             timestamp: telemetry.timestamp,
-        });
+        };
+
+        self.metrics_collector.record(metrics.clone());
+
+        // Persist to SQLite (UX-4206)
+        if let Some(store) = &self.telemetry_store
+            && let Ok(store) = store.lock()
+            && let Err(e) = store.append_telemetry(&metrics)
+        {
+            tracing::warn!(error = %e, "failed to persist telemetry to SQLite");
+        }
 
         // ── Step 20: Return response ─────────────────────────────────
         tracing::debug!(step = 20, "returning response");
@@ -820,7 +843,7 @@ impl GatewayPipeline {
         let model_clone = resolved_model_str.to_string();
 
         // Record start metrics (TTFT and token counts populated after streaming)
-        self.metrics_collector.record(RequestMetrics {
+        let metrics = RequestMetrics {
             request_id: request_id_clone.clone(),
             conversation_id: None,
             workspace_id,
@@ -850,7 +873,17 @@ impl GatewayPipeline {
             placeholders_rehydrated: 0,
             policy_decision: format!("{:?}", policy_decision.kind),
             timestamp: chrono::Utc::now(),
-        });
+        };
+
+        self.metrics_collector.record(metrics.clone());
+
+        // Persist to SQLite (UX-4206)
+        if let Some(store) = &self.telemetry_store
+            && let Ok(store) = store.lock()
+            && let Err(e) = store.append_telemetry(&metrics)
+        {
+            tracing::warn!(error = %e, "failed to persist telemetry to SQLite");
+        }
 
         tracing::debug!(step = 20, "returning stream result");
 
