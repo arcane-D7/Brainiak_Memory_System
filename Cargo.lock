@@ -694,6 +694,7 @@ dependencies = [
  "brainiak-backup",
  "brainiak-conversations",
  "brainiak-core",
+ "brainiak-gateway",
  "brainiak-git",
  "brainiak-graph",
  "brainiak-indexer",
