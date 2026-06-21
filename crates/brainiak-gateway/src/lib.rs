@@ -208,6 +208,12 @@ pub fn open_storage(
     config: &crate::config::GatewayConfig,
 ) -> Option<Arc<std::sync::Mutex<brainiak_storage::Storage>>> {
     let path = resolve_storage_path(config)?;
+    tracing::info!(
+        path = %path.display(),
+        encrypted = config.storage.encrypted,
+        retention_days = config.storage.retention_days,
+        "storage configuration"
+    );
     match brainiak_storage::Storage::open(path.to_str()?) {
         Ok(storage) => {
             tracing::info!(path = %path.display(), "storage opened");
@@ -496,6 +502,51 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/routing-decisions", get(routes::routing_decisions))
         .layer(cors)
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests_storage_path {
+    use super::*;
+    use crate::config::GatewayConfig;
+
+    #[test]
+    fn resolve_storage_path_uses_env_var() {
+        let old = std::env::var("BRAINIAK_STORAGE_PATH").ok();
+        // SAFETY: single-threaded test — no other threads access this var.
+        unsafe { std::env::set_var("BRAINIAK_STORAGE_PATH", "/tmp/env_override.db") };
+
+        let config = GatewayConfig::default();
+        let path = resolve_storage_path(&config).unwrap();
+        assert_eq!(path, std::path::PathBuf::from("/tmp/env_override.db"));
+
+        // Restore
+        match old {
+            Some(v) => unsafe { std::env::set_var("BRAINIAK_STORAGE_PATH", v) },
+            None => unsafe { std::env::remove_var("BRAINIAK_STORAGE_PATH") },
+        }
+    }
+
+    #[test]
+    fn resolve_storage_path_uses_config_path() {
+        let old = std::env::var("BRAINIAK_STORAGE_PATH").ok();
+        // SAFETY: single-threaded test — no other threads access this var.
+        unsafe { std::env::remove_var("BRAINIAK_STORAGE_PATH") };
+
+        let yaml = r#"
+providers: {}
+aliases: {}
+storage:
+  path: /tmp/config_path.db
+"#;
+        let config = GatewayConfig::from_yaml(yaml).unwrap();
+        let path = resolve_storage_path(&config).unwrap();
+        assert_eq!(path, std::path::PathBuf::from("/tmp/config_path.db"));
+
+        match old {
+            Some(v) => unsafe { std::env::set_var("BRAINIAK_STORAGE_PATH", v) },
+            None => {}
+        }
+    }
 }
 
 /// Resolves the address the gateway should bind to.

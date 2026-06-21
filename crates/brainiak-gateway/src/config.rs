@@ -122,12 +122,37 @@ pub struct ResolvedAlias {
 }
 
 /// Storage configuration for the gateway.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageConfig {
     /// Path to the SQLite database file.
     /// Default: ~/.brainiak/gateway.db
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Can be overridden by `BRAINIAK_STORAGE_PATH` env var.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Whether the database is encrypted (UX-4402).
+    /// When true, the gateway expects an encrypted SQLite database.
+    /// Default: false
+    #[serde(default)]
+    pub encrypted: bool,
+    /// Data retention period in days (UX-4402).
+    /// Records older than this are eligible for cleanup.
+    /// Default: 30 days
+    #[serde(default = "default_retention_days")]
+    pub retention_days: u32,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        Self {
+            path: None,
+            encrypted: false,
+            retention_days: default_retention_days(),
+        }
+    }
+}
+
+fn default_retention_days() -> u32 {
+    30
 }
 
 /// Configuration error type.
@@ -252,5 +277,44 @@ providers:
     fn fails_on_invalid_yaml() {
         let result = GatewayConfig::from_yaml("providers: [invalid");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn parses_storage_config_defaults() {
+        let yaml = r#"
+providers: {}
+aliases: {}
+storage:
+  path: /tmp/test.db
+"#;
+        let config = GatewayConfig::from_yaml(yaml).unwrap();
+        assert_eq!(config.storage.path.as_deref(), Some("/tmp/test.db"));
+        assert!(!config.storage.encrypted);
+        assert_eq!(config.storage.retention_days, 30);
+    }
+
+    #[test]
+    fn parses_storage_config_encrypted() {
+        let yaml = r#"
+providers: {}
+aliases: {}
+storage:
+  path: /tmp/encrypted.db
+  encrypted: true
+  retention_days: 90
+"#;
+        let config = GatewayConfig::from_yaml(yaml).unwrap();
+        assert_eq!(config.storage.path.as_deref(), Some("/tmp/encrypted.db"));
+        assert!(config.storage.encrypted);
+        assert_eq!(config.storage.retention_days, 90);
+    }
+
+    #[test]
+    fn storage_config_defaults_when_absent() {
+        let yaml = "providers: {}\naliases: {}\n";
+        let config = GatewayConfig::from_yaml(yaml).unwrap();
+        assert!(config.storage.path.is_none());
+        assert!(!config.storage.encrypted);
+        assert_eq!(config.storage.retention_days, 30);
     }
 }
