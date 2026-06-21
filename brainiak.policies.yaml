@@ -1,0 +1,48 @@
+# Brainiak Gateway Policy Configuration (UX-4407)
+#
+# This file defines declarative policies for the Brainiak Local AI Gateway.
+# It controls how secrets, providers, tools, and routing are handled.
+#
+# Load this file at gateway startup with:
+#   brainiak gateway serve --policies brainiak.policies.yaml
+
+policies:
+  # Secret handling policies — control what happens when secrets are detected.
+  secrets:
+    default: redact           # Default action for any detected secret
+    private_keys: block       # Private keys are always blocked from remote providers
+    env_files: redact         # .env file contents are redacted
+    database_urls: redact     # Database connection strings are redacted
+
+  # Provider policies — control what can be sent to each provider type.
+  providers:
+    remote:
+      allow_redacted: true    # Redacted secrets (placeholders) can be sent to remote providers
+      allow_raw_secrets: false # Raw secrets are NEVER sent to remote providers
+    local:
+      allow_sensitive_context: true  # Local providers can receive sensitive context
+
+  # Tool policies — control what happens when specific tools are called.
+  tools:
+    delete_file:
+      action: ask_approval     # Deleting files requires user approval
+    read_env:
+      action: redact           # Reading env vars redacts secrets
+    deploy:
+      action: ask_approval     # Deployments require user approval
+    run_command:
+      action: ask_approval     # Running commands requires user approval
+    write_file:
+      action: allow            # Writing files is allowed by default
+    read_file:
+      action: allow            # Reading files is allowed by default
+
+  # Routing policies — control how requests are routed based on characteristics.
+  routing:
+    secret_heavy:
+      action: local_only       # Requests with high secret content go to local provider only
+      risk_threshold: 0.7      # Trigger when risk score > 0.7
+    large_context:
+      action: summarize        # Large contexts are summarized before forwarding
+      risk_threshold: 0.5      # Trigger when risk score > 0.5
+      context_size_threshold: 10000  # Trigger when context > 10K characters
