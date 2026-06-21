@@ -7,11 +7,13 @@
 //! - **Execution**: Tool execution with approval checks and secret redaction
 
 pub mod executor;
+pub mod production_registry;
 pub mod profiles;
 pub mod registry;
 pub mod validation;
 
 pub use executor::*;
+pub use production_registry::build_production_registry;
 pub use profiles::*;
 pub use registry::*;
 pub use validation::*;

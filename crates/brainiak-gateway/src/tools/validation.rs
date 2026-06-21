@@ -198,29 +198,44 @@ impl ToolValidator {
         }
     }
 
-    /// Check 2: Arguments match the tool's schema.
+    /// Check 2: Arguments match the tool's schema (full JSON Schema validation).
+    ///
+    /// Uses the `jsonschema` crate to validate the arguments against the
+    /// tool's JSON Schema. This checks types, patterns, enums, min/max,
+    /// nested objects, and all other JSON Schema constraints.
     fn check_args_match_schema(
         &self,
         call: &ToolCall,
         registry: &ToolRegistry,
         result: &mut ValidationResult,
     ) {
-        if let Ok(tool) = registry.get(&call.tool_name)
-            && let Value::Object(schema) = &tool.parameters_schema
-            && let Value::Object(args) = &call.arguments
-            && let Some(Value::Array(required)) = schema.get("required")
-        {
-            for req_key in required {
-                if let Some(key) = req_key.as_str()
-                    && !args.contains_key(key)
-                {
-                    result.add_violation(
-                        ValidationRule::ArgsMatchSchema,
-                        format!("missing required argument: {}", key),
-                        Severity::Error,
-                    );
-                }
+        let Ok(tool) = registry.get(&call.tool_name) else {
+            return; // Tool not found is handled by check_tool_exists
+        };
+
+        let schema = &tool.parameters_schema;
+
+        // Compile the schema — if compilation fails, that's a config error
+        let compiled = match jsonschema::validator_for(schema) {
+            Ok(v) => v,
+            Err(e) => {
+                result.add_violation(
+                    ValidationRule::ArgsMatchSchema,
+                    format!("invalid tool schema: {}", e),
+                    Severity::Error,
+                );
+                return;
             }
+        };
+
+        // Validate the arguments against the compiled schema
+        let errors = compiled.iter_errors(&call.arguments);
+        for error in errors {
+            result.add_violation(
+                ValidationRule::ArgsMatchSchema,
+                format!("{}: {}", error.instance_path, error),
+                Severity::Error,
+            );
         }
     }
 
@@ -645,5 +660,177 @@ mod tests {
         let serialized = serde_json::to_string(&call).unwrap();
         assert!(serialized.contains("test-1"));
         assert!(serialized.contains("read_file"));
+    }
+
+    #[test]
+    fn test_validate_args_full_schema_type_mismatch() {
+        let mut registry = ToolRegistry::new();
+        registry.register(ToolDefinition {
+            name: "test_type".to_string(),
+            description: "Test".to_string(),
+            parameters_schema: json!({
+                "type": "object",
+                "properties": {
+                    "count": {"type": "integer"}
+                },
+                "required": ["count"]
+            }),
+            category: ToolCategory::FileSystem,
+            requires_approval: false,
+            destructive: false,
+        });
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "test_type".to_string(),
+            arguments: json!({"count": "not_an_integer"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::ArgsMatchSchema),
+            "should detect type mismatch"
+        );
+    }
+
+    #[test]
+    fn test_validate_args_full_schema_pattern() {
+        let mut registry = ToolRegistry::new();
+        registry.register(ToolDefinition {
+            name: "test_pattern".to_string(),
+            description: "Test".to_string(),
+            parameters_schema: json!({
+                "type": "object",
+                "properties": {
+                    "email": {"type": "string", "pattern": "^[^@]+@[^@]+$"}
+                },
+                "required": ["email"]
+            }),
+            category: ToolCategory::FileSystem,
+            requires_approval: false,
+            destructive: false,
+        });
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "test_pattern".to_string(),
+            arguments: json!({"email": "not-an-email"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::ArgsMatchSchema),
+            "should detect pattern mismatch"
+        );
+    }
+
+    #[test]
+    fn test_validate_args_full_schema_enum() {
+        let mut registry = ToolRegistry::new();
+        registry.register(ToolDefinition {
+            name: "test_enum".to_string(),
+            description: "Test".to_string(),
+            parameters_schema: json!({
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["read", "write"]}
+                },
+                "required": ["mode"]
+            }),
+            category: ToolCategory::FileSystem,
+            requires_approval: false,
+            destructive: false,
+        });
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "test_enum".to_string(),
+            arguments: json!({"mode": "execute"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::ArgsMatchSchema),
+            "should detect enum violation"
+        );
+    }
+
+    #[test]
+    fn test_validate_args_full_schema_valid() {
+        let mut registry = ToolRegistry::new();
+        registry.register(ToolDefinition {
+            name: "test_valid".to_string(),
+            description: "Test".to_string(),
+            parameters_schema: json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "count": {"type": "integer", "minimum": 0}
+                },
+                "required": ["path"]
+            }),
+            category: ToolCategory::FileSystem,
+            requires_approval: false,
+            destructive: false,
+        });
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "test_valid".to_string(),
+            arguments: json!({"path": "src/main.rs", "count": 5}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(result.valid, "should be valid");
+        assert!(
+            !result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::ArgsMatchSchema),
+            "should have no schema violations"
+        );
+    }
+
+    #[test]
+    fn test_validate_args_full_schema_nested_object() {
+        let mut registry = ToolRegistry::new();
+        registry.register(ToolDefinition {
+            name: "test_nested".to_string(),
+            description: "Test".to_string(),
+            parameters_schema: json!({
+                "type": "object",
+                "properties": {
+                    "config": {
+                        "type": "object",
+                        "properties": {
+                            "timeout": {"type": "integer", "minimum": 0}
+                        },
+                        "required": ["timeout"]
+                    }
+                },
+                "required": ["config"]
+            }),
+            category: ToolCategory::FileSystem,
+            requires_approval: false,
+            destructive: false,
+        });
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "test_nested".to_string(),
+            arguments: json!({"config": {"timeout": -1}}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::ArgsMatchSchema),
+            "should detect nested object violation"
+        );
     }
 }
