@@ -7,7 +7,10 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
-use axum::{Json, Router, routing::post};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
 use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 use brainiak_gateway::{GatewayState, build_router};
 use chrono::Utc;
@@ -15,6 +18,8 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower::ServiceExt;
+
+const FIXTURES_DIR: &str = "tests/fixtures";
 
 const SSE_BODY: &str = r#"data: {"id":"chatcmpl-mock","object":"chat.completion.chunk","created":1700000000,"model":"test-streaming","choices":[{"index":0,"delta":{"content":"Hello"}}]}
 
@@ -49,7 +54,9 @@ fn gateway_state(addr: SocketAddr) -> Arc<GatewayState> {
 }
 
 async fn start_mock_provider() -> SocketAddr {
-    let app = Router::new().route("/v1/chat/completions", post(mock_chat_handler));
+    let app = Router::new()
+        .route("/v1/chat/completions", post(mock_chat_handler))
+        .route("/v1/models", get(mock_models_handler));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -250,6 +257,14 @@ async fn mock_chat_handler(Json(payload): Json<Value>) -> Response<Body> {
             }),
         ),
     }
+}
+
+async fn mock_models_handler() -> Response<Body> {
+    let fixture_path = format!("{FIXTURES_DIR}/copilot/model-list.json");
+    let content = tokio::fs::read_to_string(&fixture_path)
+        .await
+        .expect("failed to read model-list.json fixture");
+    json_response(StatusCode::OK, serde_json::from_str(&content).unwrap())
 }
 
 async fn chat_request(state: Arc<GatewayState>, body: Value) -> Response<Body> {
@@ -543,4 +558,32 @@ async fn timeout_handling() {
     assert_eq!(json["error"]["type"], "timeout_error");
     let message = json["error"]["message"].as_str().unwrap().to_lowercase();
     assert!(message.contains("408") || message.contains("timeout"));
+}
+
+#[tokio::test]
+async fn models_endpoint_returns_valid_list() {
+    // UX-4302: GET /v1/models returns a valid OpenAI-compatible model list
+    let addr = start_mock_provider().await;
+    let state = gateway_state(addr);
+    let app = build_router(state);
+    let req = Request::builder()
+        .method("GET")
+        .uri("/v1/models")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    assert_eq!(body["object"], "list");
+    assert!(body["data"].is_array());
+    assert!(!body["data"].as_array().unwrap().is_empty());
+
+    // Verify each model has required OpenAI fields
+    for model in body["data"].as_array().unwrap() {
+        assert!(model["id"].is_string(), "model id must be a string");
+        assert_eq!(model["object"], "model", "object must be 'model'");
+        assert!(model["created"].is_number(), "created must be a number");
+        assert!(model["owned_by"].is_string(), "owned_by must be a string");
+    }
 }
