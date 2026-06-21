@@ -10,6 +10,35 @@ export default defineConfig({
 				target: "http://127.0.0.1:7747",
 				changeOrigin: true,
 			},
+			// Gateway routes (UX-4406) — not under /api/v1
+			"/health": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
+			"/v1/models": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
+			"/dashboard": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
+			"/metrics": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
+			"/request-log": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
+			"/tool-events": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
+			"/routing-decisions": {
+				target: "http://127.0.0.1:7747",
+				changeOrigin: true,
+			},
 		},
 	},
 	build: {

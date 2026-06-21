@@ -21,6 +21,7 @@ export type NavPage =
 	| "Security"
 	| "Approval Queue"
 	| "Policy"
+	| "Gateway Metrics"
 	| "Settings";
 
 interface DashboardState {

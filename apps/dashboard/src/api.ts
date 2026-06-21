@@ -63,6 +63,23 @@ export async function apiFetch(
 	return res.json();
 }
 
+// Gateway API fetch — gateway routes are NOT under /api/v1
+const GATEWAY_BASE = isTauri ? "http://127.0.0.1:7747" : "";
+
+export async function gatewayFetch(path: string): Promise<unknown> {
+	await _keyInit;
+	const headers: HeadersInit = {
+		"Content-Type": "application/json",
+		...(_apiKey ? { Authorization: `Bearer ${_apiKey}` } : {}),
+	};
+	const res = await fetch(`${GATEWAY_BASE}${path}`, { headers });
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ error: res.statusText }));
+		throw new Error((err as { error?: string }).error ?? res.statusText);
+	}
+	return res.json();
+}
+
 // Typed helpers
 // ---------------------------------------------------------------------------
 // Types
@@ -477,5 +494,135 @@ export const api = {
 			}) as Promise<{ ok: boolean; merged: number }>,
 		delete: (workspace: string, id: string) =>
 			apiFetch(`/workspaces/${workspace}/memory/facts/${id}`, { method: "DELETE" }),
+	},
+
+	gateway: {
+		health: () =>
+			gatewayFetch("/health") as Promise<{ status: string; version?: string }>,
+		models: () =>
+			gatewayFetch("/v1/models") as Promise<{
+				object: string;
+				data: Array<{ id: string; object: string; created: number; owned_by: string }>;
+			}>,
+		dashboard: () =>
+			gatewayFetch("/dashboard") as Promise<{
+				total_requests?: number;
+				errors?: number;
+				providers?: number;
+				models?: number;
+				avg_latency_ms?: number;
+				avg_tokens_per_second?: number;
+			}>,
+		metricsModels: () =>
+			gatewayFetch("/metrics/models") as Promise<{
+				stats: Array<{
+					model: string;
+					requests: number;
+					avg_latency_ms: number;
+					avg_tokens_per_second: number;
+					errors: number;
+				}>;
+				rankings: Array<{
+					model_id: string;
+					category: string;
+					score: number;
+					rank: number;
+				}>;
+			}>,
+		metricsProviders: () =>
+			gatewayFetch("/metrics/providers") as Promise<
+				Array<{
+					provider: string;
+					requests: number;
+					avg_latency_ms: number;
+					error_rate: number;
+					rate_limit_count: number;
+				}>
+			>,
+		metricsRedactions: () =>
+			gatewayFetch("/metrics/redactions") as Promise<{
+				total_secrets_redacted: number;
+				by_workspace: Record<string, number>;
+			}>,
+		metricsConversations: () =>
+			gatewayFetch("/metrics/conversations") as Promise<{
+				unique_conversations: number;
+				requests_by_conversation: Record<string, number>;
+			}>,
+		metricsContext: () =>
+			gatewayFetch("/metrics/context") as Promise<{
+				total_context_tokens: number;
+				avg_per_request: number;
+				total_skills_injected: number;
+				total_tools_injected: number;
+			}>,
+		metricsErrors: () =>
+			gatewayFetch("/metrics/errors") as Promise<{
+				total_errors: number;
+				by_error_type: Record<string, number>;
+				by_status_code: Record<string, number>;
+			}>,
+		requestLog: (params?: {
+			limit?: number;
+			offset?: number;
+			provider?: string;
+			model?: string;
+		}) => {
+			const p = new URLSearchParams();
+			if (params?.limit) p.set("limit", String(params.limit));
+			if (params?.offset) p.set("offset", String(params.offset));
+			if (params?.provider) p.set("provider", params.provider);
+			if (params?.model) p.set("model", params.model);
+			const qs = p.toString();
+			return gatewayFetch(`/request-log${qs ? `?${qs}` : ""}`) as Promise<{
+				total: number;
+				offset: number;
+				limit: number;
+				entries: Array<{
+					request_id: string;
+					timestamp: string;
+					provider: string;
+					model: string;
+					status: number;
+					latency_ms: number;
+					input_tokens: number;
+					output_tokens: number;
+					streaming: boolean;
+				}>;
+			}>;
+		},
+		toolEvents: () =>
+			gatewayFetch("/tool-events") as Promise<{
+				summary: {
+					total_calls: number;
+					by_tool: Record<string, number>;
+					by_status: Record<string, number>;
+				};
+				recent: Array<{
+					request_id: string;
+					tool_name: string;
+					result_status: string;
+					duration_ms: number;
+					redacted: boolean;
+					timestamp: string;
+				}>;
+			}>,
+		routingDecisions: () =>
+			gatewayFetch("/routing-decisions") as Promise<{
+				provider_distribution: Record<string, number>;
+				model_distribution: Record<string, number>;
+				policy_decision_distribution: Record<string, number>;
+				fallback_stats: {
+					total_fallbacks: number;
+					by_reason: Record<string, number>;
+				};
+				recent: Array<{
+					request_id: string;
+					provider: string;
+					model: string;
+					policy_decision: string;
+					timestamp: string;
+				}>;
+			}>,
 	},
 };
