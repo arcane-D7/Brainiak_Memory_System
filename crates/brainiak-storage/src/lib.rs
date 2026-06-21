@@ -566,6 +566,10 @@ impl Storage {
               skills_injected INTEGER NOT NULL DEFAULT 0,
               tools_injected INTEGER NOT NULL DEFAULT 0,
               secrets_redacted INTEGER NOT NULL DEFAULT 0,
+              streaming INTEGER NOT NULL DEFAULT 0,
+              secrets_detected INTEGER NOT NULL DEFAULT 0,
+              placeholders_rehydrated INTEGER NOT NULL DEFAULT 0,
+              policy_decision TEXT NOT NULL DEFAULT 'Allow',
               timestamp TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_request ON gateway_telemetry(request_id);
@@ -579,6 +583,28 @@ impl Storage {
         // Additive migrations: add new columns to existing tables if they
         // don't yet exist (safe to run every startup — idempotent).
         self.add_column_if_not_exists("event_memory", "dedupe_key", "TEXT")?;
+
+        // UX-4205: Add new telemetry columns to existing gateway_telemetry tables.
+        self.add_column_if_not_exists(
+            "gateway_telemetry",
+            "streaming",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        self.add_column_if_not_exists(
+            "gateway_telemetry",
+            "secrets_detected",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        self.add_column_if_not_exists(
+            "gateway_telemetry",
+            "placeholders_rehydrated",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        self.add_column_if_not_exists(
+            "gateway_telemetry",
+            "policy_decision",
+            "TEXT NOT NULL DEFAULT 'Allow'",
+        )?;
         // Create composite unique index for deduplication if it doesn't exist.
         self.conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_event_memory_dedupe ON event_memory(workspace_id,dedupe_key,event_type,sensitivity)",

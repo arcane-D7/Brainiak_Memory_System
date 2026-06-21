@@ -34,6 +34,14 @@ pub struct StoredTelemetry {
     pub skills_injected: u32,
     pub tools_injected: u32,
     pub secrets_redacted: u32,
+    /// Whether the request was streaming (UX-4205).
+    pub streaming: bool,
+    /// Number of secrets detected by the scanner (UX-4205).
+    pub secrets_detected: u32,
+    /// Number of placeholders rehydrated in the response (UX-4205).
+    pub placeholders_rehydrated: u32,
+    /// The policy decision kind (e.g. "Allow", "Deny", "LocalOnly") (UX-4205).
+    pub policy_decision: String,
     pub timestamp: String,
 }
 
@@ -46,8 +54,9 @@ impl Storage {
                 model_served, status_code, ttft_ms, total_latency_ms, input_tokens, output_tokens,
                 reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                 retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
-                context_tokens_injected, skills_injected, tools_injected, secrets_redacted, timestamp
-            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)",
+                context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
+                streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
+            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30)",
             params![
                 row.id,
                 row.request_id,
@@ -74,6 +83,10 @@ impl Storage {
                 row.skills_injected,
                 row.tools_injected,
                 row.secrets_redacted,
+                row.streaming,
+                row.secrets_detected,
+                row.placeholders_rehydrated,
+                row.policy_decision,
                 row.timestamp,
             ],
         )?;
@@ -87,7 +100,8 @@ impl Storage {
                     model_served, status_code, ttft_ms, total_latency_ms, input_tokens, output_tokens,
                     reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                     retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
-                    context_tokens_injected, skills_injected, tools_injected, secrets_redacted, timestamp
+                    context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
+                    streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
              FROM gateway_telemetry ORDER BY timestamp DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], map_row)?;
@@ -105,7 +119,8 @@ impl Storage {
                     model_served, status_code, ttft_ms, total_latency_ms, input_tokens, output_tokens,
                     reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                     retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
-                    context_tokens_injected, skills_injected, tools_injected, secrets_redacted, timestamp
+                    context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
+                    streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
              FROM gateway_telemetry WHERE provider = ?1 ORDER BY timestamp DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![provider, limit as i64], map_row)?;
@@ -123,7 +138,8 @@ impl Storage {
                     model_served, status_code, ttft_ms, total_latency_ms, input_tokens, output_tokens,
                     reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                     retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
-                    context_tokens_injected, skills_injected, tools_injected, secrets_redacted, timestamp
+                    context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
+                    streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
              FROM gateway_telemetry WHERE model_served = ?1 ORDER BY timestamp DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![model, limit as i64], map_row)?;
@@ -158,7 +174,11 @@ fn map_row(row: &rusqlite::Row<'_>) -> std::result::Result<StoredTelemetry, rusq
         skills_injected: row.get(22)?,
         tools_injected: row.get(23)?,
         secrets_redacted: row.get(24)?,
-        timestamp: row.get(25)?,
+        streaming: row.get(25)?,
+        secrets_detected: row.get(26)?,
+        placeholders_rehydrated: row.get(27)?,
+        policy_decision: row.get(28)?,
+        timestamp: row.get(29)?,
     })
 }
 
@@ -198,6 +218,10 @@ mod tests {
             skills_injected: 1,
             tools_injected: 0,
             secrets_redacted: 2,
+            streaming: false,
+            secrets_detected: 0,
+            placeholders_rehydrated: 0,
+            policy_decision: "Allow".to_string(),
             timestamp: "2026-06-19T10:00:00Z".to_string(),
         }
     }

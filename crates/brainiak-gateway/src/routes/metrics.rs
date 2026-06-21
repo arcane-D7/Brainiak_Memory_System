@@ -331,6 +331,10 @@ mod tests {
             skills_injected: 0,
             tools_injected: 0,
             secrets_redacted: 1,
+            streaming: false,
+            secrets_detected: 0,
+            placeholders_rehydrated: 0,
+            policy_decision: "Allow".to_string(),
             timestamp: Utc::now(),
         }
     }

@@ -91,6 +91,10 @@ impl TelemetryStore {
             skills_injected: metrics.skills_injected,
             tools_injected: metrics.tools_injected,
             secrets_redacted: metrics.secrets_redacted,
+            streaming: metrics.streaming,
+            secrets_detected: metrics.secrets_detected,
+            placeholders_rehydrated: metrics.placeholders_rehydrated,
+            policy_decision: metrics.policy_decision.clone(),
             timestamp: metrics.timestamp.to_rfc3339(),
         })
     }
@@ -121,6 +125,10 @@ impl TelemetryStore {
             skills_injected: row.skills_injected,
             tools_injected: row.tools_injected,
             secrets_redacted: row.secrets_redacted,
+            streaming: row.streaming,
+            secrets_detected: row.secrets_detected,
+            placeholders_rehydrated: row.placeholders_rehydrated,
+            policy_decision: row.policy_decision,
             timestamp: row
                 .timestamp
                 .parse::<chrono::DateTime<Utc>>()
@@ -161,6 +169,10 @@ mod tests {
             skills_injected: 2,
             tools_injected: 1,
             secrets_redacted: 0,
+            streaming: false,
+            secrets_detected: 0,
+            placeholders_rehydrated: 0,
+            policy_decision: "Allow".to_string(),
             timestamp: Utc::now(),
         }
     }
