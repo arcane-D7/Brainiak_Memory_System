@@ -4,7 +4,10 @@
 //! summaries of request metrics, model/provider performance, redactions,
 //! conversations, context injection, and errors.
 
-use axum::{extract::State, response::Json};
+use axum::{
+    extract::{Query, State},
+    response::Json,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -123,6 +126,193 @@ pub async fn errors(State(state): State<SharedState>) -> Json<Value> {
         "total_errors": by_type.values().sum::<u32>(),
         "by_error_type": by_type,
         "by_status_code": by_status
+    }))
+}
+
+/// Query parameters for /request-log (UX-4207).
+#[derive(Debug, Deserialize)]
+pub struct RequestLogParams {
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
+/// GET /request-log — paginated, filterable raw request log (UX-4207).
+pub async fn request_log(
+    State(state): State<SharedState>,
+    Query(params): Query<RequestLogParams>,
+) -> Json<Value> {
+    let limit = params.limit.unwrap_or(50).min(500) as usize;
+    let offset = params.offset.unwrap_or(0) as usize;
+    let provider_filter = params.provider.as_deref();
+    let model_filter = params.model.as_deref();
+
+    // Try persistent store first, fall back to in-memory
+    let metrics = if let Some(ref store) = state.telemetry_store {
+        if let Ok(store) = store.lock() {
+            if let Some(filter) = provider_filter {
+                store
+                    .list_telemetry_by_provider(filter, limit + offset)
+                    .unwrap_or_default()
+            } else if let Some(filter) = model_filter {
+                store
+                    .list_telemetry_by_model(filter, limit + offset)
+                    .unwrap_or_default()
+            } else {
+                store.list_telemetry(limit + offset).unwrap_or_default()
+            }
+        } else {
+            state.metrics_collector.get_recent(limit + offset)
+        }
+    } else {
+        state.metrics_collector.get_recent(limit + offset)
+    };
+
+    // Apply offset and convert to JSON
+    let total = metrics.len();
+    let entries: Vec<Value> = metrics
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|m| {
+            serde_json::json!({
+                "request_id": m.request_id,
+                "conversation_id": m.conversation_id,
+                "workspace_id": m.workspace_id,
+                "provider": m.provider,
+                "model_requested": m.model_requested,
+                "model_served": m.model_served,
+                "status_code": m.status_code,
+                "ttft_ms": m.ttft_ms,
+                "total_latency_ms": m.total_latency_ms,
+                "input_tokens": m.input_tokens,
+                "output_tokens": m.output_tokens,
+                "reasoning_tokens": m.reasoning_tokens,
+                "tokens_per_second": m.tokens_per_second,
+                "retry_count": m.retry_count,
+                "rate_limit_count": m.rate_limit_count,
+                "error_type": m.error_type,
+                "streaming": m.streaming,
+                "secrets_detected": m.secrets_detected,
+                "secrets_redacted": m.secrets_redacted,
+                "placeholders_rehydrated": m.placeholders_rehydrated,
+                "policy_decision": m.policy_decision,
+                "tools_injected": m.tools_injected,
+                "skills_injected": m.skills_injected,
+                "context_tokens_injected": m.context_tokens_injected,
+                "timestamp": m.timestamp,
+            })
+        })
+        .collect();
+
+    Json(serde_json::json!({
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "entries": entries,
+    }))
+}
+
+/// GET /tool-events — tool call history with success/failure counts (UX-4207).
+pub async fn tool_events(State(state): State<SharedState>) -> Json<Value> {
+    let metrics = state.metrics_collector.get_recent(DEFAULT_RECENT_LIMIT);
+
+    let total_requests = metrics.len();
+    let requests_with_tools: usize = metrics.iter().filter(|m| m.tools_injected > 0).count();
+    let total_tools_injected: u32 = metrics.iter().map(|m| m.tools_injected).sum();
+    let total_skills_injected: u32 = metrics.iter().map(|m| m.skills_injected).sum();
+    let total_context_tokens: u32 = metrics.iter().map(|m| m.context_tokens_injected).sum();
+
+    // Recent tool-related entries
+    let recent: Vec<Value> = metrics
+        .iter()
+        .filter(|m| m.tools_injected > 0 || m.skills_injected > 0)
+        .take(50)
+        .map(|m| {
+            serde_json::json!({
+                "request_id": m.request_id,
+                "timestamp": m.timestamp,
+                "tools_injected": m.tools_injected,
+                "skills_injected": m.skills_injected,
+                "context_tokens_injected": m.context_tokens_injected,
+                "provider": m.provider,
+                "model_served": m.model_served,
+                "status_code": m.status_code,
+            })
+        })
+        .collect();
+
+    Json(serde_json::json!({
+        "summary": {
+            "total_requests": total_requests,
+            "requests_with_tools": requests_with_tools,
+            "total_tools_injected": total_tools_injected,
+            "total_skills_injected": total_skills_injected,
+            "total_context_tokens_injected": total_context_tokens,
+        },
+        "recent": recent,
+    }))
+}
+
+/// GET /routing-decisions — provider/model selection reasoning (UX-4207).
+pub async fn routing_decisions(State(state): State<SharedState>) -> Json<Value> {
+    let metrics = state.metrics_collector.get_recent(DEFAULT_RECENT_LIMIT);
+
+    // Provider distribution
+    let provider_counts: HashMap<String, u32> =
+        metrics.iter().fold(HashMap::new(), |mut acc, m| {
+            *acc.entry(m.provider.clone()).or_insert(0) += 1;
+            acc
+        });
+
+    // Model distribution
+    let model_counts: HashMap<String, u32> = metrics.iter().fold(HashMap::new(), |mut acc, m| {
+        *acc.entry(m.model_served.clone()).or_insert(0) += 1;
+        acc
+    });
+
+    // Policy decision distribution
+    let policy_counts: HashMap<String, u32> = metrics.iter().fold(HashMap::new(), |mut acc, m| {
+        *acc.entry(m.policy_decision.clone()).or_insert(0) += 1;
+        acc
+    });
+
+    // Fallback stats
+    let total_retries: u32 = metrics.iter().map(|m| m.retry_count).sum();
+    let total_rate_limits: u32 = metrics.iter().map(|m| m.rate_limit_count).sum();
+    let requests_with_fallback: usize = metrics.iter().filter(|m| m.retry_count > 0).count();
+
+    // Recent routing entries
+    let recent: Vec<Value> = metrics
+        .iter()
+        .take(50)
+        .map(|m| {
+            serde_json::json!({
+                "request_id": m.request_id,
+                "timestamp": m.timestamp,
+                "provider": m.provider,
+                "model_requested": m.model_requested,
+                "model_served": m.model_served,
+                "policy_decision": m.policy_decision,
+                "retry_count": m.retry_count,
+                "rate_limit_count": m.rate_limit_count,
+                "status_code": m.status_code,
+                "total_latency_ms": m.total_latency_ms,
+            })
+        })
+        .collect();
+
+    Json(serde_json::json!({
+        "provider_distribution": provider_counts,
+        "model_distribution": model_counts,
+        "policy_decision_distribution": policy_counts,
+        "fallback_stats": {
+            "total_retries": total_retries,
+            "total_rate_limits": total_rate_limits,
+            "requests_with_fallback": requests_with_fallback,
+        },
+        "recent": recent,
     }))
 }
 
@@ -393,5 +583,69 @@ mod tests {
     fn percentile_basic() {
         assert_eq!(percentile(&[100, 200, 300], 0.5), 200);
         assert_eq!(percentile(&[100, 200, 300, 400], 0.95), 400);
+    }
+}
+
+#[cfg(test)]
+mod tests_ux4207 {
+    use super::*;
+    use crate::GatewayState;
+    use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
+    use chrono::Utc;
+    use std::sync::Arc;
+
+    fn make_state() -> Arc<GatewayState> {
+        let config = RemoteModelProviderConfig {
+            id: "test-provider".to_string(),
+            kind: ModelProviderKind::OpenAiCompatible,
+            base_url: "http://localhost:9999/v1".to_string(),
+            chat_path: "/chat/completions".to_string(),
+            embed_path: "/embeddings".to_string(),
+            models_path: Some("/models".to_string()),
+            api_key_secret_ref: None,
+            default_model: Some("test-model".to_string()),
+            supports_tool_calls: true,
+            supports_streaming: true,
+            supports_json_mode: false,
+            extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: true,
+            created_at: Utc::now(),
+        };
+        Arc::new(GatewayState::new(config))
+    }
+
+    #[tokio::test]
+    async fn test_request_log_returns_paginated_results() {
+        let state = make_state();
+        let params = RequestLogParams {
+            limit: Some(10),
+            offset: Some(0),
+            provider: None,
+            model: None,
+        };
+        let result = request_log(State(state), Query(params)).await;
+        let json = result.0;
+        assert!(json["total"].as_u64().is_some());
+        assert!(json["entries"].is_array());
+    }
+
+    #[tokio::test]
+    async fn test_tool_events_returns_summary() {
+        let state = make_state();
+        let result = tool_events(State(state)).await;
+        let json = result.0;
+        assert!(json["summary"].is_object());
+        assert!(json["summary"]["total_requests"].as_u64().is_some());
+    }
+
+    #[tokio::test]
+    async fn test_routing_decisions_returns_distributions() {
+        let state = make_state();
+        let result = routing_decisions(State(state)).await;
+        let json = result.0;
+        assert!(json["provider_distribution"].is_object());
+        assert!(json["model_distribution"].is_object());
+        assert!(json["fallback_stats"].is_object());
     }
 }

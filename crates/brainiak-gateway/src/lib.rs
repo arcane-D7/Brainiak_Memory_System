@@ -491,6 +491,9 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/metrics/conversations", get(routes::conversations))
         .route("/metrics/context", get(routes::context))
         .route("/metrics/errors", get(routes::errors))
+        .route("/request-log", get(routes::request_log))
+        .route("/tool-events", get(routes::tool_events))
+        .route("/routing-decisions", get(routes::routing_decisions))
         .layer(cors)
         .with_state(state)
 }
