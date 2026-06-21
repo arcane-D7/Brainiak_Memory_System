@@ -48,6 +48,7 @@ pub mod projects;
 pub mod provider_metrics;
 pub mod requests;
 pub mod responses;
+pub mod retention;
 pub mod subagent_profiles;
 pub mod telemetry;
 pub mod tool_events;
