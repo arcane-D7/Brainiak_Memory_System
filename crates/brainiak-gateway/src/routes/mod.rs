@@ -12,5 +12,8 @@ pub mod models;
 
 pub use chat_completions::chat_completions;
 pub use health::health;
-pub use metrics::{context, conversations, dashboard, errors, models, providers, redactions};
+pub use metrics::{
+    context, conversations, dashboard, errors, models, providers, redactions, request_log,
+    routing_decisions, tool_events,
+};
 pub use models::list_models;
