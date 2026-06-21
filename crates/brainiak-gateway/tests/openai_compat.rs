@@ -308,6 +308,15 @@ fn non_streaming_request(model: &str) -> Value {
     })
 }
 
+/// Loads a JSON fixture from the tests/fixtures/copilot/ directory.
+fn load_fixture(name: &str) -> Value {
+    let path = format!("tests/fixtures/copilot/{name}");
+    let content = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("failed to read fixture {path}: {e}"));
+    serde_json::from_str(&content)
+        .unwrap_or_else(|e| panic!("failed to parse fixture {path} as JSON: {e}"))
+}
+
 #[tokio::test]
 async fn non_streaming_chat_returns_valid_response() {
     let addr = start_mock_provider().await;
@@ -586,4 +595,81 @@ async fn models_endpoint_returns_valid_list() {
         assert!(model["created"].is_number(), "created must be a number");
         assert!(model["owned_by"].is_string(), "owned_by must be a string");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Fixture-based tests (UX-4307)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn fixture_simple_chat_passes() {
+    // UX-4307: simple-chat.json fixture is accepted and returns valid response
+    let addr = start_mock_provider().await;
+    let state = gateway_state(addr);
+    let fixture = load_fixture("simple-chat.json");
+    let resp = chat_request(state, fixture).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json = body_json(resp).await;
+    assert_eq!(json["object"], "chat.completion");
+    assert!(!json["choices"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn fixture_streaming_passes() {
+    // UX-4307: streaming.json fixture is accepted and returns SSE format
+    let addr = start_mock_provider().await;
+    let state = gateway_state(addr);
+    let fixture = load_fixture("streaming.json");
+    let resp = chat_request(state, fixture).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("content-type")
+            .and_then(|h| h.to_str().ok()),
+        Some("text/event-stream")
+    );
+    let text = body_text(resp).await;
+    assert!(text.starts_with("data: "));
+    assert!(text.contains("data: [DONE]"));
+}
+
+#[tokio::test]
+async fn fixture_tool_call_passes() {
+    // UX-4307: tool-call.json fixture is accepted with tools array
+    let addr = start_mock_provider().await;
+    let state = gateway_state(addr);
+    let fixture = load_fixture("tool-call.json");
+    let resp = chat_request(state, fixture).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json = body_json(resp).await;
+    assert_eq!(json["object"], "chat.completion");
+}
+
+#[tokio::test]
+async fn fixture_code_edit_passes() {
+    // UX-4307: code-edit.json fixture with file_context is accepted
+    let addr = start_mock_provider().await;
+    let state = gateway_state(addr);
+    let fixture = load_fixture("code-edit.json");
+    let resp = chat_request(state, fixture).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json = body_json(resp).await;
+    assert_eq!(json["object"], "chat.completion");
+}
+
+#[tokio::test]
+async fn fixture_large_context_passes() {
+    // UX-4307: large-context.json fixture with files/symbols arrays is accepted
+    let addr = start_mock_provider().await;
+    let state = gateway_state(addr);
+    let fixture = load_fixture("large-context.json");
+    let resp = chat_request(state, fixture).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json = body_json(resp).await;
+    assert_eq!(json["object"], "chat.completion");
 }
