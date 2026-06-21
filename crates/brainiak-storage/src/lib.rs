@@ -24,12 +24,30 @@ pub enum StorageError {
     Rusqlite(#[from] rusqlite::Error),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("encryption error: {0}")]
+    Encryption(String),
 }
 
 pub type Result<T> = std::result::Result<T, StorageError>;
 
+/// The storage policy for the database (UX-4405).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum StoragePolicy {
+    /// In-memory only (no persistence).
+    MemoryOnly,
+    /// Unencrypted SQLite database file.
+    #[default]
+    Sqlite,
+    /// Encrypted SQLite database with application-level field encryption.
+    /// The key is derived from the provided password using Argon2id.
+    EncryptedSqlite { key: Vec<u8> },
+}
+
 pub struct Storage {
     conn: Connection,
+    /// Optional encryption key for EncryptedSqlite policy (UX-4405).
+    /// When set, sensitive fields are encrypted with AES-256-GCM.
+    encryption_key: Option<[u8; 32]>,
 }
 
 pub mod agent_runs;
@@ -260,9 +278,147 @@ impl Storage {
             Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
             .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
-        let storage = Self { conn };
+        let storage = Self {
+            conn,
+            encryption_key: None,
+        };
         storage.migrate()?;
         Ok(storage)
+    }
+
+    /// Opens an encrypted SQLite database (UX-4405).
+    ///
+    /// The database file is a normal SQLite file, but sensitive fields
+    /// are encrypted at the application level using AES-256-GCM.
+    /// The encryption key is derived from the provided password using
+    /// Argon2id key derivation.
+    ///
+    /// # Arguments
+    /// * `path` - Path to the SQLite database file
+    /// * `password` - Master password used to derive the encryption key
+    pub fn open_encrypted(path: &str, password: &str) -> Result<Self> {
+        let conn =
+            Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+            .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+
+        // Derive encryption key using Argon2id
+        let salt = brainiak_core::crypto::generate_salt();
+        let key = brainiak_core::crypto::derive_encryption_key(password, &salt);
+
+        let storage = Self {
+            conn,
+            encryption_key: Some(key),
+        };
+        storage.migrate()?;
+
+        // Store the salt in the database for key verification on reopen
+        storage.conn.execute(
+            "CREATE TABLE IF NOT EXISTS encryption_metadata (
+                key TEXT PRIMARY KEY,
+                value BLOB NOT NULL
+            )",
+            [],
+        )?;
+        storage.conn.execute(
+            "INSERT OR REPLACE INTO encryption_metadata (key, value) VALUES ('salt', ?1)",
+            [salt.as_ref()],
+        )?;
+
+        tracing::info!(path = path, "encrypted storage opened");
+        Ok(storage)
+    }
+
+    /// Opens an encrypted SQLite database with an existing salt (UX-4405).
+    ///
+    /// Used when reopening an encrypted database — the salt is read from
+    /// the database's `encryption_metadata` table.
+    pub fn open_encrypted_with_salt(path: &str, password: &str, salt: &[u8]) -> Result<Self> {
+        let conn =
+            Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+            .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+
+        let key = brainiak_core::crypto::derive_encryption_key(password, salt);
+
+        let storage = Self {
+            conn,
+            encryption_key: Some(key),
+        };
+        storage.migrate()?;
+        Ok(storage)
+    }
+
+    /// Returns the storage policy (UX-4405).
+    pub fn storage_policy(&self) -> StoragePolicy {
+        match &self.encryption_key {
+            None => StoragePolicy::Sqlite,
+            Some(key) => StoragePolicy::EncryptedSqlite { key: key.to_vec() },
+        }
+    }
+
+    /// Returns true if the storage is encrypted (UX-4405).
+    pub fn is_encrypted(&self) -> bool {
+        self.encryption_key.is_some()
+    }
+
+    /// Encrypts a plaintext string using AES-256-GCM (UX-4405).
+    ///
+    /// Returns a base64-encoded string containing the nonce and ciphertext,
+    /// suitable for storing in a TEXT column.
+    ///
+    /// If no encryption key is set, returns the plaintext unchanged.
+    pub fn encrypt_field(&self, plaintext: &str) -> Result<String> {
+        let Some(key) = &self.encryption_key else {
+            return Ok(plaintext.to_string());
+        };
+        let (nonce, ciphertext) = brainiak_core::crypto::encrypt(key, plaintext)
+            .map_err(|e| StorageError::Encryption(format!("encryption failed: {e}")))?;
+        // Encode as: base64(nonce) + ":" + base64(ciphertext)
+        let nonce_b64 = base64_encode(&nonce);
+        let ciphertext_b64 = base64_encode(&ciphertext);
+        Ok(format!("{nonce_b64}:{ciphertext_b64}"))
+    }
+
+    /// Decrypts an encrypted field (UX-4405).
+    ///
+    /// If the input doesn't contain a ":" separator or no encryption key is set,
+    /// returns the input unchanged (backward compatibility with unencrypted data).
+    pub fn decrypt_field(&self, field: &str) -> Result<String> {
+        let Some(key) = &self.encryption_key else {
+            return Ok(field.to_string());
+        };
+        let Some((nonce_b64, ciphertext_b64)) = field.split_once(':') else {
+            // Not encrypted — return as-is (backward compatibility)
+            return Ok(field.to_string());
+        };
+        let nonce = base64_decode(nonce_b64)
+            .map_err(|e| StorageError::Encryption(format!("invalid nonce: {e}")))?;
+        let ciphertext = base64_decode(ciphertext_b64)
+            .map_err(|e| StorageError::Encryption(format!("invalid ciphertext: {e}")))?;
+        let plaintext = brainiak_core::crypto::decrypt(key, &nonce, &ciphertext)
+            .map_err(|e| StorageError::Encryption(format!("decryption failed: {e}")))?;
+        Ok(plaintext)
+    }
+
+    /// Reads the encryption salt from the database (UX-4405).
+    ///
+    /// Returns `None` if the database is not encrypted or the salt table
+    /// doesn't exist.
+    pub fn read_encryption_salt(&self) -> Option<Vec<u8>> {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT value FROM encryption_metadata WHERE key = 'salt'")
+        else {
+            return None;
+        };
+        let Ok(mut rows) = stmt.query([]) else {
+            return None;
+        };
+        rows.next()
+            .ok()
+            .flatten()
+            .and_then(|row| row.get::<_, Vec<u8>>(0).ok())
     }
 
     fn migrate(&self) -> Result<()> {
@@ -1067,6 +1223,72 @@ impl Storage {
     // --- workflow_skills MOVED to workflow_skills.rs ---
 }
 
+/// Simple base64 encoder (UX-4405).
+fn base64_encode(data: &[u8]) -> String {
+    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut result = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        result.push(CHARS[((triple >> 18) & 0x3F) as usize] as char);
+        result.push(CHARS[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            result.push(CHARS[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            result.push('=');
+        }
+        if chunk.len() > 2 {
+            result.push(CHARS[(triple & 0x3F) as usize] as char);
+        } else {
+            result.push('=');
+        }
+    }
+    result
+}
+
+/// Simple base64 decoder (UX-4405).
+fn base64_decode(s: &str) -> std::result::Result<Vec<u8>, String> {
+    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let s: Vec<u8> = s
+        .bytes()
+        .filter(|&b| b != b'\n' && b != b'\r' && b != b' ')
+        .collect();
+    if s.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !s.len().is_multiple_of(4) {
+        return Err(format!("invalid base64 length: {}", s.len()));
+    }
+    let mut result = Vec::with_capacity(s.len() / 4 * 3);
+    for chunk in s.chunks(4) {
+        let mut vals = [0u32; 4];
+        let mut padding = 0;
+        for (i, &b) in chunk.iter().enumerate() {
+            if b == b'=' {
+                vals[i] = 0;
+                padding += 1;
+            } else {
+                vals[i] = CHARS
+                    .iter()
+                    .position(|&c| c == b)
+                    .ok_or_else(|| format!("invalid base64 char: {}", b as char))?
+                    as u32;
+            }
+        }
+        let triple = (vals[0] << 18) | (vals[1] << 12) | (vals[2] << 6) | vals[3];
+        result.push((triple >> 16) as u8);
+        if padding < 2 {
+            result.push((triple >> 8) as u8);
+        }
+        if padding < 1 {
+            result.push(triple as u8);
+        }
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1474,5 +1696,169 @@ mod tests_ux4401 {
         assert!(list[0].redacted);
         let by_req = storage.list_tool_events_by_request("r-001").unwrap();
         assert_eq!(by_req.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod tests_ux4405 {
+    use super::*;
+    use tempfile::NamedTempFile;
+
+    #[test]
+    fn test_storage_policy_default() {
+        let policy = StoragePolicy::default();
+        assert_eq!(policy, StoragePolicy::Sqlite);
+    }
+
+    #[test]
+    fn test_storage_policy_memory_only() {
+        let policy = StoragePolicy::MemoryOnly;
+        assert_ne!(policy, StoragePolicy::Sqlite);
+    }
+
+    #[test]
+    fn test_storage_policy_encrypted() {
+        let key = vec![1u8; 32];
+        let policy = StoragePolicy::EncryptedSqlite { key: key.clone() };
+        assert_eq!(policy, StoragePolicy::EncryptedSqlite { key });
+    }
+
+    #[test]
+    fn test_open_unencrypted_storage_policy() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage = Storage::open(tmp.path().to_str().unwrap()).unwrap();
+        assert_eq!(storage.storage_policy(), StoragePolicy::Sqlite);
+        assert!(!storage.is_encrypted());
+    }
+
+    #[test]
+    fn test_open_encrypted_storage_policy() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage =
+            Storage::open_encrypted(tmp.path().to_str().unwrap(), "my-secret-password").unwrap();
+        assert!(storage.is_encrypted());
+        assert!(matches!(
+            storage.storage_policy(),
+            StoragePolicy::EncryptedSqlite { .. }
+        ));
+    }
+
+    #[test]
+    fn test_encrypt_decrypt_field_roundtrip() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage =
+            Storage::open_encrypted(tmp.path().to_str().unwrap(), "test-password").unwrap();
+
+        let plaintext = "sensitive-api-key-12345";
+        let encrypted = storage.encrypt_field(plaintext).unwrap();
+        assert_ne!(encrypted, plaintext);
+        assert!(encrypted.contains(':'));
+
+        let decrypted = storage.decrypt_field(&encrypted).unwrap();
+        assert_eq!(decrypted, plaintext);
+    }
+
+    #[test]
+    fn test_encrypt_field_no_key_returns_plaintext() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage = Storage::open(tmp.path().to_str().unwrap()).unwrap();
+
+        let plaintext = "not-encrypted";
+        let result = storage.encrypt_field(plaintext).unwrap();
+        assert_eq!(result, plaintext);
+    }
+
+    #[test]
+    fn test_decrypt_field_no_key_returns_input() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage = Storage::open(tmp.path().to_str().unwrap()).unwrap();
+
+        let result = storage.decrypt_field("some-data").unwrap();
+        assert_eq!(result, "some-data");
+    }
+
+    #[test]
+    fn test_decrypt_field_unencrypted_data_backward_compat() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage =
+            Storage::open_encrypted(tmp.path().to_str().unwrap(), "test-password").unwrap();
+
+        // Unencrypted data (no ":" separator) should be returned as-is
+        let result = storage.decrypt_field("plain-text-no-colon").unwrap();
+        assert_eq!(result, "plain-text-no-colon");
+    }
+
+    #[test]
+    fn test_encryption_salt_persisted() {
+        let tmp = NamedTempFile::new().unwrap();
+        let path = tmp.path().to_str().unwrap();
+
+        // Open encrypted, which stores the salt
+        let storage = Storage::open_encrypted(path, "password1").unwrap();
+        let salt = storage.read_encryption_salt();
+        assert!(salt.is_some());
+        assert_eq!(salt.as_ref().unwrap().len(), 16);
+    }
+
+    #[test]
+    fn test_encrypted_storage_migrates_tables() {
+        let tmp = NamedTempFile::new().unwrap();
+        let storage =
+            Storage::open_encrypted(tmp.path().to_str().unwrap(), "migration-test").unwrap();
+        // Verify tables exist by inserting and querying
+        storage.conn.execute(
+            "INSERT INTO requests (id, request_id, conversation_id, workspace_id, model, provider, timestamp, status, streaming)
+             VALUES ('r1', 'req-1', NULL, NULL, 'gpt-4', 'openai', '2026-01-01T00:00:00Z', 200, 0)",
+            [],
+        ).unwrap();
+        let count: i64 = storage
+            .conn
+            .query_row("SELECT COUNT(*) FROM requests", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn test_base64_encode_decode_roundtrip() {
+        let data = b"hello world";
+        let encoded = base64_encode(data);
+        let decoded = base64_decode(&encoded).unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn test_base64_encode_known_values() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn test_base64_decode_known_values() {
+        assert_eq!(base64_decode("").unwrap(), b"");
+        assert_eq!(base64_decode("Zg==").unwrap(), b"f");
+        assert_eq!(base64_decode("Zm8=").unwrap(), b"fo");
+        assert_eq!(base64_decode("Zm9v").unwrap(), b"foo");
+        assert_eq!(base64_decode("Zm9vYg==").unwrap(), b"foob");
+        assert_eq!(base64_decode("Zm9vYmFy").unwrap(), b"foobar");
+    }
+
+    #[test]
+    fn test_different_passwords_produce_different_ciphertext() {
+        let tmp1 = NamedTempFile::new().unwrap();
+        let tmp2 = NamedTempFile::new().unwrap();
+        let storage1 =
+            Storage::open_encrypted(tmp1.path().to_str().unwrap(), "password-A").unwrap();
+        let storage2 =
+            Storage::open_encrypted(tmp2.path().to_str().unwrap(), "password-B").unwrap();
+
+        let plaintext = "same-secret";
+        let enc1 = storage1.encrypt_field(plaintext).unwrap();
+        let enc2 = storage2.encrypt_field(plaintext).unwrap();
+        assert_ne!(enc1, enc2); // Different keys → different ciphertext
     }
 }
