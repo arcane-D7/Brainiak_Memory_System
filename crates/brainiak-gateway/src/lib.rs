@@ -509,10 +509,15 @@ mod tests_storage_path {
     use super::*;
     use crate::config::GatewayConfig;
 
+    /// Serializes tests that mutate the `BRAINIAK_STORAGE_PATH` env var,
+    /// preventing race conditions when `cargo test` runs in parallel.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn resolve_storage_path_uses_env_var() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let old = std::env::var("BRAINIAK_STORAGE_PATH").ok();
-        // SAFETY: single-threaded test — no other threads access this var.
+        // SAFETY: mutex prevents concurrent access to this env var.
         unsafe { std::env::set_var("BRAINIAK_STORAGE_PATH", "/tmp/env_override.db") };
 
         let config = GatewayConfig::default();
@@ -528,8 +533,9 @@ mod tests_storage_path {
 
     #[test]
     fn resolve_storage_path_uses_config_path() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let old = std::env::var("BRAINIAK_STORAGE_PATH").ok();
-        // SAFETY: single-threaded test — no other threads access this var.
+        // SAFETY: mutex prevents concurrent access to this env var.
         unsafe { std::env::remove_var("BRAINIAK_STORAGE_PATH") };
 
         let yaml = r#"
@@ -544,7 +550,7 @@ storage:
 
         match old {
             Some(v) => unsafe { std::env::set_var("BRAINIAK_STORAGE_PATH", v) },
-            None => {}
+            None => unsafe { std::env::remove_var("BRAINIAK_STORAGE_PATH") },
         }
     }
 }
