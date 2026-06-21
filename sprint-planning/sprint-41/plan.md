@@ -5,7 +5,7 @@
 > **Theme:** Wire tool runtime end-to-end with multi-turn tool call loop
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 40 (Policy Engine)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete
 > **Audit Reference:** Tool Runtime 4.0/10
 
 ---
