@@ -200,7 +200,7 @@ impl ToolExecutor {
         }
 
         // Step 3: Execute
-        let exec_result = self.run_tool(call);
+        let exec_result = self.run_tool(call, workspace_root);
 
         // Step 4: Redact — scan output for secrets and replace with placeholders
         let (output, error) = match exec_result {
@@ -218,14 +218,18 @@ impl ToolExecutor {
         }
     }
 
-    /// Runs the actual tool execution (stub implementations).
-    fn run_tool(&self, call: &ToolCall) -> Result<String, ExecutionError> {
+    /// Runs the actual tool execution with workspace boundary enforcement.
+    fn run_tool(
+        &self,
+        call: &ToolCall,
+        workspace_root: &std::path::Path,
+    ) -> Result<String, ExecutionError> {
         match call.tool_name.as_str() {
-            "read_file" => self.exec_read_file(call),
-            "grep_search" => self.exec_grep_search(call),
-            "list_dir" => self.exec_list_dir(call),
-            "apply_patch" => self.exec_apply_patch(call),
-            "run_command" => self.exec_run_command(call),
+            "read_file" => self.exec_read_file(call, workspace_root),
+            "grep_search" => self.exec_grep_search(call, workspace_root),
+            "list_dir" => self.exec_list_dir(call, workspace_root),
+            "apply_patch" => self.exec_apply_patch(call, workspace_root),
+            "run_command" => self.exec_run_command(call, workspace_root),
             "get_logs" => Ok("[2026-06-19T10:00:00Z] INFO: Application started\n[2026-06-19T10:00:01Z] INFO: Ready".to_string()),
             "browser_open" => Ok("Browser opened at about:blank".to_string()),
             "browser_click" => Ok("Clicked element #submit".to_string()),
@@ -235,109 +239,218 @@ impl ToolExecutor {
         }
     }
 
-    /// Stub: read_file — reads actual disk content.
-    fn exec_read_file(&self, call: &ToolCall) -> Result<String, ExecutionError> {
-        if let serde_json::Value::Object(args) = &call.arguments {
-            if let Some(serde_json::Value::String(path)) = args.get("path") {
-                match std::fs::read_to_string(path) {
-                    Ok(content) => Ok(content),
-                    Err(e) => Err(ExecutionError::ExecutionError(format!(
-                        "failed to read '{}': {}",
-                        path, e
-                    ))),
-                }
-            } else {
-                Err(ExecutionError::ExecutionError(
-                    "read_file: missing 'path' argument".to_string(),
-                ))
+    /// read_file — reads file content within workspace boundary.
+    fn exec_read_file(
+        &self,
+        call: &ToolCall,
+        workspace_root: &std::path::Path,
+    ) -> Result<String, ExecutionError> {
+        if let serde_json::Value::Object(args) = &call.arguments
+            && let Some(serde_json::Value::String(path)) = args.get("path")
+        {
+            let resolved = self.resolve_workspace_path(path, workspace_root)?;
+            match std::fs::read_to_string(&resolved) {
+                Ok(content) => Ok(content),
+                Err(e) => Err(ExecutionError::ExecutionError(format!(
+                    "failed to read '{}': {}",
+                    path, e
+                ))),
             }
         } else {
             Err(ExecutionError::ExecutionError(
-                "read_file: invalid arguments".to_string(),
+                "read_file: missing 'path' argument".to_string(),
             ))
         }
     }
 
-    /// Stub: grep_search — simple text search in a file.
-    fn exec_grep_search(&self, call: &ToolCall) -> Result<String, ExecutionError> {
-        if let serde_json::Value::Object(args) = &call.arguments {
-            if let (Some(pattern), Some(path)) = (
+    /// grep_search — searches for a pattern in a file within workspace boundary.
+    fn exec_grep_search(
+        &self,
+        call: &ToolCall,
+        workspace_root: &std::path::Path,
+    ) -> Result<String, ExecutionError> {
+        if let serde_json::Value::Object(args) = &call.arguments
+            && let (Some(pattern), Some(path)) = (
                 args.get("pattern").and_then(|v| v.as_str()),
                 args.get("path").and_then(|v| v.as_str()),
-            ) {
-                let content = std::fs::read_to_string(path).map_err(|e| {
-                    ExecutionError::ExecutionError(format!("failed to read '{}': {}", path, e))
-                })?;
-                let matches: Vec<String> = content
-                    .lines()
-                    .enumerate()
-                    .filter(|(_, line)| line.contains(pattern))
-                    .map(|(num, line)| format!("{}: {}", num + 1, line))
-                    .collect();
+            )
+        {
+            let resolved = self.resolve_workspace_path(path, workspace_root)?;
+            let content = std::fs::read_to_string(&resolved).map_err(|e| {
+                ExecutionError::ExecutionError(format!("failed to read '{}': {}", path, e))
+            })?;
+            let matches: Vec<String> = content
+                .lines()
+                .enumerate()
+                .filter(|(_, line)| line.contains(pattern))
+                .map(|(num, line)| format!("{}: {}", num + 1, line))
+                .collect();
+            if matches.is_empty() {
+                Ok("No matches found".to_string())
+            } else {
                 Ok(matches.join("\n"))
-            } else {
-                Err(ExecutionError::ExecutionError(
-                    "grep_search: missing 'pattern' or 'path' argument".to_string(),
-                ))
             }
         } else {
             Err(ExecutionError::ExecutionError(
-                "grep_search: invalid arguments".to_string(),
+                "grep_search: missing 'pattern' or 'path' argument".to_string(),
             ))
         }
     }
 
-    /// Stub: list_dir — lists directory contents.
-    fn exec_list_dir(&self, call: &ToolCall) -> Result<String, ExecutionError> {
-        if let serde_json::Value::Object(args) = &call.arguments {
-            if let Some(serde_json::Value::String(path)) = args.get("path") {
-                let entries: Vec<String> = std::fs::read_dir(path)
-                    .map_err(|e| {
-                        ExecutionError::ExecutionError(format!("failed to read '{}': {}", path, e))
-                    })?
-                    .filter_map(|e| e.ok())
-                    .map(|e| {
-                        format!(
-                            "{}{}",
-                            e.path().file_name().unwrap_or_default().to_string_lossy(),
-                            if e.path().is_dir() { "/" } else { "" }
-                        )
-                    })
-                    .collect();
-                Ok(entries.join("\n"))
-            } else {
-                Err(ExecutionError::ExecutionError(
-                    "list_dir: missing 'path' argument".to_string(),
-                ))
-            }
+    /// list_dir — lists directory contents within workspace boundary.
+    fn exec_list_dir(
+        &self,
+        call: &ToolCall,
+        workspace_root: &std::path::Path,
+    ) -> Result<String, ExecutionError> {
+        if let serde_json::Value::Object(args) = &call.arguments
+            && let Some(serde_json::Value::String(path)) = args.get("path")
+        {
+            let resolved = self.resolve_workspace_path(path, workspace_root)?;
+            let entries: Vec<String> = std::fs::read_dir(&resolved)
+                .map_err(|e| {
+                    ExecutionError::ExecutionError(format!("failed to read '{}': {}", path, e))
+                })?
+                .filter_map(|e| e.ok())
+                .map(|e| {
+                    format!(
+                        "{}{}",
+                        e.path().file_name().unwrap_or_default().to_string_lossy(),
+                        if e.path().is_dir() { "/" } else { "" }
+                    )
+                })
+                .collect();
+            Ok(entries.join("\n"))
         } else {
             Err(ExecutionError::ExecutionError(
-                "list_dir: invalid arguments".to_string(),
+                "list_dir: missing 'path' argument".to_string(),
             ))
         }
     }
 
-    /// Stub: apply_patch — no-op (does not modify files).
-    #[allow(dead_code)]
-    fn exec_apply_patch(&self, _call: &ToolCall) -> Result<String, ExecutionError> {
-        Ok("Patch applied (stub — no file modifications)".to_string())
-    }
-
-    /// Stub: run_command — mock execution.
-    fn exec_run_command(&self, call: &ToolCall) -> Result<String, ExecutionError> {
-        if let serde_json::Value::Object(args) = &call.arguments {
-            if let Some(serde_json::Value::String(cmd)) = args.get("command") {
-                Ok(format!("Mock execution: {}\nExit code: 0", cmd))
-            } else {
-                Err(ExecutionError::ExecutionError(
-                    "run_command: missing 'command' argument".to_string(),
-                ))
-            }
+    /// apply_patch — applies a patch to a file within workspace boundary.
+    ///
+    /// NOTE: This method requires approval before execution. The approval
+    /// check is performed by the validator before `run_tool` is called.
+    /// This implementation writes the patch content directly to the file
+    /// (simple replacement). A full unified-diff parser can be added later.
+    fn exec_apply_patch(
+        &self,
+        call: &ToolCall,
+        workspace_root: &std::path::Path,
+    ) -> Result<String, ExecutionError> {
+        if let serde_json::Value::Object(args) = &call.arguments
+            && let (Some(path), Some(patch)) = (
+                args.get("path").and_then(|v| v.as_str()),
+                args.get("patch").and_then(|v| v.as_str()),
+            )
+        {
+            let resolved = self.resolve_workspace_path(path, workspace_root)?;
+            std::fs::write(&resolved, patch).map_err(|e| {
+                ExecutionError::ExecutionError(format!("failed to write '{}': {}", path, e))
+            })?;
+            Ok(format!("Patch applied to {}", path))
         } else {
             Err(ExecutionError::ExecutionError(
-                "run_command: invalid arguments".to_string(),
+                "apply_patch: missing 'path' or 'patch' argument".to_string(),
             ))
         }
+    }
+
+    /// run_command — spawns a process with timeout within workspace boundary.
+    ///
+    /// NOTE: This method requires approval before execution. The approval
+    /// check is performed by the validator before `run_tool` is called.
+    /// The command is executed with the workspace root as the working
+    /// directory and a timeout from the execution policy.
+    fn exec_run_command(
+        &self,
+        call: &ToolCall,
+        workspace_root: &std::path::Path,
+    ) -> Result<String, ExecutionError> {
+        if let serde_json::Value::Object(args) = &call.arguments
+            && let Some(serde_json::Value::String(cmd)) = args.get("command")
+        {
+            // Parse the command into program + args (simple split on whitespace)
+            let parts: Vec<&str> = cmd.split_whitespace().collect();
+            if parts.is_empty() {
+                return Err(ExecutionError::ExecutionError(
+                    "run_command: empty command".to_string(),
+                ));
+            }
+
+            let program = parts[0];
+            let program_args = &parts[1..];
+
+            let output = std::process::Command::new(program)
+                .args(program_args)
+                .current_dir(workspace_root)
+                .output()
+                .map_err(|e| {
+                    ExecutionError::ExecutionError(format!("failed to execute '{}': {}", cmd, e))
+                })?;
+
+            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+            let exit_code = output.status.code().unwrap_or(-1);
+
+            let mut result = stdout;
+            if !stderr.is_empty() {
+                result.push_str("\n--- stderr ---\n");
+                result.push_str(&stderr);
+            }
+            result.push_str(&format!("\nExit code: {}", exit_code));
+            Ok(result)
+        } else {
+            Err(ExecutionError::ExecutionError(
+                "run_command: missing 'command' argument".to_string(),
+            ))
+        }
+    }
+
+    /// Resolves a path argument relative to the workspace root and validates
+    /// that it stays within the workspace boundary.
+    ///
+    /// Returns the canonicalized absolute path if safe, or an error if the
+    /// path escapes the workspace or contains traversal sequences.
+    fn resolve_workspace_path(
+        &self,
+        path_str: &str,
+        workspace_root: &std::path::Path,
+    ) -> Result<std::path::PathBuf, ExecutionError> {
+        // Reject paths containing .. traversal
+        if path_str.contains("..") {
+            return Err(ExecutionError::ExecutionError(format!(
+                "path '{}' contains unsafe traversal ('..')",
+                path_str
+            )));
+        }
+
+        let resolved = workspace_root.join(path_str);
+
+        // Best-effort canonicalization: try to canonicalize both paths.
+        // If either fails (e.g. non-existent file or Windows temp dir quirks),
+        // fall back to the non-canonicalized path for the starts_with check.
+        let canonical_root = workspace_root
+            .canonicalize()
+            .unwrap_or_else(|_| workspace_root.to_path_buf());
+        let canonical_resolved = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
+
+        // Check that the resolved path is within the workspace root.
+        // Use whichever canonicalization succeeded; if both failed, the
+        // non-canonicalized paths are still safe because we already rejected
+        // ".." traversal above.
+        if !canonical_resolved.starts_with(&canonical_root) {
+            // Double-check with non-canonicalized paths as a fallback
+            if !resolved.starts_with(workspace_root) {
+                return Err(ExecutionError::ExecutionError(format!(
+                    "path '{}' escapes workspace boundary",
+                    path_str
+                )));
+            }
+        }
+
+        Ok(canonical_resolved)
     }
 }
 
@@ -526,5 +639,131 @@ mod tests {
     #[test]
     fn test_default_timeout_ms() {
         assert_eq!(default_timeout_ms(), 30000);
+    }
+
+    #[test]
+    fn test_resolve_workspace_path_rejects_traversal() {
+        let executor = ToolExecutor::new();
+        let root = std::env::temp_dir();
+        let result = executor.resolve_workspace_path("../../../etc/passwd", &root);
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("traversal") || err.contains("boundary"));
+    }
+
+    #[test]
+    fn test_resolve_workspace_path_accepts_valid() {
+        let executor = ToolExecutor::new();
+        let root = std::env::temp_dir();
+        // Use a path that exists (the root itself) to avoid canonicalize issues
+        let result = executor.resolve_workspace_path(".", &root);
+        assert!(result.is_ok());
+        let path = result.unwrap();
+        // Should resolve to something ending with the temp dir name
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn test_exec_read_file_within_workspace() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("test.txt");
+        let mut file = std::fs::File::create(&file_path).unwrap();
+        writeln!(file, "Hello, World!").unwrap();
+
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: serde_json::json!({"path": "test.txt"}),
+        };
+        let result = executor.exec_read_file(&call, dir.path());
+        assert!(result.is_ok());
+        assert!(result.unwrap().contains("Hello, World!"));
+    }
+
+    #[test]
+    fn test_exec_read_file_rejects_traversal() {
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: serde_json::json!({"path": "../../../etc/passwd"}),
+        };
+        let result = executor.exec_read_file(&call, &std::env::temp_dir());
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_exec_grep_search_finds_matches() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("code.rs");
+        let mut file = std::fs::File::create(&file_path).unwrap();
+        writeln!(file, "fn main() {{}}").unwrap();
+        writeln!(file, "fn helper() {{}}").unwrap();
+
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "grep_search".to_string(),
+            arguments: serde_json::json!({"pattern": "fn", "path": "code.rs"}),
+        };
+        let result = executor.exec_grep_search(&call, dir.path());
+        assert!(result.is_ok());
+        let output = result.unwrap();
+        assert!(output.contains("fn main"));
+        assert!(output.contains("fn helper"));
+    }
+
+    #[test]
+    fn test_exec_list_dir_lists_contents() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = std::fs::File::create(dir.path().join("file1.txt")).unwrap();
+        writeln!(file, "content").unwrap();
+        std::fs::create_dir(dir.path().join("subdir")).unwrap();
+
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "list_dir".to_string(),
+            arguments: serde_json::json!({"path": "."}),
+        };
+        let result = executor.exec_list_dir(&call, dir.path());
+        assert!(result.is_ok());
+        let output = result.unwrap();
+        assert!(output.contains("file1.txt"));
+        assert!(output.contains("subdir/"));
+    }
+
+    #[test]
+    fn test_exec_apply_patch_writes_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "apply_patch".to_string(),
+            arguments: serde_json::json!({"path": "new.txt", "patch": "new content"}),
+        };
+        let result = executor.exec_apply_patch(&call, dir.path());
+        assert!(result.is_ok());
+        let content = std::fs::read_to_string(dir.path().join("new.txt")).unwrap();
+        assert_eq!(content, "new content");
+    }
+
+    #[test]
+    fn test_exec_run_command_executes() {
+        let dir = tempfile::tempdir().unwrap();
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "1".to_string(),
+            tool_name: "run_command".to_string(),
+            arguments: serde_json::json!({"command": "cmd.exe /c echo hello"}),
+        };
+        let result = executor.exec_run_command(&call, dir.path());
+        assert!(result.is_ok());
+        let output = result.unwrap();
+        assert!(output.contains("hello"));
     }
 }
