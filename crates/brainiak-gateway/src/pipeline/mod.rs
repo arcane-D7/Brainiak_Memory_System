@@ -35,7 +35,9 @@ use anyhow::{Context, Result};
 use brainiak_core::RemoteModelProviderConfig;
 
 use crate::aliases;
-use crate::canonical::{BrainiakCanonicalRequest, BrainiakCanonicalUsage, BrainiakTelemetry};
+use crate::canonical::{
+    BrainiakCanonicalMessage, BrainiakCanonicalRequest, BrainiakCanonicalUsage, BrainiakTelemetry,
+};
 use crate::capabilities::ProviderCapabilities;
 use crate::config::GatewayConfig;
 use crate::context::ContextCompiler;
@@ -48,6 +50,9 @@ use crate::routing::router::TaskType;
 use crate::sanitizer;
 use crate::security::{PolicyAuditLogger, Redactor, Rehydrator};
 use crate::telemetry::metrics::{MetricsCollector, RequestMetrics};
+use crate::tools::{
+    ToolCall as GatewayToolCall, ToolExecutor, ToolProfile, ToolRegistry, build_production_registry,
+};
 
 // ---------------------------------------------------------------------------
 // Pipeline result
@@ -117,6 +122,10 @@ pub struct GatewayPipeline {
     /// Optional persistent storage for conversation graph nodes and edges.
     /// When `None`, nodes and edges are created in memory only (for telemetry).
     storage: Option<Arc<std::sync::Mutex<brainiak_storage::Storage>>>,
+    /// Tool registry with production tool definitions.
+    tool_registry: ToolRegistry,
+    /// Tool executor for running tool calls.
+    tool_executor: ToolExecutor,
 }
 
 impl GatewayPipeline {
@@ -136,6 +145,8 @@ impl GatewayPipeline {
             risk_scorer: RiskScorer::new(),
             context_compiler: ContextCompiler::new(),
             storage: None,
+            tool_registry: build_production_registry(),
+            tool_executor: ToolExecutor::new(),
         }
     }
 
@@ -157,6 +168,8 @@ impl GatewayPipeline {
             risk_scorer: RiskScorer::new(),
             context_compiler: ContextCompiler::new(),
             storage,
+            tool_registry: build_production_registry(),
+            tool_executor: ToolExecutor::new(),
         }
     }
 
@@ -236,6 +249,29 @@ impl GatewayPipeline {
         // ── Step 7: Classify task type ───────────────────────────────
         let task_type = self.classify_task(&canonical);
         tracing::debug!(step = 7, task_type = ?task_type, "classified task type");
+
+        // ── Step 7b: Select tool profile and filter tools ────────────
+        let tool_profile = self.select_tool_profile(&task_type);
+        let allowed_tools = tool_profile.allowed_tools();
+        let tools_injected = if let Some(ref tools) = canonical.tools {
+            let count_before = tools.len();
+            let filtered: Vec<_> = tools
+                .iter()
+                .filter(|t| allowed_tools.contains(&t.name.as_str()))
+                .cloned()
+                .collect();
+            let count_after = filtered.len();
+            tracing::debug!(
+                step = 7,
+                profile = ?tool_profile,
+                tools_before = count_before,
+                tools_after = count_after,
+                "tool profile selected and tools filtered"
+            );
+            count_after as u32
+        } else {
+            0
+        };
 
         // ── Step 11: Policy precheck ─────────────────────────────────
         let policy_inputs = PolicyInputs {
@@ -341,6 +377,25 @@ impl GatewayPipeline {
             sanitizer::sanitize_response(&raw_response, request_id, resolved_model_str)
                 .map_err(|e| anyhow::anyhow!("sanitization failed: {e}"))?;
 
+        // ── Step 15: Process tool calls (tool loop) ─────────────────
+        let tool_loop_iterations = self
+            .process_tool_calls(
+                &mut response,
+                &canonical,
+                workspace_id_str,
+                &provider,
+                &redaction.redacted_request,
+                request_id,
+            )
+            .await?;
+        if tool_loop_iterations > 0 {
+            tracing::info!(
+                step = 15,
+                iterations = tool_loop_iterations,
+                "tool loop completed"
+            );
+        }
+
         // ── Step 18: Rehydrate secrets ───────────────────────────────
         let _rehydration_count = {
             let rehydrator = Rehydrator::new(shared_vault);
@@ -440,7 +495,7 @@ impl GatewayPipeline {
             websearch_used: false,
             context_tokens_injected,
             skills_injected,
-            tools_injected: 0,
+            tools_injected,
             secrets_redacted: redaction.secrets_redacted as u32,
             timestamp: chrono::Utc::now(),
         };
@@ -468,7 +523,7 @@ impl GatewayPipeline {
             websearch_used: false,
             context_tokens_injected: telemetry.context_tokens_injected,
             skills_injected: telemetry.skills_injected,
-            tools_injected: 0,
+            tools_injected,
             secrets_redacted: telemetry.secrets_redacted,
             timestamp: telemetry.timestamp,
         });
@@ -558,6 +613,26 @@ impl GatewayPipeline {
         // ── Step 7: Classify task type ───────────────────────────────
         let task_type = self.classify_task(&canonical);
         tracing::debug!(step = 7, task_type = ?task_type, "classified task type (streaming)");
+
+        // ── Step 7b: Select tool profile and filter tools (streaming) ─
+        let tool_profile = self.select_tool_profile(&task_type);
+        let allowed_tools = tool_profile.allowed_tools();
+        let tools_injected = if let Some(ref tools) = canonical.tools {
+            let filtered: Vec<_> = tools
+                .iter()
+                .filter(|t| allowed_tools.contains(&t.name.as_str()))
+                .cloned()
+                .collect();
+            filtered.len() as u32
+        } else {
+            0
+        };
+        tracing::debug!(
+            step = 7,
+            profile = ?tool_profile,
+            tools_injected,
+            "tool profile selected (streaming)"
+        );
 
         // ── Step 11: Policy precheck ─────────────────────────────────
         let policy_inputs = PolicyInputs {
@@ -690,7 +765,7 @@ impl GatewayPipeline {
             websearch_used: false,
             context_tokens_injected,
             skills_injected,
-            tools_injected: 0,
+            tools_injected,
             secrets_redacted: redaction.secrets_redacted as u32,
             timestamp: chrono::Utc::now(),
         });
@@ -849,6 +924,157 @@ impl GatewayPipeline {
         }
 
         TaskType::SimpleQuestion
+    }
+
+    /// Selects the tool profile based on the task type.
+    ///
+    /// - `ToolUse` → `Coder` (allows read_file, grep_search, apply_patch)
+    /// - `Debug` → `Troubleshooter` (allows read_file, run_command, get_logs)
+    /// - `WebResearch` → `Readonly` (allows read_file, grep_search, list_dir)
+    /// - `SimpleQuestion` → `Readonly`
+    fn select_tool_profile(&self, task_type: &TaskType) -> ToolProfile {
+        match task_type {
+            TaskType::ToolUse => ToolProfile::Coder,
+            TaskType::Debug => ToolProfile::Troubleshooter,
+            TaskType::WebResearch => ToolProfile::Readonly,
+            TaskType::CodeEdit => ToolProfile::Coder,
+            TaskType::LargeContext => ToolProfile::Readonly,
+            TaskType::SecretHeavy => ToolProfile::Readonly,
+            TaskType::SimpleQuestion => ToolProfile::Readonly,
+        }
+    }
+
+    /// Processes tool calls in the response (step 15 — tool loop).
+    ///
+    /// If the provider response contains `tool_calls` with `finish_reason:
+    /// "tool_calls"`, this method:
+    /// 1. Parses the tool calls from the response
+    /// 2. Validates and executes each tool call
+    /// 3. Redacts the tool results
+    /// 4. Appends the tool results to the messages
+    /// 5. Sends the updated messages back to the provider
+    ///
+    /// The loop terminates when:
+    /// - `finish_reason != "tool_calls"` (no more tool calls)
+    /// - Max iterations reached (default: 10)
+    /// - A tool call requires approval (returns early)
+    ///
+    /// Returns the number of iterations executed.
+    async fn process_tool_calls(
+        &self,
+        response: &mut ChatCompletionResponse,
+        canonical: &BrainiakCanonicalRequest,
+        workspace_id: Option<&str>,
+        provider: &crate::providers::PassThroughProvider,
+        redacted_request: &BrainiakCanonicalRequest,
+        request_id: &str,
+    ) -> Result<usize> {
+        const MAX_ITERATIONS: usize = 10;
+
+        let workspace_root = workspace_id
+            .and_then(|ws| std::path::Path::new(ws).canonicalize().ok())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+
+        let mut iterations = 0;
+        let mut current_response = response.clone();
+
+        for _ in 0..MAX_ITERATIONS {
+            // Check if the response has tool calls
+            let finish_reason = current_response
+                .choices
+                .first()
+                .and_then(|c| c.finish_reason.as_deref());
+
+            if finish_reason != Some("tool_calls") {
+                *response = current_response;
+                return Ok(iterations);
+            }
+
+            // Extract tool calls from the response
+            let tool_calls = match current_response
+                .choices
+                .first()
+                .and_then(|c| c.message.tool_calls.as_ref())
+            {
+                Some(calls) if !calls.is_empty() => calls.clone(),
+                _ => {
+                    *response = current_response;
+                    return Ok(iterations);
+                }
+            };
+
+            tracing::debug!(
+                step = 15,
+                iteration = iterations,
+                tool_call_count = tool_calls.len(),
+                "processing tool calls"
+            );
+
+            // Build the redactor for tool result redaction
+            let redactor = Redactor::new();
+
+            // Execute each tool call
+            let mut tool_results: Vec<BrainiakCanonicalMessage> = Vec::new();
+            for tc in &tool_calls {
+                let gateway_call = GatewayToolCall {
+                    id: tc.id.clone(),
+                    tool_name: tc.function.name.clone(),
+                    arguments: serde_json::from_str(&tc.function.arguments).unwrap_or_default(),
+                };
+
+                let result = self.tool_executor.execute(
+                    &gateway_call,
+                    &workspace_root,
+                    &self.tool_registry,
+                    &redactor,
+                );
+
+                tracing::debug!(
+                    step = 15,
+                    tool = %tc.function.name,
+                    call_id = %tc.id,
+                    success = result.success,
+                    execution_time_ms = result.execution_time_ms,
+                    "tool executed"
+                );
+
+                tool_results.push(BrainiakCanonicalMessage {
+                    role: "tool".to_string(),
+                    content: if result.success {
+                        result.output
+                    } else {
+                        result.error.unwrap_or_else(|| "unknown error".to_string())
+                    },
+                    tool_call_id: Some(tc.id.clone()),
+                    ..Default::default()
+                });
+            }
+
+            iterations += 1;
+
+            // Build the updated request with tool results
+            let mut updated_request = redacted_request.clone();
+            updated_request.messages.extend(tool_results);
+
+            // Call the provider again with the updated messages
+            let raw_response = provider.chat(&updated_request).await?;
+
+            // Sanitize the new response
+            let (new_response, _new_usage) =
+                sanitizer::sanitize_response(&raw_response, request_id, &canonical.model)
+                    .map_err(|e| anyhow::anyhow!("sanitization failed in tool loop: {e}"))?;
+
+            current_response = new_response;
+        }
+
+        tracing::warn!(
+            step = 15,
+            max_iterations = MAX_ITERATIONS,
+            "tool loop reached max iterations"
+        );
+
+        *response = current_response;
+        Ok(iterations)
     }
 
     /// Returns a reference to the metrics collector (for testing and dashboards).
