@@ -525,6 +525,10 @@ impl GatewayPipeline {
             skills_injected: telemetry.skills_injected,
             tools_injected,
             secrets_redacted: telemetry.secrets_redacted,
+            streaming: false,
+            secrets_detected: redaction.secrets_detected as u32,
+            placeholders_rehydrated: _rehydration_count as u32,
+            policy_decision: format!("{:?}", policy_decision.kind),
             timestamp: telemetry.timestamp,
         });
 
@@ -767,6 +771,10 @@ impl GatewayPipeline {
             skills_injected,
             tools_injected,
             secrets_redacted: redaction.secrets_redacted as u32,
+            streaming: true,
+            secrets_detected: redaction.secrets_detected as u32,
+            placeholders_rehydrated: 0,
+            policy_decision: format!("{:?}", policy_decision.kind),
             timestamp: chrono::Utc::now(),
         });
 
@@ -1165,6 +1173,10 @@ impl GatewayPipeline {
             skills_injected: 0,
             tools_injected: 0,
             secrets_redacted,
+            streaming: true,
+            secrets_detected: 0,
+            placeholders_rehydrated: 0,
+            policy_decision: "Allow".to_string(),
             timestamp: chrono::Utc::now(),
         });
     }

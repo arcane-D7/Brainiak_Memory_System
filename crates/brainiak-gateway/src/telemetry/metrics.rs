@@ -35,6 +35,14 @@ pub struct RequestMetrics {
     pub skills_injected: u32,
     pub tools_injected: u32,
     pub secrets_redacted: u32,
+    /// Whether the request was streaming (UX-4205).
+    pub streaming: bool,
+    /// Number of secrets detected by the scanner (UX-4205).
+    pub secrets_detected: u32,
+    /// Number of placeholders rehydrated in the response (UX-4205).
+    pub placeholders_rehydrated: u32,
+    /// The policy decision kind (e.g. "Allow", "Deny", "LocalOnly") (UX-4205).
+    pub policy_decision: String,
     pub timestamp: DateTime<Utc>,
 }
 
@@ -106,6 +114,10 @@ mod tests {
             skills_injected: 1,
             tools_injected: 0,
             secrets_redacted: 2,
+            streaming: false,
+            secrets_detected: 0,
+            placeholders_rehydrated: 0,
+            policy_decision: "Allow".to_string(),
             timestamp: Utc::now(),
         }
     }

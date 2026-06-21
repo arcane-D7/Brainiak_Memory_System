@@ -267,25 +267,156 @@ async fn require_auth(
 // Error type
 // ---------------------------------------------------------------------------
 
-/// Gateway error that converts to an HTTP response.
-pub struct GatewayError(pub anyhow::Error);
+/// Gateway error that converts to an HTTP response with proper status codes.
+///
+/// Each variant maps to a specific HTTP status code and error type string,
+/// allowing Copilot to properly retry on rate limits (429) and timeouts (408).
+pub enum GatewayError {
+    /// 400 — The request was malformed or invalid.
+    BadRequest(String),
+    /// 401 — Authentication failed or is missing.
+    Unauthorized(String),
+    /// 429 — The upstream provider rate-limited the request.
+    RateLimit(String),
+    /// 408 — The upstream provider timed out.
+    Timeout(String),
+    /// 502 — The upstream provider returned a 5xx error.
+    ProviderError(String),
+    /// 500 — An internal gateway error occurred.
+    Internal(String),
+}
+
+impl GatewayError {
+    /// Creates a `BadRequest` error from a message.
+    pub fn bad_request(msg: impl Into<String>) -> Self {
+        Self::BadRequest(msg.into())
+    }
+
+    /// Creates a `RateLimit` error from a message.
+    pub fn rate_limit(msg: impl Into<String>) -> Self {
+        Self::RateLimit(msg.into())
+    }
+
+    /// Creates a `Timeout` error from a message.
+    pub fn timeout(msg: impl Into<String>) -> Self {
+        Self::Timeout(msg.into())
+    }
+
+    /// Creates a `ProviderError` from a message.
+    pub fn provider_error(msg: impl Into<String>) -> Self {
+        Self::ProviderError(msg.into())
+    }
+
+    /// Creates an `Internal` error from a message.
+    pub fn internal(msg: impl Into<String>) -> Self {
+        Self::Internal(msg.into())
+    }
+
+    /// Returns the error message string.
+    pub fn message(&self) -> &str {
+        match self {
+            Self::BadRequest(msg) => msg,
+            Self::Unauthorized(msg) => msg,
+            Self::RateLimit(msg) => msg,
+            Self::Timeout(msg) => msg,
+            Self::ProviderError(msg) => msg,
+            Self::Internal(msg) => msg,
+        }
+    }
+
+    /// Returns the error type string used in the JSON response.
+    pub fn error_type(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "invalid_request_error",
+            Self::Unauthorized(_) => "auth_error",
+            Self::RateLimit(_) => "rate_limit_error",
+            Self::Timeout(_) => "timeout_error",
+            Self::ProviderError(_) => "provider_error",
+            Self::Internal(_) => "gateway_error",
+        }
+    }
+
+    /// Returns the HTTP status code for this error.
+    pub fn status_code(&self) -> StatusCode {
+        match self {
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::RateLimit(_) => StatusCode::TOO_MANY_REQUESTS,
+            Self::Timeout(_) => StatusCode::REQUEST_TIMEOUT,
+            Self::ProviderError(_) => StatusCode::BAD_GATEWAY,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
+impl std::fmt::Display for GatewayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.error_type(), self.message())
+    }
+}
+
+impl std::fmt::Debug for GatewayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "GatewayError::{}({:?})",
+            self.error_type(),
+            self.message()
+        )
+    }
+}
+
+impl std::error::Error for GatewayError {}
 
 impl From<anyhow::Error> for GatewayError {
     fn from(err: anyhow::Error) -> Self {
-        GatewayError(err)
+        // Check if the error message indicates a rate limit or timeout
+        let msg = err.to_string();
+        let lower = msg.to_lowercase();
+        if lower.contains("rate limit")
+            || lower.contains("429")
+            || lower.contains("too many requests")
+        {
+            Self::RateLimit(msg)
+        } else if lower.contains("timeout") || lower.contains("timed out") || lower.contains("408")
+        {
+            Self::Timeout(msg)
+        } else if lower.contains("unauthorized")
+            || lower.contains("401")
+            || lower.contains("api key")
+        {
+            Self::Unauthorized(msg)
+        } else if lower.contains("bad request")
+            || lower.contains("400")
+            || lower.contains("invalid")
+        {
+            Self::BadRequest(msg)
+        } else if lower.contains("500")
+            || lower.contains("502")
+            || lower.contains("503")
+            || lower.contains("504")
+            || lower.contains("server error")
+        {
+            Self::ProviderError(msg)
+        } else {
+            Self::Internal(msg)
+        }
     }
 }
 
 impl From<serde_json::Error> for GatewayError {
     fn from(err: serde_json::Error) -> Self {
-        GatewayError(anyhow::anyhow!("{err}"))
+        Self::BadRequest(err.to_string())
     }
 }
 
 impl IntoResponse for GatewayError {
     fn into_response(self) -> Response {
-        let body = json!({ "error": { "message": self.0.to_string(), "type": "gateway_error" } });
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response()
+        let status = self.status_code();
+        let error_type = self.error_type();
+        let message = self.message().to_string();
+        let body = json!({ "error": { "message": message, "type": error_type } });
+        (status, Json(body)).into_response()
     }
 }
 
@@ -484,5 +615,87 @@ mod tests {
             .unwrap();
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn gateway_error_rate_limit_returns_429() {
+        let err = GatewayError::rate_limit("rate limited");
+        assert_eq!(err.status_code(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(err.error_type(), "rate_limit_error");
+        assert_eq!(err.message(), "rate limited");
+    }
+
+    #[test]
+    fn gateway_error_timeout_returns_408() {
+        let err = GatewayError::timeout("request timed out");
+        assert_eq!(err.status_code(), StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(err.error_type(), "timeout_error");
+    }
+
+    #[test]
+    fn gateway_error_bad_request_returns_400() {
+        let err = GatewayError::bad_request("invalid model");
+        assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
+        assert_eq!(err.error_type(), "invalid_request_error");
+    }
+
+    #[test]
+    fn gateway_error_unauthorized_returns_401() {
+        let err = GatewayError::Unauthorized("missing api key".to_string());
+        assert_eq!(err.status_code(), StatusCode::UNAUTHORIZED);
+        assert_eq!(err.error_type(), "auth_error");
+    }
+
+    #[test]
+    fn gateway_error_provider_error_returns_502() {
+        let err = GatewayError::provider_error("upstream 500");
+        assert_eq!(err.status_code(), StatusCode::BAD_GATEWAY);
+        assert_eq!(err.error_type(), "provider_error");
+    }
+
+    #[test]
+    fn gateway_error_internal_returns_500() {
+        let err = GatewayError::internal("unexpected failure");
+        assert_eq!(err.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.error_type(), "gateway_error");
+    }
+
+    #[test]
+    fn gateway_error_from_anyhow_classifies_rate_limit() {
+        let err: GatewayError = anyhow::anyhow!("rate limit exceeded").into();
+        assert!(matches!(err, GatewayError::RateLimit(_)));
+    }
+
+    #[test]
+    fn gateway_error_from_anyhow_classifies_timeout() {
+        let err: GatewayError = anyhow::anyhow!("request timed out").into();
+        assert!(matches!(err, GatewayError::Timeout(_)));
+    }
+
+    #[test]
+    fn gateway_error_from_anyhow_classifies_unauthorized() {
+        let err: GatewayError = anyhow::anyhow!("unauthorized: invalid api key").into();
+        assert!(matches!(err, GatewayError::Unauthorized(_)));
+    }
+
+    #[test]
+    fn gateway_error_from_anyhow_defaults_to_internal() {
+        let err: GatewayError = anyhow::anyhow!("some unexpected error").into();
+        assert!(matches!(err, GatewayError::Internal(_)));
+    }
+
+    #[test]
+    fn gateway_error_into_response_returns_correct_status() {
+        let err = GatewayError::rate_limit("too many requests");
+        let response = err.into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[test]
+    fn gateway_error_display_includes_type_and_message() {
+        let err = GatewayError::timeout("connection timed out");
+        let display = format!("{}", err);
+        assert!(display.contains("timeout_error"));
+        assert!(display.contains("connection timed out"));
     }
 }

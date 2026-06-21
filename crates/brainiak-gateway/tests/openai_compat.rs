@@ -503,9 +503,9 @@ async fn provider_error_normalized() {
     let state = gateway_state(addr);
     let resp = chat_request(state, non_streaming_request("test-provider-error")).await;
 
-    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
     let json = body_json(resp).await;
-    assert_eq!(json["error"]["type"], "gateway_error");
+    assert_eq!(json["error"]["type"], "provider_error");
 }
 
 #[tokio::test]
@@ -525,9 +525,9 @@ async fn rate_limit_response() {
     let state = gateway_state(addr);
     let resp = chat_request(state, non_streaming_request("test-rate-limit")).await;
 
-    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
     let json = body_json(resp).await;
-    assert_eq!(json["error"]["type"], "gateway_error");
+    assert_eq!(json["error"]["type"], "rate_limit_error");
     let message = json["error"]["message"].as_str().unwrap().to_lowercase();
     assert!(message.contains("429"));
 }
@@ -538,9 +538,9 @@ async fn timeout_handling() {
     let state = gateway_state(addr);
     let resp = chat_request(state, non_streaming_request("test-timeout")).await;
 
-    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(resp.status(), StatusCode::REQUEST_TIMEOUT);
     let json = body_json(resp).await;
-    assert_eq!(json["error"]["type"], "gateway_error");
+    assert_eq!(json["error"]["type"], "timeout_error");
     let message = json["error"]["message"].as_str().unwrap().to_lowercase();
     assert!(message.contains("408") || message.contains("timeout"));
 }

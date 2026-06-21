@@ -73,7 +73,7 @@ pub async fn chat_completions(
 
         // Sanitize the response — strip provider extras
         let (sanitized, _usage) = sanitize_response(&raw, &request_id, &model)
-            .map_err(|e| GatewayError(anyhow::anyhow!("sanitization failed: {e}")))?;
+            .map_err(|e| GatewayError::internal(format!("sanitization failed: {e}")))?;
 
         Ok(Json(sanitized).into_response())
     }
