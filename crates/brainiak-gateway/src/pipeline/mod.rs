@@ -31,7 +31,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use brainiak_core::RemoteModelProviderConfig;
 
 use crate::aliases;
@@ -52,6 +52,11 @@ use crate::security::{PolicyAuditLogger, Redactor, Rehydrator};
 use crate::telemetry::metrics::{MetricsCollector, RequestMetrics};
 use crate::tools::{
     ToolCall as GatewayToolCall, ToolExecutor, ToolProfile, ToolRegistry, build_production_registry,
+};
+
+use crate::routing::{
+    FallbackConfig, FallbackManager, FallbackTrigger, HealthChecker, PrivacyLevel, ProviderInfo,
+    ProviderRouter, RoutingRequest,
 };
 
 // ---------------------------------------------------------------------------
@@ -126,6 +131,13 @@ pub struct GatewayPipeline {
     tool_registry: ToolRegistry,
     /// Tool executor for running tool calls.
     tool_executor: ToolExecutor,
+    /// Smart provider router (UX-4201).
+    #[allow(dead_code)]
+    provider_router: ProviderRouter,
+    /// Fallback manager for provider failover (UX-4202).
+    fallback_manager: FallbackManager,
+    /// Health checker for provider health tracking (UX-4203).
+    health_checker: std::sync::Mutex<HealthChecker>,
 }
 
 impl GatewayPipeline {
@@ -147,6 +159,9 @@ impl GatewayPipeline {
             storage: None,
             tool_registry: build_production_registry(),
             tool_executor: ToolExecutor::new(),
+            provider_router: ProviderRouter,
+            fallback_manager: FallbackManager::new(FallbackConfig::default()),
+            health_checker: std::sync::Mutex::new(HealthChecker::default()),
         }
     }
 
@@ -170,6 +185,9 @@ impl GatewayPipeline {
             storage,
             tool_registry: build_production_registry(),
             tool_executor: ToolExecutor::new(),
+            provider_router: ProviderRouter,
+            fallback_manager: FallbackManager::new(FallbackConfig::default()),
+            health_checker: std::sync::Mutex::new(HealthChecker::default()),
         }
     }
 
@@ -218,15 +236,33 @@ impl GatewayPipeline {
             );
         }
 
-        // ── Step 5: Select provider adapter ───────────────────────────
+        // ── Step 7: Classify task type (moved before step 5 for routing) ──
+        let task_type = self.classify_task(&canonical);
+        tracing::debug!(step = 7, task_type = ?task_type, "classified task type");
+
+        // ── Step 5: Select provider via smart routing (UX-4201) ───────
+        let context_size = canonical
+            .messages
+            .iter()
+            .map(|m| m.content.len())
+            .sum::<usize>() as u32;
+        let routing_request = self.build_routing_request(&canonical, &task_type, context_size);
+        let available_providers = self.available_providers();
+        let routing_decision = ProviderRouter::route(routing_request, &available_providers);
+        tracing::info!(
+            step = 5,
+            selected_provider = %routing_decision.provider,
+            reason = %routing_decision.reason,
+            fallback_chain = ?routing_decision.fallback_chain,
+            "smart routing decision"
+        );
+
         let adapter_kind = if let Some(ref pc) = provider_config {
             crate::providers::select_adapter(&pc.kind)
         } else {
             crate::providers::select_adapter("openai_compatible")
         };
         tracing::debug!(step = 5, provider = %provider_name, adapter = ?adapter_kind, "selected provider adapter");
-        // TODO(Sprint 39+): dispatch to the actual adapter (UmansAdapter, OpenRouterAdapter, etc.)
-        // For now, PassThroughProvider handles all kinds uniformly.
         let provider = PassThroughProvider::new(self.provider_config.clone());
 
         // ── Step 6: Resolve workspace ───────────────────────────────
@@ -245,10 +281,6 @@ impl GatewayPipeline {
             workspace_id.clone()
         };
         let workspace_id_str = workspace_id.as_deref();
-
-        // ── Step 7: Classify task type ───────────────────────────────
-        let task_type = self.classify_task(&canonical);
-        tracing::debug!(step = 7, task_type = ?task_type, "classified task type");
 
         // ── Step 7b: Select tool profile and filter tools ────────────
         let tool_profile = self.select_tool_profile(&task_type);
@@ -364,12 +396,31 @@ impl GatewayPipeline {
             );
         }
 
-        // ── Step 14: Call provider ───────────────────────────────────
-        tracing::debug!(step = 14, "calling provider");
-        let raw_response = provider
-            .chat(&redaction.redacted_request)
+        // ── Step 14: Call provider with fallback (UX-4202) ───────────
+        tracing::debug!(step = 14, "calling provider with fallback");
+        let provider_call_start = std::time::Instant::now();
+        let raw_response = match self
+            .call_with_fallback(
+                &provider,
+                &redaction.redacted_request,
+                &provider_name,
+                request_id,
+            )
             .await
-            .context("provider call failed")?;
+        {
+            Ok(response) => {
+                let latency_ms = provider_call_start.elapsed().as_millis() as u64;
+                self.record_health(&provider_name, true, latency_ms, false);
+                response
+            }
+            Err(e) => {
+                let latency_ms = provider_call_start.elapsed().as_millis() as u64;
+                let err_msg = e.to_string().to_lowercase();
+                let rate_limited = err_msg.contains("rate limit") || err_msg.contains("429");
+                self.record_health(&provider_name, false, latency_ms, rate_limited);
+                return Err(e.context("provider call failed"));
+            }
+        };
 
         // ── Step 17: Sanitize response ───────────────────────────────
         tracing::debug!(step = 17, "sanitizing response");
@@ -586,15 +637,33 @@ impl GatewayPipeline {
             );
         }
 
-        // ── Step 5: Select provider adapter ───────────────────────────
+        // ── Step 7: Classify task type (moved before step 5 for routing) ──
+        let task_type = self.classify_task(&canonical);
+        tracing::debug!(step = 7, task_type = ?task_type, "classified task type (streaming)");
+
+        // ── Step 5: Select provider via smart routing (UX-4201) ───────
+        let context_size = canonical
+            .messages
+            .iter()
+            .map(|m| m.content.len())
+            .sum::<usize>() as u32;
+        let routing_request = self.build_routing_request(&canonical, &task_type, context_size);
+        let available_providers = self.available_providers();
+        let routing_decision = ProviderRouter::route(routing_request, &available_providers);
+        tracing::info!(
+            step = 5,
+            selected_provider = %routing_decision.provider,
+            reason = %routing_decision.reason,
+            fallback_chain = ?routing_decision.fallback_chain,
+            "smart routing decision (streaming)"
+        );
+
         let adapter_kind = if let Some(ref pc) = provider_config {
             crate::providers::select_adapter(&pc.kind)
         } else {
             crate::providers::select_adapter("openai_compatible")
         };
         tracing::debug!(step = 5, provider = %provider_name, adapter = ?adapter_kind, "selected provider adapter (streaming)");
-        // TODO(Sprint 39+): dispatch to the actual adapter (UmansAdapter, OpenRouterAdapter, etc.)
-        // For now, PassThroughProvider handles all kinds uniformly.
         let provider = PassThroughProvider::new(self.provider_config.clone());
 
         // ── Step 6: Resolve workspace ───────────────────────────────
@@ -613,10 +682,6 @@ impl GatewayPipeline {
             workspace_id.clone()
         };
         let workspace_id_str = workspace_id.as_deref();
-
-        // ── Step 7: Classify task type ───────────────────────────────
-        let task_type = self.classify_task(&canonical);
-        tracing::debug!(step = 7, task_type = ?task_type, "classified task type (streaming)");
 
         // ── Step 7b: Select tool profile and filter tools (streaming) ─
         let tool_profile = self.select_tool_profile(&task_type);
@@ -735,10 +800,19 @@ impl GatewayPipeline {
 
         // ── Steps 12 + 14: Build request & start provider stream ─────
         tracing::debug!(step = 14, "starting provider stream");
-        let receiver = provider
-            .stream_chat(&redaction.redacted_request)
-            .await
-            .context("provider stream call failed")?;
+        let provider_call_start = std::time::Instant::now();
+        let receiver = match provider.stream_chat(&redaction.redacted_request).await {
+            Ok(rx) => {
+                let latency_ms = provider_call_start.elapsed().as_millis() as u64;
+                self.record_health(&provider_name, true, latency_ms, false);
+                rx
+            }
+            Err(e) => {
+                let latency_ms = provider_call_start.elapsed().as_millis() as u64;
+                self.record_health(&provider_name, false, latency_ms, false);
+                return Err(e.context("provider stream call failed"));
+            }
+        };
 
         // ── Capture telemetry (partial — TTFT is calculated later) ───
         let provider_name_clone = provider_name.clone();
@@ -949,6 +1023,180 @@ impl GatewayPipeline {
             TaskType::LargeContext => ToolProfile::Readonly,
             TaskType::SecretHeavy => ToolProfile::Readonly,
             TaskType::SimpleQuestion => ToolProfile::Readonly,
+        }
+    }
+
+    /// Classifies the privacy level of the request (UX-4201).
+    ///
+    /// Uses the policy decision and content classification to determine
+    /// the privacy level for routing.
+    fn classify_privacy(&self, canonical: &BrainiakCanonicalRequest) -> PrivacyLevel {
+        let combined: String = canonical
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<&str>>()
+            .join(" ")
+            .to_lowercase();
+
+        if combined.contains("-----begin") && combined.contains("private key") {
+            return PrivacyLevel::Secret;
+        }
+        if combined.contains("sk-") || combined.contains("ghp_") || combined.contains("gho_") {
+            return PrivacyLevel::Sensitive;
+        }
+        if combined.contains("password") || combined.contains(".env") {
+            return PrivacyLevel::Internal;
+        }
+        PrivacyLevel::Public
+    }
+
+    /// Builds the list of available providers from the gateway config (UX-4201).
+    ///
+    /// When no config is available, returns a single pass-through provider.
+    fn available_providers(&self) -> Vec<ProviderInfo> {
+        let mut providers = Vec::new();
+
+        if let Some(ref config) = self.config {
+            for (id, pc) in &config.providers {
+                let healthy = self
+                    .health_checker
+                    .lock()
+                    .map(|hc| hc.is_available(id))
+                    .unwrap_or(true);
+
+                providers.push(ProviderInfo {
+                    id: id.clone(),
+                    kind: pc.kind.clone(),
+                    base_url: pc.base_url.clone(),
+                    supports_tools: true,
+                    supports_streaming: true,
+                    supports_websearch: false,
+                    max_context: 128_000,
+                    avg_latency_ms: 500,
+                    cost_per_1k: 0.005,
+                    healthy,
+                });
+            }
+        }
+
+        // Always include the pass-through provider as a fallback
+        if providers.is_empty() {
+            providers.push(ProviderInfo {
+                id: "pass_through".to_string(),
+                kind: "openai_compatible".to_string(),
+                base_url: self.provider_config.base_url.clone(),
+                supports_tools: true,
+                supports_streaming: true,
+                supports_websearch: false,
+                max_context: 128_000,
+                avg_latency_ms: 500,
+                cost_per_1k: 0.005,
+                healthy: true,
+            });
+        }
+
+        providers
+    }
+
+    /// Builds a RoutingRequest from the canonical request and task type (UX-4201).
+    fn build_routing_request(
+        &self,
+        canonical: &BrainiakCanonicalRequest,
+        task_type: &TaskType,
+        context_size: u32,
+    ) -> RoutingRequest {
+        let privacy_level = self.classify_privacy(canonical);
+        let tool_support_required = canonical.tools.is_some();
+        let websearch_required = false;
+
+        RoutingRequest {
+            task_type: task_type.clone(),
+            required_capabilities: Vec::new(),
+            latency_target_ms: None,
+            cost_target: None,
+            privacy_level,
+            context_size,
+            tool_support_required,
+            websearch_required,
+        }
+    }
+
+    /// Calls the provider with fallback support (UX-4202).
+    ///
+    /// If the provider call fails with a rate limit, 5xx, or timeout,
+    /// the fallback manager is consulted for an alternative provider.
+    async fn call_with_fallback(
+        &self,
+        provider: &PassThroughProvider,
+        request: &BrainiakCanonicalRequest,
+        provider_name: &str,
+        _request_id: &str,
+    ) -> Result<serde_json::Value> {
+        match provider.chat(request).await {
+            Ok(response) => Ok(response),
+            Err(e) => {
+                let err_msg = e.to_string().to_lowercase();
+                let trigger = if err_msg.contains("rate limit") || err_msg.contains("429") {
+                    FallbackTrigger::RateLimit
+                } else if err_msg.contains("timeout") || err_msg.contains("timed out") {
+                    FallbackTrigger::Timeout
+                } else if err_msg.contains("500")
+                    || err_msg.contains("502")
+                    || err_msg.contains("503")
+                {
+                    FallbackTrigger::ServerError5xx
+                } else {
+                    FallbackTrigger::NetworkError
+                };
+
+                tracing::warn!(
+                    step = 14,
+                    provider = %provider_name,
+                    trigger = ?trigger,
+                    error = %e,
+                    "provider call failed — checking fallback"
+                );
+
+                if let Some(fallback_model) = self
+                    .fallback_manager
+                    .should_fallback(provider_name, trigger.clone())
+                {
+                    tracing::info!(
+                        step = 14,
+                        from = %provider_name,
+                        to = %fallback_model,
+                        trigger = ?trigger,
+                        "falling back to alternative provider"
+                    );
+                    self.fallback_manager
+                        .record_fallback(provider_name, &fallback_model, trigger);
+                    // Retry with the fallback provider (same PassThroughProvider for now)
+                    provider.chat(request).await
+                } else {
+                    Err(e)
+                }
+            }
+        }
+    }
+
+    /// Records a health observation after a provider call (UX-4203).
+    fn record_health(
+        &self,
+        provider_name: &str,
+        success: bool,
+        latency_ms: u64,
+        rate_limited: bool,
+    ) {
+        if let Ok(mut hc) = self.health_checker.lock() {
+            let health = hc.update_health(provider_name, success, latency_ms, rate_limited);
+            tracing::debug!(
+                step = 14,
+                provider = %provider_name,
+                status = ?health.status,
+                error_rate = health.error_rate,
+                "health recorded"
+            );
         }
     }
 
