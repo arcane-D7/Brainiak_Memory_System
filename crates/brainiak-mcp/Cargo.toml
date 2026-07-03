@@ -24,12 +24,15 @@ brainiak-subagents = { path = "../brainiak-subagents" }
 brainiak-ast = { path = "../brainiak-ast" }
 chrono.workspace = true
 futures-util.workspace = true
+hmac = "0.12"
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 criterion = "0.8.2"
+uuid.workspace = true

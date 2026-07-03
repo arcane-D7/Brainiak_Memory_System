@@ -1,6 +1,6 @@
 # Sprint Planning — Brainiak Memory System
 
-> **Current Date:** 2026-06-20
+> **Current Date:** 2026-07-03
 > **Sprint Organization:** Sprints 23-26 completed. Sprints 27-28 restructured to blockers only. Sprints 29-37 Local AI Gateway roadmap — ALL COMPLETE. Sprints 38-44 Gateway Pipeline Integration — PLANNED (based on Post-Sprint 37 Audit).
 
 ---
@@ -40,6 +40,18 @@
 | 42 | [Smart Routing, Fallback & Error Normalization](./sprint-42/plan.md) | ⏳ Planned | Sprint 41 | 2 weeks |
 | 43 | [Security Test Suite & Copilot Compatibility Hardening](./sprint-43/plan.md) | ⏳ Planned | Sprint 42 | 2 weeks |
 | 44 | [Storage Hardening, Dashboard & Production Safety](./sprint-44/plan.md) | ⏳ Planned | Sprint 43 | 2 weeks |
+| 45 | [Critical Security & Bug Fixes](./sprint-45/plan.md) | ✅ Complete | Sprint 44 | 2 weeks |
+| 46 | [Performance Critical Fixes](./sprint-46/plan.md) | ✅ Complete | Sprint 45 | 2 weeks |
+| 47 | [Security Hardening & Architecture](./sprint-47/plan.md) | ✅ Complete | Sprint 46 | 2 weeks |
+| 48 | [Test Coverage & Code Quality](./sprint-48/plan.md) | ✅ Complete | Sprint 47 | 2 weeks |
+| 49 | [Documentation, Polish & Final Hardening](./sprint-49/plan.md) | ✅ Complete | Sprint 48 | 2 weeks |
+| 50 | [Brainiak Terminal Shell](./sprint-50/plan.md) | ✅ Complete | Sprint 49 | 2 weeks |
+| 51 | Security Critical Fixes | ⏳ Planned | Sprint 50 | 1 week |
+| 52 | Stub Elimination — Core Infrastructure | ⏳ Planned | Sprint 51 | 2 weeks |
+| 53 | Performance & Scalability | ⏳ Planned | Sprint 52 | 2 weeks |
+| 54 | DevOps & Distribution | ⏳ Planned | Sprint 53 | 1 week |
+| 55 | Documentation Completeness | ⏳ Planned | Sprint 54 | 1 week |
+| 56 | Architecture Cleanup & Beta Gate | ⏳ Planned | Sprint 55 | 1 week |
 | — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 44 | — |
 
 ## Legend
@@ -162,3 +174,120 @@ firewall, context compilation, knowledge graph integration, and smart routing.
 | **Overall** | **4.7/10** | **9.2/10** |
 
 **Roadmap status: ⏳ PLANNED (2026-06-20) — 7 sprints, 51 tickets, 14 weeks**
+
+---
+
+## Sprint 50: Brainiak Terminal Shell
+
+Sprint 50 builds the `brainiak-terminal` binary — a standalone Rust binary wrapping the native shell (pwsh, bash, zsh) with:
+
+- **Real-time mirror logs** — All terminal output is logged to `%TEMP%/brainiak-terminals/{id}.log`
+- **Background process management** — Run commands in background with PID tracking
+- **Structured output search** — Filter by lines, text, stream, and timestamp
+- **Process lifecycle control** — List and stop running sessions
+- **Interactive shell mode** — REPL with built-in commands
+
+### Architecture
+
+```
+VS Code Copilot LLM → MCP Server (brainiak-mcp)
+                        ├── terminal_run()
+                        ├── terminal_output()
+                        ├── terminal_list()
+                        └── terminal_stop()
+                              │
+                    spawn     ↓
+                   brainiak-terminal (binary)
+                        │
+                        ↓
+                   Native Shell (pwsh/bash/zsh)
+                        │
+                        ↓
+                   Mirror Log Files
+                   /tmp/brainiak-terminals/
+```
+
+### Tickets
+
+| ID | Title | Status |
+|----|-------|--------|
+| UX-5001 | Create brainiak-terminal Crate Skeleton | ✅ Complete |
+| UX-5002 | Implement run Subcommand with Mirror Logs | ✅ Complete |
+| UX-5003 | Implement output Subcommand with Structured Search | ✅ Complete |
+| UX-5004 | Implement list and stop Subcommands | ✅ Complete |
+| UX-5005 | Implement Interactive shell Mode | ✅ Complete |
+| UX-5006 | Register MCP Terminal Tools (Replace run_task) | ✅ Complete |
+| UX-5007 | Replace Gateway run_command with terminal_run Delegation | ✅ Complete |
+| UX-5008 | Install Script and PATH Registration | ✅ Complete |
+| UX-5009 | Mark BYOK Bridge as Blocked + Update Sprint README | ✅ Complete |
+
+---
+
+## Sprints 45-49: Tool Audit Remediation
+
+Sprints 45-49 address all findings from the [Tool Audit Report](../audits/tool-audit-report.md). The remediation covers:
+
+- **Sprint 45** — Critical security fixes (path traversal, secret policy, staging directory, dead code elimination)
+- **Sprint 46** — Performance fixes (OnceLock registry cache, Arc<IndexOutput>, StoragePool, spawn_blocking, unified schemas)
+- **Sprint 47** — Security hardening (command allowlist, path traversal hardening, workspace root enforcement, HMAC tokens, gateway-MCP bridge, YAML profiles)
+- **Sprint 48** — Test coverage (tests for all 31 MCP tools, integration tests, bug fixes, dead code cleanup, BM25 cache)
+- **Sprint 49** — Documentation, polish, and final hardening (description fixes, unified error model, missing tools, performance optimizations, architecture docs, staging permissions, pattern limits)
+
+| Sprint | Theme | Status | Plan |
+|--------|-------|--------|------|
+| 45 | Critical Security & Bug Fixes | ✅ Complete | [sprint-45/plan.md](sprint-45/plan.md) |
+| 46 | Performance Critical Fixes | ✅ Complete | [sprint-46/plan.md](sprint-46/plan.md) |
+| 47 | Security Hardening & Architecture | ✅ Complete | [sprint-47/plan.md](sprint-47/plan.md) |
+| 48 | Test Coverage & Code Quality | ✅ Complete | [sprint-48/plan.md](sprint-48/plan.md) |
+| 49 | Documentation, Polish & Final Hardening | ✅ Complete | [sprint-49/plan.md](sprint-49/plan.md) |
+| 50 | Brainiak Terminal Shell | ✅ Complete | [sprint-50/plan.md](sprint-50/plan.md) |
+
+---
+
+## Sprints 51-56: Pre-Beta Remediation
+
+The pre-beta audit (2026-07-03) identified findings across security, architecture, performance, DevOps, and documentation. Sprints 51-56 address all 36 action items from the audit report.
+
+### Audit Summary
+
+| Area | Critical | High | Medium | Low |
+|------|----------|------|--------|-----|
+| Security | 4 | 5 | 6 | 4 |
+| Architecture | — | 3 layering violations | 2 DRY violations | 2 |
+| Performance | 3 | 5 | — | — |
+| DevOps | 2 | 5 | 2 | — |
+| Documentation | 7 missing docs | 4 inconsistencies | — | — |
+| Stubs/Placeholders | 6 critical stubs | 6 TODOs | — | — |
+
+### Sprint Summary
+
+| Sprint | Theme | Tickets | Duration | Focus |
+|--------|-------|---------|----------|-------|
+| 51 | Security Critical Fixes | UX-5101–UX-5108 (8) | 1 week | Eliminate 4 critical + 5 high security vulnerabilities |
+| 52 | Stub Elimination | UX-5201–UX-5206 (6) | 2 weeks | Replace 6 critical stubs (tree-sitter, HNSW, ONNX, DistilBERT, CLI profiles, docs) |
+| 53 | Performance & Scalability | UX-5301–UX-5308 (8) | 2 weeks | Connection pool, index cache, async bridge, SQLite tuning, parallel indexer |
+| 54 | DevOps & Distribution | UX-5401–UX-5407 (7) | 1 week | Release workflow, Docker, dashboard tests, version alignment, Dependabot |
+| 55 | Documentation Completeness | UX-5501–UX-5508 (8) | 1 week | REST API reference, dashboard/desktop/sync guides, CONTRIBUTING.md, troubleshooting |
+| 56 | Architecture Cleanup & Beta Gate | UX-5601–UX-5608 (8) | 1 week | Remove deprecated code, shared tool schema, L3 app-service, beta gate |
+
+**Total: 45 tickets across 6 sprints (8 weeks)**
+
+### Remediation Flow
+
+```
+Sprint 51 (Security) → Sprint 52 (Stubs) → Sprint 53 (Performance)
+    → Sprint 54 (DevOps) → Sprint 55 (Docs) → Sprint 56 (Cleanup + Beta Gate)
+```
+
+### Beta Gate Criteria
+
+Sprint 56 includes a final `scripts/beta-gate.ps1` that validates:
+1. ✅ Zero critical/high security vulnerabilities
+2. ✅ Zero stubs/placeholders
+3. ✅ API handles 100+ concurrent RPS
+4. ✅ Docker image builds and runs
+5. ✅ Dashboard has ≥10 tests
+6. ✅ All documentation complete
+7. ✅ No deprecated code
+8. ✅ All versions aligned
+9. ✅ `pwsh -File scripts/health-check.ps1` exits 0

@@ -909,7 +909,7 @@ async fn prepare_context(
         };
         (index, tool_req)
     };
-    let resp = brainiak_mcp::handle_tool(&tool_req, &index)
+    let resp = brainiak_mcp::handle_tool(&tool_req, Arc::new(index))
         .await
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?;
     Ok(Json(resp.data))
@@ -1551,7 +1551,7 @@ async fn get_orientation(
         args: json!({}),
         request_id: Uuid::new_v4().to_string(),
     };
-    let resp = brainiak_mcp::handle_tool(&tool_req, &index).await?;
+    let resp = brainiak_mcp::handle_tool(&tool_req, Arc::new(index)).await?;
     Ok(Json(resp.data))
 }
 

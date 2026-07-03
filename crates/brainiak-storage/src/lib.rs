@@ -62,6 +62,7 @@ pub mod memory;
 pub mod model_benchmarks;
 pub mod model_providers;
 pub mod policy_audit;
+pub mod pool;
 pub mod projects;
 pub mod provider_metrics;
 pub mod requests;
@@ -74,6 +75,7 @@ pub mod workflow_skills;
 pub mod workspaces;
 
 pub use conversation_graph::{StoredConversationEdge, StoredConversationNode};
+pub use pool::{StoragePool, get_storage, global_pool};
 pub use telemetry::StoredTelemetry;
 
 #[derive(Debug, Clone)]

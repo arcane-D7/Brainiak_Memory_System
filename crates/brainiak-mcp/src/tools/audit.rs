@@ -156,6 +156,22 @@ pub fn configure_subagent_tool(request: &ToolRequest, db_path: &str) -> Result<T
         .get("profile")
         .map(|v| v.to_string())
         .unwrap_or_else(|| "{}".to_string());
+
+    // Validate profile size limit (64KB)
+    const MAX_PROFILE_SIZE: usize = 64 * 1024; // 64KB
+    if profile_json.len() > MAX_PROFILE_SIZE {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": format!(
+                    "profile too large: {} bytes (max {} bytes)",
+                    profile_json.len(),
+                    MAX_PROFILE_SIZE
+                )
+            }),
+        });
+    }
+
     if !profile_json.is_empty() && profile_json != "{}" {
         serde_json::from_str::<serde_json::Value>(&profile_json)
             .map_err(|e| anyhow::anyhow!("invalid profile JSON: {}", e))?;
@@ -197,4 +213,73 @@ pub fn configure_subagent_tool(request: &ToolRequest, db_path: &str) -> Result<T
             "installed": install,
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brainiak_core::ToolRequest;
+
+    fn make_request(tool: &str, args: serde_json::Value) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "test-workspace".to_string(),
+            project_id: None,
+            tool: tool.to_string(),
+            args,
+            request_id: "test-req-id".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_run_doctor_returns_checks() {
+        // Create a temp db so doctor can open and inspect it
+        let tmp = std::env::temp_dir().join(format!("brainiak_test_doctor_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let db_path = tmp.join("test.db");
+        let db_str = db_path.to_string_lossy().to_string();
+
+        // Open storage once to create tables via migration
+        let _storage = brainiak_storage::Storage::open(&db_str).unwrap();
+
+        let request = make_request("run_doctor", serde_json::json!({}));
+        let result = run_doctor_tool(&request, &db_str);
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        assert!(result.is_ok());
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert!(response.output["checks"].is_array());
+        assert!(!response.output["checks"].as_array().unwrap().is_empty());
+        assert!(response.output["status"].as_str().is_some());
+    }
+
+    #[test]
+    fn test_search_audit_log_empty_results() {
+        let request = make_request("search_audit_log", serde_json::json!({}));
+        let result = search_audit_log_tool(&request, ":memory:");
+        assert!(result.is_ok());
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["count"], 0);
+        assert!(response.output["results"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_list_subagents_empty() {
+        let request = make_request("list_subagents", serde_json::json!({}));
+        let result = list_subagents_tool(&request, ":memory:");
+        assert!(result.is_ok());
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["count"], 0);
+        assert!(response.output["subagents"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_configure_subagent_missing_profile_id() {
+        let request = make_request("configure_subagent", serde_json::json!({}));
+        let result = configure_subagent_tool(&request, ":memory:");
+        assert!(result.is_err());
+    }
 }

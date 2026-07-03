@@ -1,3 +1,40 @@
+# VS Code BYOK Bridge
+
+> ⚠️ **WARNING: DO NOT USE**
+>
+> This BYOK (Bring Your Own Key) bridge is currently **blocked** and should not be used.
+> It has known issues that prevent it from working correctly.
+>
+> Use the standard MCP server or gateway instead.
+
+## Status
+
+**BLOCKED** — This component is not functional and is kept for reference only.
+
+## Why It's Blocked
+
+The BYOK bridge has fundamental architecture issues that prevent it from working:
+- Proxy double-send issue (fixed in the MCP server, but not in this bridge)
+- Authentication flow incompatibility
+- Missing error handling
+
+## Alternatives
+
+Instead of the BYOK bridge, use:
+1. **MCP Server** — `brainiak-mcp` crate, connects via JSON-RPC
+2. **Gateway** — `brainiak-gateway` crate, OpenAI-compatible API
+3. **Terminal** — `brainiak-terminal` binary, standalone shell wrapper
+
+## When Will It Be Fixed?
+
+There are no current plans to fix the BYOK bridge. The MCP server and gateway provide
+all the necessary functionality. If you need BYOK functionality, use the gateway with
+your own API keys configured in `brainiak.providers.yaml`.
+
+---
+
+## Original Documentation (Archived)
+
 # BYOK Bridge for Copilot
 
 Routes the parts of GitHub Copilot that *can* be intercepted to your own

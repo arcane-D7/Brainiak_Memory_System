@@ -777,12 +777,15 @@ dependencies = [
  "async-stream",
  "axum",
  "brainiak-core",
+ "brainiak-indexer",
+ "brainiak-mcp",
  "brainiak-models",
  "brainiak-policy",
  "brainiak-storage",
  "chrono",
  "futures",
  "futures-util",
+ "glob",
  "hmac",
  "jsonschema",
  "rand 0.9.4",
@@ -798,6 +801,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "uuid",
+ "wait-timeout",
 ]
 
 [[package]]
@@ -865,10 +869,12 @@ dependencies = [
  "chrono",
  "criterion 0.8.2",
  "futures-util",
+ "hmac",
  "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "uuid",
 ]
@@ -1015,6 +1021,24 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "brainiak-terminal"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "wait-timeout",
 ]
 
 [[package]]

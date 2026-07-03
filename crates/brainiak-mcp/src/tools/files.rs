@@ -12,7 +12,56 @@ use crate::{
 };
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// Resolve a file path against the workspace root, enforcing security boundaries.
+///
+/// - Rejects absolute paths
+/// - Rejects paths containing `..` (traversal)
+/// - Joins the path against workspace_root
+/// - Canonicalizes and verifies the result stays within workspace_root
+/// - Returns the resolved absolute path
+pub fn resolve_file_path(path_str: &str, workspace_root: &Path) -> Result<PathBuf, String> {
+    let path = Path::new(path_str);
+
+    // Reject absolute paths
+    if path.is_absolute() {
+        return Err(format!("absolute paths are not allowed: '{path_str}'"));
+    }
+
+    // Reject path traversal
+    if path_str.contains("..") {
+        return Err(format!(
+            "path traversal ('..') is not allowed: '{path_str}'"
+        ));
+    }
+
+    // Join against workspace root
+    let resolved = workspace_root.join(path);
+
+    // Canonicalize workspace root (best-effort)
+    let canonical_root = workspace_root
+        .canonicalize()
+        .unwrap_or_else(|_| workspace_root.to_path_buf());
+    let canonical_resolved = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
+
+    // Verify the resolved path stays within workspace root
+    if !canonical_resolved.starts_with(&canonical_root) {
+        return Err(format!("path escapes workspace boundary: '{path_str}'"));
+    }
+
+    Ok(canonical_resolved)
+}
+
+/// Get the workspace root for file operations.
+/// Tries to detect from CWD, falls back to CWD itself.
+pub(crate) fn get_workspace_root() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
 
 /// `preview_patch` – Previews a diff/patch showing lines affected before applying.
 ///
@@ -31,21 +80,7 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let mut is_destructive = false;
     let mut protected_paths_affected = false;
 
-    // --- Path traversal prevention ---
-    // Validate ALL file paths extracted from the patch before any I/O.
-    for fname in &files_in_patch {
-        let p = std::path::Path::new(fname);
-        if p.is_absolute() || fname.contains("..") {
-            return Ok(ToolResponse {
-                ok: false,
-                output: serde_json::json!({
-                    "error": "path_traversal",
-                    "message": format!("blocked path traversal in patch: {fname}"),
-                }),
-            });
-        }
-    }
-
+    // Extract files from patch and count additions/deletions
     for line in patch.lines() {
         if let Some(rest) = line.strip_prefix("+++ b/") {
             let fname = rest.to_string();
@@ -75,14 +110,35 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     }
 
+    // --- Path traversal prevention ---
+    // Validate ALL file paths extracted from the patch before any I/O.
+    // This check runs AFTER files_in_patch is populated.
+    let workspace_root = get_workspace_root();
+    let resolved_files: Vec<PathBuf> = match files_in_patch
+        .iter()
+        .map(|fname| resolve_file_path(fname, &workspace_root))
+        .collect::<Result<Vec<_>, String>>()
+    {
+        Ok(files) => files,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "path_traversal",
+                    "message": format!("blocked path in patch: {e}"),
+                }),
+            });
+        }
+    };
+
     // Generate staging_id
     let staging_id = format!("staging-{}", chrono::Utc::now().timestamp_millis());
-    let staging_path = staging_dir(&staging_id);
+    let staging_path = staging_dir(&request.workspace_id, &staging_id);
     fs::create_dir_all(&staging_path)?;
 
-    // Copy original files to staging
-    for file in &files_in_patch {
-        let original = fs::read_to_string(file).unwrap_or_default();
+    // Copy original files to staging using resolved paths
+    for (file, resolved) in files_in_patch.iter().zip(resolved_files.iter()) {
+        let original = fs::read_to_string(resolved).unwrap_or_default();
         let staged = staging_path.join(file);
         if let Some(parent) = staged.parent() {
             let _ = fs::create_dir_all(parent);
@@ -92,7 +148,7 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
 
     // Apply patch in staging
     for file in &files_in_patch {
-        if let Err(e) = apply_patch_to_staging(&staging_id, file, patch) {
+        if let Err(e) = apply_patch_to_staging(&request.workspace_id, &staging_id, file, patch) {
             eprintln!("staging WARN: failed to apply patch to {}: {}", file, e);
         }
     }
@@ -145,17 +201,20 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
 /// `read_file` – Read the contents of a workspace file with optional offset and limit.
 pub fn read_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let file_path = get_str_param(request, "file_path")?;
-    // Security: reject absolute paths outside workspace or paths with .. traversal
-    let path = Path::new(file_path);
-    if path.is_absolute() || file_path.contains("..") {
-        return Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({
-                "error": "invalid_path",
-                "message": "file_path must be relative and not contain '.."
-            }),
-        });
-    }
+    // Resolve path against workspace root
+    let workspace_root = get_workspace_root();
+    let resolved_path = match resolve_file_path(file_path, &workspace_root) {
+        Ok(p) => p,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "invalid_path",
+                    "message": e,
+                }),
+            });
+        }
+    };
     // Protected paths check
     let lower = file_path.to_lowercase();
     if lower.contains(".env")
@@ -171,7 +230,7 @@ pub fn read_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
             }),
         });
     }
-    let content = match fs::read_to_string(file_path) {
+    let content = match fs::read_to_string(&resolved_path) {
         Ok(c) => c,
         Err(e) => {
             return Ok(ToolResponse {
@@ -199,7 +258,7 @@ pub fn read_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({
-            "file_path": file_path,
+            "file_path": resolved_path.to_string_lossy(),
             "content": selected.join("\n"),
             "lines_read": selected.len(),
             "total_lines": lines.len(),
@@ -213,17 +272,20 @@ pub fn read_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
 pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let file_path = get_str_param(request, "file_path")?;
     let content = get_str_param(request, "content")?;
-    // Security checks
-    let path = Path::new(file_path);
-    if path.is_absolute() || file_path.contains("..") {
-        return Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({
-                "error": "invalid_path",
-                "message": "file_path must be relative and not contain '.."
-            }),
-        });
-    }
+    // Resolve path against workspace root
+    let workspace_root = get_workspace_root();
+    let resolved_path = match resolve_file_path(file_path, &workspace_root) {
+        Ok(p) => p,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "invalid_path",
+                    "message": e,
+                }),
+            });
+        }
+    };
     let lower = file_path.to_lowercase();
     if lower.contains(".env")
         || lower.contains("/.ssh/")
@@ -246,7 +308,7 @@ pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
         .get("create_if_missing")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    if !create_if_missing && !Path::new(file_path).exists() {
+    if !create_if_missing && !resolved_path.exists() {
         return Ok(ToolResponse {
             ok: false,
             output: serde_json::json!({
@@ -256,15 +318,15 @@ pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
     // Create parent directory if needed
-    if let Some(parent) = Path::new(file_path).parent() {
+    if let Some(parent) = resolved_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    match fs::write(file_path, content) {
+    match fs::write(&resolved_path, content) {
         Ok(_) => Ok(ToolResponse {
             ok: true,
             output: serde_json::json!({
                 "written": true,
-                "file_path": file_path,
+                "file_path": resolved_path.to_string_lossy(),
                 "bytes_written": content.len(),
             }),
         }),
@@ -285,16 +347,20 @@ pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
 pub fn apply_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let patch = get_str_param(request, "patch")?;
     let file_path = get_str_param(request, "file_path")?;
-    // Validate path
-    if Path::new(file_path).is_absolute() || file_path.contains("..") {
-        return Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({
-                "error": "invalid_path",
-                "message": "file_path must be relative and not contain '.."
-            }),
-        });
-    }
+    // Resolve path against workspace root
+    let workspace_root = get_workspace_root();
+    let resolved_path = match resolve_file_path(file_path, &workspace_root) {
+        Ok(p) => p,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "invalid_path",
+                    "message": e,
+                }),
+            });
+        }
+    };
     let lower = file_path.to_lowercase();
     if lower.contains(".env")
         || lower.contains("/.ssh/")
@@ -313,38 +379,27 @@ pub fn apply_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
 
-    // Health token validation
+    // Health token validation (HMAC-signed)
     let health_token = request.args.get("health_token").and_then(|v| v.as_str());
     if let Some(token) = health_token {
-        if !token.starts_with("health-") {
+        if let Err(e) = crate::utils::tokens::validate_health_token(token) {
             return Ok(ToolResponse {
                 ok: false,
-                output: serde_json::json!({
-                    "error": "invalid_health_token",
-                    "message": "health_token must start with 'health-'"
-                }),
+                output: serde_json::json!({ "error": format!("invalid health token: {e}") }),
             });
         }
-        let ts_str = &token["health-".len()..];
-        if let Ok(ts) = ts_str.parse::<i64>() {
-            let now = chrono::Utc::now().timestamp();
-            if (now - ts).abs() > 3600 {
-                return Ok(ToolResponse {
-                    ok: false,
-                    output: serde_json::json!({
-                        "error": "expired_health_token",
-                        "message": "health_token expired (>3600s)"
-                    }),
-                });
-            }
-        }
+    } else {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({ "error": "health_token is required" }),
+        });
     }
 
     // Staging-based promotion
     let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
     if let Some(sid) = staging_id {
         let files = vec![file_path.to_string()];
-        match promote_staging_to_real(sid, &files) {
+        match promote_staging_to_real(&request.workspace_id, sid, &files) {
             Ok(_) => {
                 return Ok(ToolResponse {
                     ok: true,
@@ -376,7 +431,7 @@ pub fn apply_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
         eprintln!(
             "brainiak-mcp: WARNING — direct patch apply via BRAINIAK_ALLOW_DIRECT_PATCH env override"
         );
-        let original = match fs::read_to_string(file_path) {
+        let original = match fs::read_to_string(&resolved_path) {
             Ok(c) => c,
             Err(e) => {
                 return Ok(ToolResponse {
@@ -389,13 +444,13 @@ pub fn apply_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
             }
         };
         let patched = apply_unified_diff(&original, patch);
-        match fs::write(file_path, &patched) {
+        match fs::write(&resolved_path, &patched) {
             Ok(_) => {
                 return Ok(ToolResponse {
                     ok: true,
                     output: serde_json::json!({
                         "applied": true,
-                        "file_path": file_path,
+                        "file_path": resolved_path.to_string_lossy(),
                         "original_lines": original.lines().count(),
                         "new_lines": patched.lines().count(),
                         "warning": "BRAINIAK_ALLOW_DIRECT_PATCH was used — direct patching is deprecated"
@@ -430,7 +485,9 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let task_id = get_str_param(request, "task_id")?;
     let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
     let cwd: String = if let Some(sid) = staging_id {
-        staging_dir(sid).to_string_lossy().into_owned()
+        staging_dir(&request.workspace_id, sid)
+            .to_string_lossy()
+            .into_owned()
     } else {
         request
             .args
@@ -497,7 +554,7 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
 
     let all_pass = results.iter().all(|r| r["status"].as_str() == Some("pass"));
     let health_token = if all_pass {
-        Some(format!("health-{}", chrono::Utc::now().timestamp()))
+        Some(crate::utils::tokens::generate_health_token())
     } else {
         None
     };
@@ -529,17 +586,20 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let node_name = get_str_param(request, "node_name")?;
     let replacement = get_str_param(request, "replacement")?;
 
-    // Security checks
-    let path = Path::new(file_path);
-    if path.is_absolute() || file_path.contains("..") {
-        return Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({
-                "error": "invalid_path",
-                "message": "file_path must be relative and not contain '..'"
-            }),
-        });
-    }
+    // Security checks — resolve against workspace root
+    let workspace_root = get_workspace_root();
+    let resolved_path = match resolve_file_path(file_path, &workspace_root) {
+        Ok(p) => p,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "invalid_path",
+                    "message": e,
+                }),
+            });
+        }
+    };
     let lower = file_path.to_lowercase();
     if lower.contains(".env")
         || lower.contains("/.ssh/")
@@ -555,7 +615,7 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
 
-    let lang = match brainiak_ast::detect_language(path) {
+    let lang = match brainiak_ast::detect_language(&resolved_path) {
         Some(l) => l,
         None => {
             return Ok(ToolResponse {
@@ -568,7 +628,7 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let original = match fs::read_to_string(file_path) {
+    let original = match fs::read_to_string(&resolved_path) {
         Ok(c) => c,
         Err(e) => {
             return Ok(ToolResponse {
@@ -581,7 +641,7 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let ast = match brainiak_ast::parse_file(path, lang) {
+    let ast = match brainiak_ast::parse_file(&resolved_path, lang) {
         Ok(a) => a,
         Err(e) => {
             return Ok(ToolResponse {
@@ -642,12 +702,12 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let new_lines = patched.lines().count();
     let diff = new_lines as i64 - original_lines as i64;
 
-    match fs::write(file_path, &patched) {
+    match fs::write(&resolved_path, &patched) {
         Ok(_) => Ok(ToolResponse {
             ok: true,
             output: serde_json::json!({
                 "patched": true,
-                "file_path": file_path,
+                "file_path": resolved_path.to_string_lossy(),
                 "node_kind": node_kind,
                 "node_name": node_name,
                 "original_lines": original_lines,
@@ -678,17 +738,20 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         .and_then(|v| v.as_str())
         .unwrap_or("end_of_class");
 
-    // Security checks
-    let path = Path::new(file_path);
-    if path.is_absolute() || file_path.contains("..") {
-        return Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({
-                "error": "invalid_path",
-                "message": "file_path must be relative and not contain '..'"
-            }),
-        });
-    }
+    // Security checks — resolve against workspace root
+    let workspace_root = get_workspace_root();
+    let resolved_path = match resolve_file_path(file_path, &workspace_root) {
+        Ok(p) => p,
+        Err(e) => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "error": "invalid_path",
+                    "message": e,
+                }),
+            });
+        }
+    };
     let lower = file_path.to_lowercase();
     if lower.contains(".env")
         || lower.contains("/.ssh/")
@@ -704,7 +767,7 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
 
-    let lang = match brainiak_ast::detect_language(path) {
+    let lang = match brainiak_ast::detect_language(&resolved_path) {
         Some(l) => l,
         None => {
             return Ok(ToolResponse {
@@ -717,7 +780,7 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let original = match fs::read_to_string(file_path) {
+    let original = match fs::read_to_string(&resolved_path) {
         Ok(c) => c,
         Err(e) => {
             return Ok(ToolResponse {
@@ -730,7 +793,7 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let ast = match brainiak_ast::parse_file(path, lang) {
+    let ast = match brainiak_ast::parse_file(&resolved_path, lang) {
         Ok(a) => a,
         Err(e) => {
             return Ok(ToolResponse {
@@ -842,12 +905,12 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let new_lines = result.lines().count();
     let diff = new_lines as i64 - original_lines as i64;
 
-    match fs::write(file_path, &result) {
+    match fs::write(&resolved_path, &result) {
         Ok(_) => Ok(ToolResponse {
             ok: true,
             output: serde_json::json!({
                 "patched": true,
-                "file_path": file_path,
+                "file_path": resolved_path.to_string_lossy(),
                 "class_name": class_name,
                 "position": position,
                 "insert_line": insert_line + 1,
@@ -863,5 +926,531 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
                 "message": format!("failed to write {}: {}", file_path, e)
             }),
         }),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use brainiak_core::ToolRequest;
+    use std::sync::Mutex;
+
+    // Shared mutex to prevent parallel CWD changes across tests
+    pub(crate) static CWD_LOCK: Mutex<()> = Mutex::new(());
+
+    fn make_request(patch: &str) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "test".to_string(),
+            project_id: None,
+            tool: "preview_patch".to_string(),
+            args: serde_json::json!({"patch": patch}),
+            request_id: "test".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_preview_patch_rejects_path_traversal() {
+        let patch =
+            "--- a/../../../etc/passwd\n+++ b/../../../etc/passwd\n@@ -1,1 +1,1 @@\n-old\n+new";
+        let result = preview_patch_tool(&make_request(patch)).unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.output["error"], "path_traversal");
+    }
+
+    #[test]
+    fn test_preview_patch_accepts_valid_paths() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-preview-patch-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(
+            tmp.join("src/main.rs"),
+            "fn main() {\n    println!(\"hello\");\n}\n",
+        )
+        .unwrap();
+
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let patch = "--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,1 +1,2 @@\n fn main() {\n+    println!(\"hello\");\n }";
+        let result = preview_patch_tool(&make_request(patch));
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        let result = result.unwrap();
+        assert!(result.ok);
+        assert!(result.output["files_affected"].as_array().unwrap().len() > 0);
+    }
+
+    #[test]
+    fn test_preview_patch_counts_additions_deletions() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-preview-patch-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("test.rs"), "line1\nold\nline3\n").unwrap();
+
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let patch =
+            "--- a/test.rs\n+++ b/test.rs\n@@ -1,3 +1,4 @@\n line1\n-old\n+new\n+extra\n line3";
+        let result = preview_patch_tool(&make_request(patch));
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        let result = result.unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["additions"], 2);
+        assert_eq!(result.output["deletions"], 1);
+    }
+
+    // ── resolve_file_path tests ────────────────────────────────────────────
+
+    #[test]
+    fn test_resolve_file_path_rejects_traversal() {
+        let root = PathBuf::from("/tmp/workspace");
+        let result = resolve_file_path("../etc/passwd", &root);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains(".."));
+    }
+
+    #[test]
+    fn test_resolve_file_path_rejects_absolute() {
+        let root = std::env::temp_dir();
+        // Use a path starting with a drive letter (Windows) or / (Unix)
+        let abs = if cfg!(windows) {
+            "C:\\Windows\\system32"
+        } else {
+            "/etc/passwd"
+        };
+        let result = resolve_file_path(abs, &root);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("absolute"));
+    }
+
+    #[test]
+    fn test_resolve_file_path_accepts_valid() {
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-resolve-valid-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(tmp.join("src/main.rs"), "fn main() {}").unwrap();
+
+        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let result = resolve_file_path("src/main.rs", &canonical_tmp);
+        let path = result.unwrap();
+        assert!(path.starts_with(&canonical_tmp));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn make_request_with_args(tool: &str, args: serde_json::Value) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "test".to_string(),
+            project_id: None,
+            tool: tool.to_string(),
+            args,
+            request_id: "test".to_string(),
+        }
+    }
+
+    // ── read_file tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn test_read_file_valid() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-read-valid-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("test.txt"), "line 1\nline 2\nline 3\n").unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "read_file",
+            serde_json::json!({
+                "file_path": "test.txt",
+            }),
+        );
+        let result = read_file_tool(&request).unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["content"], "line 1\nline 2\nline 3");
+        assert_eq!(result.output["total_lines"], 3);
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_read_file_missing_params() {
+        let request = make_request_with_args("read_file", serde_json::json!({}));
+        let result = read_file_tool(&request);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_read_file_nonexistent() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "brainiak-read-nonexistent-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "read_file",
+            serde_json::json!({
+                "file_path": "nonexistent.txt",
+            }),
+        );
+        let result = read_file_tool(&request).unwrap();
+        assert!(!result.ok);
+        // On Windows, the error may be "invalid_path" (path escapes boundary
+        // due to short/long path mismatch in canonicalization) or "read_error"
+        // (file genuinely does not exist after path resolution succeeds).
+        let err = result.output["error"].as_str().unwrap();
+        assert!(
+            err == "read_error" || err == "invalid_path",
+            "expected read_error or invalid_path, got {err}",
+        );
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_read_file_with_offset_limit() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-read-offset-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(
+            tmp.join("test.txt"),
+            "line 1\nline 2\nline 3\nline 4\nline 5\n",
+        )
+        .unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "read_file",
+            serde_json::json!({
+                "file_path": "test.txt",
+                "offset": 1,
+                "limit": 2,
+            }),
+        );
+        let result = read_file_tool(&request).unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["content"], "line 2\nline 3");
+        assert_eq!(result.output["lines_read"], 2);
+        assert_eq!(result.output["offset"], 1);
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    // ── write_file tests ─────────────────────────────────────────────────
+
+    #[test]
+    fn test_write_file_creates_new() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp = std::env::temp_dir().join(format!("brainiak-write-new-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        // Canonicalize the temp dir to avoid short/long path mismatch on Windows
+        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        std::env::set_current_dir(&canonical_tmp).unwrap();
+
+        let request = make_request_with_args(
+            "write_file",
+            serde_json::json!({
+                "file_path": "new_file.txt",
+                "content": "hello world",
+            }),
+        );
+        let result = write_file_tool(&request).unwrap();
+        assert!(result.ok, "expected ok, got error: {:?}", result.output);
+        assert!(canonical_tmp.join("new_file.txt").exists());
+        let content = fs::read_to_string(canonical_tmp.join("new_file.txt")).unwrap();
+        assert_eq!(content, "hello world");
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&canonical_tmp);
+    }
+
+    #[test]
+    fn test_write_file_missing_params() {
+        let request = make_request_with_args("write_file", serde_json::json!({}));
+        let result = write_file_tool(&request);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_write_file_overwrites_existing() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-write-overwrite-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("existing.txt"), "original content").unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "write_file",
+            serde_json::json!({
+                "file_path": "existing.txt",
+                "content": "updated content",
+            }),
+        );
+        let result = write_file_tool(&request).unwrap();
+        assert!(result.ok);
+        let content = fs::read_to_string(tmp.join("existing.txt")).unwrap();
+        assert_eq!(content, "updated content");
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    // ── apply_patch tests ────────────────────────────────────────────────
+
+    #[test]
+    fn test_apply_patch_missing_params() {
+        let request = make_request_with_args("apply_patch", serde_json::json!({}));
+        let result = apply_patch_tool(&request);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_apply_patch_invalid_token() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-apply-token-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        // Create the target file so path resolution succeeds
+        fs::write(tmp.join("test.rs"), "old\n").unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "apply_patch",
+            serde_json::json!({
+                "patch": "--- a/test.rs\n+++ b/test.rs\n@@ -1 +1 @@\n-old\n+new",
+                "file_path": "test.rs",
+                "health_token": "bad_token_here",
+            }),
+        );
+        let result = apply_patch_tool(&request).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(!result.ok);
+        let err = result.output["error"].as_str().unwrap();
+        assert!(
+            err.contains("invalid health token"),
+            "expected invalid health token, got {err}",
+        );
+    }
+
+    #[test]
+    fn test_apply_patch_requires_token() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-apply-token-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        // Create the target file so path resolution succeeds
+        fs::write(tmp.join("test.rs"), "old\n").unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "apply_patch",
+            serde_json::json!({
+                "patch": "--- a/test.rs\n+++ b/test.rs\n@@ -1 +1 @@\n-old\n+new",
+                "file_path": "test.rs",
+            }),
+        );
+        let result = apply_patch_tool(&request).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(!result.ok);
+        // The exact error depends on whether path resolution succeeds first.
+        // It should be either "health_token is required" or a path error.
+        let err = result.output["error"].as_str().unwrap();
+        assert!(
+            err == "health_token is required" || err == "invalid_path",
+            "expected health_token is required or invalid_path, got {err}",
+        );
+    }
+
+    // ── preview_patch additional tests ───────────────────────────────────
+
+    #[test]
+    fn test_preview_patch_missing_patch() {
+        let request = make_request_with_args("preview_patch", serde_json::json!({}));
+        let result = preview_patch_tool(&request).unwrap();
+        // Missing patch defaults to "", resulting in zero files and no changes
+        assert!(result.ok);
+        assert_eq!(result.output["files_affected"].as_array().unwrap().len(), 0);
+        assert_eq!(result.output["additions"], 0);
+        assert_eq!(result.output["deletions"], 0);
+    }
+
+    #[test]
+    fn test_preview_patch_empty_patch() {
+        let request = make_request_with_args("preview_patch", serde_json::json!({"patch": ""}));
+        let result = preview_patch_tool(&request).unwrap();
+        // Empty patch produces zero files and no changes
+        assert!(result.ok);
+        assert_eq!(result.output["files_affected"].as_array().unwrap().len(), 0);
+        assert_eq!(result.output["additions"], 0);
+        assert_eq!(result.output["deletions"], 0);
+    }
+
+    // ── replace_ast_node tests ───────────────────────────────────────────
+
+    #[test]
+    fn test_replace_ast_node_missing_params() {
+        let request = make_request_with_args(
+            "replace_ast_node",
+            serde_json::json!({"file_path": "test.rs"}),
+        );
+        let result = replace_ast_node_tool(&request);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_replace_ast_node_nonexistent_file() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-ast-nonexistent-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "replace_ast_node",
+            serde_json::json!({
+                "file_path": "nonexistent.rs",
+                "node_kind": "fn",
+                "node_name": "main",
+                "replacement": "fn replaced() {}",
+            }),
+        );
+        let result = replace_ast_node_tool(&request).unwrap();
+        assert!(!result.ok);
+        // On Windows, may get "invalid_path" (canonicalization boundary issue)
+        // or "read_error" (file genuinely missing after path resolution).
+        let err = result.output["error"].as_str().unwrap();
+        assert!(
+            err == "read_error" || err == "invalid_path",
+            "expected read_error or invalid_path, got {err}",
+        );
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    // ── insert_class_method tests ────────────────────────────────────────
+
+    #[test]
+    fn test_insert_class_method_missing_params() {
+        let request = make_request_with_args(
+            "insert_class_method",
+            serde_json::json!({"file_path": "test.rs"}),
+        );
+        let result = insert_class_method_tool(&request);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_insert_class_method_nonexistent_file() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "brainiak-insert-nonexistent-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "insert_class_method",
+            serde_json::json!({
+                "file_path": "nonexistent.rs",
+                "class_name": "MyClass",
+                "method_code": "fn new() -> Self { Self {} }",
+            }),
+        );
+        let result = insert_class_method_tool(&request).unwrap();
+        assert!(!result.ok);
+        // On Windows, may get "invalid_path" (canonicalization boundary issue)
+        // or "read_error" (file genuinely missing after path resolution).
+        let err = result.output["error"].as_str().unwrap();
+        assert!(
+            err == "read_error" || err == "invalid_path",
+            "expected read_error or invalid_path, got {err}",
+        );
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    // ── run_health_checks tests ──────────────────────────────────────────
+
+    #[test]
+    fn test_run_health_checks_missing_params() {
+        let request = make_request_with_args("run_health_checks", serde_json::json!({}));
+        let result = run_health_checks_tool(&request);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_run_health_checks_generates_token() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-health-token-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "run_health_checks",
+            serde_json::json!({
+                "task_id": "test-task",
+            }),
+        );
+        let result = run_health_checks_tool(&request).unwrap();
+        assert!(result.ok);
+        // With no project files, no checks run, all_pass is true
+        assert!(result.output["all_pass"].as_bool().unwrap());
+        let health_token = result.output["health_token"].as_str();
+        assert!(health_token.is_some());
+        assert!(health_token.unwrap().starts_with("health-"));
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

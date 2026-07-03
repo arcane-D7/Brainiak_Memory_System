@@ -46,6 +46,10 @@ pub struct IndexOutput {
     /// Computed when `BRAINIAK_EMBED_INDEX` env var is set.
     #[serde(default)]
     pub symbol_embeddings: HashMap<String, Vec<f32>>,
+    /// Symbol hash index for O(1) lookup by name.
+    /// Key = symbol name (lowercase), Value = indices into `symbols` Vec.
+    #[serde(default)]
+    pub symbol_index: HashMap<String, Vec<usize>>,
 }
 
 #[derive(Error, Debug)]
@@ -223,6 +227,12 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
 
     // Sprint 17: Optionally compute file/symbol embeddings.
     compute_embeddings(&mut output);
+
+    // Build symbol hash index for O(1) lookup by lowercase name.
+    for (i, sym) in output.symbols.iter().enumerate() {
+        let key = sym.name.to_lowercase();
+        output.symbol_index.entry(key).or_default().push(i);
+    }
 
     Ok(output)
 }

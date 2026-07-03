@@ -101,11 +101,52 @@ impl ProfileManager {
     }
 
     /// Gets the list of allowed tools for a profile by name.
-    pub fn get_profile(&self, name: &str) -> Result<Vec<String>, ProfileError> {
-        self.config
-            .get_tools(name)
-            .cloned()
-            .ok_or_else(|| ProfileError::NotFound(name.to_string()))
+    ///
+    /// Checks the YAML config first. Falls back to hardcoded defaults
+    /// when the profile is not configured in YAML.
+    pub fn get_profile(&self, name: &str) -> Option<Vec<String>> {
+        // Check YAML config first
+        if let Some(tools) = self.config.get_tools(name) {
+            return Some(tools.clone());
+        }
+        // Fall back to hardcoded defaults
+        Self::default_profile_tools(name)
+    }
+
+    /// Default tool sets for each profile (used when no YAML config is loaded).
+    fn default_profile_tools(name: &str) -> Option<Vec<String>> {
+        let tools = match name {
+            "readonly" => vec![
+                "read_file",
+                "grep_search",
+                "list_dir",
+                "search_workspace",
+                "find_symbol",
+                "outline_module",
+                "git_status",
+            ],
+            "coder" => vec![
+                "read_file",
+                "grep_search",
+                "apply_patch",
+                "write_file",
+                "preview_patch",
+                "run_health_checks",
+                "outline_module",
+                "find_symbol",
+                "search_workspace",
+            ],
+            "troubleshooter" => vec![
+                "read_file",
+                "run_command",
+                "git_status",
+                "run_health_checks",
+                "search_workspace",
+                "find_symbol",
+            ],
+            _ => return None,
+        };
+        Some(tools.into_iter().map(|s| s.to_string()).collect())
     }
 
     /// Lists all registered profile names.
@@ -213,8 +254,42 @@ profiles:
     #[test]
     fn test_profile_manager_get_nonexistent() {
         let manager = ProfileManager::new();
-        let err = manager.get_profile("missing").unwrap_err();
-        assert_eq!(err.to_string(), "profile 'missing' not found");
+        let tools = manager.get_profile("missing");
+        assert!(tools.is_none());
+    }
+
+    #[test]
+    fn test_default_profiles_work_without_yaml() {
+        let manager = ProfileManager::new();
+        let readonly = manager.get_profile("readonly").unwrap();
+        assert!(readonly.contains(&"read_file".to_string()));
+        assert!(readonly.contains(&"search_workspace".to_string()));
+
+        let coder = manager.get_profile("coder").unwrap();
+        assert!(coder.contains(&"apply_patch".to_string()));
+        assert!(coder.contains(&"write_file".to_string()));
+    }
+
+    #[test]
+    fn test_custom_yaml_filters_tools() {
+        let config = ToolProfileConfig::new()
+            .with_profile("custom", vec!["read_file".into(), "grep_search".into()]);
+        let manager = ProfileManager::from_config(config);
+
+        let custom = manager.get_profile("custom").unwrap();
+        assert_eq!(custom.len(), 2);
+        assert!(custom.contains(&"read_file".to_string()));
+        assert!(custom.contains(&"grep_search".to_string()));
+        assert!(!custom.contains(&"run_command".to_string()));
+    }
+
+    #[test]
+    fn test_yaml_overrides_default() {
+        let config = ToolProfileConfig::new().with_profile("readonly", vec!["read_file".into()]); // Only read_file
+        let manager = ProfileManager::from_config(config);
+
+        let readonly = manager.get_profile("readonly").unwrap();
+        assert_eq!(readonly.len(), 1); // YAML overrides default
     }
 
     #[test]

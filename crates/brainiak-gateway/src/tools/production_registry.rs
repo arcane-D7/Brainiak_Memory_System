@@ -10,27 +10,47 @@ use super::registry::{ToolCategory, ToolDefinition, ToolRegistry};
 
 /// Builds a production `ToolRegistry` with real tool definitions.
 ///
-/// Registers 5 tools:
+/// Registers 16 tools:
 /// - `read_file` (FileSystem, read-only)
 /// - `grep_search` (Search, read-only)
 /// - `list_dir` (FileSystem, read-only)
 /// - `apply_patch` (CodeEdit, destructive, requires approval)
 /// - `run_command` (Command, destructive, requires approval)
+/// - `write_file` (CodeEdit, destructive, requires approval)
+/// - `search_workspace` (Search, read-only)
+/// - `find_symbol` (Search, read-only)
+/// - `outline_module` (FileSystem, read-only)
+/// - `run_health_checks` (Command, read-only)
+/// - `preview_patch` (CodeEdit, read-only)
+/// - `git_status` (Command, read-only)
+/// - `git_commit` (CodeEdit, destructive, requires approval)
+/// - `git_diff` (FileSystem, read-only)
+/// - `run_tests` (Command, read-only)
+/// - `list_files` (FileSystem, read-only)
 pub fn build_production_registry() -> ToolRegistry {
     let mut registry = ToolRegistry::new();
 
     registry.register(ToolDefinition {
         name: "read_file".to_string(),
-        description: "Read the content of a file within the workspace".to_string(),
+        description: "Read the contents of a workspace file with optional offset and limit."
+            .to_string(),
         parameters_schema: json!({
             "type": "object",
             "properties": {
-                "path": {
+                "file_path": {
                     "type": "string",
-                    "description": "Relative path to the file within the workspace"
+                    "description": "Relative file path to read"
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Starting line offset (default 0)"
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max lines to return (default 100)"
                 }
             },
-            "required": ["path"]
+            "required": ["file_path"]
         }),
         category: ToolCategory::FileSystem,
         requires_approval: false,
@@ -39,7 +59,7 @@ pub fn build_production_registry() -> ToolRegistry {
 
     registry.register(ToolDefinition {
         name: "grep_search".to_string(),
-        description: "Search for a pattern in files using text matching".to_string(),
+        description: "Search for a pattern in a file using text matching".to_string(),
         parameters_schema: json!({
             "type": "object",
             "properties": {
@@ -68,6 +88,11 @@ pub fn build_production_registry() -> ToolRegistry {
                 "path": {
                     "type": "string",
                     "description": "Relative path to the directory within the workspace"
+                },
+                "show_hidden": {
+                    "type": "boolean",
+                    "description": "Whether to show hidden files (starting with .)",
+                    "default": false
                 }
             },
             "required": ["path"]
@@ -79,7 +104,7 @@ pub fn build_production_registry() -> ToolRegistry {
 
     registry.register(ToolDefinition {
         name: "apply_patch".to_string(),
-        description: "Apply a unified diff patch to a file (requires approval)".to_string(),
+        description: "Apply a unified diff patch to a file via the staging-with-validation flow (requires approval)".to_string(),
         parameters_schema: json!({
             "type": "object",
             "properties": {
@@ -101,7 +126,7 @@ pub fn build_production_registry() -> ToolRegistry {
 
     registry.register(ToolDefinition {
         name: "run_command".to_string(),
-        description: "Run a shell command within the workspace (requires approval)".to_string(),
+        description: "Run a shell command via brainiak-terminal with mirror logging and timeout (requires approval, allowlist enforced)".to_string(),
         parameters_schema: json!({
             "type": "object",
             "properties": {
@@ -117,6 +142,257 @@ pub fn build_production_registry() -> ToolRegistry {
         destructive: true,
     });
 
+    // ── Bridged MCP tools (delegated to brainiak-mcp) ────────────────
+
+    registry.register(ToolDefinition {
+        name: "write_file".to_string(),
+        description: "Write content to a file in the workspace (requires approval)".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "file_path": {
+                    "type": "string",
+                    "description": "Relative file path to write"
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Content to write to the file"
+                },
+                "create_if_missing": {
+                    "type": "boolean",
+                    "description": "Create the file if it doesn't exist",
+                    "default": true
+                }
+            },
+            "required": ["file_path", "content"]
+        }),
+        category: ToolCategory::CodeEdit,
+        requires_approval: true,
+        destructive: true,
+    });
+
+    registry.register(ToolDefinition {
+        name: "search_workspace".to_string(),
+        description: "Search the workspace for files and symbols matching a query".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Search query to match against workspace files"
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return",
+                    "default": 20
+                }
+            },
+            "required": ["query"]
+        }),
+        category: ToolCategory::Search,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "find_symbol".to_string(),
+        description: "Find where a symbol (function, class, type) is defined in the workspace"
+            .to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Name of the symbol to find"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind of symbol (function, struct, class, etc.)",
+                    "default": null
+                }
+            },
+            "required": ["name"]
+        }),
+        category: ToolCategory::Search,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "outline_module".to_string(),
+        description: "Extract structural skeleton of a source file for navigation".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "file_path": {
+                    "type": "string",
+                    "description": "Relative file path to outline"
+                },
+                "max_depth": {
+                    "type": "integer",
+                    "description": "Maximum nesting depth to display",
+                    "default": 2
+                }
+            },
+            "required": ["file_path"]
+        }),
+        category: ToolCategory::FileSystem,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "run_health_checks".to_string(),
+        description: "Run workspace health checks (build, test, lint)".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "string",
+                    "description": "Optional task identifier"
+                },
+                "staging_id": {
+                    "type": "string",
+                    "description": "Optional staging identifier"
+                },
+                "cwd": {
+                    "type": "string",
+                    "description": "Working directory for health checks"
+                }
+            },
+            "required": []
+        }),
+        category: ToolCategory::Command,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "preview_patch".to_string(),
+        description: "Preview the result of applying a patch without modifying files".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "patch": {
+                    "type": "string",
+                    "description": "Unified diff patch content to preview"
+                }
+            },
+            "required": ["patch"]
+        }),
+        category: ToolCategory::CodeEdit,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "git_status".to_string(),
+        description: "Get the current git repository status".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Optional path to a git repository"
+                }
+            },
+            "required": []
+        }),
+        category: ToolCategory::Command,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "git_commit".to_string(),
+        description:
+            "Stage files and create a git commit with the given message (requires approval)"
+                .to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "Commit message"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Specific files to stage (default: all changes)"
+                }
+            },
+            "required": ["message"]
+        }),
+        category: ToolCategory::CodeEdit,
+        requires_approval: true,
+        destructive: true,
+    });
+
+    registry.register(ToolDefinition {
+        name: "git_diff".to_string(),
+        description: "Show unstaged changes in the working directory".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Specific path to diff (default: entire repo)"
+                }
+            },
+            "required": []
+        }),
+        category: ToolCategory::FileSystem,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "run_tests".to_string(),
+        description: "Run tests using the detected test framework (cargo test, vitest, etc.)".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "framework": {
+                    "type": "string",
+                    "description": "Test framework (\"cargo\", \"vitest\", \"biome\"; defaults to auto-detect)"
+                },
+                "filter": {
+                    "type": "string",
+                    "description": "Test name filter to run specific tests"
+                }
+            },
+            "required": []
+        }),
+        category: ToolCategory::Command,
+        requires_approval: false,
+        destructive: false,
+    });
+
+    registry.register(ToolDefinition {
+        name: "list_files".to_string(),
+        description: "List files matching a glob pattern".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern like \"**/*.rs\""
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of results",
+                    "default": 100
+                }
+            },
+            "required": ["pattern"]
+        }),
+        category: ToolCategory::FileSystem,
+        requires_approval: false,
+        destructive: false,
+    });
+
     registry
 }
 
@@ -125,9 +401,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_production_registry_has_5_tools() {
+    fn test_production_registry_has_16_tools() {
         let registry = build_production_registry();
-        assert_eq!(registry.len(), 5);
+        assert_eq!(registry.len(), 16);
     }
 
     #[test]
@@ -176,6 +452,48 @@ mod tests {
     }
 
     #[test]
+    fn test_gateway_exposes_16_tools() {
+        let registry = build_production_registry();
+        assert_eq!(registry.len(), 16);
+    }
+
+    #[test]
+    fn test_production_registry_contains_git_commit() {
+        let registry = build_production_registry();
+        let tool = registry.get("git_commit").unwrap();
+        assert_eq!(tool.category, ToolCategory::CodeEdit);
+        assert!(tool.destructive);
+        assert!(tool.requires_approval);
+    }
+
+    #[test]
+    fn test_production_registry_contains_git_diff() {
+        let registry = build_production_registry();
+        let tool = registry.get("git_diff").unwrap();
+        assert_eq!(tool.category, ToolCategory::FileSystem);
+        assert!(!tool.destructive);
+        assert!(!tool.requires_approval);
+    }
+
+    #[test]
+    fn test_production_registry_contains_run_tests() {
+        let registry = build_production_registry();
+        let tool = registry.get("run_tests").unwrap();
+        assert_eq!(tool.category, ToolCategory::Command);
+        assert!(!tool.destructive);
+        assert!(!tool.requires_approval);
+    }
+
+    #[test]
+    fn test_production_registry_contains_list_files() {
+        let registry = build_production_registry();
+        let tool = registry.get("list_files").unwrap();
+        assert_eq!(tool.category, ToolCategory::FileSystem);
+        assert!(!tool.destructive);
+        assert!(!tool.requires_approval);
+    }
+
+    #[test]
     fn test_production_registry_schemas_have_required_fields() {
         let registry = build_production_registry();
         for name in registry.list_all() {
@@ -216,7 +534,7 @@ mod tests {
     #[test]
     fn test_production_registry_destructive_tools_require_approval() {
         let registry = build_production_registry();
-        for name in &["apply_patch", "run_command"] {
+        for name in &["apply_patch", "run_command", "write_file"] {
             let tool = registry.get(name).unwrap();
             assert!(tool.requires_approval, "{} should require approval", name);
             assert!(tool.destructive, "{} should be destructive", name);

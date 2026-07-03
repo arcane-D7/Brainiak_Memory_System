@@ -7,9 +7,11 @@
 pub mod audit;
 pub mod backup;
 pub mod context;
+pub mod conversations;
 pub mod files;
 pub mod git;
 pub mod memory;
 pub mod search;
 pub mod skeletonize;
 pub mod tasks;
+pub mod terminal;

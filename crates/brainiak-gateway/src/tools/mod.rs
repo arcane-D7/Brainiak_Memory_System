@@ -6,6 +6,7 @@
 //! - **Validation**: Safety checks (workspace boundary, path traversal, secret policy, etc.)
 //! - **Execution**: Tool execution with approval checks and secret redaction
 
+pub mod diff_parser;
 pub mod executor;
 pub mod production_registry;
 pub mod profiles;

@@ -16,6 +16,109 @@ use brainiak_indexer::{
     IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol, related_tests,
 };
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+// ---------------------------------------------------------------------------
+// BM25 Cache
+// ---------------------------------------------------------------------------
+
+/// Cached BM25 corpus for the current workspace.
+#[allow(dead_code)]
+struct Bm25Cache {
+    /// Tokenized documents: doc_id -> Vec<String> (tokens)
+    #[allow(dead_code)]
+    documents: HashMap<String, Vec<String>>,
+    /// Document frequencies: term -> number of docs containing it
+    #[allow(dead_code)]
+    df: HashMap<String, usize>,
+    /// Average document length
+    #[allow(dead_code)]
+    avg_doc_len: f64,
+    /// Total number of documents
+    #[allow(dead_code)]
+    doc_count: usize,
+    /// Pre-built search documents for BM25 ranking.
+    pub all_docs: Vec<SearchDoc>,
+}
+
+#[allow(dead_code)]
+static BM25_CACHE: OnceLock<Bm25Cache> = OnceLock::new();
+
+/// Build or get the cached BM25 corpus from the index.
+#[allow(dead_code)]
+fn get_bm25_cache(index: &IndexOutput) -> &Bm25Cache {
+    BM25_CACHE.get_or_init(|| {
+        let mut documents = HashMap::new();
+        let mut df: HashMap<String, usize> = HashMap::new();
+        let mut total_len = 0usize;
+        let mut all_docs = Vec::new();
+
+        // Build file docs from file paths (no stored content — use path as text)
+        for f in &index.files {
+            let text = f.clone();
+            let tokens = tokenize(&text);
+            let doc_len = tokens.len();
+            total_len += doc_len;
+
+            let mut seen = std::collections::HashSet::new();
+            for token in &tokens {
+                seen.insert(token.clone());
+            }
+            for token in seen {
+                *df.entry(token).or_insert(0) += 1;
+            }
+
+            let id = format!("file:{}", f);
+            documents.insert(id.clone(), tokens);
+            all_docs.push(SearchDoc::new(&id, &text));
+        }
+
+        // Build symbol docs
+        for s in &index.symbols {
+            let text = format!("{} {} {}", s.name, s.kind, s.file);
+            let tokens = tokenize(&text);
+            let doc_len = tokens.len();
+            total_len += doc_len;
+
+            let mut seen = std::collections::HashSet::new();
+            for token in &tokens {
+                seen.insert(token.clone());
+            }
+            for token in seen {
+                *df.entry(token).or_insert(0) += 1;
+            }
+
+            let id = format!("symbol:{}::{}", s.file, s.name);
+            documents.insert(id.clone(), tokens);
+            all_docs.push(SearchDoc::new(&id, &text));
+        }
+
+        let doc_count = documents.len();
+        let avg_doc_len = if doc_count > 0 {
+            total_len as f64 / doc_count as f64
+        } else {
+            0.0
+        };
+
+        Bm25Cache {
+            documents,
+            df,
+            avg_doc_len,
+            doc_count,
+            all_docs,
+        }
+    })
+}
+
+/// Simple tokenizer for BM25 search.
+#[allow(dead_code)]
+fn tokenize(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|w| w.to_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
 
 /// `search_workspace` – BM25-ranked search across files and symbols.
 ///
@@ -123,6 +226,7 @@ pub async fn search_workspace(
 /// `find_symbol` – Locate where a symbol is defined in the workspace index.
 ///
 /// Results are filtered by `project_id` when available.
+/// Uses O(1) hash lookup via `symbol_index` when populated.
 pub fn find_symbol_tool(
     request: &ToolRequest,
     index: &IndexOutput,
@@ -130,7 +234,26 @@ pub fn find_symbol_tool(
     db_path: &str,
 ) -> Result<ToolResponse> {
     let symbol = get_str_param(request, "symbol")?;
-    let matches = indexer_find_symbol(index, symbol);
+
+    // O(1) hash lookup via symbol_index when populated
+    let matches = if !index.symbol_index.is_empty() {
+        let key = symbol.to_lowercase();
+        index
+            .symbol_index
+            .get(&key)
+            .map(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|&i| index.symbols.get(i))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        // Fall back to linear scan
+        indexer_find_symbol(index, symbol)
+    };
+
     let filtered: Vec<_> = if let Some(pid) = resolved_project_id {
         let root_prefix = project_root_prefix(db_path, pid);
         matches
@@ -238,4 +361,202 @@ pub fn find_symbol_references_tool(
             "search_method": "import_graph",
         }),
     })
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brainiak_core::ToolRequest;
+    use brainiak_indexer::{IndexOutput, SymbolInfo};
+    use std::sync::Arc;
+
+    fn make_request(tool: &str, args: serde_json::Value) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "test-workspace".to_string(),
+            project_id: None,
+            tool: tool.to_string(),
+            args,
+            request_id: "test-req-id".to_string(),
+        }
+    }
+
+    fn empty_index() -> Arc<IndexOutput> {
+        Arc::new(IndexOutput::default())
+    }
+
+    fn index_with_file(path: &str) -> Arc<IndexOutput> {
+        Arc::new(IndexOutput {
+            files: vec![path.to_string()],
+            file_infos: vec![],
+            symbols: vec![],
+            import_graph: HashMap::new(),
+            tests: vec![],
+            file_embeddings: HashMap::new(),
+            symbol_embeddings: HashMap::new(),
+            symbol_index: HashMap::new(),
+        })
+    }
+
+    fn index_with_symbols(symbols: Vec<SymbolInfo>) -> Arc<IndexOutput> {
+        let mut symbol_index: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, sym) in symbols.iter().enumerate() {
+            let key = sym.name.to_lowercase();
+            symbol_index.entry(key).or_default().push(i);
+        }
+        Arc::new(IndexOutput {
+            files: vec![],
+            file_infos: vec![],
+            symbols,
+            import_graph: HashMap::new(),
+            tests: vec![],
+            file_embeddings: HashMap::new(),
+            symbol_embeddings: HashMap::new(),
+            symbol_index,
+        })
+    }
+
+    // ── search_workspace ────────────────────────────────────────────────
+
+    #[test]
+    fn test_search_workspace_missing_query() {
+        let request = make_request("search_workspace", serde_json::json!({}));
+        let index = empty_index();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(search_workspace(&request, &index, None, "test.db"));
+        let response = result.unwrap();
+        // Missing query returns empty results but ok=true (query_raw defaults to "")
+        assert!(response.ok);
+        assert_eq!(response.output["results"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_search_workspace_empty_index() {
+        let request = make_request(
+            "search_workspace",
+            serde_json::json!({"query": "something"}),
+        );
+        let index = empty_index();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(search_workspace(&request, &index, None, "test.db"));
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["results"].as_array().unwrap().len(), 0);
+    }
+
+    // ── find_symbol ─────────────────────────────────────────────────────
+
+    #[test]
+    fn test_find_symbol_missing_name() {
+        let request = make_request("find_symbol", serde_json::json!({}));
+        let index = empty_index();
+        let result = find_symbol_tool(&request, &index, None, "test.db");
+        let response = result.unwrap_err();
+        let err_string = response.to_string();
+        assert!(err_string.contains("missing") || err_string.contains("parameter"));
+    }
+
+    #[test]
+    fn test_find_symbol_not_found() {
+        let request = make_request("find_symbol", serde_json::json!({"symbol": "NonExistent"}));
+        let index = empty_index();
+        let result = find_symbol_tool(&request, &index, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["matches"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_find_symbol_uses_hash_index() {
+        // Populate an index with a symbol and its symbol_index
+        let symbols = vec![SymbolInfo {
+            name: "MyFunction".to_string(),
+            kind: "fn".to_string(),
+            file: "src/lib.rs".to_string(),
+            line: 10,
+            exported: true,
+        }];
+        let index = index_with_symbols(symbols);
+
+        let request = make_request("find_symbol", serde_json::json!({"symbol": "myfunction"}));
+        let result = find_symbol_tool(&request, &index, None, "test.db").unwrap();
+        assert!(result.ok);
+        let matches = result.output["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["name"], "MyFunction");
+    }
+
+    // ── find_file_by_intent ─────────────────────────────────────────────
+
+    #[test]
+    fn test_find_file_by_intent_missing_query() {
+        let request = make_request("find_file_by_intent", serde_json::json!({}));
+        let index = empty_index();
+        let result = find_file_by_intent_tool(&request, &index, None, "test.db");
+        let response = result.unwrap_err();
+        let err_string = response.to_string();
+        assert!(err_string.contains("intent") || err_string.contains("missing"));
+    }
+
+    #[test]
+    fn test_find_file_by_intent_no_results() {
+        let request = make_request(
+            "find_file_by_intent",
+            serde_json::json!({"intent": "nonexistent_file_xyz"}),
+        );
+        let index = index_with_file("src/main.rs");
+        let result = find_file_by_intent_tool(&request, &index, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["files"].as_array().unwrap().len(), 0);
+    }
+
+    // ── get_related_tests ───────────────────────────────────────────────
+
+    #[test]
+    fn test_get_related_tests_missing_symbol() {
+        let request = make_request("get_related_tests", serde_json::json!({}));
+        let index = empty_index();
+        let result = get_related_tests_tool(&request, &index, None, "test.db");
+        let response = result.unwrap_err();
+        let err_string = response.to_string();
+        assert!(err_string.contains("target") || err_string.contains("missing"));
+    }
+
+    #[test]
+    fn test_get_related_tests_no_tests() {
+        let request = make_request(
+            "get_related_tests",
+            serde_json::json!({"target": "MyStruct"}),
+        );
+        let index = empty_index();
+        let result = get_related_tests_tool(&request, &index, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["tests"].as_array().unwrap().len(), 0);
+    }
+
+    // ── find_symbol_references ──────────────────────────────────────────
+
+    #[test]
+    fn test_find_symbol_references_missing_name() {
+        let request = make_request("find_symbol_references", serde_json::json!({}));
+        let index = empty_index();
+        let result = find_symbol_references_tool(&request, &index, None, "test.db");
+        let response = result.unwrap_err();
+        let err_string = response.to_string();
+        assert!(err_string.contains("symbol") || err_string.contains("missing"));
+    }
+
+    #[test]
+    fn test_find_symbol_references_no_results() {
+        let request = make_request(
+            "find_symbol_references",
+            serde_json::json!({"symbol": "NonExistent"}),
+        );
+        let index = empty_index();
+        let result = find_symbol_references_tool(&request, &index, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["references"].as_array().unwrap().len(), 0);
+    }
 }

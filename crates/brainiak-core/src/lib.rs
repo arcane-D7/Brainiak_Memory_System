@@ -74,6 +74,35 @@ mod tests {
         assert_eq!(AuthMode::Local.api_bind_addr(7747), "127.0.0.1:7747");
         assert_eq!(AuthMode::Online.api_bind_addr(7747), "0.0.0.0:7747");
     }
+    #[test]
+    fn test_tool_error_codes() {
+        assert_eq!(
+            ToolError::NotFound {
+                name: "test".into()
+            }
+            .code(),
+            "not_found"
+        );
+        assert_eq!(ToolError::Timeout { timeout_ms: 1000 }.code(), "timeout");
+        assert_eq!(
+            ToolError::CommandBlocked {
+                command: "rm".into()
+            }
+            .code(),
+            "command_blocked"
+        );
+    }
+
+    #[test]
+    fn test_tool_error_hints() {
+        assert!(
+            !ToolError::PathTraversal {
+                path: "/etc".into()
+            }
+            .hint()
+            .is_empty()
+        );
+    }
 }
 
 pub type WorkspaceId = String;
@@ -669,6 +698,34 @@ pub enum ToolError {
 
     #[error("internal error: {0}")]
     Internal(String),
+
+    // ── Unified variants (UX-4902) ───────────────────────────────────
+    #[error("tool not found: {name}")]
+    NotFound { name: String },
+
+    #[error("invalid arguments: {field} — {message}")]
+    InvalidArgs { field: String, message: String },
+
+    #[error("path escapes workspace boundary: {path}")]
+    PathEscape { path: String },
+
+    #[error("path traversal detected: {path}")]
+    PathTraversal { path: String },
+
+    #[error("secret policy violation: {path}")]
+    SecretPolicy { path: String },
+
+    #[error("approval required for tool: {tool}")]
+    ApprovalRequired { tool: String },
+
+    #[error("command blocked by allowlist: {command}")]
+    CommandBlocked { command: String },
+
+    #[error("execution timed out after {timeout_ms}ms")]
+    Timeout { timeout_ms: u64 },
+
+    #[error("execution error: {0}")]
+    Execution(String),
 }
 
 impl ToolError {
@@ -680,6 +737,15 @@ impl ToolError {
             ToolError::InvalidInput { .. } => "invalid_input",
             ToolError::DbError { .. } => "db_error",
             ToolError::Internal { .. } => "internal",
+            ToolError::NotFound { .. } => "not_found",
+            ToolError::InvalidArgs { .. } => "invalid_args",
+            ToolError::PathEscape { .. } => "path_escape",
+            ToolError::PathTraversal { .. } => "path_traversal",
+            ToolError::SecretPolicy { .. } => "secret_policy",
+            ToolError::ApprovalRequired { .. } => "approval_required",
+            ToolError::CommandBlocked { .. } => "command_blocked",
+            ToolError::Timeout { .. } => "timeout",
+            ToolError::Execution(_) => "execution_error",
         }
     }
 
@@ -700,6 +766,27 @@ impl ToolError {
             ToolError::Internal { .. } => {
                 "This is an internal error. Check logs for details.".to_string()
             }
+            ToolError::NotFound { .. } => {
+                "Check the tool name and ensure it's registered.".to_string()
+            }
+            ToolError::InvalidArgs { .. } => {
+                "Check the tool's input schema and provide valid arguments.".to_string()
+            }
+            ToolError::PathEscape { .. } => {
+                "Ensure the path stays within the workspace boundary.".to_string()
+            }
+            ToolError::PathTraversal { .. } => "Remove '..' from the path.".to_string(),
+            ToolError::SecretPolicy { .. } => {
+                "This file is protected by the secret policy.".to_string()
+            }
+            ToolError::ApprovalRequired { .. } => {
+                "This tool requires explicit approval.".to_string()
+            }
+            ToolError::CommandBlocked { .. } => "Use a command from the allowlist.".to_string(),
+            ToolError::Timeout { .. } => {
+                "Increase the timeout or optimize the command.".to_string()
+            }
+            ToolError::Execution(_) => "Check the command output for details.".to_string(),
         }
     }
 }
@@ -714,6 +801,16 @@ impl From<ToolError> for ToolResponse {
                 "hint": err.hint(),
             }),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// From conversions (UX-4902)
+// ---------------------------------------------------------------------------
+
+impl From<anyhow::Error> for ToolError {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Internal(e.to_string())
     }
 }
 

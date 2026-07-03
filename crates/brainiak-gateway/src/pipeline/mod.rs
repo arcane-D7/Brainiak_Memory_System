@@ -51,7 +51,8 @@ use crate::sanitizer;
 use crate::security::{PolicyAuditLogger, Redactor, Rehydrator};
 use crate::telemetry::metrics::{MetricsCollector, RequestMetrics};
 use crate::tools::{
-    ToolCall as GatewayToolCall, ToolExecutor, ToolProfile, ToolRegistry, build_production_registry,
+    ProfileManager, ToolCall as GatewayToolCall, ToolExecutor, ToolProfile, ToolRegistry,
+    build_production_registry,
 };
 
 use crate::routing::{
@@ -131,6 +132,8 @@ pub struct GatewayPipeline {
     tool_registry: ToolRegistry,
     /// Tool executor for running tool calls.
     tool_executor: ToolExecutor,
+    /// Profile manager for YAML-loadable tool profiles.
+    profile_manager: ProfileManager,
     /// Smart provider router (UX-4201).
     #[allow(dead_code)]
     provider_router: ProviderRouter,
@@ -140,6 +143,8 @@ pub struct GatewayPipeline {
     health_checker: std::sync::Mutex<HealthChecker>,
     /// Persistent telemetry store (UX-4206).
     telemetry_store: Option<Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,
+    /// Reusable redactor for secret detection and redaction (UX-4605).
+    redactor: Arc<Redactor>,
 }
 
 impl GatewayPipeline {
@@ -161,10 +166,12 @@ impl GatewayPipeline {
             storage: None,
             tool_registry: build_production_registry(),
             tool_executor: ToolExecutor::new(),
+            profile_manager: ProfileManager::new(),
             provider_router: ProviderRouter,
             fallback_manager: FallbackManager::new(FallbackConfig::default()),
             health_checker: std::sync::Mutex::new(HealthChecker::default()),
             telemetry_store: None,
+            redactor: Arc::new(Redactor::new()),
         }
     }
 
@@ -188,10 +195,12 @@ impl GatewayPipeline {
             storage,
             tool_registry: build_production_registry(),
             tool_executor: ToolExecutor::new(),
+            profile_manager: ProfileManager::new(),
             provider_router: ProviderRouter,
             fallback_manager: FallbackManager::new(FallbackConfig::default()),
             health_checker: std::sync::Mutex::new(HealthChecker::default()),
             telemetry_store: None,
+            redactor: Arc::new(Redactor::new()),
         }
     }
 
@@ -296,19 +305,17 @@ impl GatewayPipeline {
         let workspace_id_str = workspace_id.as_deref();
 
         // ── Step 7b: Select tool profile and filter tools ────────────
-        let tool_profile = self.select_tool_profile(&task_type);
-        let allowed_tools = tool_profile.allowed_tools();
+        let allowed_tools = self.get_allowed_tools(&task_type);
         let tools_injected = if let Some(ref tools) = canonical.tools {
             let count_before = tools.len();
             let filtered: Vec<_> = tools
                 .iter()
-                .filter(|t| allowed_tools.contains(&t.name.as_str()))
+                .filter(|t| allowed_tools.contains(&t.name))
                 .cloned()
                 .collect();
             let count_after = filtered.len();
             tracing::debug!(
                 step = 7,
-                profile = ?tool_profile,
                 tools_before = count_before,
                 tools_after = count_after,
                 "tool profile selected and tools filtered"
@@ -358,7 +365,7 @@ impl GatewayPipeline {
 
         // ── Step 8: Redact secrets ───────────────────────────────────
         tracing::debug!(step = 8, request_id, "redacting secrets");
-        let redactor = Redactor::new();
+        let redactor = self.redactor.clone();
         let redaction = redactor.redact(&canonical, request_id);
         let authorized_placeholders = redaction.placeholders.clone();
         let shared_vault = redactor.vault().share();
@@ -707,12 +714,11 @@ impl GatewayPipeline {
         let workspace_id_str = workspace_id.as_deref();
 
         // ── Step 7b: Select tool profile and filter tools (streaming) ─
-        let tool_profile = self.select_tool_profile(&task_type);
-        let allowed_tools = tool_profile.allowed_tools();
+        let allowed_tools = self.get_allowed_tools(&task_type);
         let tools_injected = if let Some(ref tools) = canonical.tools {
             let filtered: Vec<_> = tools
                 .iter()
-                .filter(|t| allowed_tools.contains(&t.name.as_str()))
+                .filter(|t| allowed_tools.contains(&t.name))
                 .cloned()
                 .collect();
             filtered.len() as u32
@@ -721,7 +727,6 @@ impl GatewayPipeline {
         };
         tracing::debug!(
             step = 7,
-            profile = ?tool_profile,
             tools_injected,
             "tool profile selected (streaming)"
         );
@@ -769,7 +774,7 @@ impl GatewayPipeline {
 
         // ── Step 8: Redact secrets ───────────────────────────────────
         tracing::debug!(step = 8, request_id, "redacting secrets (streaming)");
-        let redactor = Redactor::new();
+        let redactor = self.redactor.clone();
         let redaction = redactor.redact(&canonical, request_id);
         tracing::debug!(
             step = 8,
@@ -1059,6 +1064,41 @@ impl GatewayPipeline {
         }
     }
 
+    /// Get the allowed tools for a task type, checking YAML profiles first.
+    fn get_allowed_tools(&self, task_type: &TaskType) -> Vec<String> {
+        // Determine profile name from task type
+        let profile_name = match task_type {
+            TaskType::ToolUse => "coder",
+            TaskType::Debug => "troubleshooter",
+            TaskType::WebResearch => "readonly",
+            TaskType::CodeEdit => "coder",
+            TaskType::LargeContext => "readonly",
+            TaskType::SecretHeavy => "readonly",
+            TaskType::SimpleQuestion => "readonly",
+        };
+
+        // Check YAML profile config first
+        if let Some(tools) = self.profile_manager.get_profile(profile_name) {
+            return tools;
+        }
+
+        // Fall back to hardcoded enum
+        let profile = self.select_tool_profile(task_type);
+        profile
+            .allowed_tools()
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    /// Load tool profiles from a YAML file.
+    pub fn load_profiles(&mut self, path: &str) -> Result<(), String> {
+        let config = crate::tools::ToolProfileConfig::load_from_file(std::path::Path::new(path))
+            .map_err(|e| format!("failed to load profiles from {path}: {e}"))?;
+        self.profile_manager.set_config(config);
+        Ok(())
+    }
+
     /// Classifies the privacy level of the request (UX-4201).
     ///
     /// Uses the policy decision and content classification to determine
@@ -1300,7 +1340,7 @@ impl GatewayPipeline {
             );
 
             // Build the redactor for tool result redaction
-            let redactor = Redactor::new();
+            let redactor = self.redactor.clone();
 
             // Execute each tool call
             let mut tool_results: Vec<BrainiakCanonicalMessage> = Vec::new();

@@ -34,6 +34,7 @@ use dirs::home_dir;
 use rand::RngCore;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Detects if a user is trying to create a workspace that looks like a project.
 /// Returns a warning message when:
@@ -1281,7 +1282,7 @@ fn main() -> Result<()> {
                 };
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&request, &index))?;
+                    .block_on(handle_tool(&request, Arc::new(index)))?;
                 println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
             ContextCommands::SearchMemory { workspace, query } => {
@@ -1299,7 +1300,7 @@ fn main() -> Result<()> {
                 };
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&request, &index))?;
+                    .block_on(handle_tool(&request, Arc::new(index)))?;
                 println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
             ContextCommands::SearchGlobal { query } => {
@@ -1314,7 +1315,7 @@ fn main() -> Result<()> {
                 };
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&request, &index))?;
+                    .block_on(handle_tool(&request, Arc::new(index)))?;
                 println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
             ContextCommands::PreviewPatch { workspace, patch } => {
@@ -1328,7 +1329,7 @@ fn main() -> Result<()> {
                 };
                 let response = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&request, &index))?;
+                    .block_on(handle_tool(&request, Arc::new(index)))?;
                 println!("{}", serde_json::to_string_pretty(&response.data)?);
             }
         },
@@ -3047,7 +3048,7 @@ fn main() -> Result<()> {
                 };
                 let _ = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&req, &index))?;
+                    .block_on(handle_tool(&req, Arc::new(index)))?;
             });
 
             // 5. Search workspace memory via MCP tool
@@ -3065,7 +3066,7 @@ fn main() -> Result<()> {
                 };
                 let resp = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&req, &index))?;
+                    .block_on(handle_tool(&req, Arc::new(index)))?;
                 let out = resp
                     .data
                     .as_object()
@@ -3094,7 +3095,7 @@ fn main() -> Result<()> {
                 };
                 let _ = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&req, &index))?;
+                    .block_on(handle_tool(&req, Arc::new(index)))?;
             });
 
             // 7. MCP get_workspace_orientation
@@ -3109,7 +3110,7 @@ fn main() -> Result<()> {
                 };
                 let _ = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&req, &index))?;
+                    .block_on(handle_tool(&req, Arc::new(index)))?;
             });
 
             // 8. Context pack shape validation
@@ -3124,7 +3125,7 @@ fn main() -> Result<()> {
                 };
                 let resp = tokio::runtime::Runtime::new()
                     .unwrap()
-                    .block_on(handle_tool(&req, &index))?;
+                    .block_on(handle_tool(&req, Arc::new(index)))?;
                 let obj = resp
                     .data
                     .as_object()

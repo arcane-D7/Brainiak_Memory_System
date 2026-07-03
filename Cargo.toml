@@ -27,7 +27,7 @@ members = [
 , "crates/brainiak-conversations"
 , "crates/brainiak-techstack", "crates/brainiak-ast"
 , "crates/brainiak-bench"
-, "crates/brainiak-gateway"]
+, "crates/brainiak-gateway", "crates/brainiak-terminal"]
 
 [workspace.package]
 edition = "2024"

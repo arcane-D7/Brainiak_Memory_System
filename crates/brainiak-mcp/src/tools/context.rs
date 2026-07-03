@@ -182,25 +182,35 @@ pub async fn prepare_context_pack(
         .map(|s| format!("{}::{} ({}:{})", s.file, s.name, s.kind, s.line))
         .collect();
 
-    // --- Related graph nodes from storage ---
-    let related_graph_nodes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
-        let storage = brainiak_storage::Storage::open(&db_path)?;
-        let nodes = storage.query_graph_nodes(&request.workspace_id, None)?;
-        let task_tokens: Vec<String> = task.split_whitespace().map(|t| t.to_lowercase()).collect();
-        Ok(nodes
-            .into_iter()
-            .filter(|n| {
-                let label_low = n.label.to_lowercase();
-                let path_low = n.path.as_deref().unwrap_or("").to_lowercase();
-                task_tokens
-                    .iter()
-                    .any(|t| label_low.contains(t.as_str()) || path_low.contains(t.as_str()))
-            })
-            .take(10)
-            .map(|n| n.id)
-            .collect())
-    })()
-    .unwrap_or_default();
+    // --- Related graph nodes and themes from storage (single connection) ---
+    let (related_graph_nodes, themes): (Vec<String>, Vec<String>) =
+        (|| -> anyhow::Result<(Vec<String>, Vec<String>)> {
+            let storage = brainiak_storage::Storage::open(&db_path)?;
+
+            // Related graph nodes
+            let nodes = storage.query_graph_nodes(&request.workspace_id, None)?;
+            let task_tokens: Vec<String> =
+                task.split_whitespace().map(|t| t.to_lowercase()).collect();
+            let related_graph_nodes: Vec<String> = nodes
+                .into_iter()
+                .filter(|n| {
+                    let label_low = n.label.to_lowercase();
+                    let path_low = n.path.as_deref().unwrap_or("").to_lowercase();
+                    task_tokens
+                        .iter()
+                        .any(|t| label_low.contains(t.as_str()) || path_low.contains(t.as_str()))
+                })
+                .take(10)
+                .map(|n| n.id)
+                .collect();
+
+            // Themes
+            let theme_nodes = storage.query_graph_nodes(&request.workspace_id, Some("theme"))?;
+            let themes: Vec<String> = theme_nodes.into_iter().map(|n| n.label).collect();
+
+            Ok((related_graph_nodes, themes))
+        })()
+        .unwrap_or_default();
 
     // Confidence: weight by fraction of files that had positive BM25 score
     let confidence = if ranked_kept.is_empty() {
@@ -209,12 +219,6 @@ pub async fn prepare_context_pack(
         let scored = ranked_kept.iter().filter(|r| r.score > 0.0).count();
         (scored as f32 / ranked_kept.len() as f32).clamp(0.1, 1.0)
     };
-    let themes: Vec<String> = (|| -> anyhow::Result<Vec<String>> {
-        let storage = brainiak_storage::Storage::open(&db_path)?;
-        let nodes = storage.query_graph_nodes(&request.workspace_id, Some("theme"))?;
-        Ok(nodes.into_iter().map(|n| n.label).collect())
-    })()
-    .unwrap_or_default();
 
     // --- Policy notes and provider constraints ---
     let policy = crate::utils::load_workspace_policy_from_storage(&db_path, &request.workspace_id);
@@ -377,6 +381,52 @@ pub fn get_workspace_orientation(
         ok: true,
         output: orientation,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brainiak_core::ToolRequest;
+    use brainiak_indexer::IndexOutput;
+
+    fn make_request(tool: &str, args: serde_json::Value) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "test-workspace".to_string(),
+            project_id: None,
+            tool: tool.to_string(),
+            args,
+            request_id: "test-req-id".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_prepare_context_pack_missing_task() {
+        let request = make_request("prepare_context_pack", serde_json::json!({}));
+        let index = IndexOutput::default();
+        let result = prepare_context_pack(&request, &index, None, ":memory:").await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_prepare_context_pack_empty_index() {
+        let request = make_request(
+            "prepare_context_pack",
+            serde_json::json!({
+                "task": "fix login bug",
+                "db_path": ":memory:",
+            }),
+        );
+        let index = IndexOutput::default();
+        let result = prepare_context_pack(&request, &index, None, ":memory:").await;
+        assert!(result.is_ok());
+        let response = result.unwrap();
+        assert!(response.ok);
+        // With empty index, files should be empty
+        let files = response.output["files"].as_array().unwrap();
+        assert_eq!(files.len(), 0, "expected no files with empty index");
+        // Confidence should be 0 when no files are ranked
+        assert_eq!(response.output["confidence"], 0.0);
+    }
 }
 
 // classify_intent is defined at the top of this file (line ~19)
