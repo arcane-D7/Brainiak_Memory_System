@@ -7,7 +7,33 @@
 //! - terminal_stop: Stop a terminal session
 
 use brainiak_core::{ToolError, ToolRequest, ToolResponse};
+use std::path::Path;
 use std::process::Command;
+
+/// Commands allowed to run through the terminal tool.
+const DEFAULT_ALLOWED_COMMANDS: &[&str] = &[
+    "cargo",
+    "npm",
+    "npx",
+    "pnpm",
+    "node",
+    "tsc",
+    "vitest",
+    "biome",
+    "git",
+    "pwsh",
+    "powershell",
+    "rustc",
+    "rustfmt",
+    "clippy-driver",
+    "echo",
+];
+
+/// Hard ceiling on timeout (seconds) — anything above is rejected.
+const MAX_TIMEOUT_SECS: u64 = 600;
+
+/// Hard ceiling on output truncation (bytes).
+const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
 /// Find the brainiak-terminal binary.
 fn terminal_binary() -> String {
@@ -29,13 +55,51 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
             name: "command".into(),
         })?;
 
-    let cwd = request.args.get("cwd").and_then(|v| v.as_str());
+    // ── Step 1: Parse and validate command against allowlist ──────────
+    let argv = shlex::split(command).ok_or_else(|| ToolError::InvalidArgs {
+        field: "command".into(),
+        message: "failed to parse command string".into(),
+    })?;
 
+    if argv.is_empty() {
+        return Err(ToolError::InvalidArgs {
+            field: "command".into(),
+            message: "empty command".into(),
+        });
+    }
+
+    let program = &argv[0];
+    let program_name = Path::new(program)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(program);
+
+    if !DEFAULT_ALLOWED_COMMANDS.contains(&program_name)
+        && !DEFAULT_ALLOWED_COMMANDS.contains(&program.as_str())
+    {
+        return Err(ToolError::CommandBlocked {
+            command: program.clone(),
+        });
+    }
+
+    // ── Step 2: Validate timeout ceiling ──────────────────────────────
     let timeout = request
         .args
         .get("timeout")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
+
+    if timeout > MAX_TIMEOUT_SECS {
+        return Err(ToolError::InvalidArgs {
+            field: "timeout".into(),
+            message: format!(
+                "timeout {} exceeds maximum of {} seconds",
+                timeout, MAX_TIMEOUT_SECS
+            ),
+        });
+    }
+
+    let cwd = request.args.get("cwd").and_then(|v| v.as_str());
 
     let background = request
         .args
@@ -43,6 +107,7 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
+    // ── Step 3: Delegate to brainiak-terminal binary ──────────────────
     let mut cmd = Command::new(terminal_binary());
     cmd.arg("run").arg(command).arg("--format").arg("json");
 
@@ -60,7 +125,12 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
         .output()
         .map_err(|e| ToolError::Internal(format!("failed to run brainiak-terminal: {e}")))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut stdout = String::from_utf8_lossy(&output.stdout).to_string();
+
+    // ── Step 4: Truncate output if it exceeds the hard ceiling ────────
+    if stdout.len() > MAX_OUTPUT_BYTES {
+        stdout.truncate(MAX_OUTPUT_BYTES);
+    }
 
     // Parse JSON output
     match serde_json::from_str::<serde_json::Value>(&stdout) {
@@ -249,5 +319,63 @@ mod tests {
         // This will try to run brainiak-terminal, which may not be installed
         // Just check it doesn't panic
         let _ = terminal_list_tool(&request);
+    }
+
+    // ── UX-5102: Allowlist and validation tests ───────────────────────
+
+    #[test]
+    fn test_terminal_run_rejects_non_allowlisted_command() {
+        let request = make_request(
+            "terminal_run",
+            serde_json::json!({
+                "command": "rm -rf /"
+            }),
+        );
+        let result = terminal_run_tool(&request);
+        assert!(result.is_err());
+        match result.unwrap_err() {
+            ToolError::CommandBlocked { command } => {
+                assert!(command.contains("rm") || command.contains("rm -rf /"));
+            }
+            other => panic!("expected CommandBlocked, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_terminal_run_rejects_excessive_timeout() {
+        let request = make_request(
+            "terminal_run",
+            serde_json::json!({
+                "command": "cargo build",
+                "timeout": 9999
+            }),
+        );
+        let result = terminal_run_tool(&request);
+        match result.unwrap_err() {
+            ToolError::InvalidArgs { field, message } => {
+                assert_eq!(field, "timeout");
+                assert!(message.contains("9999"));
+            }
+            other => panic!("expected InvalidArgs, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_terminal_run_accepts_allowlisted_command() {
+        let request = make_request(
+            "terminal_run",
+            serde_json::json!({
+                "command": "cargo build"
+            }),
+        );
+        let result = terminal_run_tool(&request);
+        // It might fail because brainiak-terminal isn't in PATH,
+        // but it should NOT fail with CommandBlocked
+        if let Err(e) = &result {
+            assert!(
+                !matches!(e, ToolError::CommandBlocked { .. }),
+                "got CommandBlocked for allowlisted command: {e:?}"
+            );
+        }
     }
 }

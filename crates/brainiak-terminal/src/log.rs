@@ -12,6 +12,9 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 /// The stream type for a log line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stream {
@@ -40,8 +43,20 @@ impl MirrorLog {
         let dir = log_dir();
         std::fs::create_dir_all(&dir)?;
 
+        #[cfg(unix)]
+        {
+            let perms = std::fs::Permissions::from_mode(0o700);
+            let _ = std::fs::set_permissions(&dir, perms);
+        }
+
         let path = dir.join(format!("{}.log", session_id));
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
+
+        #[cfg(unix)]
+        {
+            let perms = std::fs::Permissions::from_mode(0o600);
+            let _ = std::fs::set_permissions(&path, perms);
+        }
 
         Ok(Self {
             writer: BufWriter::new(file),
@@ -121,5 +136,24 @@ mod tests {
     fn test_pid_path_format() {
         let path = pid_path("test-session");
         assert!(path.to_string_lossy().contains("test-session.pid"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_log_dir_permissions() {
+        let dir = log_dir();
+        // Ensure dir exists
+        if !dir.exists() {
+            std::fs::create_dir_all(&dir).unwrap();
+        }
+        let perms = std::fs::metadata(&dir).unwrap().permissions();
+        let mode = perms.mode();
+        // Check that the directory has 0o700 permissions (or more restrictive)
+        assert_eq!(
+            mode & 0o777,
+            0o700,
+            "log dir should have 0700 permissions, got {:o}",
+            mode & 0o777
+        );
     }
 }

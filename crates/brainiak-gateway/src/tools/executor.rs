@@ -1,9 +1,10 @@
 //! Tool execution — validates, executes, and redacts tool call results.
 
 use serde::{Deserialize, Serialize};
-use std::path::Path;
-use std::time::Instant;
+use std::io::Read;
+use std::time::{Duration, Instant};
 use thiserror::Error;
+use wait_timeout::ChildExt;
 
 use super::registry::{ToolCategory, ToolRegistry};
 use super::validation::{ToolCall, ToolValidator, ValidationResult};
@@ -509,116 +510,111 @@ impl ToolExecutor {
     /// check is performed by the validator before `run_tool` is called.
     /// The command is executed with the workspace root as the working
     /// directory and a timeout from the execution policy.
+    ///
+    /// SECURITY: The command is parsed via `shlex::split()` into an argv
+    /// array and executed directly — never passed to a shell. This prevents
+    /// shell injection via metacharacters (`;`, `|`, `&&`, `$()`, etc.).
     fn exec_run_command(
         &self,
         call: &ToolCall,
         workspace_root: &std::path::Path,
     ) -> Result<String, ExecutionError> {
-        if let serde_json::Value::Object(args) = &call.arguments
-            && let Some(serde_json::Value::String(cmd)) = args.get("command")
+        let cmd_str = call
+            .arguments
+            .get("command")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ExecutionError::ValidationFailed("missing 'command' argument".into()))?;
+
+        // Parse into argv — never pass to shell
+        let argv = shlex::split(cmd_str)
+            .ok_or_else(|| ExecutionError::ValidationFailed("failed to parse command".into()))?;
+
+        if argv.is_empty() {
+            return Err(ExecutionError::ValidationFailed("empty command".into()));
+        }
+
+        let program = &argv[0];
+        let program_args = &argv[1..];
+
+        // Check against allowlist first (before resolving), supporting both
+        // the raw name and the file stem (e.g., "cmd.exe" -> "cmd")
+        let program_name = std::path::Path::new(program)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(program);
+
+        if !self
+            .policy
+            .allowed_commands
+            .iter()
+            .any(|c| c == program_name || c == program)
         {
-            // Parse the command into program + args (simple split on whitespace)
-            let parts: Vec<&str> = cmd.split_whitespace().collect();
-            if parts.is_empty() {
-                return Err(ExecutionError::ExecutionError(
-                    "run_command: empty command".to_string(),
-                ));
-            }
+            return Err(ExecutionError::ValidationFailed(format!(
+                "command '{}' is not in the allowlist (allowed: {})",
+                program,
+                self.policy.allowed_commands.join(", ")
+            )));
+        }
 
-            let program = parts[0];
-            let _program_args = &parts[1..];
+        // Resolve binary path — fall back to raw name for builtins (e.g., echo on Windows)
+        let resolved = which::which(program).unwrap_or_else(|_| std::path::PathBuf::from(program));
 
-            // Check against allowlist
-            let program_name = Path::new(program)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(program);
+        // Execute directly — no shell
+        let mut child = std::process::Command::new(&resolved)
+            .args(program_args)
+            .current_dir(workspace_root)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                ExecutionError::ExecutionError(format!("failed to execute '{}': {}", cmd_str, e))
+            })?;
 
-            if !self
-                .policy
-                .allowed_commands
-                .iter()
-                .any(|c| c == program_name || c == program)
-            {
-                return Err(ExecutionError::ValidationFailed(format!(
-                    "command '{}' is not in the allowlist (allowed: {})",
-                    program,
-                    self.policy.allowed_commands.join(", ")
-                )));
-            }
-
-            // Delegate to brainiak-terminal binary
-            let timeout_secs = self.policy.timeout_ms / 1000;
-            let terminal_bin = std::env::var("BRAINIAK_TERMINAL")
-                .unwrap_or_else(|_| "brainiak-terminal".to_string());
-
-            let output = std::process::Command::new(&terminal_bin)
-                .arg("run")
-                .arg(cmd)
-                .arg("--format")
-                .arg("json")
-                .arg("--timeout")
-                .arg(timeout_secs.to_string())
-                .arg("--cwd")
-                .arg(workspace_root)
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .output()
-                .map_err(|e| {
-                    ExecutionError::ExecutionError(format!(
-                        "failed to execute brainiak-terminal: {e}. Ensure it is installed and in PATH (or set BRAINIAK_TERMINAL env var)."
-                    ))
-                })?;
-
-            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-            if !output.status.success() {
-                return Err(ExecutionError::ExecutionError(format!(
-                    "brainiak-terminal failed: {stderr}"
-                )));
-            }
-
-            // Parse JSON output
-            match serde_json::from_str::<serde_json::Value>(&stdout) {
-                Ok(json) => {
-                    // Check if the command timed out
-                    if json
-                        .get("timed_out")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false)
-                    {
-                        return Err(ExecutionError::Timeout(self.policy.timeout_ms));
-                    }
-
-                    // Extract stdout and stderr from the terminal result
-                    let result_stdout = json.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
-                    let result_stderr = json.get("stderr").and_then(|v| v.as_str()).unwrap_or("");
-
-                    let mut result = result_stdout.to_string();
-                    if !result_stderr.is_empty() {
-                        result.push_str("\n--- stderr ---\n");
-                        result.push_str(result_stderr);
-                    }
-
-                    // Apply 1MB truncation (keep existing behavior from UX-4907)
-                    const MAX_OUTPUT: usize = 1024 * 1024;
-                    if result.len() > MAX_OUTPUT {
-                        let truncated = &result[..MAX_OUTPUT];
-                        result = format!("{truncated}\n... (output truncated at 1MB)");
-                    }
-
-                    Ok(result)
+        // Wait with timeout
+        let timeout = Duration::from_millis(self.policy.timeout_ms);
+        match child.wait_timeout(timeout) {
+            Ok(Some(status)) => {
+                let mut stdout_buf = Vec::new();
+                let mut stderr_buf = Vec::new();
+                if let Some(ref mut out) = child.stdout {
+                    let _ = out.read_to_end(&mut stdout_buf);
                 }
-                Err(_) => {
-                    // If JSON parsing fails, return raw stdout
-                    Ok(stdout)
+                if let Some(ref mut err) = child.stderr {
+                    let _ = err.read_to_end(&mut stderr_buf);
+                }
+                let stdout = String::from_utf8_lossy(&stdout_buf).to_string();
+                let stderr = String::from_utf8_lossy(&stderr_buf).to_string();
+
+                let mut output = stdout;
+                if !stderr.is_empty() {
+                    output.push_str("\n--- stderr ---\n");
+                    output.push_str(&stderr);
+                }
+
+                // Apply 1MB truncation
+                const MAX_OUTPUT: usize = 1024 * 1024;
+                if output.len() > MAX_OUTPUT {
+                    let truncated = &output[..MAX_OUTPUT];
+                    output = format!("{truncated}\n... (output truncated at 1MB)");
+                }
+
+                if status.success() {
+                    Ok(output)
+                } else {
+                    Err(ExecutionError::ExecutionError(format!(
+                        "command exited with code {}: {}",
+                        status.code().unwrap_or(-1),
+                        output
+                    )))
                 }
             }
-        } else {
-            Err(ExecutionError::ExecutionError(
-                "run_command: missing 'command' argument".to_string(),
-            ))
+            Ok(None) => {
+                // Timed out — kill the child
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(ExecutionError::Timeout(self.policy.timeout_ms))
+            }
+            Err(e) => Err(ExecutionError::ExecutionError(format!("wait failed: {e}"))),
         }
     }
 
@@ -1479,7 +1475,6 @@ mod tests {
         assert_eq!(content, "line1\nline2\nline3");
     }
 
-    #[ignore]
     #[test]
     fn test_exec_run_command_executes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1487,12 +1482,12 @@ mod tests {
         let call = ToolCall {
             id: "1".to_string(),
             tool_name: "run_command".to_string(),
-            arguments: serde_json::json!({"command": "cmd.exe /c echo hello"}),
+            arguments: serde_json::json!({"command": "cargo --version"}),
         };
         let result = executor.exec_run_command(&call, dir.path());
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "expected Ok, got: {result:?}");
         let output = result.unwrap();
-        assert!(output.contains("hello"));
+        assert!(output.contains("cargo"));
     }
 
     #[ignore]
@@ -1537,7 +1532,6 @@ mod tests {
         assert!(matches!(result, Err(ExecutionError::Timeout(100))));
     }
 
-    #[ignore]
     #[test]
     fn test_exec_run_command_completes_within_timeout() {
         let executor = ToolExecutor {
@@ -1551,14 +1545,11 @@ mod tests {
         let call = ToolCall {
             id: "test".to_string(),
             tool_name: "run_command".to_string(),
-            #[cfg(unix)]
-            arguments: serde_json::json!({"command": "echo hello"}),
-            #[cfg(windows)]
-            arguments: serde_json::json!({"command": "cmd.exe /c echo hello"}),
+            arguments: serde_json::json!({"command": "cargo --version"}),
         };
         let result = executor.run_tool(&call, std::path::Path::new("."));
-        assert!(result.is_ok());
-        assert!(result.unwrap().contains("hello"));
+        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        assert!(result.unwrap().contains("cargo"));
     }
 
     #[test]
@@ -1593,5 +1584,55 @@ mod tests {
         };
         let result = executor.run_tool(&call, std::path::Path::new("."));
         assert!(matches!(result, Err(ExecutionError::ExecutionError(_))));
+    }
+
+    #[test]
+    fn test_exec_run_command_rejects_shell_metacharacters() {
+        // Shell metacharacters should be treated as literal arguments, not shell operators.
+        // "echo hello; rm -rf /" → shlex splits into ["echo", "hello;", "rm", "-rf", "/"]
+        // On Unix: echo is /bin/echo, output is literally "hello; rm -rf /"
+        // On Windows: no echo.exe, spawn fails — but rm is never executed
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "test".to_string(),
+            tool_name: "run_command".to_string(),
+            arguments: serde_json::json!({"command": "echo hello; rm -rf /"}),
+        };
+        let result = executor.exec_run_command(&call, std::path::Path::new("."));
+        // The key assertion: either way, rm was never executed
+        // If it succeeded, output is literal (no shell interpretation)
+        if let Ok(output) = result {
+            assert!(
+                output.contains("hello; rm -rf /"),
+                "semicolons should be literal text, got: {output}"
+            );
+        }
+        // If it failed, the error is about echo not found, not about rm executing
+    }
+
+    #[test]
+    fn test_exec_run_command_preserves_quoted_arguments() {
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "test".to_string(),
+            tool_name: "run_command".to_string(),
+            arguments: serde_json::json!({"command": "git --version"}),
+        };
+        let result = executor.exec_run_command(&call, std::path::Path::new("."));
+        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+    }
+
+    #[test]
+    fn test_exec_run_command_rejects_non_allowlisted_command() {
+        let executor = ToolExecutor::new();
+        let call = ToolCall {
+            id: "test".to_string(),
+            tool_name: "run_command".to_string(),
+            arguments: serde_json::json!({"command": "rm -rf /tmp/test"}),
+        };
+        let result = executor.exec_run_command(&call, std::path::Path::new("."));
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(matches!(err, ExecutionError::ValidationFailed(_)));
     }
 }

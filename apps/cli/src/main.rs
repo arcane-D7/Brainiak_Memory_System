@@ -1237,6 +1237,15 @@ fn main() -> Result<()> {
                         }
                         _ => {
                             // Default: stdio (LSP-style Content-Length framed JSON-RPC 2.0)
+                            // Ensure BRAINIAK_MCP_TOKEN is set for the internal HTTP backend
+                            if std::env::var("BRAINIAK_MCP_TOKEN").is_err() {
+                                let default_token = uuid::Uuid::new_v4().to_string();
+                                // SAFETY: This runs at startup before any threads that read
+                                // BRAINIAK_MCP_TOKEN are spawned.
+                                unsafe {
+                                    std::env::set_var("BRAINIAK_MCP_TOKEN", &default_token);
+                                }
+                            }
                             brainiak_mcp::serve_stdio(base_str)?;
                         }
                     }

@@ -841,7 +841,30 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
     }
 }
 
-pub fn staging_dir(workspace_id: &str, staging_id: &str) -> std::path::PathBuf {
+/// Validate that an identifier is safe to use in a filesystem path.
+/// Only allows alphanumeric characters, dashes, and underscores.
+fn validate_identifier(id: &str) -> Result<(), ToolError> {
+    if id.is_empty() || id.len() > 128 {
+        return Err(ToolError::InvalidArgs {
+            field: "identifier".into(),
+            message: "identifier must be 1-128 chars".into(),
+        });
+    }
+    if !id
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ToolError::InvalidArgs {
+            field: "identifier".into(),
+            message: "identifier may only contain alphanumeric, dash, and underscore".into(),
+        });
+    }
+    Ok(())
+}
+
+pub fn staging_dir(workspace_id: &str, staging_id: &str) -> Result<std::path::PathBuf, ToolError> {
+    validate_identifier(workspace_id)?;
+    validate_identifier(staging_id)?;
     let dir = std::env::temp_dir()
         .join("brainiak-staging")
         .join(workspace_id)
@@ -858,7 +881,7 @@ pub fn staging_dir(workspace_id: &str, staging_id: &str) -> std::path::PathBuf {
         }
     }
 
-    dir
+    Ok(dir)
 }
 
 pub fn apply_patch_to_staging(
@@ -867,7 +890,7 @@ pub fn apply_patch_to_staging(
     file_path: &str,
     patch: &str,
 ) -> Result<()> {
-    let dir = staging_dir(workspace_id, staging_id);
+    let dir = staging_dir(workspace_id, staging_id)?;
     let p = std::path::Path::new(file_path);
     if p.is_absolute() || file_path.contains("..") {
         return Err(anyhow::anyhow!("path traversal blocked: {file_path}"));
@@ -884,7 +907,7 @@ pub fn promote_staging_to_real(
     staging_id: &str,
     files: &[String],
 ) -> Result<()> {
-    let dir = staging_dir(workspace_id, staging_id);
+    let dir = staging_dir(workspace_id, staging_id)?;
     for file in files {
         let p = std::path::Path::new(file);
         if p.is_absolute() || file.contains("..") {
@@ -1158,13 +1181,19 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     let _guard = LockGuard { path: lock_path };
 
     // ── Start shared HTTP backend for proxy instances ───────────────────
+    let api_key = std::env::var("BRAINIAK_MCP_TOKEN").map_err(|_| {
+        anyhow::anyhow!(
+            "BRAINIAK_MCP_TOKEN environment variable is required for MCP server startup. \
+             Set it to a secure random string."
+        )
+    })?;
     let base_owned = base_dir.to_string();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime for MCP HTTP");
         eprintln!("brainiak-mcp: starting shared HTTP backend on port {MCP_HTTP_PORT}");
         if let Err(e) = rt.block_on(crate::serve_http(
             MCP_HTTP_PORT,
-            None,
+            Some(api_key),
             base_owned,
             brainiak_core::AuthMode::Local,
         )) {
@@ -1728,6 +1757,36 @@ pub async fn serve_http(
         let msg: serde_json::Value = serde_json::from_slice(&body)
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
 
+        // Validate _proxy_cwd against registered workspace roots (UX-5108).
+        // This prevents arbitrary local processes from impersonating a workspace
+        // by passing any _proxy_cwd value. Validates that the CWD falls under
+        // a registered workspace root.
+        if let Some(params) = msg.get("params")
+            && let Some(args) = params.get("arguments")
+            && let Some(proxy_cwd) = args.get("_proxy_cwd").and_then(|v| v.as_str())
+        {
+            let db_path = std::path::Path::new(&state.base_dir).join("auth.db");
+            let db_str = db_path.to_string_lossy().to_string();
+            if let Ok(storage) = brainiak_storage::Storage::open(&db_str)
+                && let Ok(workspaces) = storage.list_workspaces()
+            {
+                let cwd_norm = proxy_cwd.replace('\\', "/");
+                let matched = workspaces.iter().any(|ws| {
+                    ws.roots
+                        .iter()
+                        .any(|root| cwd_norm.starts_with(&root.replace('\\', "/")))
+                });
+                if !matched {
+                    return Err((
+                        StatusCode::BAD_REQUEST,
+                        format!(
+                            "_proxy_cwd '{proxy_cwd}' does not match any registered workspace root"
+                        ),
+                    ));
+                }
+            }
+        }
+
         match handle_jsonrpc_message(&msg, &state.base_dir).await {
             Ok(Some(resp)) => Ok(Json(resp)),
             Ok(None) => Ok(Json(serde_json::json!({}))), // notification
@@ -2267,8 +2326,8 @@ mod tests {
 
     #[test]
     fn test_staging_dir_is_workspace_specific() {
-        let dir1 = staging_dir("workspace-1", "staging-1");
-        let dir2 = staging_dir("workspace-2", "staging-2");
+        let dir1 = staging_dir("workspace-1", "staging-1").unwrap();
+        let dir2 = staging_dir("workspace-2", "staging-2").unwrap();
         assert_ne!(dir1, dir2);
         assert!(dir1.to_string_lossy().contains("workspace-1"));
         assert!(dir2.to_string_lossy().contains("workspace-2"));
@@ -2288,7 +2347,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_staging_dir_has_secure_permissions() {
-        let dir = staging_dir("test-perms", "staging-perms");
+        let dir = staging_dir("test-perms", "staging-perms").unwrap();
         if dir.exists() {
             let metadata = std::fs::metadata(&dir).unwrap();
             use std::os::unix::fs::PermissionsExt;
@@ -2304,5 +2363,28 @@ mod tests {
                 .join("brainiak-staging")
                 .join("test-perms"),
         );
+    }
+
+    #[test]
+    fn test_validate_identifier_rejects_traversal() {
+        assert!(validate_identifier("../../etc").is_err());
+        assert!(validate_identifier("foo/bar").is_err());
+        assert!(validate_identifier("foo\\bar").is_err());
+        assert!(validate_identifier("").is_err());
+        assert!(validate_identifier(&"a".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn test_validate_identifier_accepts_valid() {
+        assert!(validate_identifier("ws-abc123").is_ok());
+        assert!(validate_identifier("workspace_123").is_ok());
+        assert!(validate_identifier("ABC-123_xyz").is_ok());
+    }
+
+    #[test]
+    fn test_staging_dir_rejects_traversal() {
+        assert!(staging_dir("../../etc", "staging1").is_err());
+        assert!(staging_dir("ws1", "../../etc").is_err());
+        assert!(staging_dir("ws1", "foo/bar").is_err());
     }
 }

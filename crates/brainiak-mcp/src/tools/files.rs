@@ -47,7 +47,25 @@ pub fn resolve_file_path(path_str: &str, workspace_root: &Path) -> Result<PathBu
     let canonical_root = workspace_root
         .canonicalize()
         .unwrap_or_else(|_| workspace_root.to_path_buf());
-    let canonical_resolved = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
+
+    // For existing files, canonicalize normally. For non-existent files,
+    // canonicalize the parent directory and rejoin the filename to prevent
+    // symlink escape.
+    let canonical_resolved = match resolved.canonicalize() {
+        Ok(canonical) => canonical,
+        Err(_) => {
+            let parent = resolved
+                .parent()
+                .ok_or_else(|| "cannot resolve parent directory of the path".to_string())?;
+            let canonical_parent = parent
+                .canonicalize()
+                .map_err(|_| format!("parent directory does not exist: '{}'", parent.display()))?;
+            let file_name = resolved
+                .file_name()
+                .ok_or_else(|| "invalid file name in path".to_string())?;
+            canonical_parent.join(file_name)
+        }
+    };
 
     // Verify the resolved path stays within workspace root
     if !canonical_resolved.starts_with(&canonical_root) {
@@ -133,7 +151,7 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
 
     // Generate staging_id
     let staging_id = format!("staging-{}", chrono::Utc::now().timestamp_millis());
-    let staging_path = staging_dir(&request.workspace_id, &staging_id);
+    let staging_path = staging_dir(&request.workspace_id, &staging_id)?;
     fs::create_dir_all(&staging_path)?;
 
     // Copy original files to staging using resolved paths
@@ -485,7 +503,7 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let task_id = get_str_param(request, "task_id")?;
     let staging_id = request.args.get("staging_id").and_then(|v| v.as_str());
     let cwd: String = if let Some(sid) = staging_id {
-        staging_dir(&request.workspace_id, sid)
+        staging_dir(&request.workspace_id, sid)?
             .to_string_lossy()
             .into_owned()
     } else {
@@ -1047,6 +1065,54 @@ pub(crate) mod tests {
         let result = resolve_file_path("src/main.rs", &canonical_tmp);
         let path = result.unwrap();
         assert!(path.starts_with(&canonical_tmp));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_resolve_file_path_new_file_in_workspace() {
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-resolve-newfile-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let result = resolve_file_path("new_file.txt", &canonical_tmp);
+        let path = result.unwrap();
+        assert!(path.ends_with("new_file.txt"));
+        assert!(path.starts_with(&canonical_tmp));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_resolve_file_path_new_file_in_subdir() {
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-resolve-subdir-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+
+        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let result = resolve_file_path("sub/new_file.rs", &canonical_tmp);
+        let path = result.unwrap();
+        assert!(path.ends_with("new_file.rs"));
+        assert!(path.starts_with(&canonical_tmp));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_resolve_file_path_nonexistent_parent_rejected() {
+        let tmp = std::env::temp_dir().join(format!(
+            "brainiak-resolve-noparent-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        // A file inside a non-existent directory should fail
+        let result = resolve_file_path("nonexistent_dir/file.txt", &tmp);
+        assert!(result.is_err());
 
         let _ = fs::remove_dir_all(&tmp);
     }
