@@ -9,6 +9,7 @@
 //! - Project root prefix resolution
 
 pub mod detect;
+pub mod tokens;
 
 // Re-export detection helpers at the `utils` level for convenience
 pub use detect::{load_workspace_policy_from_storage, make_display_paths, project_root_prefix};

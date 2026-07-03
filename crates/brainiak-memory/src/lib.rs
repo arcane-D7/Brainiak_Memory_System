@@ -1136,6 +1136,48 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
     })
 }
 
+/// Load raw events in batches with LIMIT/OFFSET for memory-efficient processing.
+pub fn load_raw_events_batch(
+    db_path: &str,
+    workspace_id: &str,
+    batch_size: usize,
+    offset: usize,
+) -> Result<Vec<RawEvent>> {
+    let conn = open_db(db_path)?;
+    let mut stmt = conn.prepare(
+        "SELECT id,workspace_id,event_type,source,payload,sensitivity,created_at
+         FROM memory_raw_events WHERE workspace_id=?1
+         ORDER BY created_at LIMIT ?2 OFFSET ?3",
+    )?;
+    let rows = stmt.query_map(
+        rusqlite::params![workspace_id, batch_size as i64, offset as i64],
+        |row| {
+            let payload_str: String = row.get(4)?;
+            Ok(RawEvent {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                event_type: row.get(2)?,
+                source: row.get(3)?,
+                payload: serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null),
+                sensitivity: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        },
+    )?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// Count raw events for a workspace.
+pub fn count_raw_events(db_path: &str, workspace_id: &str) -> Result<usize> {
+    let conn = open_db(db_path)?;
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM memory_raw_events WHERE workspace_id=?1",
+        rusqlite::params![workspace_id],
+        |row| row.get(0),
+    )?;
+    Ok(count as usize)
+}
+
 // ---------------------------------------------------------------------------
 // Hybrid search — BM25 + semantic (cosine) via Reciprocal Rank Fusion
 // ---------------------------------------------------------------------------

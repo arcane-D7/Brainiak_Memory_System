@@ -1,0 +1,125 @@
+//! Mirror log files for terminal sessions.
+//!
+//! Each terminal session writes to a log file at:
+//! - Unix: /tmp/brainiak-terminals/{id}.log
+//! - Windows: %TEMP%/brainiak-terminals/{id}.log
+//!
+//! Format: `[ISO timestamp] STREAM | content`
+//! Where STREAM is "stdout" or "stderr"
+
+use chrono::Utc;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
+use std::path::PathBuf;
+
+/// The stream type for a log line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+    Stdout,
+    Stderr,
+}
+
+impl Stream {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Stdout => "stdout",
+            Self::Stderr => "stderr",
+        }
+    }
+}
+
+/// A mirror log writer for a terminal session.
+pub struct MirrorLog {
+    writer: BufWriter<File>,
+    path: PathBuf,
+}
+
+impl MirrorLog {
+    /// Create a new mirror log for the given session ID.
+    pub fn new(session_id: &str) -> std::io::Result<Self> {
+        let dir = log_dir();
+        std::fs::create_dir_all(&dir)?;
+
+        let path = dir.join(format!("{}.log", session_id));
+        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+
+        Ok(Self {
+            writer: BufWriter::new(file),
+            path,
+        })
+    }
+
+    /// Write a line to the mirror log.
+    pub fn write_line(&mut self, stream: Stream, content: &str) -> std::io::Result<()> {
+        let timestamp = Utc::now().to_rfc3339();
+        writeln!(
+            self.writer,
+            "[{}] {} | {}",
+            timestamp,
+            stream.as_str(),
+            content
+        )?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    /// Write a marker line (e.g., "SESSION STARTED", "SESSION STOPPED").
+    pub fn write_marker(&mut self, marker: &str) -> std::io::Result<()> {
+        let timestamp = Utc::now().to_rfc3339();
+        writeln!(self.writer, "[{}] MARKER | {}", timestamp, marker)?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    /// Get the path to the log file.
+    pub fn path(&self) -> &PathBuf {
+        &self.path
+    }
+}
+
+/// Get the directory where terminal logs are stored.
+pub fn log_dir() -> PathBuf {
+    std::env::temp_dir().join("brainiak-terminals")
+}
+
+/// Get the log file path for a session ID.
+pub fn log_path(session_id: &str) -> PathBuf {
+    log_dir().join(format!("{}.log", session_id))
+}
+
+/// Get the PID file path for a session ID.
+pub fn pid_path(session_id: &str) -> PathBuf {
+    log_dir().join(format!("{}.pid", session_id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_mirror_log_creates_file() {
+        let session_id = format!("test-{}", uuid::Uuid::new_v4().simple());
+        let mut log = MirrorLog::new(&session_id).unwrap();
+
+        log.write_line(Stream::Stdout, "hello world").unwrap();
+        log.write_marker("SESSION STARTED").unwrap();
+
+        let content = std::fs::read_to_string(log.path()).unwrap();
+        assert!(content.contains("stdout | hello world"));
+        assert!(content.contains("MARKER | SESSION STARTED"));
+
+        let _ = std::fs::remove_file(log.path());
+    }
+
+    #[test]
+    fn test_log_path_format() {
+        let path = log_path("test-session");
+        assert!(path.to_string_lossy().contains("test-session.log"));
+    }
+
+    #[test]
+    fn test_pid_path_format() {
+        let path = pid_path("test-session");
+        assert!(path.to_string_lossy().contains("test-session.pid"));
+    }
+}

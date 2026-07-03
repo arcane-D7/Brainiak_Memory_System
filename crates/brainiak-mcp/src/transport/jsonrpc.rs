@@ -1,5 +1,7 @@
 //! JSON-RPC 2.0 message handling.
 
+use std::sync::Arc;
+
 use crate::{detect_workspace_from_cwd_explicit, handle_tool};
 use anyhow::{Result, anyhow};
 
@@ -125,7 +127,7 @@ pub async fn handle_jsonrpc_message(
                     .unwrap_or_else(|| "stdio".to_string()),
             };
 
-            let resp = handle_tool(&req, &index).await?;
+            let resp = handle_tool(&req, Arc::new(index)).await?;
             let text = serde_json::to_string_pretty(&resp.output)
                 .unwrap_or_else(|_| resp.output.to_string());
 

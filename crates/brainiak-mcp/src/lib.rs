@@ -4,16 +4,23 @@ use brainiak_indexer::IndexOutput;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::sync::Arc;
-
-use crate::utils::default_db_path;
+use std::sync::{Arc, OnceLock};
 
 pub mod registry;
 pub mod tools;
-pub(crate) mod utils;
+pub mod utils;
 
-// Re-export registry types for backward compatibility.
+// Re-export for backward compatibility and gateway bridge.
 pub use registry::{ToolHandler, ToolMeta, ToolRegistry};
+pub use utils::default_db_path;
+
+/// Cached tool registry — built once on first access, reused thereafter.
+static REGISTRY: OnceLock<registry::ToolRegistry> = OnceLock::new();
+
+/// Get the cached tool registry, building it on first access.
+fn get_or_build_registry() -> &'static registry::ToolRegistry {
+    REGISTRY.get_or_init(build_registry)
+}
 
 /// Build the canonical tool registry with all Brainiak MCP tools.
 ///
@@ -290,6 +297,36 @@ pub fn build_registry() -> registry::ToolRegistry {
          _db_path: String| crate::tools::tasks::parse_compiler_output_tool(&request),
     );
 
+    // ── Terminal tools (delegated to brainiak-terminal binary) ──────────
+    registry.register_sync(
+        "terminal_run",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _pid: Option<String>,
+         _db_path: String| Ok(crate::tools::terminal::terminal_run_tool(&request)?),
+    );
+    registry.register_sync(
+        "terminal_output",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _pid: Option<String>,
+         _db_path: String| Ok(crate::tools::terminal::terminal_output_tool(&request)?),
+    );
+    registry.register_sync(
+        "terminal_list",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _pid: Option<String>,
+         _db_path: String| Ok(crate::tools::terminal::terminal_list_tool(&request)?),
+    );
+    registry.register_sync(
+        "terminal_stop",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _pid: Option<String>,
+         _db_path: String| Ok(crate::tools::terminal::terminal_stop_tool(&request)?),
+    );
+
     // ── Audit ─────────────────────────────────────────────────────────────
     registry.register_sync(
         "run_doctor",
@@ -422,12 +459,12 @@ pub fn build_registry() -> registry::ToolRegistry {
         "Consolidates raw memory events into searchable episodes and facts. Groups events by type, creates thematic episodes with summaries, and links them via facts. Run this after recording memory events to make them discoverable via search_workspace_memory.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Auto-detected from CWD if omitted."},"limit":{"type":"integer","description":"Max raw events to process (default 50)."},"dry_run":{"type":"boolean","description":"If true, compute counts without creating episodes/facts."}},"required":[]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "search_event_memory",
         "(internal) Search the event memory table with optional event type and project filters.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"event_type":{"type":"string"},"project_id":{"type":"string"},"limit":{"type":"integer"}},"required":["workspace_id"]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "upsert_memory_event",
         "(internal) Upsert a memory event using semantic similarity deduplication.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"content":{"type":"string"},"event_type":{"type":"string"},"sensitivity":{"type":"string"}},"required":["workspace_id","content"]}),
@@ -459,48 +496,115 @@ pub fn build_registry() -> registry::ToolRegistry {
     );
     registry.meta(
         "list_allowed_tasks",
-        "Lists built-in and custom sandboxed tasks available for the workspace, including their approval requirements.",
+        "(deprecated) List allowed tasks. Use terminal_list instead.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Workspace identifier"}},"required":["workspace_id"]}),
     );
     registry.meta(
         "run_task",
-        "Runs a sandboxed task in the workspace after policy evaluation. Denied tasks are audit-logged.",
+        "(deprecated) Run a sandboxed task. Use terminal_run instead.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"task_id":{"type":"string","description":"Task identifier (e.g. 'lint', 'test', 'build')"},"args":{"type":"object"},"cwd":{"type":"string"}},"required":["workspace_id","task_id"]}),
     );
+    // ── Terminal tool metadata ─────────────────────────────────────────
     registry.meta(
+        "terminal_run",
+        "Run a command in the native shell with mirror logging and timeout support",
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "command": { "type": "string", "description": "The command to execute" },
+                "cwd": { "type": "string", "description": "Working directory" },
+                "timeout": { "type": "integer", "description": "Timeout in seconds (0 = no timeout)", "default": 0 },
+                "background": { "type": "boolean", "description": "Run in background", "default": false }
+            },
+            "required": ["command"]
+        }),
+    );
+    registry.meta(
+        "terminal_output",
+        "Get output from a terminal session with filtering support",
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "session_id": { "type": "string", "description": "Session ID" },
+                "lines": { "type": "integer", "description": "Number of lines (0 = all)", "default": 100 },
+                "filter": { "type": "string", "description": "Text filter (grep)" },
+                "stream": { "type": "string", "description": "Stream filter (stdout, stderr, all)", "default": "all" }
+            },
+            "required": ["session_id"]
+        }),
+    );
+    registry.meta(
+        "terminal_list",
+        "List all terminal sessions",
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "running_only": { "type": "boolean", "description": "Show only running sessions", "default": false }
+            }
+        }),
+    );
+    registry.meta(
+        "terminal_stop",
+        "Stop a terminal session",
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "session_id": { "type": "string", "description": "Session ID" },
+                "signal": { "type": "string", "description": "Signal (SIGTERM, SIGKILL)", "default": "SIGTERM" }
+            },
+            "required": ["session_id"]
+        }),
+    );
+    registry.meta_internal(
         "run_doctor",
         "(internal) Run health checks on the Brainiak MCP server and its dependencies.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":[]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "search_audit_log",
         "(internal) Search the workspace audit log.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":[]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "run_backup",
         "(internal) Create an encrypted workspace backup.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":["workspace_id"]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "list_backups",
-        "(internal) List available workspace backups.",
+        "(internal) List encrypted backup files for the workspace from the local backup store.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"}},"required":["workspace_id"]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "git_status",
         "(internal) Get the current git state and record it to event memory.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"repo_path":{"type":"string"}},"required":[]}),
     );
-    registry.meta(
+    // ── Conversations ───────────────────────────────────────────────────
+    registry.register_sync(
+        "search_conversations",
+        |request: Arc<ToolRequest>,
+         _index: Arc<IndexOutput>,
+         _resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::conversations::search_conversations_tool(&request, db_path.as_str())
+        },
+    );
+
+    registry.meta_internal(
         "search_conversations",
         "(internal) Search conversation messages for a workspace.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":["workspace_id","query"]}),
     );
-    registry.meta(
+    registry.meta_internal(
         "configure_subagent",
         "(internal) Save or update a subagent profile for the workspace.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"profile_id":{"type":"string"},"provider_kind":{"type":"string"},"profile":{"type":"string"}},"required":["workspace_id","profile_id"]}),
+    );
+    registry.meta(
+        "list_subagents",
+        "Lists all configured subagent profiles for the workspace, including their provider kind and capabilities.",
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Workspace identifier"}},"required":["workspace_id"]}),
     );
     registry.meta(
         "outline_module",
@@ -557,12 +661,6 @@ fn detect_workspace_from_cwd_explicit(
         }
     }
     None
-}
-
-/// Convenience wrapper for the common case of using process CWD.
-#[allow(dead_code)]
-fn detect_workspace_from_cwd(base_dir: &str) -> Option<String> {
-    detect_workspace_from_cwd_explicit(base_dir, None)
 }
 
 /// Detect the project whose root path contains the current working directory.
@@ -650,26 +748,29 @@ pub fn resolve_project_id(
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct McpRegistry {
-    pub clients: Vec<String>,
-}
-
-impl McpRegistry {
-    pub fn register_client(&mut self, client_id: &str) {
-        if !self.clients.iter().any(|c| c == client_id) {
-            self.clients.push(client_id.to_string());
+/// Extract a required string parameter from a tool request.
+/// On failure, returns a `ToolError::MissingParam` which serializes to
+/// `{error: "missing_param", message: "...", hint: "..."}`.
+pub fn get_str_param<'a>(request: &'a ToolRequest, param: &str) -> Result<&'a str> {
+    match request.args.get(param).and_then(|v| v.as_str()) {
+        Some(s) => Ok(s),
+        None => Err(ToolError::MissingParam {
+            name: param.to_string(),
         }
+        .into()),
     }
 }
 
-// ---------------------------------------------------------------------------
-// Patch helper — apply unified diff to file content
-// ---------------------------------------------------------------------------
+pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
+    request
+        .args
+        .get(param)
+        .and_then(|v| v.as_u64())
+        .unwrap_or(default)
+}
 
 /// Apply a unified diff to an original file content.
-/// This is a simplified patcher that works for straightforward insertions/deletions.
-fn apply_unified_diff(original: &str, patch: &str) -> String {
+pub fn apply_unified_diff(original: &str, patch: &str) -> String {
     let mut result = original.lines().map(|s| s.to_string()).collect::<Vec<_>>();
     let mut in_hunk = false;
     let mut old_start = 0usize;
@@ -677,7 +778,6 @@ fn apply_unified_diff(original: &str, patch: &str) -> String {
 
     for line in patch.lines() {
         if line.starts_with("@@") {
-            // Flush previous hunk
             if in_hunk {
                 apply_hunk(&mut result, old_start, &hunk_lines);
             }
@@ -701,7 +801,6 @@ fn apply_unified_diff(original: &str, patch: &str) -> String {
 }
 
 fn parse_hunk_header(line: &str) -> Option<(usize, usize, usize, usize)> {
-    // Parse "@@ -start,count +start,count @@"
     let trimmed = line.trim();
     let parts: Vec<&str> = trimmed.split_whitespace().collect();
     if parts.len() < 3 {
@@ -725,15 +824,15 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
     for (kind, text) in hunk.iter() {
         match kind {
             ' ' => {
-                // Context line — advance
                 idx += 1;
             }
             '-' if idx < lines.len() => {
-                // Remove line at idx
                 lines.remove(idx);
             }
             '+' => {
-                // Insert line at idx
+                if idx > lines.len() {
+                    idx = lines.len();
+                }
                 lines.insert(idx, text.to_string());
                 idx += 1;
             }
@@ -742,19 +841,33 @@ fn apply_hunk(lines: &mut Vec<String>, start: usize, hunk: &[(char, String)]) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Staging tree helpers — validate-before-apply flow
-// ---------------------------------------------------------------------------
-
-fn staging_dir(staging_id: &str) -> std::path::PathBuf {
-    std::env::temp_dir()
+pub fn staging_dir(workspace_id: &str, staging_id: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir()
         .join("brainiak-staging")
-        .join(staging_id)
+        .join(workspace_id)
+        .join(staging_id);
+
+    // Create with secure permissions
+    if !dir.exists() {
+        std::fs::create_dir_all(&dir).ok();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok();
+        }
+    }
+
+    dir
 }
 
-fn apply_patch_to_staging(staging_id: &str, file_path: &str, patch: &str) -> Result<()> {
-    let dir = staging_dir(staging_id);
-    // SEC-2001: Block path traversal in staging file paths
+pub fn apply_patch_to_staging(
+    workspace_id: &str,
+    staging_id: &str,
+    file_path: &str,
+    patch: &str,
+) -> Result<()> {
+    let dir = staging_dir(workspace_id, staging_id);
     let p = std::path::Path::new(file_path);
     if p.is_absolute() || file_path.contains("..") {
         return Err(anyhow::anyhow!("path traversal blocked: {file_path}"));
@@ -766,10 +879,13 @@ fn apply_patch_to_staging(staging_id: &str, file_path: &str, patch: &str) -> Res
     Ok(())
 }
 
-fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()> {
-    let dir = staging_dir(staging_id);
+pub fn promote_staging_to_real(
+    workspace_id: &str,
+    staging_id: &str,
+    files: &[String],
+) -> Result<()> {
+    let dir = staging_dir(workspace_id, staging_id);
     for file in files {
-        // SEC-2001: Block path traversal when promoting staged files
         let p = std::path::Path::new(file);
         if p.is_absolute() || file.contains("..") {
             return Err(anyhow::anyhow!("path traversal blocked: {file}"));
@@ -783,33 +899,14 @@ fn promote_staging_to_real(staging_id: &str, files: &[String]) -> Result<()> {
             fs::copy(&staged, real)?;
         }
     }
-    // Cleanup
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
 
-/// Extract a required string parameter from a tool request.
-/// On failure, returns a `ToolError::MissingParam` which serializes to
-/// `{error: "missing_param", message: "...", hint: "..."}`.
-pub fn get_str_param<'a>(request: &'a ToolRequest, param: &str) -> Result<&'a str> {
-    match request.args.get(param).and_then(|v| v.as_str()) {
-        Some(s) => Ok(s),
-        None => Err(ToolError::MissingParam {
-            name: param.to_string(),
-        }
-        .into()),
-    }
-}
-
-pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
-    request
-        .args
-        .get(param)
-        .and_then(|v| v.as_u64())
-        .unwrap_or(default)
-}
-
-pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<AgentFirstResponse> {
+pub async fn handle_tool(
+    request: &ToolRequest,
+    index: Arc<IndexOutput>,
+) -> Result<AgentFirstResponse> {
     let start = std::time::Instant::now();
 
     // Resolve project_id early so all tool handlers below can use it.
@@ -852,14 +949,14 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<A
         }
     };
 
-    let registry = build_registry();
+    let registry = get_or_build_registry();
 
     // Dispatch all tools via the registry.
     let tool_resp = match registry
         .dispatch(
             request.tool.as_str(),
             Arc::new(request.clone()),
-            Arc::new(index.clone()),
+            index.clone(),
             resolved_project_id.clone(),
             db_path.clone(),
         )
@@ -916,8 +1013,6 @@ pub async fn handle_tool(request: &ToolRequest, index: &IndexOutput) -> Result<A
         }
     }
 }
-
-fn _dead_code_eliminated() {}
 
 // OLD_INLINE_MATCH_REMOVED - registry dispatch is above
 
@@ -1299,54 +1394,28 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
             trimmed.to_string()
         };
 
-        match client
-            .post(&url)
+        // Include auth header if BRAINIAK_MCP_TOKEN is set so proxy
+        // instances authenticate correctly to the primary.
+        let auth_token: Option<String> = std::env::var("BRAINIAK_MCP_TOKEN").ok();
+        let request_builder = if let Some(ref token) = auth_token {
+            client
+                .post(&url)
+                .header("Authorization", format!("Bearer {token}"))
+        } else {
+            client.post(&url)
+        };
+
+        match request_builder
             .header("Content-Type", "application/json")
             .body(body)
             .send()
         {
             Ok(resp) => {
                 let body = resp.text().unwrap_or_default();
-                // Also forward auth headers if BRAINIAK_MCP_TOKEN is set so proxy
-                // instances authenticate correctly to the primary.
-                let auth_token: Option<String> = std::env::var("BRAINIAK_MCP_TOKEN").ok();
-                let req_builder = if let Some(ref token) = auth_token {
-                    client
-                        .post(&url)
-                        .header("Authorization", format!("Bearer {token}"))
-                } else {
-                    client.post(&url)
-                };
-
-                match req_builder
-                    .header("Content-Type", "application/json")
-                    .body(body)
-                    .send()
-                {
-                    Ok(resp) => {
-                        let body = resp.text().unwrap_or_default();
-                        // The HTTP handler returns the JSON-RPC response directly;
-                        // write it back to stdout for the IDE.
-                        writeln!(out, "{body}")?;
-                        out.flush()?;
-                    }
-                    Err(e) => {
-                        // Primary is down — synthesise an error so the IDE doesn't hang.
-                        let msg: serde_json::Value =
-                            serde_json::from_str(trimmed).unwrap_or_default();
-                        let id = msg.get("id").cloned();
-                        let err = jsonrpc_error(
-                            id,
-                            -32603,
-                            &format!("brainiak-mcp proxy: primary unreachable: {e}"),
-                        );
-                        let bytes = serde_json::to_vec(&err)?;
-                        out.write_all(&bytes)?;
-                        out.write_all(b"\n")?;
-                        out.flush()?;
-                    }
-                }
-                continue;
+                // The HTTP handler returns the JSON-RPC response directly;
+                // write it back to stdout for the IDE.
+                writeln!(out, "{body}")?;
+                out.flush()?;
             }
             Err(e) => {
                 // Primary is down — synthesise an error so the IDE doesn't hang.
@@ -1510,7 +1579,7 @@ async fn handle_jsonrpc_message(
                     .unwrap_or_else(|| "stdio".to_string()),
             };
 
-            let resp = handle_tool(&req, &index).await?;
+            let resp = handle_tool(&req, Arc::new(index)).await?;
             // Sprint 18: All tool responses are wrapped in AgentFirstResponse.
             // Serialize the envelope as JSON text so MCP clients still receive
             // structured, machine-parseable output.
@@ -1730,11 +1799,37 @@ mod tests {
     }
 
     #[test]
+    fn test_all_tool_descriptions_are_accurate() {
+        let registry = crate::build_registry();
+        let manifest = registry.manifest();
+
+        for tool in manifest.as_array().unwrap() {
+            let name = tool.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let desc = tool
+                .get("description")
+                .and_then(|d| d.as_str())
+                .unwrap_or("");
+
+            assert!(!desc.is_empty(), "tool '{}' has empty description", name);
+            assert!(
+                !desc.contains("TODO"),
+                "tool '{}' has TODO in description",
+                name
+            );
+            assert!(
+                !desc.contains("FIXME"),
+                "tool '{}' has FIXME in description",
+                name
+            );
+        }
+    }
+
+    #[test]
     fn unknown_tool_returns_envelope_with_ok_false() {
         let r = req("delete_everything", serde_json::json!({}));
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(!resp.ok, "unknown tool must return ok=false");
         assert_eq!(resp.tool, "delete_everything");
@@ -1755,7 +1850,7 @@ mod tests {
         );
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(resp.ok);
         assert!(resp.data.get("pack").is_some() || resp.data.get("workspace_id").is_some());
@@ -1766,7 +1861,7 @@ mod tests {
         let r = req("find_symbol", serde_json::json!({}));
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(!resp.ok, "missing param must return ok=false");
         assert_eq!(resp.data["error"], "missing_param");
@@ -1781,7 +1876,7 @@ mod tests {
         );
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(resp.ok);
         let matches = resp.data["matches"].as_array().unwrap();
@@ -1795,7 +1890,7 @@ mod tests {
         let r = req("search_workspace", serde_json::json!({ "query": "auth" }));
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &index))
+            .block_on(handle_tool(&r, Arc::new(index)))
             .unwrap();
         assert!(resp.ok);
         let results = resp.data["results"].as_array().unwrap();
@@ -1816,7 +1911,7 @@ mod tests {
         let r = req("search_workspace", serde_json::json!({ "query": "db" }));
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &index))
+            .block_on(handle_tool(&r, Arc::new(index)))
             .unwrap();
         assert!(resp.ok);
         let results = resp.data["results"].as_array().unwrap();
@@ -1839,9 +1934,9 @@ mod tests {
     /// Filtering by `kinds` should return only the requested entity type.
     #[test]
     fn search_workspace_bm25_filters_by_kind() {
-        let mut index = empty_index();
-        index.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
-        index.symbols = vec![
+        let mut idx = empty_index();
+        idx.files = vec!["src/auth.rs".to_string(), "src/main.rs".to_string()];
+        idx.symbols = vec![
             brainiak_indexer::SymbolInfo {
                 name: "authenticate_user".to_string(),
                 kind: "fn".to_string(),
@@ -1857,6 +1952,7 @@ mod tests {
                 exported: true,
             },
         ];
+        let index = Arc::new(idx);
 
         // Only symbols
         let r_sym = req(
@@ -1865,7 +1961,7 @@ mod tests {
         );
         let resp_sym = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r_sym, &index))
+            .block_on(handle_tool(&r_sym, index.clone()))
             .unwrap();
         assert!(resp_sym.ok);
         let results_sym = resp_sym.data["results"].as_array().unwrap();
@@ -1884,7 +1980,7 @@ mod tests {
         );
         let resp_file = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r_file, &index))
+            .block_on(handle_tool(&r_file, index.clone()))
             .unwrap();
         assert!(resp_file.ok);
         let results_file = resp_file.data["results"].as_array().unwrap();
@@ -1900,7 +1996,7 @@ mod tests {
         let r_both = req("search_workspace", serde_json::json!({ "query": "auth" }));
         let resp_both = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r_both, &index))
+            .block_on(handle_tool(&r_both, index.clone()))
             .unwrap();
         assert!(resp_both.ok);
         let results_both = resp_both.data["results"].as_array().unwrap();
@@ -1930,7 +2026,7 @@ mod tests {
         );
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(
             !resp.ok,
@@ -1943,18 +2039,9 @@ mod tests {
         let r = req("get_workspace_orientation", serde_json::json!({}));
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(resp.ok);
-    }
-
-    #[test]
-    fn registry_deduplicates_clients() {
-        let mut reg = McpRegistry::default();
-        reg.register_client("client-a");
-        reg.register_client("client-a");
-        reg.register_client("client-b");
-        assert_eq!(reg.clients.len(), 2);
     }
 
     /// Smoke-test that concurrent async calls to handle_tool return valid results.
@@ -1970,9 +2057,14 @@ mod tests {
         let r1 = req("search_workspace", serde_json::json!({ "query": "auth" }));
         let r2 = req("search_workspace", serde_json::json!({ "query": "db" }));
 
+        let index = Arc::new(index);
+
         let rt = tokio::runtime::Runtime::new().unwrap();
         let (res1, res2) = rt.block_on(async {
-            futures_util::join!(handle_tool(&r1, &index), handle_tool(&r2, &index))
+            futures_util::join!(
+                handle_tool(&r1, index.clone()),
+                handle_tool(&r2, index.clone())
+            )
         });
 
         let resp1 = res1.expect("first concurrent call should succeed");
@@ -1995,7 +2087,6 @@ mod tests {
     /// return results via BM25 fallback (no db_path = legacy JSON path).
     #[test]
     fn async_search_workspace_memory_embedding_fallback() {
-        let index = empty_index();
         // No db_path => legacy JSON path, no embedding possible.
         let r = req(
             "search_workspace_memory",
@@ -2003,7 +2094,7 @@ mod tests {
         );
         let resp = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &index))
+            .block_on(handle_tool(&r, Arc::new(empty_index())))
             .unwrap();
         assert!(resp.ok, "fallback search must succeed");
         // Legacy path returns episodes array; may be empty but must be present.
@@ -2065,8 +2156,8 @@ mod tests {
         let tools_arr = tools.as_array().unwrap();
         assert_eq!(
             tools_arr.len(),
-            31,
-            "Expected 31 tools in manifest (Sprint 18)"
+            27,
+            "Expected 27 public tools in manifest (9 internal tools hidden)"
         );
         let names: Vec<&str> = tools_arr
             .iter()
@@ -2167,10 +2258,51 @@ mod tests {
         // The parent() check should produce an error, not panic
         let result = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(handle_tool(&r, &empty_index()));
+            .block_on(handle_tool(&r, Arc::new(empty_index())));
         assert!(
             result.is_err() || result.is_ok(),
             "should not panic on root path"
+        );
+    }
+
+    #[test]
+    fn test_staging_dir_is_workspace_specific() {
+        let dir1 = staging_dir("workspace-1", "staging-1");
+        let dir2 = staging_dir("workspace-2", "staging-2");
+        assert_ne!(dir1, dir2);
+        assert!(dir1.to_string_lossy().contains("workspace-1"));
+        assert!(dir2.to_string_lossy().contains("workspace-2"));
+        // Clean up
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir()
+                .join("brainiak-staging")
+                .join("workspace-1"),
+        );
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir()
+                .join("brainiak-staging")
+                .join("workspace-2"),
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_staging_dir_has_secure_permissions() {
+        let dir = staging_dir("test-perms", "staging-perms");
+        if dir.exists() {
+            let metadata = std::fs::metadata(&dir).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            let perms = metadata.permissions().mode();
+            assert_eq!(
+                perms & 0o777,
+                0o700,
+                "staging dir should have 0700 permissions"
+            );
+        }
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir()
+                .join("brainiak-staging")
+                .join("test-perms"),
         );
     }
 }

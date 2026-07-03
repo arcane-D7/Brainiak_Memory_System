@@ -75,7 +75,10 @@ impl ToolRegistry {
         );
     }
 
-    /// Register a synchronous tool handler (wrapped in async).
+    /// Register a synchronous tool handler (wrapped in async with spawn_blocking).
+    ///
+    /// The handler runs on a blocking thread pool to avoid starving the
+    /// async runtime during file I/O and database operations.
     pub fn register_sync<F>(&mut self, name: impl Into<String>, handler: F)
     where
         F: Fn(Arc<ToolRequest>, Arc<IndexOutput>, Option<String>, String) -> Result<ToolResponse>
@@ -83,11 +86,16 @@ impl ToolRegistry {
             + Sync
             + 'static,
     {
+        let handler = Arc::new(handler);
         self.handlers.insert(
             name.into(),
             Box::new(move |req, idx, pid, db| {
-                let res = handler(req, idx, pid, db);
-                Box::pin(async move { res })
+                let handler = handler.clone();
+                Box::pin(async move {
+                    tokio::task::spawn_blocking(move || handler(req, idx, pid, db))
+                        .await
+                        .unwrap_or_else(|e| Err(anyhow::anyhow!("spawn_blocking failed: {}", e)))
+                })
             }),
         );
     }
@@ -99,13 +107,33 @@ impl ToolRegistry {
         description: impl Into<String>,
         input_schema: serde_json::Value,
     ) {
+        let name_str = name.into();
         self.meta.insert(
-            name.into(),
+            name_str.clone(),
             ToolMeta {
-                name: String::new(),
+                name: name_str,
                 description: description.into(),
                 input_schema,
                 public: true,
+            },
+        );
+    }
+
+    /// Register metadata for an internal tool (not shown in manifest).
+    pub fn meta_internal(
+        &mut self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: serde_json::Value,
+    ) {
+        let name_str = name.into();
+        self.meta.insert(
+            name_str.clone(),
+            ToolMeta {
+                name: name_str,
+                description: description.into(),
+                input_schema,
+                public: false,
             },
         );
     }
@@ -125,9 +153,13 @@ impl ToolRegistry {
     }
 
     /// Generate the tools manifest JSON array from registered metadata.
+    /// Only public tools are included; internal tools are hidden.
     pub fn manifest(&self) -> serde_json::Value {
         let mut arr: Vec<serde_json::Value> = Vec::new();
         for (name, meta) in &self.meta {
+            if !meta.public {
+                continue;
+            }
             arr.push(json!({
                 "name": name,
                 "description": meta.description,
@@ -238,5 +270,26 @@ mod tests {
             )
             .await;
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn registry_manifest_hides_internal_tools() {
+        let mut reg = ToolRegistry::new();
+        reg.meta("public_tool", "A public tool", json!({}));
+        reg.meta_internal("internal_tool", "An internal tool", json!({}));
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["name"], "public_tool");
+    }
+
+    #[test]
+    fn registry_meta_sets_name_field() {
+        let mut reg = ToolRegistry::new();
+        reg.meta("my_tool", "description", json!({}));
+        // The name field should be populated, not empty
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr[0]["name"], "my_tool");
     }
 }

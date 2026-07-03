@@ -77,10 +77,43 @@ impl ToolProfile {
     /// Returns the list of tool names allowed for this profile.
     pub fn allowed_tools(&self) -> Vec<&'static str> {
         match self {
-            Self::Readonly => vec!["read_file", "grep_search", "list_dir"],
-            Self::Coder => vec!["read_file", "grep_search", "apply_patch"],
-            Self::Troubleshooter => vec!["read_file", "run_command", "get_logs"],
-            Self::WebDebug => vec!["browser_open", "browser_click", "browser_screenshot"],
+            Self::Readonly => vec![
+                "read_file",
+                "grep_search",
+                "list_dir",
+                "search_workspace",
+                "find_symbol",
+                "outline_module",
+                "git_status",
+                "git_diff",
+                "list_files",
+            ],
+            Self::Coder => vec![
+                "read_file",
+                "grep_search",
+                "apply_patch",
+                "write_file",
+                "preview_patch",
+                "run_health_checks",
+                "outline_module",
+                "find_symbol",
+                "search_workspace",
+                "git_commit",
+                "git_diff",
+                "run_tests",
+                "list_files",
+            ],
+            Self::Troubleshooter => vec![
+                "read_file",
+                "run_command",
+                "git_status",
+                "run_health_checks",
+                "search_workspace",
+                "find_symbol",
+                "git_diff",
+                "run_tests",
+            ],
+            Self::WebDebug => vec!["read_file", "grep_search", "list_dir", "list_files"],
         }
     }
 
@@ -134,14 +167,15 @@ impl ToolRegistry {
     }
 
     /// Returns the JSON schemas for all tools allowed for the given profile.
-    pub fn schemas_for_profile(&self, profile: ToolProfile) -> Vec<(String, Value)> {
+    /// Returns references to avoid cloning data.
+    pub fn schemas_for_profile(&self, profile: ToolProfile) -> Vec<(&str, &Value)> {
         profile
             .allowed_tools()
             .into_iter()
             .filter_map(|name| {
                 self.tools
                     .get(name)
-                    .map(|def| (name.to_string(), def.parameters_schema.clone()))
+                    .map(|def| (name as &str, &def.parameters_schema))
             })
             .collect()
     }
@@ -200,21 +234,63 @@ mod tests {
             .into_iter()
             .map(String::from)
             .collect();
-        assert_eq!(readonly, vec!["read_file", "grep_search", "list_dir"]);
+        assert_eq!(
+            readonly,
+            vec![
+                "read_file",
+                "grep_search",
+                "list_dir",
+                "search_workspace",
+                "find_symbol",
+                "outline_module",
+                "git_status",
+                "git_diff",
+                "list_files",
+            ]
+        );
 
         let coder: Vec<String> = ToolProfile::Coder
             .allowed_tools()
             .into_iter()
             .map(String::from)
             .collect();
-        assert_eq!(coder, vec!["read_file", "grep_search", "apply_patch"]);
+        assert_eq!(
+            coder,
+            vec![
+                "read_file",
+                "grep_search",
+                "apply_patch",
+                "write_file",
+                "preview_patch",
+                "run_health_checks",
+                "outline_module",
+                "find_symbol",
+                "search_workspace",
+                "git_commit",
+                "git_diff",
+                "run_tests",
+                "list_files",
+            ]
+        );
 
         let troubleshooter: Vec<String> = ToolProfile::Troubleshooter
             .allowed_tools()
             .into_iter()
             .map(String::from)
             .collect();
-        assert_eq!(troubleshooter, vec!["read_file", "run_command", "get_logs"]);
+        assert_eq!(
+            troubleshooter,
+            vec![
+                "read_file",
+                "run_command",
+                "git_status",
+                "run_health_checks",
+                "search_workspace",
+                "find_symbol",
+                "git_diff",
+                "run_tests",
+            ]
+        );
 
         let webdebug: Vec<String> = ToolProfile::WebDebug
             .allowed_tools()
@@ -223,7 +299,7 @@ mod tests {
             .collect();
         assert_eq!(
             webdebug,
-            vec!["browser_open", "browser_click", "browser_screenshot"]
+            vec!["read_file", "grep_search", "list_dir", "list_files"]
         );
     }
 
@@ -254,15 +330,45 @@ mod tests {
         registry.register(make_test_tool("grep_search", ToolCategory::Search));
         registry.register(make_test_tool("apply_patch", ToolCategory::CodeEdit));
         registry.register(make_test_tool("browser_open", ToolCategory::Web));
+        registry.register(make_test_tool("search_workspace", ToolCategory::Search));
+        registry.register(make_test_tool("find_symbol", ToolCategory::Search));
+        registry.register(make_test_tool("outline_module", ToolCategory::FileSystem));
+        registry.register(make_test_tool("git_status", ToolCategory::Command));
+        registry.register(make_test_tool("write_file", ToolCategory::CodeEdit));
+        registry.register(make_test_tool("preview_patch", ToolCategory::CodeEdit));
+        registry.register(make_test_tool("run_health_checks", ToolCategory::Command));
 
         let readonly_tools = registry.list_for_profile(ToolProfile::Readonly);
-        assert_eq!(readonly_tools, vec!["read_file", "grep_search"]);
+        assert_eq!(
+            readonly_tools,
+            vec![
+                "read_file",
+                "grep_search",
+                "search_workspace",
+                "find_symbol",
+                "outline_module",
+                "git_status"
+            ]
+        );
 
         let coder_tools = registry.list_for_profile(ToolProfile::Coder);
-        assert_eq!(coder_tools, vec!["read_file", "grep_search", "apply_patch"]);
+        assert_eq!(
+            coder_tools,
+            vec![
+                "read_file",
+                "grep_search",
+                "apply_patch",
+                "write_file",
+                "preview_patch",
+                "run_health_checks",
+                "outline_module",
+                "find_symbol",
+                "search_workspace"
+            ]
+        );
 
         let webdebug_tools = registry.list_for_profile(ToolProfile::WebDebug);
-        assert_eq!(webdebug_tools, vec!["browser_open"]);
+        assert_eq!(webdebug_tools, vec!["read_file", "grep_search"]);
     }
 
     #[test]

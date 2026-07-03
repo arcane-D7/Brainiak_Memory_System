@@ -303,78 +303,114 @@ pub fn consolidate_memory_tool(
         .get("limit")
         .and_then(|v| v.as_u64())
         .unwrap_or(50) as usize;
-    let graph = brainiak_memory::load_graph_db(&db_path, &request.workspace_id)?;
-    let events = &graph.raw_events;
-    if events.is_empty() {
-        return Ok(ToolResponse {
-            ok: true,
-            output: serde_json::json!({
-                "consolidated": 0,
-                "message": "no raw events to consolidate",
-                "workspace_id": request.workspace_id,
-            }),
-        });
-    }
 
-    // Build consolidation params from request or use defaults
-    let pipeline = if request
-        .args
-        .get("use_semantic")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
-    {
-        let p = brainiak_models::OnnxEmbeddingPipeline::default();
-        if p.is_available() { Some(p) } else { None }
-    } else {
-        None
-    };
-
-    let episodes = consolidate_intelligent(events, pipeline.as_ref(), limit);
+    // Process raw events in batches of 1000 to avoid loading everything into memory
+    use brainiak_memory::load_raw_events_batch;
+    const BATCH_SIZE: usize = 1000;
+    let mut all_processed = 0usize;
+    let mut offset = 0usize;
     let mut episodes_created = 0usize;
     let mut facts_created = 0usize;
+    let remaining_limit = limit;
 
-    for ep in &episodes {
-        let event_count = ep.related_events.len();
-        let sensitivity = "internal";
-        if !dry_run {
-            if let Ok(ep_id) = brainiak_memory::create_episode_db(
-                &db_path,
-                &request.workspace_id,
-                &ep.title,
-                &ep.summary,
-                ep.themes.clone(),
-                sensitivity,
-            ) {
-                episodes_created += 1;
-                let _ = brainiak_memory::add_fact_db(
+    loop {
+        let remaining = remaining_limit.saturating_sub(all_processed);
+        if remaining == 0 {
+            break;
+        }
+        let batch_size = BATCH_SIZE.min(remaining);
+
+        let events =
+            match load_raw_events_batch(&db_path, &request.workspace_id, batch_size, offset) {
+                Ok(e) => e,
+                Err(e) => {
+                    return Ok(ToolResponse {
+                        ok: true,
+                        output: serde_json::json!({
+                            "consolidated": episodes_created,
+                            "facts_created": facts_created,
+                            "events_processed": all_processed,
+                            "workspace_id": request.workspace_id,
+                            "message": format!(
+                                "batch load error after processing {all_processed} events: {e}"
+                            ),
+                        }),
+                    });
+                }
+            };
+
+        if events.is_empty() {
+            break;
+        }
+
+        // Build consolidation params from request or use defaults
+        let pipeline = if request
+            .args
+            .get("use_semantic")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+        {
+            let p = brainiak_models::OnnxEmbeddingPipeline::default();
+            if p.is_available() { Some(p) } else { None }
+        } else {
+            None
+        };
+
+        let episodes = consolidate_intelligent(&events, pipeline.as_ref(), events.len());
+        for ep in &episodes {
+            let event_count = ep.related_events.len();
+            let sensitivity = "internal";
+            if !dry_run {
+                if let Ok(ep_id) = brainiak_memory::create_episode_db(
                     &db_path,
                     &request.workspace_id,
-                    resolved_project_id,
-                    &format!("Consolidated {} events into episode {}", event_count, ep_id),
+                    &ep.title,
+                    &ep.summary,
                     ep.themes.clone(),
-                    "consolidation",
-                    None,
-                    vec![],
-                    0.9,
                     sensitivity,
-                    None,
-                    None,
-                );
+                ) {
+                    episodes_created += 1;
+                    let _ = brainiak_memory::add_fact_db(
+                        &db_path,
+                        &request.workspace_id,
+                        resolved_project_id,
+                        &format!("Consolidated {} events into episode {}", event_count, ep_id),
+                        ep.themes.clone(),
+                        "consolidation",
+                        None,
+                        vec![],
+                        0.9,
+                        sensitivity,
+                        None,
+                        None,
+                    );
+                    facts_created += 1;
+                }
+            } else {
+                episodes_created += 1;
                 facts_created += 1;
             }
-        } else {
-            episodes_created += 1;
-            facts_created += 1;
+        }
+
+        all_processed += events.len();
+        offset += events.len();
+
+        if events.len() < batch_size {
+            break;
         }
     }
+
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({
             "consolidated": episodes_created,
             "facts_created": facts_created,
-            "events_processed": events.len().min(limit),
+            "events_processed": all_processed,
             "workspace_id": request.workspace_id,
-            "message": format!("Created {} episodes and {} facts from {} events", episodes_created, facts_created, events.len().min(limit)),
+            "message": format!(
+                "Created {} episodes and {} facts from {} events",
+                episodes_created, facts_created, all_processed
+            ),
         }),
     })
 }
@@ -712,4 +748,299 @@ pub fn storage_small_search(db_path: &str, workspace_id: &str, query: &str) -> R
     let storage = brainiak_storage::Storage::open(db_path)?;
     let events = storage.search_event_memory(workspace_id, Some(query), None, None, 3)?;
     Ok(events.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_request(tool: &str, args: serde_json::Value) -> ToolRequest {
+        ToolRequest {
+            workspace_id: "test-workspace".to_string(),
+            project_id: None,
+            tool: tool.to_string(),
+            args,
+            request_id: "test-req-id".to_string(),
+        }
+    }
+
+    /// Create a temporary SQLite database with schema migrations applied.
+    fn make_temp_db() -> String {
+        let dir = std::env::temp_dir().join(format!("brainiak_mcp_test_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("test.db");
+        let _storage = brainiak_storage::Storage::open(db_path.to_str().unwrap())
+            .expect("failed to create temp database");
+        db_path.to_string_lossy().into_owned()
+    }
+
+    // ── search_workspace_memory_tool ────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_search_workspace_memory_no_db_path_empty_results() {
+        let request = make_request(
+            "search_workspace_memory",
+            serde_json::json!({
+                "query": "nonexistent"
+            }),
+        );
+        // Falls back to flat-file path — returns empty episodes, not an error.
+        let result = search_workspace_memory_tool(&request, None)
+            .await
+            .expect("search without db_path should fall back gracefully");
+        assert!(result.ok);
+    }
+
+    #[tokio::test]
+    async fn test_search_workspace_memory_with_db_empty_results() {
+        let db_path = make_temp_db();
+        let request = make_request(
+            "search_workspace_memory",
+            serde_json::json!({
+                "query": "nonexistent",
+                "db_path": db_path,
+            }),
+        );
+        let result = search_workspace_memory_tool(&request, None)
+            .await
+            .expect("search with valid db_path should succeed");
+        assert!(result.ok);
+        assert_eq!(result.output["count"].as_u64().unwrap(), 0);
+        assert!(result.output["episodes"].as_array().unwrap().is_empty());
+    }
+
+    // ── search_global_knowledge_tool ────────────────────────────────────
+
+    #[test]
+    fn test_search_global_knowledge_no_db_path_empty_results() {
+        let request = make_request("search_global_knowledge", serde_json::json!({}));
+        // Falls back to flat-file path — no error, just empty results.
+        let result = search_global_knowledge_tool(&request)
+            .expect("search without db_path should fall back gracefully");
+        assert!(result.ok);
+    }
+
+    #[test]
+    fn test_search_global_knowledge_with_db_empty_results() {
+        let db_path = make_temp_db();
+        let request = make_request(
+            "search_global_knowledge",
+            serde_json::json!({
+                "query": "nonexistent",
+                "db_path": db_path,
+            }),
+        );
+        let result = search_global_knowledge_tool(&request)
+            .expect("search with valid db_path should succeed");
+        assert!(result.ok);
+        assert!(result.output["results"].as_array().unwrap().is_empty());
+    }
+
+    // ── record_memory_event_tool ────────────────────────────────────────
+
+    #[test]
+    fn test_record_memory_event_missing_content_errors() {
+        let request = make_request(
+            "record_memory_event",
+            serde_json::json!({ "event_type": "decision" }),
+        );
+        let result = record_memory_event_tool(&request, None);
+        assert!(result.is_err(), "expected error when content is missing");
+    }
+
+    #[test]
+    fn test_record_memory_event_invalid_event_type() {
+        let request = make_request(
+            "record_memory_event",
+            serde_json::json!({
+                "event_type": "bogus_type",
+                "content": "test content",
+            }),
+        );
+        let result = record_memory_event_tool(&request, None).unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.output["message"]
+                .as_str()
+                .unwrap()
+                .contains("unknown event_type")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_record_memory_event_valid_event_type() {
+        let db_path = make_temp_db();
+        let request = make_request(
+            "record_memory_event",
+            serde_json::json!({
+                "event_type": "observation",
+                "content": "observed an important event",
+                "db_path": db_path,
+            }),
+        );
+        let result =
+            record_memory_event_tool(&request, None).expect("valid event record should succeed");
+        assert!(result.ok);
+        assert!(result.output["created"].as_bool().unwrap());
+        assert!(!result.output["event_id"].as_str().unwrap().is_empty());
+    }
+
+    // ── consolidate_memory_tool ─────────────────────────────────────────
+
+    #[test]
+    fn test_consolidate_memory_empty_db_no_events() {
+        let db_path = make_temp_db();
+        let request = make_request(
+            "consolidate_memory",
+            serde_json::json!({ "db_path": db_path }),
+        );
+        let result = consolidate_memory_tool(&request, None)
+            .expect("consolidate with empty db should succeed");
+        assert!(result.ok);
+        assert_eq!(result.output["consolidated"].as_u64().unwrap(), 0);
+        assert_eq!(result.output["events_processed"].as_u64().unwrap(), 0);
+    }
+
+    #[test]
+    fn test_consolidate_memory_dry_run_with_events() {
+        let db_path = make_temp_db();
+        // Seed a raw event so consolidate has something to process.
+        let _ = brainiak_memory::record_event_db(
+            &db_path,
+            "test-workspace",
+            None,
+            "observation",
+            "test",
+            serde_json::json!({"content": "test event for consolidation"}),
+            "internal",
+        );
+
+        let request = make_request(
+            "consolidate_memory",
+            serde_json::json!({
+                "db_path": db_path,
+                "dry_run": true,
+                "limit": 50,
+            }),
+        );
+        let result =
+            consolidate_memory_tool(&request, None).expect("dry-run consolidate should succeed");
+        assert!(result.ok);
+        assert!(
+            result.output["consolidated"].as_u64().unwrap() > 0,
+            "expected at least one episode from dry-run"
+        );
+        assert!(
+            result.output["facts_created"].as_u64().unwrap() > 0,
+            "expected facts created in dry-run mode"
+        );
+    }
+
+    // ── search_event_memory_tool ────────────────────────────────────────
+
+    #[test]
+    fn test_search_event_memory_empty_results() {
+        let db_path = make_temp_db();
+        let request = make_request(
+            "search_event_memory",
+            serde_json::json!({ "query": "nothing" }),
+        );
+        let result = search_event_memory_tool(&request, None, &db_path)
+            .expect("search with valid db_path should succeed");
+        assert!(result.ok);
+        assert_eq!(result.output["count"].as_u64().unwrap(), 0);
+        assert!(result.output["results"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_search_event_memory_with_type_filter() {
+        let db_path = make_temp_db();
+        // Seed an event so we can filter by type.
+        let storage = brainiak_storage::Storage::open(&db_path).unwrap();
+        let _ = storage
+            .record_event_memory(
+                "test-workspace",
+                "decision",
+                "test",
+                None,
+                None,
+                None,
+                None,
+                None,
+                serde_json::json!({"content": "a test decision"}),
+                "internal",
+                None,
+            )
+            .unwrap();
+
+        let request = make_request(
+            "search_event_memory",
+            serde_json::json!({
+                "event_type": "decision",
+            }),
+        );
+        let result = search_event_memory_tool(&request, None, &db_path)
+            .expect("search with event_type filter should succeed");
+        assert!(result.ok);
+        assert_eq!(result.output["count"].as_u64().unwrap(), 1);
+    }
+
+    // ── upsert_memory_event_tool ────────────────────────────────────────
+
+    #[test]
+    fn test_upsert_memory_event_missing_content_errors() {
+        let request = make_request("upsert_memory_event", serde_json::json!({}));
+        let result = upsert_memory_event_tool(&request, None, "");
+        assert!(result.is_err(), "expected error when content is missing");
+    }
+
+    #[test]
+    fn test_upsert_memory_event_creates_new_event() {
+        let db_path = make_temp_db();
+        let request = make_request(
+            "upsert_memory_event",
+            serde_json::json!({
+                "event_type": "decision",
+                "content": "new decision event for upsert",
+            }),
+        );
+        let result = upsert_memory_event_tool(&request, None, &db_path)
+            .expect("upsert with valid content should succeed");
+        assert!(result.ok);
+        assert!(result.output["upserted"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn test_upsert_memory_event_deduplicates_on_similar_content() {
+        let db_path = make_temp_db();
+        // First insert
+        let req1 = make_request(
+            "upsert_memory_event",
+            serde_json::json!({
+                "event_type": "decision",
+                "content": "first decision event",
+            }),
+        );
+        let r1 = upsert_memory_event_tool(&req1, None, &db_path).unwrap();
+        assert!(r1.ok);
+
+        // Insert similar content — storage_small_search returns count > 0
+        // so it returns an "updated_" id.
+        let req2 = make_request(
+            "upsert_memory_event",
+            serde_json::json!({
+                "event_type": "decision",
+                "content": "first decision event",
+            }),
+        );
+        let r2 = upsert_memory_event_tool(&req2, None, &db_path).unwrap();
+        assert!(r2.ok);
+        assert!(
+            r2.output["event_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("updated_"),
+            "expected dedup detection to produce 'updated_' prefix"
+        );
+    }
 }

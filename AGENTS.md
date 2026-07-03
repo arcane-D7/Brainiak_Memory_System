@@ -18,6 +18,8 @@ audits/               → Audit reports
 memories/             → Persistent memory store
 ```
 
+For detailed tool architecture, see [docs/architecture/tool-architecture.md](docs/architecture/tool-architecture.md).
+
 ## Commands
 
 ### Rust Workspace

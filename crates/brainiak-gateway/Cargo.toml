@@ -9,6 +9,8 @@ anyhow.workspace = true
 async-stream = "0.3"
 axum.workspace = true
 brainiak-core.workspace = true
+brainiak-indexer.workspace = true
+brainiak-mcp = { path = "../brainiak-mcp" }
 brainiak-models.workspace = true
 brainiak-policy.workspace = true
 brainiak-storage.workspace = true
@@ -28,6 +30,8 @@ tower-http.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 jsonschema = "0.29"
+wait-timeout = "0.2"
+glob.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

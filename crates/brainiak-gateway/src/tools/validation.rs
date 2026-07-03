@@ -248,11 +248,18 @@ impl ToolValidator {
     ) {
         if let Value::Object(args) = &call.arguments {
             for key in ["path", "file_path", "target_path", "directory"] {
+                if let Some(Value::String(path_str)) = args.get(key)
+                    && let Err(msg) = validate_path_safety(path_str)
+                {
+                    result.add_violation(ValidationRule::WorkspaceBoundary, msg, Severity::Error);
+                    continue;
+                }
+
                 if let Some(Value::String(path_str)) = args.get(key) {
                     let resolved = workspace_root.join(path_str);
                     // Try canonicalize first (for existing paths), fall back to string check
                     let escapes = if let Ok(canonical) = resolved.canonicalize() {
-                        !canonical.starts_with(workspace_root)
+                        !is_path_within(&canonical, workspace_root)
                     } else {
                         // For non-existing paths, check if any component is ".."
                         resolved
@@ -276,34 +283,65 @@ impl ToolValidator {
         if let Value::Object(args) = &call.arguments {
             for key in ["path", "file_path", "target_path", "directory"] {
                 if let Some(Value::String(path_str)) = args.get(key)
-                    && path_str.contains("..")
+                    && let Err(msg) = validate_path_safety(path_str)
                 {
-                    result.add_violation(
-                        ValidationRule::PathSafety,
-                        format!("path '{}' contains unsafe traversal ('..')", path_str),
-                        Severity::Error,
-                    );
+                    result.add_violation(ValidationRule::PathSafety, msg, Severity::Error);
                 }
             }
         }
     }
 
-    /// Check 5: Secret policy — block access to .env, .ssh, private keys.
+    /// Check 5: Secret policy — block access to credentials, environment files,
+    /// private keys, cloud configs, and database configs.
     fn check_secret_policy(&self, call: &ToolCall, result: &mut ValidationResult) {
         if let Value::Object(args) = &call.arguments {
             for key in ["path", "file_path", "target_path", "directory"] {
                 if let Some(Value::String(path_str)) = args.get(key) {
                     let lower = path_str.to_lowercase();
                     let blocked_patterns = [
+                        // Environment files
                         ".env",
+                        ".env.local",
+                        ".env.production",
+                        ".env.development",
+                        ".env.staging",
+                        // Credential files
+                        "credentials",
+                        "token",
+                        "secret",
+                        "password",
+                        "api-key",
+                        "apikey",
+                        // SSH keys
                         ".ssh",
                         "id_rsa",
                         "id_dsa",
                         "id_ecdsa",
                         "id_ed25519",
                         "private_key",
+                        // Certificate files
                         ".pem",
                         ".p12",
+                        // Git / network config
+                        ".gitconfig",
+                        ".netrc",
+                        // Package manager config
+                        ".npmrc",
+                        ".pypirc",
+                        // Docker config
+                        ".docker/config.json",
+                        // Cloud provider config
+                        ".aws/credentials",
+                        ".azure",
+                        ".gcloud",
+                        // GPG keys
+                        ".gnupg",
+                        "authorized_keys",
+                        "known_hosts",
+                        // Database configs
+                        ".pgpass",
+                        "my.cnf",
+                        "redis.conf",
                     ];
                     for pattern in &blocked_patterns {
                         if lower.contains(pattern) {
@@ -356,6 +394,75 @@ impl ToolValidator {
             );
             result.set_approval_required();
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared path safety helpers
+// ---------------------------------------------------------------------------
+
+/// Validates a path string against unsafe patterns: UNC paths, device paths,
+/// path traversal, and NTFS alternate data streams.
+///
+/// Returns `Ok(())` if the path is safe, or an error message describing the
+/// violation. This is used by both `check_workspace_boundary` and
+/// `check_path_safety` in the validator, and mirrors the checks in
+/// `executor.rs::resolve_workspace_path`.
+fn validate_path_safety(path_str: &str) -> Result<(), String> {
+    // 1. Reject UNC paths (\\server\share or //server/share)
+    if path_str.starts_with("\\\\") || path_str.starts_with("//") {
+        return Err(format!("UNC paths are not allowed: '{path_str}'"));
+    }
+
+    // 2. Reject Windows device paths (\\.\ or \\?\)
+    if path_str.starts_with("\\\\.\\") || path_str.starts_with("\\\\?\\") {
+        return Err(format!("device paths are not allowed: '{path_str}'"));
+    }
+
+    // 3. Reject path traversal
+    if path_str.contains("..") {
+        return Err(format!(
+            "path traversal ('..') is not allowed: '{path_str}'"
+        ));
+    }
+
+    // 4. Reject NTFS alternate data streams (path:streamname)
+    // Allow drive letters (C:) but reject other colons
+    #[cfg(windows)]
+    {
+        let path_without_drive = if path_str.len() >= 2 && path_str.as_bytes()[1] == b':' {
+            &path_str[2..]
+        } else {
+            path_str
+        };
+        if path_without_drive.contains(':') {
+            return Err(format!(
+                "NTFS alternate data streams are not allowed: '{path_str}'"
+            ));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if path_str.contains(':') {
+            return Err(format!("colon in path is not allowed: '{path_str}'"));
+        }
+    }
+
+    Ok(())
+}
+
+/// Checks whether `resolved` is within `root`, using case-insensitive
+/// comparison on Windows.
+fn is_path_within(resolved: &Path, root: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let root_str = root.to_string_lossy().to_lowercase();
+        let resolved_str = resolved.to_string_lossy().to_lowercase();
+        resolved_str.starts_with(&root_str)
+    }
+    #[cfg(not(windows))]
+    {
+        resolved.starts_with(root)
     }
 }
 
@@ -547,6 +654,186 @@ mod tests {
                 .violations
                 .iter()
                 .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_env_local() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "env-local".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": ".env.local"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_gitconfig() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "gitconfig".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": ".gitconfig"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_netrc() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "netrc".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": ".netrc"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_npmrc() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "npmrc".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": ".npmrc"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_aws_credentials() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "aws-creds".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": ".aws/credentials"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_authorized_keys() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "auth-keys".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": "authorized_keys"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_pgpass() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "pgpass".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": ".pgpass"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_my_cnf() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "mycnf".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": "my.cnf"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_redis_conf() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "redis-conf".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": "redis.conf"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(!result.valid);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy)
+        );
+    }
+
+    #[test]
+    fn test_validate_secret_policy_safe_path_not_blocked() {
+        let registry = make_registry();
+        let call = ToolCall {
+            id: "safe".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments: json!({"path": "src/main.rs"}),
+        };
+        let result = ToolValidator::new().validate(&call, &make_workspace(), &registry);
+        assert!(
+            !result
+                .violations
+                .iter()
+                .any(|v| v.rule == ValidationRule::SecretPolicy),
+            "src/main.rs should NOT be blocked by secret policy"
         );
     }
 
