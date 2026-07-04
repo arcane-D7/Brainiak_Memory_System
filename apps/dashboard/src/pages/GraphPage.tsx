@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
@@ -23,7 +23,6 @@ export default function GraphPage() {
 		"brainiak:graph:viewTab",
 		"3d",
 	);
-	const autoLoadedRef = useRef(false);
 
 	useEffect(() => {
 		api.workspaces
@@ -41,10 +40,9 @@ export default function GraphPage() {
 		setWsId,
 	]);
 
-	// Auto-load the graph on first mount when a persisted wsId is available
+	// Auto-load the graph when wsId changes
 	useEffect(() => {
-		if (wsId && !autoLoadedRef.current) {
-			autoLoadedRef.current = true;
+		if (wsId) {
 			setLoading(true);
 			setError("");
 			api.graph

@@ -1,15 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ConfirmDialog } from '../molecules/ConfirmDialog';
-
-interface PolicyRule {
-  id: string;
-  name: string;
-  kind: 'Allow' | 'Deny' | 'Ask';
-  tool_pattern: string;
-  workspace_scope: string;
-  priority: number;
-  active: boolean;
-}
+import { api, type PolicyRule } from '../api';
 
 export function PolicyPage() {
   const [policies, setPolicies] = useState<PolicyRule[]>([]);
@@ -18,42 +9,42 @@ export function PolicyPage() {
   const [testResult, setTestResult] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/v1/policies').then(r => r.ok && r.json()).then(setPolicies);
+    api.policies.list()
+      .then((data) => setPolicies(data.policies ?? []))
+      .catch(() => setPolicies([]));
   }, []);
 
   const savePolicy = async (policy: Partial<PolicyRule>) => {
-    const method = policy.id ? 'PUT' : 'POST';
-    const url = policy.id ? `/api/v1/policies/${policy.id}` : '/api/v1/policies';
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(policy),
-    });
-    if (res.ok) {
-      const saved = await res.json();
-      setPolicies(prev => {
-        if (policy.id) return prev.map(p => p.id === saved.id ? saved : p);
-        return [...prev, saved];
-      });
+    try {
+      if (policy.id) {
+        const saved = await api.policies.update(policy.id, policy) as PolicyRule;
+        setPolicies(prev => prev.map(p => p.id === saved.id ? saved : p));
+      } else {
+        const saved = await api.policies.create(policy) as PolicyRule;
+        setPolicies(prev => [...prev, saved]);
+      }
       setEditing(null);
+    } catch (e) {
+      alert(String(e));
     }
   };
 
   const deletePolicy = async (id: string) => {
-    const res = await fetch(`/api/v1/policies/${id}`, { method: 'DELETE' });
-    if (res.ok) setPolicies(prev => prev.filter(p => p.id !== id));
+    try {
+      await api.policies.delete(id);
+      setPolicies(prev => prev.filter(p => p.id !== id));
+    } catch (e) {
+      alert(String(e));
+    }
     setShowDelete(null);
   };
 
   const testPolicy = async (toolName: string) => {
-    const res = await fetch('/api/v1/policies/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tool_name: toolName, workspace_id: 'all' }),
-    });
-    if (res.ok) {
-      const result = await res.json();
+    try {
+      const result = await api.policies.test(toolName, 'all');
       setTestResult(result.matched_rule || 'No matching rule (default: Allow)');
+    } catch (e) {
+      setTestResult(String(e));
     }
   };
 
