@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, vi } from "vitest";
 import { Sidebar } from "../organisms/Sidebar";
 
@@ -34,24 +35,40 @@ vi.mock("../stores/useDashboardStore", () => ({
 
 describe("Sidebar", () => {
 	it("renders Brainiak heading", () => {
-		render(<Sidebar />);
+		render(
+			<MemoryRouter>
+				<Sidebar />
+			</MemoryRouter>,
+		);
 		expect(screen.getByText("Brainiak")).toBeInTheDocument();
 	});
 
 	it("renders Memory System subtitle", () => {
-		render(<Sidebar />);
+		render(
+			<MemoryRouter>
+				<Sidebar />
+			</MemoryRouter>,
+		);
 		expect(screen.getByText("Memory System")).toBeInTheDocument();
 	});
 
 	it("renders navigation section headings", () => {
-		render(<Sidebar />);
+		render(
+			<MemoryRouter>
+				<Sidebar />
+			</MemoryRouter>,
+		);
 		expect(screen.getByText("Core")).toBeInTheDocument();
 		expect(screen.getByText("Intelligence")).toBeInTheDocument();
 		expect(screen.getByText("Operations")).toBeInTheDocument();
 	});
 
 	it("renders navigation items for each section", () => {
-		render(<Sidebar />);
+		render(
+			<MemoryRouter>
+				<Sidebar />
+			</MemoryRouter>,
+		);
 		expect(screen.getByText("Overview")).toBeInTheDocument();
 		expect(screen.getByText("Workspaces")).toBeInTheDocument();
 		expect(screen.getByText("Model Providers")).toBeInTheDocument();
@@ -59,12 +76,20 @@ describe("Sidebar", () => {
 	});
 
 	it("shows API key status as active when hasKey is true", () => {
-		render(<Sidebar />);
+		render(
+			<MemoryRouter>
+				<Sidebar />
+			</MemoryRouter>,
+		);
 		expect(screen.getByText("API key active")).toBeInTheDocument();
 	});
 
 	it("shows workspace selector with workspace options", () => {
-		render(<Sidebar />);
+		render(
+			<MemoryRouter>
+				<Sidebar />
+			</MemoryRouter>,
+		);
 		const select = screen.getByLabelText("Select workspace");
 		expect(select).toBeInTheDocument();
 		expect(screen.getByText("Main Workspace")).toBeInTheDocument();

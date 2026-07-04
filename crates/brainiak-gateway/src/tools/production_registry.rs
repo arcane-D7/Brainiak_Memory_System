@@ -399,6 +399,7 @@ pub fn build_production_registry() -> ToolRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use brainiak_tool_schema;
 
     #[test]
     fn test_production_registry_has_16_tools() {
@@ -538,6 +539,22 @@ mod tests {
             let tool = registry.get(name).unwrap();
             assert!(tool.requires_approval, "{} should require approval", name);
             assert!(tool.destructive, "{} should be destructive", name);
+        }
+    }
+
+    // ── Shared schema consistency ──────────────────────────────────────
+
+    /// Verify that every tool in the gateway registry has a matching
+    /// entry in the shared `brainiak-tool-schema` crate.
+    #[test]
+    fn gateway_tools_have_shared_schema_entries() {
+        let registry = build_production_registry();
+        for name in registry.list_all() {
+            let shared = brainiak_tool_schema::find_tool(&name);
+            assert!(
+                shared.is_some(),
+                "Gateway tool '{name}' is missing from brainiak-tool-schema::TOOL_DEFINITIONS"
+            );
         }
     }
 }

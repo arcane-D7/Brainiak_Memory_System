@@ -180,13 +180,13 @@ validates with `preview_patch` first.
    - `requires_approval: true` → present preview and wait for confirmation.
 7. **Apply:** Use the IDE's native edit tools.
 8. **Verify:** Call `get_errors` on modified files.
-9. **Test:** Call `get_related_tests` and run them via `run_task`.
+9. **Test:** Call `get_related_tests` and run them via `terminal_run`.
 10. **Record:** Notify the Memory Keeper to record the change.
 
 ### Hard Constraints
 
 - ALWAYS call `preview_patch` before applying any change. No exceptions.
-- NEVER use raw shell commands directly — use `run_task` instead.
+- NEVER use raw shell commands directly — use `terminal_run` instead.
 - NEVER access `.env`, `.ssh`, credential, or secret files.
 - Prefer small, focused diffs (< 200 lines) over large refactors.
 - One concern per patch — do not bundle unrelated changes.

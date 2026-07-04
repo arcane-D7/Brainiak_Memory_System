@@ -1,0 +1,25 @@
+[package]
+name = "brainiak-app-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+brainiak-storage = { path = "../brainiak-storage" }
+brainiak-core = { path = "../brainiak-core" }
+brainiak-indexer = { path = "../brainiak-indexer" }
+brainiak-memory = { path = "../brainiak-memory" }
+brainiak-graph = { path = "../brainiak-graph" }
+brainiak-retrieval = { path = "../brainiak-retrieval" }
+brainiak-backup = { path = "../brainiak-backup" }
+brainiak-models = { path = "../brainiak-models" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+r2d2 = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

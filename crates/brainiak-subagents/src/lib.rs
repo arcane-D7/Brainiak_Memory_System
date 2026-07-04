@@ -203,7 +203,7 @@ pub fn blueprint_for_profile(profile: &str) -> SubAgentBlueprint {
                 "search_event_memory",
                 "search_global_knowledge",
             ],
-            tools_denied: &["run_task", "write_file", "record_memory_event"],
+            tools_denied: &["terminal_run", "write_file", "record_memory_event"],
             permissions: &["read-only"],
             system_prompt: "\
 You are the **Context Librarian** for this Brainiak workspace.
@@ -259,7 +259,7 @@ Or run: `brainiak subagent doctor --id context-librarian`
                 "search_global_knowledge",
                 "get_workspace_orientation",
             ],
-            tools_denied: &["run_task", "write_file", "preview_patch"],
+            tools_denied: &["terminal_run", "write_file", "preview_patch"],
             permissions: &["memory-write"],
             system_prompt: "\
 You are the **Memory Keeper** for this Brainiak workspace.

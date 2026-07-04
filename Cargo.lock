@@ -578,6 +578,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "brainiak-agents",
+ "brainiak-app-service",
  "brainiak-audit",
  "brainiak-auth",
  "brainiak-backup",
@@ -608,6 +609,28 @@ dependencies = [
  "tower-http",
  "uuid",
  "walkdir",
+]
+
+[[package]]
+name = "brainiak-app-service"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "brainiak-backup",
+ "brainiak-core",
+ "brainiak-graph",
+ "brainiak-indexer",
+ "brainiak-memory",
+ "brainiak-models",
+ "brainiak-retrieval",
+ "brainiak-storage",
+ "chrono",
+ "r2d2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "uuid",
 ]
 
 [[package]]
@@ -785,6 +808,7 @@ dependencies = [
  "brainiak-models",
  "brainiak-policy",
  "brainiak-storage",
+ "brainiak-tool-schema",
  "chrono",
  "futures",
  "futures-util",
@@ -874,6 +898,7 @@ dependencies = [
  "brainiak-search",
  "brainiak-storage",
  "brainiak-subagents",
+ "brainiak-tool-schema",
  "chrono",
  "criterion 0.8.2",
  "futures-util",
@@ -1050,6 +1075,14 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "wait-timeout",
+]
+
+[[package]]
+name = "brainiak-tool-schema"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

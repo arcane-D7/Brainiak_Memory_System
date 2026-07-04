@@ -1,11 +1,39 @@
 import { memo } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { BrainakMark } from "../atoms/BrainakMark";
 import { Icons } from "../atoms/Icon";
 import { NAV_SECTIONS, type NavPage } from "../constants/navigation";
 import { useDashboardStore } from "../stores/useDashboardStore";
 import { layoutStyles as s } from "../styles/layoutStyles";
 
+function navPageToPath(label: NavPage): string {
+	const map: Record<NavPage, string> = {
+		Overview: "/",
+		Workspaces: "/workspaces",
+		"Model Providers": "/providers",
+		Subagents: "/subagents",
+		"Context Pack": "/context-pack",
+		"Memory Browser": "/memory",
+		Graph: "/graph",
+		Projects: "/projects",
+		Conversations: "/conversations",
+		Skills: "/skills",
+		"Event Memory": "/event-memory",
+		Knowledge: "/knowledge",
+		"Tech Stack": "/tech-stack",
+		"Approval Queue": "/approval-queue",
+		Backup: "/backup",
+		Audit: "/audit",
+		Security: "/security",
+		Policy: "/policy",
+		"Gateway Metrics": "/gateway-metrics",
+		Settings: "/settings",
+	};
+	return map[label];
+}
+
 export const Sidebar = memo(function Sidebar() {
+	const location = useLocation();
 	const page = useDashboardStore((s) => s.page);
 	const setPage = useDashboardStore((s) => s.setPage);
 	const workspaces = useDashboardStore((s) => s.workspaces);
@@ -87,16 +115,18 @@ export const Sidebar = memo(function Sidebar() {
 						</div>
 						{pages.map((label: NavPage) => {
 							const Ic = Icons[label];
+							const path = navPageToPath(label);
+							const isActive = location.pathname === path;
 							return (
-								<button
+								<Link
 									key={label}
-									type="button"
-									className={`nav-item${page === label ? " active" : ""}`}
+									to={path}
+									className={`nav-item${isActive ? " active" : ""}`}
 									onClick={() => setPage(label)}
 								>
 									{Ic && <Ic />}
 									{label}
-								</button>
+								</Link>
 							);
 						})}
 					</div>

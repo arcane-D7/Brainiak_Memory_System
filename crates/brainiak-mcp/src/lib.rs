@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::sync::{Arc, OnceLock};
 
+// Re-export shared tool schemas so consumers can reference them.
+pub use brainiak_tool_schema as tool_schema;
+
 pub mod cache;
 pub mod registry;
 pub mod tools;
@@ -271,25 +274,6 @@ pub fn build_registry() -> registry::ToolRegistry {
          _db_path: String| crate::tools::files::run_health_checks_tool(&request),
     );
 
-    // ── Tasks ───────────────────────────────────────────────────────────
-    registry.register_sync(
-        "run_task",
-        |request: Arc<ToolRequest>,
-         _index: Arc<IndexOutput>,
-         resolved_project_id: Option<String>,
-         _db_path: String| {
-            crate::tools::tasks::run_task_tool(&request, resolved_project_id.as_deref())
-        },
-    );
-
-    registry.register_sync(
-        "list_allowed_tasks",
-        |request: Arc<ToolRequest>,
-         _index: Arc<IndexOutput>,
-         _resolved_project_id: Option<String>,
-         _db_path: String| crate::tools::tasks::list_allowed_tasks_tool(&request),
-    );
-
     registry.register_sync(
         "parse_compiler_output",
         |request: Arc<ToolRequest>,
@@ -494,16 +478,6 @@ pub fn build_registry() -> registry::ToolRegistry {
         "run_health_checks",
         "Run language-specific health checks (cargo check, npm typecheck, etc.) in the workspace. Supports staging_id to run checks against a preview_patch staging tree.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"task_id":{"type":"string","description":"Identifier for the check run"},"cwd":{"type":"string","description":"Working directory for checks (default .)"},"staging_id":{"type":"string","description":"Staging ID from preview_patch to run checks in staging tree"}},"required":["workspace_id","task_id"]}),
-    );
-    registry.meta(
-        "list_allowed_tasks",
-        "(deprecated) List allowed tasks. Use terminal_list instead.",
-        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string","description":"Workspace identifier"}},"required":["workspace_id"]}),
-    );
-    registry.meta(
-        "run_task",
-        "(deprecated) Run a sandboxed task. Use terminal_run instead.",
-        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"task_id":{"type":"string","description":"Task identifier (e.g. 'lint', 'test', 'build')"},"args":{"type":"object"},"cwd":{"type":"string"}},"required":["workspace_id","task_id"]}),
     );
     // ── Terminal tool metadata ─────────────────────────────────────────
     registry.meta(
@@ -2193,8 +2167,8 @@ mod tests {
         let tools_arr = tools.as_array().unwrap();
         assert_eq!(
             tools_arr.len(),
-            27,
-            "Expected 27 public tools in manifest (9 internal tools hidden)"
+            25,
+            "Expected 25 public tools in manifest (9 internal tools hidden)"
         );
         let names: Vec<&str> = tools_arr
             .iter()

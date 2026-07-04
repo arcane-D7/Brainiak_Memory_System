@@ -1,4 +1,5 @@
 import React, { lazy, memo, Suspense } from "react";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { _apiKey, _keyInit } from "./api";
 import type { NavPage } from "./constants/navigation";
 import { usePersistedState } from "./hooks/usePersistedState";
@@ -9,6 +10,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { Sidebar } from "./organisms/Sidebar";
 import { TerminalPanel } from "./organisms/TerminalPanel";
 import { useDashboardStore } from "./stores/useDashboardStore";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { layoutStyles as s } from "./styles/layoutStyles";
 
 // Lazy-loaded pages for code splitting
@@ -41,64 +43,12 @@ const PageFallback = memo(function PageFallback() {
 	);
 });
 
-function PageContent({ page }: { page: NavPage }) {
-	switch (page) {
-		case "Overview":
-			return <OverviewPage />;
-		case "Workspaces":
-			return <WorkspacesPage />;
-		case "Model Providers":
-			return <ProvidersPage />;
-		case "Subagents":
-			return <SubagentsPage />;
-		case "Context Pack":
-			return <ContextPackPage />;
-		case "Memory Browser":
-			return <MemoryBrowserPage />;
-		case "Graph":
-			return <GraphPage />;
-		case "Projects":
-			return <ProjectsPage />;
-		case "Conversations":
-			return <ConversationsPage />;
-		case "Skills":
-			return <SkillsPage />;
-		case "Event Memory":
-			return <EventMemoryPage />;
-		case "Knowledge":
-			return <KnowledgePage />;
-		case "Tech Stack":
-			return <TechStackPage />;
-		case "Approval Queue":
-			return <ApprovalQueuePage />;
-		case "Backup":
-			return <BackupPage />;
-		case "Audit":
-			return <AuditPage />;
-		case "Security":
-			return <SecurityPage />;
-		case "Policy":
-			return <PolicyPage />;
-		case "Gateway Metrics":
-			return <GatewayMetricsPage />;
-		case "Settings":
-			return (
-				<SettingsPage
-					onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)}
-				/>
-			);
-		default:
-			return <OverviewPage />;
-	}
-}
-
-export default function App() {
-	const [page] = usePersistedState<NavPage>("brainiak:page", "Overview");
-	const [, _setPage] = usePersistedState<NavPage>("brainiak:page", "Overview");
+function AppLayout() {
 	const current = useDashboardStore((s) => s.currentWorkspace);
 	const setHasKey = useDashboardStore((s) => s.setHasKey);
 
-	// Keep zustand in sync with persisted page
+	// Keep zustand page in sync with the persisted setting (used by sidebar active state)
+	const [page] = usePersistedState<NavPage>("brainiak:page", "Overview");
 	React.useEffect(() => {
 		useDashboardStore.getState().setPage(page);
 	}, [page]);
@@ -139,7 +89,36 @@ export default function App() {
 					</div>
 				</div>
 				<Suspense fallback={<PageFallback />}>
-					<PageContent page={page} />
+					<Routes>
+						<Route path="/" element={<OverviewPage />} />
+						<Route path="/workspaces" element={<WorkspacesPage />} />
+						<Route path="/providers" element={<ProvidersPage />} />
+						<Route path="/subagents" element={<SubagentsPage />} />
+						<Route path="/context-pack" element={<ContextPackPage />} />
+						<Route path="/memory" element={<MemoryBrowserPage />} />
+						<Route path="/graph" element={<GraphPage />} />
+						<Route path="/projects" element={<ProjectsPage />} />
+						<Route path="/conversations" element={<ConversationsPage />} />
+						<Route path="/skills" element={<SkillsPage />} />
+						<Route path="/event-memory" element={<EventMemoryPage />} />
+						<Route path="/knowledge" element={<KnowledgePage />} />
+						<Route path="/tech-stack" element={<TechStackPage />} />
+						<Route path="/approval-queue" element={<ApprovalQueuePage />} />
+						<Route path="/backup" element={<BackupPage />} />
+						<Route path="/audit" element={<AuditPage />} />
+						<Route path="/security" element={<SecurityPage />} />
+						<Route path="/policy" element={<PolicyPage />} />
+						<Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
+						<Route
+							path="/settings"
+							element={
+								<SettingsPage
+									onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)}
+								/>
+							}
+						/>
+						<Route path="*" element={<OverviewPage />} />
+					</Routes>
 				</Suspense>
 			</main>
 			<TerminalPanel />
@@ -150,5 +129,15 @@ export default function App() {
 				id="announcements"
 			/>
 		</div>
+	);
+}
+
+export default function App() {
+	return (
+		<ErrorBoundary>
+			<BrowserRouter>
+				<AppLayout />
+			</BrowserRouter>
+		</ErrorBoundary>
 	);
 }

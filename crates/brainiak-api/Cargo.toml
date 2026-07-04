@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true
+brainiak-app-service.workspace = true
 brainiak-agents.workspace = true
 brainiak-audit.workspace = true
 brainiak-backup.workspace = true

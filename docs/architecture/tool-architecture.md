@@ -154,9 +154,9 @@ The MCP Registry manages tools available to JSON-RPC clients (Claude Desktop, VS
 
 ### Tool Count
 
-**32 tools total** (23 public + 9 internal):
+**30 tools total** (21 public + 9 internal):
 
-#### Public Tools (23)
+#### Public Tools (21)
 
 | Tool | Handler Type | Module |
 |------|-------------|--------|
@@ -179,8 +179,6 @@ The MCP Registry manages tools available to JSON-RPC clients (Claude Desktop, VS
 | `write_file` | Sync | tools/files |
 | `apply_patch` | Sync | tools/files |
 | `run_health_checks` | Sync | tools/files |
-| `list_allowed_tasks` | Sync | tools/tasks |
-| `run_task` | Sync | tools/tasks |
 | `parse_compiler_output` | Sync | tools/tasks |
 | `list_subagents` | Sync | tools/audit |
 

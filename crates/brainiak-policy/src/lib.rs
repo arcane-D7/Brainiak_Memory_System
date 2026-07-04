@@ -42,9 +42,6 @@ pub struct WorkspacePolicy {
     pub preset: PolicyPreset,
     /// Tasks explicitly denied. When empty, ALL tasks are allowed by default.
     pub denied_tasks: Vec<String>,
-    /// Deprecated: kept for backward compatibility. Use denied_tasks instead.
-    #[deprecated(note = "Use denied_tasks instead")]
-    pub allowed_tasks: Vec<String>,
     pub protected_path_patterns: Vec<String>,
     pub denied_command_patterns: Vec<String>,
     /// Workspace-root paths; file access is denied if path does not live under these.
@@ -68,8 +65,6 @@ impl Default for WorkspacePolicy {
             workspace_id: String::new(),
             preset: PolicyPreset::Personal,
             denied_tasks: vec![],
-            #[allow(deprecated)]
-            allowed_tasks: vec![],
             protected_path_patterns: vec![
                 ".env".to_string(),
                 ".ssh".to_string(),
@@ -907,7 +902,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn default_policy_preset_is_personal() {
         let p = WorkspacePolicy::default();
         assert_eq!(p.workspace_id, "");

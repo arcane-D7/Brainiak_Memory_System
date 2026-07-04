@@ -12,6 +12,7 @@ brainiak-core.workspace = true
 brainiak-indexer.workspace = true
 brainiak-mcp = { path = "../brainiak-mcp" }
 brainiak-models.workspace = true
+brainiak-tool-schema = { path = "../brainiak-tool-schema" }
 brainiak-policy.workspace = true
 brainiak-storage.workspace = true
 chrono.workspace = true
