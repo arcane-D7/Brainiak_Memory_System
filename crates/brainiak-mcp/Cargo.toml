@@ -25,7 +25,7 @@ brainiak-ast = { path = "../brainiak-ast" }
 brainiak-tool-schema = { path = "../brainiak-tool-schema" }
 chrono.workspace = true
 futures-util.workspace = true
-hmac = "0.12"
+hmac = "0.13"
 notify.workspace = true
 regex.workspace = true
 reqwest.workspace = true
