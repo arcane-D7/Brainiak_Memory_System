@@ -29,6 +29,40 @@ function Write-Step { param($t) Write-Host "`n>>> $t" -ForegroundColor Cyan }
 function Write-OK   { param($t) Write-Host "  ✓ $t" -ForegroundColor Green }
 function Write-Warn { param($t) Write-Host "  ⚠ $t" -ForegroundColor Yellow }
 
+# ── Pre-flight: Version consistency check ────────────────────────────────────
+function Assert-Version-Consistency {
+    Write-Host "Checking version consistency..."
+
+    # Workspace Cargo.toml
+    $workspaceVersion = (Select-String -Path "Cargo.toml" -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+
+    # Tauri config
+    $tauriConfig = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+    $tauriVersion = $tauriConfig.version
+
+    # Desktop Cargo.toml
+    $desktopVersion = (Select-String -Path "apps/desktop/src-tauri/Cargo.toml" -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+
+    # Build meta
+    $buildMeta = Get-Content "build-meta.json" -Raw | ConvertFrom-Json
+    $buildMetaVersion = $buildMeta.release
+
+    Write-Host "  Workspace:    $workspaceVersion"
+    Write-Host "  Tauri:        $tauriVersion"
+    Write-Host "  Desktop:      $desktopVersion"
+    Write-Host "  Build Meta:   $buildMetaVersion"
+
+    if ($workspaceVersion -ne $tauriVersion -or $workspaceVersion -ne $desktopVersion -or $workspaceVersion -ne $buildMetaVersion) {
+        Write-Error "Version mismatch detected! All versions must be aligned."
+        Write-Error "  Workspace=$workspaceVersion Tauri=$tauriVersion Desktop=$desktopVersion BuildMeta=$buildMetaVersion"
+        exit 1
+    }
+
+    Write-Host "✅ All versions aligned to $workspaceVersion"
+}
+
+Assert-Version-Consistency
+
 # ── 1. Read current version from build-meta.json ─────────────────────────────
 Write-Step "Reading current version…"
 
