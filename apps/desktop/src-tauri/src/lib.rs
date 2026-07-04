@@ -5,7 +5,6 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tokio::sync::Mutex;
 
 // Default Brainiak API port (aligned with CLI and dashboard).
 const API_PORT: u16 = 7747;
@@ -121,7 +120,7 @@ fn start_api_server() -> anyhow::Result<String> {
             let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
             rt.block_on(async move {
                 let state = match brainiak_api::AppState::new(base_clone) {
-                    Ok(s) => Arc::new(Mutex::new(s)),
+                    Ok(s) => Arc::new(s),
                     Err(e) => {
                         eprintln!("brainiak-desktop: failed to create AppState: {e}");
                         return;

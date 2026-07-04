@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::sync::{Arc, OnceLock};
 
+pub mod cache;
 pub mod registry;
 pub mod tools;
 pub mod utils;
@@ -1219,9 +1220,13 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     // ── Stdio loop ──────────────────────────────────────────────────────
 
     let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
+    let stdout = Arc::new(std::sync::Mutex::new(std::io::stdout()));
     let mut reader = BufReader::new(stdin.lock());
-    let mut out = stdout.lock();
+
+    // Single Tokio runtime for all concurrent tasks — no longer creating one per message.
+    let rt = tokio::runtime::Runtime::new()?;
+    let mut handles: Vec<tokio::task::JoinHandle<()>> = Vec::new();
+    let base_owned = base_dir.to_string();
 
     eprintln!("brainiak-mcp: stdio server ready (base_dir={base_dir}, PID={my_pid})");
     eprintln!("brainiak-mcp: transport=newline-delimited JSON (MCP stdio spec)");
@@ -1231,6 +1236,10 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
         let n = reader.read_line(&mut line)?;
         if n == 0 {
             eprintln!("brainiak-mcp: stdin closed, shutting down");
+            // Wait for all in-flight concurrent tasks to complete.
+            for h in handles {
+                let _ = rt.block_on(h);
+            }
             return Ok(());
         }
 
@@ -1252,7 +1261,7 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
         let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or("?");
         eprintln!("brainiak-mcp: dispatching method={method:?}");
 
-        // ── Auth protocol ────────────────────────────────────────────────
+        // ── Auth protocol (synchronous — state machine) ──────────────────
         if method == "initialize" {
             // Client is starting handshake; begin grace window.
             if auth_token.is_some() {
@@ -1277,13 +1286,15 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
                         "id": id,
                         "result": { "authenticated": true }
                     });
-                    write_jsonrpc_message(&mut out, &resp)?;
+                    let mut out = stdout.lock().unwrap();
+                    write_jsonrpc_message(&mut *out, &resp)?;
                     continue;
                 } else {
                     eprintln!("brainiak-mcp: stdio auth failed — invalid token");
                     let id = msg.get("id").cloned();
                     let err = jsonrpc_error(id, -32001, "invalid auth token");
-                    write_jsonrpc_message(&mut out, &err)?;
+                    let mut out = stdout.lock().unwrap();
+                    write_jsonrpc_message(&mut *out, &err)?;
                     continue;
                 }
             }
@@ -1302,7 +1313,8 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
                     -32001,
                     "authentication required — send auth method with token within 3 messages of initialize",
                 );
-                write_jsonrpc_message(&mut out, &err)?;
+                let mut out = stdout.lock().unwrap();
+                write_jsonrpc_message(&mut *out, &err)?;
                 return Ok(());
             }
             // Allow initialize, notifications, and auth through during grace.
@@ -1314,32 +1326,41 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
                     -32001,
                     "authentication required — send auth method with token",
                 );
-                write_jsonrpc_message(&mut out, &err)?;
+                let mut out = stdout.lock().unwrap();
+                write_jsonrpc_message(&mut *out, &err)?;
                 continue;
             }
         }
 
-        let rt = tokio::runtime::Runtime::new()?;
-        match rt.block_on(handle_jsonrpc_message(&msg, base_dir)) {
-            Ok(Some(resp)) => {
-                eprintln!("brainiak-mcp: writing response");
-                write_jsonrpc_message(&mut out, &resp)?;
-                eprintln!("brainiak-mcp: response sent");
+        // ── Spawn message handler as a concurrent task ───────────────────
+        let msg_for_task = msg;
+        let base_for_task = base_owned.clone();
+        let stdout_for_task = stdout.clone();
+        handles.push(rt.spawn(async move {
+            match handle_jsonrpc_message(&msg_for_task, &base_for_task).await {
+                Ok(Some(resp)) => {
+                    eprintln!("brainiak-mcp: writing response");
+                    let mut out = stdout_for_task.lock().unwrap();
+                    if let Err(e) = write_jsonrpc_message(&mut *out, &resp) {
+                        eprintln!("brainiak-mcp: write error: {e}");
+                    }
+                    eprintln!("brainiak-mcp: response sent");
+                }
+                Ok(None) => {
+                    eprintln!("brainiak-mcp: notification, no reply");
+                }
+                Err(e) => {
+                    eprintln!("brainiak-mcp: handler error: {e}");
+                    let id = msg_for_task.get("id").cloned();
+                    let err_resp = jsonrpc_error(id, -32603, &e.to_string());
+                    let mut out = stdout_for_task.lock().unwrap();
+                    if let Err(e) = write_jsonrpc_message(&mut *out, &err_resp) {
+                        eprintln!("brainiak-mcp: write error: {e}");
+                    }
+                }
             }
-            Ok(None) => {
-                eprintln!("brainiak-mcp: notification, no reply");
-            }
-            Err(e) => {
-                eprintln!("brainiak-mcp: handler error: {e}");
-                let id = msg.get("id").cloned();
-                let err_resp = jsonrpc_error(id, -32603, &e.to_string());
-                write_jsonrpc_message(&mut out, &err_resp)?;
-            }
-        }
+        }));
     }
-
-    #[allow(unreachable_code)]
-    Ok(())
 }
 
 /// Auth state for stdio transport.
@@ -1561,7 +1582,8 @@ async fn handle_jsonrpc_message(
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
 
-            let index = load_index_for_workspace(base_dir, &workspace_id);
+            let index = crate::cache::get_or_load_index(base_dir, &workspace_id)
+                .unwrap_or_else(|_| Arc::new(brainiak_indexer::IndexOutput::default()));
 
             // Inject default cross-platform file paths so tools work without
             // the caller having to supply them explicitly.
@@ -1608,7 +1630,7 @@ async fn handle_jsonrpc_message(
                     .unwrap_or_else(|| "stdio".to_string()),
             };
 
-            let resp = handle_tool(&req, Arc::new(index)).await?;
+            let resp = handle_tool(&req, index).await?;
             // Sprint 18: All tool responses are wrapped in AgentFirstResponse.
             // Serialize the envelope as JSON text so MCP clients still receive
             // structured, machine-parseable output.
@@ -1636,50 +1658,6 @@ fn jsonrpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> ser
         "id": id,
         "error": { "code": code, "message": message }
     })
-}
-
-fn load_index_for_workspace(base_dir: &str, workspace_id: &str) -> brainiak_indexer::IndexOutput {
-    let path = std::path::Path::new(base_dir)
-        .join("workspaces")
-        .join(workspace_id)
-        .join("index.json");
-
-    // Try loading cached index first
-    if let Some(index) = std::fs::read_to_string(&path).ok().and_then(|s| {
-        let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-        serde_json::from_value(v["index"].clone()).ok()
-    }) {
-        return index;
-    }
-
-    // Index not found — try to auto-build from workspace roots
-    let db_path = std::path::Path::new(base_dir).join("auth.db");
-    if let Ok(storage) = brainiak_storage::Storage::open(&db_path.to_string_lossy())
-        && let Ok(Some(ws)) = storage.get_workspace(workspace_id)
-        && !ws.roots.is_empty()
-    {
-        let cache_path = std::path::Path::new(base_dir)
-            .join("workspaces")
-            .join(workspace_id)
-            .join("file_hashes.json");
-        let opts = brainiak_indexer::IndexOptions {
-            cache_path: Some(cache_path),
-            brainiak_ignore: true,
-        };
-        if let Ok(index) = brainiak_indexer::build_index_with_options(&ws.roots, &opts) {
-            // Save index for future calls
-            let parent = path.parent().unwrap_or(std::path::Path::new("."));
-            let _ = std::fs::create_dir_all(parent);
-            let save = serde_json::json!({ "index": index });
-            if let Ok(json) = serde_json::to_vec_pretty(&save) {
-                let _ = std::fs::write(&path, json);
-            }
-            return index;
-        }
-    }
-
-    // Fallback: return empty index
-    brainiak_indexer::IndexOutput::default()
 }
 
 fn mcp_tools_manifest() -> serde_json::Value {
@@ -2386,5 +2364,38 @@ mod tests {
         assert!(staging_dir("../../etc", "staging1").is_err());
         assert!(staging_dir("ws1", "../../etc").is_err());
         assert!(staging_dir("ws1", "foo/bar").is_err());
+    }
+
+    /// Verify that handle_jsonrpc_message can be called concurrently from
+    /// the same runtime (as serve_stdio now does).
+    #[test]
+    fn test_jsonrpc_concurrent_same_runtime() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let msg1 = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/list"
+        });
+        let msg2 = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "ping"
+        });
+
+        let h1 = rt.spawn(async move { handle_jsonrpc_message(&msg1, ".").await });
+        let h2 = rt.spawn(async move { handle_jsonrpc_message(&msg2, ".").await });
+
+        let r1 = rt.block_on(h1).unwrap().unwrap().unwrap();
+        let r2 = rt.block_on(h2).unwrap().unwrap().unwrap();
+
+        // tools/list response
+        assert_eq!(r1["jsonrpc"].as_str().unwrap(), "2.0");
+        assert_eq!(r1["id"].as_i64().unwrap(), 1);
+        assert!(r1["result"]["tools"].is_array());
+
+        // ping response
+        assert_eq!(r2["jsonrpc"].as_str().unwrap(), "2.0");
+        assert_eq!(r2["id"].as_i64().unwrap(), 2);
+        assert!(r2.get("result").is_some());
     }
 }

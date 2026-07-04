@@ -1351,12 +1351,15 @@ impl GatewayPipeline {
                     arguments: serde_json::from_str(&tc.function.arguments).unwrap_or_default(),
                 };
 
-                let result = self.tool_executor.execute(
-                    &gateway_call,
-                    &workspace_root,
-                    &self.tool_registry,
-                    &redactor,
-                );
+                let result = self
+                    .tool_executor
+                    .execute(
+                        &gateway_call,
+                        &workspace_root,
+                        &self.tool_registry,
+                        &redactor,
+                    )
+                    .await;
 
                 tracing::debug!(
                     step = 15,

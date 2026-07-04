@@ -2631,7 +2631,7 @@ fn main() -> Result<()> {
             } else {
                 addr.clone()
             };
-            let state = std::sync::Arc::new(tokio::sync::Mutex::new(AppState::new(base)?));
+            let state = std::sync::Arc::new(AppState::new(base)?);
             println!("brainiak_api_listening:{effective_addr} mode:{mode}");
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(serve(state, &effective_addr))?;

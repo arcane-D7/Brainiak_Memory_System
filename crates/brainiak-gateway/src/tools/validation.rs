@@ -145,6 +145,7 @@ impl ValidationResult {
 // ---------------------------------------------------------------------------
 
 /// Validates tool calls against workspace boundaries, schemas, and policies.
+#[derive(Clone)]
 pub struct ToolValidator;
 
 impl ToolValidator {

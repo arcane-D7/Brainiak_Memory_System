@@ -1,4 +1,5 @@
 mod enricher;
+mod pool;
 
 use anyhow::Result;
 use axum::{
@@ -29,9 +30,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 use std::{num::NonZeroU32, path::PathBuf, sync::Arc};
-use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
+
+use crate::pool::DbPool;
+use std::ops::Deref;
 
 // ---------------------------------------------------------------------------
 // Rate limiter type alias
@@ -49,7 +52,7 @@ const RATE_LIMIT_PER_MINUTE: u32 = 100;
 // ---------------------------------------------------------------------------
 
 pub struct AppState {
-    pub storage: Storage,
+    pub pool: DbPool,
     pub base_dir: PathBuf,
     /// Auto-generated API key stored in SQLite config.
     /// Required in `Authorization: Bearer <key>` for all routes except /health.
@@ -58,78 +61,44 @@ pub struct AppState {
     pub rate_limiter: Arc<IpRateLimiter>,
 }
 
-/// Shared application state wrapped in `Arc<Mutex<AppState>>`.
+/// Shared application state — `Arc<AppState>` is `Sync` because `DbPool` is `Sync`.
 ///
-/// # Why `Mutex` and not `RwLock`?
-///
-/// `rusqlite::Connection` uses `RefCell` internally for statement caching.
-/// `RefCell` is **not** `Sync`, which means `rusqlite::Connection` (and by
-/// extension `Storage`, which holds a `Connection`) cannot be safely shared
-/// across threads for *any* access — even read-only queries under a `RwLock`.
-///
-/// Rust's type system enforces this: `RwLock<Storage>` requires `Storage: Sync`,
-/// which fails because `Connection: !Sync`.  `Mutex<Storage>` does *not* require
-/// `Sync` because it serializes all access through a single thread at a time.
-/// Therefore `Arc<Mutex<AppState>>` is the only thread-safe wrapper available.
-///
-/// # Connection pool is the long-term solution
-///
-/// A real fix is to replace the single `rusqlite::Connection` with a pool of
-/// `Send + Sync` connections.  Options evaluated:
-///
-/// 1. **r2d2 + rusqlite** — `r2d2` provides the pool, but each connection is
-///    still `!Sync`.  The `r2d2_sqlite` crate wraps each connection in `Mutex`,
-///    which *is* `Sync` and allows multiple readers.  This is the preferred path
-///    because it requires the least code churn.
-/// 2. **libsql / sqlx** — Fully async SQLite drivers with built-in pooling,
-///    but they are larger dependencies and may change query semantics.
-///
-/// The blocker for adoption is that `r2d2` integration touches *every* route
-/// handler (each would need to `check_out` a connection).  This is a wide
-/// refactor that we deferred to avoid destabilizing the API surface.
-///
-/// # Current mitigation: keep lock scopes as small as possible
-///
-/// Every handler follows this pattern:
-/// ```ignore
-/// let (needed_data, another_field) = {
-///     let s = state.lock().await;
-///     (s.storage.get_something()?, s.base_dir.clone())
-/// }; // guard is dropped here
-/// // expensive async I/O happens outside the lock
-/// ```
-/// This limits contention so reads/ writes to SQLite are brief.  This is
-/// already partially implemented in Sprint 16 and will be tightened further
-/// in Sprint 18.
-///
-/// # TODO: r2d2-based connection pool
-///
-/// TODO(Sprint 18): Switch `AppState.storage` from `Storage` to
-/// `r2d2::Pool<SqliteConnectionManager>`.  Each handler will acquire a
-/// short-lived connection, run its queries, and return it to the pool.
-/// That will allow replacing `Arc<Mutex<AppState>>` with `Arc<AppState>`
-/// (or `Arc<RwLock<AppState>>`) because `Pool` itself is `Sync`.
-pub type SharedState = Arc<Mutex<AppState>>;
+/// Previously this was `Arc<Mutex<AppState>>` (UX-5301), but that serialized
+/// all requests.  Now each request acquires its own `Storage` from the r2d2
+/// connection pool, so concurrent requests use separate connections.
+pub type SharedState = Arc<AppState>;
 
 impl AppState {
     pub fn new(base_dir: PathBuf) -> Result<Self> {
         let db_path = base_dir.join("auth.db");
-        let storage = Storage::open(
-            db_path
-                .to_str()
-                .ok_or_else(|| anyhow::anyhow!("invalid db path"))?,
-        )?;
+        let db_path_str = db_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid db path"))?;
+        let pool = crate::pool::create_pool(db_path_str)
+            .map_err(|e| anyhow::anyhow!("failed to create pool: {e}"))?;
+        // Get a connection to load/create the API key
+        let storage = pool.get().map_err(|e| anyhow::anyhow!("pool error: {e}"))?;
         let api_key = Self::load_or_create_api_key(&storage)?;
         let rate_limiter = Arc::new(RateLimiter::keyed(Quota::per_minute(
             NonZeroU32::new(RATE_LIMIT_PER_MINUTE)
                 .expect("RATE_LIMIT_PER_MINUTE is a non-zero const"),
         )));
         Ok(Self {
-            storage,
+            pool,
             base_dir,
             api_key,
             rate_limiter,
         })
+    }
+
+    /// Acquire a `Storage` connection from the pool.
+    pub fn get_storage(
+        &self,
+    ) -> std::result::Result<impl Deref<Target = Storage> + '_, brainiak_storage::StorageError>
+    {
+        self.pool
+            .get()
+            .map_err(|e| brainiak_storage::StorageError::ConnectionFailed(e.to_string()))
     }
 
     /// Returns the API key. On first call, generates and persists a new key.
@@ -202,30 +171,27 @@ async fn auth_middleware(
         .unwrap_or_default();
 
     // Check global key first (fast path)
-    let auth_ok = {
-        let s = state.lock().await;
-        constant_time_eq(provided, &s.api_key)
-    };
+    let auth_ok = constant_time_eq(provided, &state.api_key);
     if auth_ok {
         return next.run(req).await;
     }
 
     // Check workspace-specific keys (slower, but only when global fails)
-    let ws_auth_ok = {
-        let s = state.lock().await;
-        s.storage
+    let ws_auth_ok = match state.get_storage() {
+        Ok(storage) => storage
             .list_workspaces()
             .ok()
             .map(|ws| {
                 ws.iter().any(|w| {
-                    s.storage
+                    storage
                         .get_workspace_api_key_hash(&w.id)
                         .ok()
                         .flatten()
                         .is_some_and(|h| constant_time_eq(provided, &h))
                 })
             })
-            .unwrap_or(false)
+            .unwrap_or(false),
+        Err(_) => false,
     };
     if ws_auth_ok {
         return next.run(req).await;
@@ -304,11 +270,8 @@ async fn rate_limit_middleware(
             .to_string()
     };
 
-    // Clone the Arc so we release the Mutex before calling next.
-    let limiter = {
-        let s = state.lock().await;
-        s.rate_limiter.clone()
-    };
+    // Clone the Arc for the rate limiter.
+    let limiter = state.rate_limiter.clone();
 
     if limiter.check_key(&ip).is_err() {
         let body = json!({
@@ -383,8 +346,8 @@ type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
 // ---------------------------------------------------------------------------
 
 async fn list_policies(State(state): State<SharedState>) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let policies = s.storage.list_policies()?;
+    let storage = state.get_storage()?;
+    let policies = storage.list_policies()?;
     Ok(Json(json!({ "policies": policies })))
 }
 
@@ -392,8 +355,8 @@ async fn create_policy(
     State(state): State<SharedState>,
     Json(body): Json<Value>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let policy = s.storage.create_policy(&body)?;
+    let storage = state.get_storage()?;
+    let policy = storage.create_policy(&body)?;
     Ok(Json(json!(policy)))
 }
 
@@ -402,8 +365,8 @@ async fn update_policy(
     State(state): State<SharedState>,
     Json(body): Json<Value>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let policy = s.storage.update_policy(&id, &body)?;
+    let storage = state.get_storage()?;
+    let policy = storage.update_policy(&id, &body)?;
     Ok(Json(json!(policy)))
 }
 
@@ -411,8 +374,8 @@ async fn delete_policy(
     Path(id): Path<String>,
     State(state): State<SharedState>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.delete_policy(&id)?;
+    let storage = state.get_storage()?;
+    storage.delete_policy(&id)?;
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -443,9 +406,9 @@ async fn test_policy(
 // ---------------------------------------------------------------------------
 
 async fn telemetry_status(State(state): State<SharedState>) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let enabled = s.storage.get_telemetry_enabled()?;
-    let count = s.storage.count_telemetry_events()?;
+    let storage = state.get_storage()?;
+    let enabled = storage.get_telemetry_enabled()?;
+    let count = storage.count_telemetry_events()?;
     Ok(Json(
         json!({ "enabled": enabled, "events_collected": count }),
     ))
@@ -460,8 +423,8 @@ async fn telemetry_config(
     State(state): State<SharedState>,
     Json(body): Json<TelemetryConfigBody>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.set_telemetry_enabled(body.enabled)?;
+    let storage = state.get_storage()?;
+    storage.set_telemetry_enabled(body.enabled)?;
     brainiak_telemetry::set_telemetry_enabled(body.enabled);
     Ok(Json(json!({ "enabled": body.enabled })))
 }
@@ -486,8 +449,7 @@ async fn api_version() -> Json<Value> {
 /// Public endpoint — returns current auth mode, whether auth is enabled, and any warnings.
 /// No auth required to check security state.
 async fn auth_status(State(state): State<SharedState>) -> Json<Value> {
-    let s = state.lock().await;
-    let auth_enabled = !s.api_key.is_empty();
+    let auth_enabled = !state.api_key.is_empty();
     let mode = std::env::var("BRAINIAK_MODE").unwrap_or_else(|_| "local".to_string());
     let mut warnings: Vec<String> = Vec::new();
 
@@ -512,7 +474,7 @@ async fn auth_status(State(state): State<SharedState>) -> Json<Value> {
 // ---------------------------------------------------------------------------
 
 async fn local_key(State(state): State<SharedState>) -> Json<Value> {
-    let key = state.lock().await.api_key.clone();
+    let key = state.api_key.clone();
     Json(json!({ "key": key }))
 }
 
@@ -521,16 +483,16 @@ async fn local_key(State(state): State<SharedState>) -> Json<Value> {
 // ---------------------------------------------------------------------------
 
 async fn list_workspaces(State(state): State<SharedState>) -> ApiResult<Vec<Workspace>> {
-    let s = state.lock().await;
-    Ok(Json(s.storage.list_workspaces()?))
+    let storage = state.get_storage()?;
+    Ok(Json(storage.list_workspaces()?))
 }
 
 async fn create_workspace(
     State(state): State<SharedState>,
     Json(workspace): Json<Workspace>,
 ) -> ApiResult<Workspace> {
-    let s = state.lock().await;
-    s.storage.create_workspace(&workspace)?;
+    let storage = state.get_storage()?;
+    storage.create_workspace(&workspace)?;
     Ok(Json(workspace))
 }
 
@@ -543,8 +505,8 @@ async fn get_workspace(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Option<Workspace>> {
-    let s = state.lock().await;
-    let all = s.storage.list_workspaces()?;
+    let storage = state.get_storage()?;
+    let all = storage.list_workspaces()?;
     Ok(Json(all.into_iter().find(|w| w.id == id)))
 }
 
@@ -552,8 +514,8 @@ async fn delete_workspace(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.delete_workspace(&id)?;
+    let storage = state.get_storage()?;
+    storage.delete_workspace(&id)?;
     Ok(Json(serde_json::json!({ "deleted": id })))
 }
 
@@ -572,15 +534,15 @@ async fn create_workspace_api_key(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     // Verify workspace exists
-    let exists = s.storage.list_workspaces()?.into_iter().any(|w| w.id == id);
+    let exists = storage.list_workspaces()?.into_iter().any(|w| w.id == id);
     if !exists {
         return Err(ApiError(anyhow::anyhow!("workspace not found: {id}")));
     }
     let raw_key = generate_workspace_api_key();
     let hash = format!("{:x}", sha2::Sha256::digest(raw_key.as_bytes()));
-    s.storage.set_workspace_api_key(&id, &hash)?;
+    storage.set_workspace_api_key(&id, &hash)?;
     Ok(Json(serde_json::json!({
         "workspace_id": id,
         "api_key": raw_key,
@@ -592,8 +554,8 @@ async fn revoke_workspace_api_key(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.delete_workspace_api_key(&id)?;
+    let storage = state.get_storage()?;
+    storage.delete_workspace_api_key(&id)?;
     Ok(Json(
         serde_json::json!({ "revoked": true, "workspace_id": id }),
     ))
@@ -608,8 +570,8 @@ async fn delete_episode(
     Path((ws_id, episode_id)): Path<(String, String)>,
     State(state): State<SharedState>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.delete_episode(&ws_id, &episode_id)?;
+    let storage = state.get_storage()?;
+    storage.delete_episode(&ws_id, &episode_id)?;
     Ok(Json(json!({"deleted": true})))
 }
 
@@ -618,8 +580,8 @@ async fn delete_fact(
     Path((ws_id, fact_id)): Path<(String, String)>,
     State(state): State<SharedState>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.delete_fact(&ws_id, &fact_id)?;
+    let storage = state.get_storage()?;
+    storage.delete_fact(&ws_id, &fact_id)?;
     Ok(Json(json!({"deleted": true})))
 }
 
@@ -628,8 +590,8 @@ async fn delete_conversation(
     Path((ws_id, conv_id)): Path<(String, String)>,
     State(state): State<SharedState>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.delete_conversation(&ws_id, &conv_id)?;
+    let storage = state.get_storage()?;
+    storage.delete_conversation(&ws_id, &conv_id)?;
     Ok(Json(json!({"deleted": true})))
 }
 
@@ -644,8 +606,8 @@ struct TechStackId {
 
 /// GET /api/v1/techstack — list all stored tech stacks (global view).
 async fn list_all_techstacks(State(state): State<SharedState>) -> ApiResult<Value> {
-    let s = state.lock().await;
-    match brainiak_techstack::load_tech_stack(&s.base_dir)? {
+    let base_dir = &state.base_dir;
+    match brainiak_techstack::load_tech_stack(base_dir)? {
         Some(stack) => Ok(Json(serde_json::to_value(&stack)?)),
         None => Ok(Json(serde_json::Value::Null)),
     }
@@ -656,8 +618,8 @@ async fn get_techstack(
     State(state): State<SharedState>,
     Path(TechStackId { workspace_id }): Path<TechStackId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    match brainiak_techstack::load_tech_stack(&s.base_dir)? {
+    let base_dir = &state.base_dir;
+    match brainiak_techstack::load_tech_stack(base_dir)? {
         Some(stack) if stack.workspace_id == workspace_id => {
             Ok(Json(serde_json::to_value(&stack)?))
         }
@@ -670,12 +632,9 @@ async fn analyze_and_store_techstack(
     State(state): State<SharedState>,
     Path(TechStackId { workspace_id }): Path<TechStackId>,
 ) -> ApiResult<Value> {
-    let (projects, base_dir) = {
-        let s = state.lock().await;
-        let projects = s.storage.list_projects(&workspace_id)?;
-        let base_dir = s.base_dir.clone();
-        (projects, base_dir)
-    };
+    let storage = state.get_storage()?;
+    let projects = storage.list_projects(&workspace_id)?;
+    let base_dir = state.base_dir.clone();
 
     if projects.is_empty() {
         return Err(anyhow::anyhow!(
@@ -695,10 +654,8 @@ async fn detect_techstack(
     State(state): State<SharedState>,
     Path(TechStackId { workspace_id }): Path<TechStackId>,
 ) -> ApiResult<Value> {
-    let projects = {
-        let s = state.lock().await;
-        s.storage.list_projects(&workspace_id)?
-    };
+    let storage = state.get_storage()?;
+    let projects = storage.list_projects(&workspace_id)?;
 
     if projects.is_empty() {
         return Err(anyhow::anyhow!(
@@ -719,9 +676,8 @@ async fn detect_techstack(
 async fn list_providers(
     State(state): State<SharedState>,
 ) -> ApiResult<Vec<RemoteModelProviderConfig>> {
-    let s = state.lock().await;
-    let providers: Vec<RemoteModelProviderConfig> = s
-        .storage
+    let storage = state.get_storage()?;
+    let providers: Vec<RemoteModelProviderConfig> = storage
         .list_model_providers()?
         .iter()
         .filter_map(stored_to_config)
@@ -734,8 +690,8 @@ async fn add_provider(
     Json(config): Json<RemoteModelProviderConfig>,
 ) -> ApiResult<RemoteModelProviderConfig> {
     validate_provider_config(&config)?;
-    let s = state.lock().await;
-    s.storage.save_model_provider(&config_to_stored(&config))?;
+    let storage = state.get_storage()?;
+    storage.save_model_provider(&config_to_stored(&config))?;
     Ok(Json(config))
 }
 
@@ -748,9 +704,9 @@ async fn get_provider(
     State(state): State<SharedState>,
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Option<RemoteModelProviderConfig>> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     Ok(Json(
-        s.storage
+        storage
             .get_model_provider(&id)?
             .as_ref()
             .and_then(stored_to_config),
@@ -761,11 +717,11 @@ async fn delete_provider(
     State(state): State<SharedState>,
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    if s.storage.get_model_provider(&id)?.is_none() {
+    let storage = state.get_storage()?;
+    if storage.get_model_provider(&id)?.is_none() {
         return Err(ApiError(anyhow::anyhow!("provider not found: {id}")));
     }
-    s.storage.delete_model_provider(&id)?;
+    storage.delete_model_provider(&id)?;
     Ok(Json(serde_json::json!({ "deleted": id })))
 }
 
@@ -774,8 +730,8 @@ async fn test_provider(
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Value> {
     let config = {
-        let s = state.lock().await;
-        s.storage
+        let storage = state.get_storage()?;
+        storage
             .get_model_provider(&id)?
             .as_ref()
             .and_then(stored_to_config)
@@ -793,8 +749,8 @@ async fn list_provider_models(
     Path(ProviderId { id }): Path<ProviderId>,
 ) -> ApiResult<Value> {
     let config = {
-        let s = state.lock().await;
-        s.storage
+        let storage = state.get_storage()?;
+        storage
             .get_model_provider(&id)?
             .as_ref()
             .and_then(stored_to_config)
@@ -812,8 +768,8 @@ async fn list_provider_models(
 async fn list_subagents(
     State(state): State<SharedState>,
 ) -> ApiResult<Vec<brainiak_subagents::SubagentProfile>> {
-    let s = state.lock().await;
-    let stored = s.storage.list_all_subagent_profiles()?;
+    let storage = state.get_storage()?;
+    let stored = storage.list_all_subagent_profiles()?;
     let profiles: Vec<brainiak_subagents::SubagentProfile> = stored
         .iter()
         .filter_map(|sp| serde_json::from_str(&sp.profile_json).ok())
@@ -834,7 +790,7 @@ async fn create_subagent(
     State(state): State<SharedState>,
     Json(req): Json<CreateSubagentRequest>,
 ) -> ApiResult<brainiak_subagents::SubagentProfile> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let profile = brainiak_subagents::generate_profile(
         &req.profile,
         &req.provider,
@@ -843,18 +799,17 @@ async fn create_subagent(
     );
     let now = Utc::now().to_rfc3339();
     let profile_json = serde_json::to_string(&profile)?;
-    s.storage
-        .save_subagent_profile(&brainiak_storage::StoredSubagentProfile {
-            id: profile.id.clone(),
-            provider_kind: req.provider.clone(),
-            workspace_id: req.workspace.clone(),
-            profile_json,
-            created_at: now.clone(),
-            updated_at: now,
-        })?;
+    storage.save_subagent_profile(&brainiak_storage::StoredSubagentProfile {
+        id: profile.id.clone(),
+        provider_kind: req.provider.clone(),
+        workspace_id: req.workspace.clone(),
+        profile_json,
+        created_at: now.clone(),
+        updated_at: now,
+    })?;
 
     if req.install {
-        let ws_roots = s.storage.list_workspaces()?;
+        let ws_roots = storage.list_workspaces()?;
         if let Some(ws) = ws_roots.iter().find(|w| w.id == req.workspace)
             && let Some(root) = ws.roots.first()
         {
@@ -879,12 +834,9 @@ async fn prepare_context(
     State(state): State<SharedState>,
     Json(req): Json<PrepareContextRequest>,
 ) -> ApiResult<Value> {
-    // Build inputs under the lock, then release before spawning blocking work.
-    // handle_tool calls Handle::block_on internally which panics when called
-    // directly from an async task — spawn_blocking avoids that.
+    // Build inputs, then release before spawning blocking work.
     let (index, tool_req) = {
-        let s = state.lock().await;
-        let idx_path = s
+        let idx_path = state
             .base_dir
             .join("workspaces")
             .join(&req.workspace_id)
@@ -902,8 +854,8 @@ async fn prepare_context(
             tool: "prepare_context_pack".to_string(),
             args: json!({
                 "task": req.task,
-                "memory_path": s.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy(),
-                "db_path": s.base_dir.join("auth.db").to_string_lossy()
+                "memory_path": state.base_dir.join("workspaces").join(&req.workspace_id).join("memory.json").to_string_lossy(),
+                "db_path": state.base_dir.join("auth.db").to_string_lossy()
             }),
             request_id: Uuid::new_v4().to_string(),
         };
@@ -928,11 +880,10 @@ async fn run_backup(
     State(state): State<SharedState>,
     Json(req): Json<BackupRequest>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let key_path = s.base_dir.join("secrets").join("backup.key");
+    let key_path = state.base_dir.join("secrets").join("backup.key");
     let key = brainiak_backup::load_or_create_backup_key(&key_path)?;
     let nonce = brainiak_backup::generate_nonce();
-    let ws_memory = s
+    let ws_memory = state
         .base_dir
         .join("workspaces")
         .join(&req.workspace_id)
@@ -941,7 +892,7 @@ async fn run_backup(
     let (manifest, encrypted) =
         brainiak_backup::create_backup_payload(&req.workspace_id, &payload, &key, &nonce)?;
     let blob = brainiak_backup::export_encrypted_base64(&encrypted);
-    let backup_dir = s.base_dir.join("backups");
+    let backup_dir = state.base_dir.join("backups");
     std::fs::create_dir_all(&backup_dir)?;
     let save = serde_json::to_vec_pretty(&json!({ "manifest": manifest, "payload": blob }))?;
     // Uniquely-named archive (preserves history).
@@ -972,8 +923,8 @@ async fn list_audit_events(
     State(state): State<SharedState>,
     Query(q): Query<AuditQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let events = s.storage.search_audit_events(
+    let storage = state.get_storage()?;
+    let events = storage.search_audit_events(
         q.workspace_id.as_deref().filter(|w| !w.is_empty()),
         q.event_type.as_deref(),
         q.date_from.as_deref(),
@@ -1006,8 +957,8 @@ async fn export_audit_csv(
             q.format
         )));
     }
-    let s = state.lock().await;
-    let csv = s.storage.export_audit_csv(
+    let storage = state.get_storage()?;
+    let csv = storage.export_audit_csv(
         q.workspace_id.as_deref().filter(|w| !w.is_empty()),
         q.event_type.as_deref(),
         q.date_from.as_deref(),
@@ -1040,10 +991,10 @@ async fn list_projects_api(
     State(state): State<SharedState>,
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let ws_id = q.workspace.as_deref().unwrap_or("");
 
-    let projects = s.storage.list_projects(ws_id)?;
+    let projects = storage.list_projects(ws_id)?;
     Ok(Json(
         serde_json::json!({ "projects": projects, "count": projects.len() }),
     ))
@@ -1056,24 +1007,22 @@ async fn discover_candidates_api(
     State(state): State<SharedState>,
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let ws_id = q.workspace.as_deref().unwrap_or("");
 
     if ws_id.is_empty() {
         return Ok(Json(serde_json::json!({ "candidates": [], "count": 0 })));
     }
 
-    let ws = s
-        .storage
+    let ws = storage
         .get_workspace(ws_id)?
         .ok_or_else(|| anyhow::anyhow!("workspace not found: {ws_id}"))?;
 
     // Get all candidates (not yet registered)
-    let all_candidates = s.storage.discover_candidates(&ws);
+    let all_candidates = storage.discover_candidates(&ws);
 
     // Filter out already-registered projects by project_id
-    let existing_ids: std::collections::HashSet<String> = s
-        .storage
+    let existing_ids: std::collections::HashSet<String> = storage
         .list_projects(ws_id)?
         .into_iter()
         .map(|p| p.id)
@@ -1103,24 +1052,23 @@ async fn confirm_projects_api(
     State(state): State<SharedState>,
     Json(body): Json<ConfirmProjectsBody>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let ws_id = body.workspace.as_deref().unwrap_or("");
 
     if ws_id.is_empty() {
         return Err(anyhow::anyhow!("workspace is required").into());
     }
 
-    let ws = s
-        .storage
+    let ws = storage
         .get_workspace(ws_id)?
         .ok_or_else(|| anyhow::anyhow!("workspace not found: {ws_id}"))?;
 
-    let candidates = s.storage.discover_candidates(&ws);
+    let candidates = storage.discover_candidates(&ws);
     let mut registered = 0usize;
 
     for pid in &body.project_ids {
         if let Some(project) = candidates.iter().find(|c| &c.id == pid) {
-            s.storage.create_project(project)?;
+            storage.create_project(project)?;
             registered += 1;
         }
     }
@@ -1141,9 +1089,9 @@ async fn list_conversations_api(
     State(state): State<SharedState>,
     Query(q): Query<ConversationQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let ws = q.workspace.as_deref().unwrap_or("");
-    let conversations = s.storage.list_conversations(ws)?;
+    let conversations = storage.list_conversations(ws)?;
     Ok(Json(
         serde_json::json!({ "conversations": conversations, "count": conversations.len() }),
     ))
@@ -1165,10 +1113,8 @@ async fn search_conversations_api(
     State(state): State<SharedState>,
     Query(q): Query<ConversationSearchQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let results = s
-        .storage
-        .search_conversation_messages(&q.workspace, &q.query, q.limit)?;
+    let storage = state.get_storage()?;
+    let results = storage.search_conversation_messages(&q.workspace, &q.query, q.limit)?;
     Ok(Json(
         serde_json::json!({ "results": results, "count": results.len() }),
     ))
@@ -1188,9 +1134,9 @@ async fn import_conversations_api(
     State(state): State<SharedState>,
     Query(q): Query<ImportQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let results = brainiak_conversations::import_all_sources(
-        &s.storage,
+        &storage,
         &q.workspace,
         q.project_id.as_deref(),
     )?;
@@ -1219,9 +1165,9 @@ async fn sync_vscode_chats_api(
     State(state): State<SharedState>,
     Query(q): Query<ImportQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let results = brainiak_conversations::import_vscode_chat_sessions(
-        &s.storage,
+        &storage,
         &q.workspace,
         q.project_id.as_deref(),
     )?;
@@ -1250,10 +1196,8 @@ async fn list_conversation_messages_api(
     Path(conversation_id): Path<String>,
     Query(q): Query<MessagesQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let messages = s
-        .storage
-        .list_conversation_messages(&conversation_id, q.limit)?;
+    let storage = state.get_storage()?;
+    let messages = storage.list_conversation_messages(&conversation_id, q.limit)?;
     Ok(Json(
         serde_json::json!({ "messages": messages, "count": messages.len() }),
     ))
@@ -1273,10 +1217,8 @@ async fn list_skills_api(
     Path(workspace_id): Path<String>,
     Query(q): Query<SkillQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let skills = s
-        .storage
-        .list_workflow_skills(&workspace_id, q.status.as_deref())?;
+    let storage = state.get_storage()?;
+    let skills = storage.list_workflow_skills(&workspace_id, q.status.as_deref())?;
     Ok(Json(
         serde_json::json!({ "skills": skills, "count": skills.len() }),
     ))
@@ -1307,8 +1249,11 @@ async fn list_memory_episodes(
     Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
     Query(q): Query<MemorySearchQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+    let db_path = state
+        .base_dir
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned();
     let query = q.q.as_deref().unwrap_or("");
     let episodes = search_workspace_memory_db(&db_path, &workspace_id, query, q.limit)?;
     Ok(Json(
@@ -1338,8 +1283,11 @@ async fn record_memory(
     Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
     Json(req): Json<RecordMemoryRequest>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+    let db_path = state
+        .base_dir
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned();
     let id = record_event_db(
         &db_path,
         &workspace_id,
@@ -1379,8 +1327,8 @@ async fn list_event_memory_api(
     Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
     Query(q): Query<EventMemoryListQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let events = s.storage.search_event_memory(
+    let storage = state.get_storage()?;
+    let events = storage.search_event_memory(
         &workspace_id,
         q.query.as_deref(),
         q.project_id.as_deref(),
@@ -1406,9 +1354,9 @@ async fn configure_embedding(
     State(state): State<SharedState>,
     Json(req): Json<EmbeddingConfigRequest>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    s.storage.set_embedding_provider_id(&req.provider_id)?;
-    s.storage.set_embedding_model(&req.model)?;
+    let storage = state.get_storage()?;
+    storage.set_embedding_provider_id(&req.provider_id)?;
+    storage.set_embedding_model(&req.model)?;
     Ok(Json(serde_json::json!({
         "ok": true,
         "provider_id": req.provider_id,
@@ -1424,19 +1372,21 @@ async fn embed_workspace_memory(
 ) -> ApiResult<Value> {
     // Resolve the configured embedding provider.
     let (db_path, provider_config, embedding_model) = {
-        let s = state.lock().await;
-        let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
-        let provider_id = s.storage.get_embedding_provider_id()?.ok_or_else(|| {
+        let storage = state.get_storage()?;
+        let db_path = state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned();
+        let provider_id = storage.get_embedding_provider_id()?.ok_or_else(|| {
             ApiError(anyhow::anyhow!(
                 "no embedding provider configured — POST /api/v1/embedding/configure first"
             ))
         })?;
-        let embedding_model = s
-            .storage
+        let embedding_model = storage
             .get_embedding_model()?
             .unwrap_or_else(|| "nomic-embed-text".to_string());
-        let config = s
-            .storage
+        let config = storage
             .get_model_provider(&provider_id)?
             .as_ref()
             .and_then(stored_to_config)
@@ -1493,9 +1443,9 @@ async fn get_graph(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let nodes = s.storage.query_graph_nodes(&id, None)?;
-    let edges = s.storage.query_graph_edges(&id, None)?;
+    let storage = state.get_storage()?;
+    let nodes = storage.query_graph_nodes(&id, None)?;
+    let edges = storage.query_graph_edges(&id, None)?;
     let nodes_json: Vec<Value> = nodes
         .iter()
         .map(|n| {
@@ -1535,8 +1485,11 @@ async fn get_orientation(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let idx_path = s.base_dir.join("workspaces").join(&id).join("index.json");
+    let idx_path = state
+        .base_dir
+        .join("workspaces")
+        .join(&id)
+        .join("index.json");
     let index = if idx_path.exists() {
         let raw = std::fs::read_to_string(&idx_path)?;
         let val: Value = serde_json::from_str(&raw)?;
@@ -1563,8 +1516,7 @@ async fn list_backups(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let backup_dir = s.base_dir.join("backups");
+    let backup_dir = state.base_dir.join("backups");
     let mut backups: Vec<Value> = vec![];
     if backup_dir.exists()
         && let Ok(entries) = std::fs::read_dir(&backup_dir)
@@ -1610,8 +1562,7 @@ async fn restore_backup(
     Path(WorkspaceId { id }): Path<WorkspaceId>,
     Json(req): Json<RestoreBackupRequest>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let backup_dir = s.base_dir.join("backups");
+    let backup_dir = state.base_dir.join("backups");
     let backup_file = if let Some(ref backup_id) = req.backup_id {
         backup_dir.join(format!("{backup_id}.json"))
     } else {
@@ -1627,11 +1578,11 @@ async fn restore_backup(
         .ok_or_else(|| ApiError(anyhow::anyhow!("invalid backup: missing payload")))?;
     let manifest: brainiak_backup::BackupManifest = serde_json::from_value(val["manifest"].clone())
         .map_err(|e| ApiError(anyhow::anyhow!("invalid backup manifest: {e}")))?;
-    let key_path = s.base_dir.join("secrets").join("backup.key");
+    let key_path = state.base_dir.join("secrets").join("backup.key");
     let key = brainiak_backup::load_or_create_backup_key(&key_path)?;
     let encrypted = brainiak_backup::import_encrypted_base64(payload_b64)?;
     let restored = brainiak_backup::restore_with_manifest(&manifest, &encrypted, &key)?;
-    let ws_memory_dir = s.base_dir.join("workspaces").join(&id);
+    let ws_memory_dir = state.base_dir.join("workspaces").join(&id);
     std::fs::create_dir_all(&ws_memory_dir)?;
     std::fs::write(ws_memory_dir.join("memory.json"), &restored)?;
     Ok(Json(serde_json::json!({
@@ -1653,13 +1604,14 @@ async fn ops_populate_global_knowledge(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let (projects, db_path, base_dir) = {
-        let s = state.lock().await;
-        let projects = s.storage.list_projects(&id)?;
-        let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
-        let base_dir = s.base_dir.clone();
-        (projects, db_path, base_dir)
-    };
+    let storage = state.get_storage()?;
+    let projects = storage.list_projects(&id)?;
+    let db_path = state
+        .base_dir
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned();
+    let base_dir = state.base_dir.clone();
 
     if projects.is_empty() {
         return Err(anyhow::anyhow!(
@@ -2040,9 +1992,7 @@ async fn list_knowledge_facts(
     State(state): State<SharedState>,
     Query(q): Query<KnowledgeQuery>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
-    let storage = Storage::open(&db_path)?;
+    let storage = state.get_storage()?;
     let ws_id = q.workspace_id.as_deref().unwrap_or("global");
     let facts = storage.list_facts(
         ws_id,
@@ -2108,8 +2058,11 @@ async fn create_knowledge_fact(
     Json(body): Json<CreateFactBody>,
 ) -> ApiResult<Value> {
     let db_path = {
-        let s = state.lock().await;
-        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
     };
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
     let id = brainiak_memory::add_fact_db(
@@ -2188,10 +2141,11 @@ async fn import_documentation(
         text
     };
 
-    let db_path = {
-        let s = state.lock().await;
-        s.base_dir.join("auth.db").to_string_lossy().into_owned()
-    };
+    let db_path = state
+        .base_dir
+        .join("auth.db")
+        .to_string_lossy()
+        .into_owned();
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
     let id = brainiak_memory::add_fact_db(
         &db_path,
@@ -2219,8 +2173,11 @@ async fn list_knowledge_sessions(
     Query(ws): Query<WorkspaceQuery>,
 ) -> ApiResult<Value> {
     let db_path = {
-        let s = state.lock().await;
-        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
     };
     let workspace_id = ws.workspace.as_deref().unwrap_or("global");
     let sessions = list_sessions_db(&db_path, workspace_id)?;
@@ -2256,8 +2213,11 @@ async fn get_knowledge_session(
     Query(ws): Query<WorkspaceQuery>,
 ) -> ApiResult<Value> {
     let db_path = {
-        let s = state.lock().await;
-        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
     };
     let workspace_id = ws.workspace.as_deref().unwrap_or("global");
     let facts = get_session_facts_db(&db_path, workspace_id, &session_id)?;
@@ -2290,15 +2250,18 @@ async fn ops_rebuild_index(
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
     let (roots, index_path, cache_path) = {
-        let s = state.lock().await;
-        let ws = s
-            .storage
+        let storage = state.get_storage()?;
+        let ws = storage
             .list_workspaces()?
             .into_iter()
             .find(|w| w.id == id)
             .ok_or_else(|| ApiError(anyhow::anyhow!("workspace not found: {id}")))?;
-        let index_path = s.base_dir.join("workspaces").join(&id).join("index.json");
-        let cache_path = s
+        let index_path = state
+            .base_dir
+            .join("workspaces")
+            .join(&id)
+            .join("index.json");
+        let cache_path = state
             .base_dir
             .join("workspaces")
             .join(&id)
@@ -2342,8 +2305,11 @@ async fn ops_rebuild_graph(
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
     let (index, db_path, workspace_id) = {
-        let s = state.lock().await;
-        let idx_path = s.base_dir.join("workspaces").join(&id).join("index.json");
+        let idx_path = state
+            .base_dir
+            .join("workspaces")
+            .join(&id)
+            .join("index.json");
         let index = if idx_path.exists() {
             let raw = std::fs::read_to_string(&idx_path)?;
             let val: Value = serde_json::from_str(&raw)?;
@@ -2351,7 +2317,11 @@ async fn ops_rebuild_graph(
         } else {
             brainiak_indexer::IndexOutput::default()
         };
-        let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
+        let db_path = state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned();
         (index, db_path, id.clone())
     };
 
@@ -2368,7 +2338,7 @@ async fn ops_rebuild_graph(
 
     // Persist nodes and edges to storage using the same pattern as the CLI.
     {
-        let s = state.lock().await;
+        let storage = state.get_storage()?;
         let now = Utc::now().to_rfc3339();
         for node in &graph.nodes {
             let stored = brainiak_storage::StoredGraphNode {
@@ -2381,7 +2351,7 @@ async fn ops_rebuild_graph(
                 metadata_json: node.metadata.to_string(),
                 updated_at: now.clone(),
             };
-            s.storage.upsert_graph_node(&stored).unwrap_or(());
+            storage.upsert_graph_node(&stored).unwrap_or(());
         }
         for edge in &graph.edges {
             let stored = brainiak_storage::StoredGraphEdge {
@@ -2394,7 +2364,7 @@ async fn ops_rebuild_graph(
                 metadata_json: edge.metadata.to_string(),
                 created_at: now.clone(),
             };
-            s.storage.upsert_graph_edge(&stored).unwrap_or(());
+            storage.upsert_graph_edge(&stored).unwrap_or(());
         }
     }
 
@@ -2421,8 +2391,11 @@ async fn find_knowledge_duplicates(
     Query(q): Query<DedupQuery>,
 ) -> ApiResult<Value> {
     let db_path = {
-        let s = state.lock().await;
-        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
     };
     let ws_id = q.workspace.as_deref().unwrap_or("global");
     let groups = find_duplicate_facts_db(&db_path, ws_id)?;
@@ -2465,8 +2438,11 @@ async fn merge_knowledge_duplicates(
     Json(body): Json<MergeDedupBody>,
 ) -> ApiResult<Value> {
     let db_path = {
-        let s = state.lock().await;
-        s.base_dir.join("auth.db").to_string_lossy().into_owned()
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
     };
     let ws_id = body.workspace.as_deref().unwrap_or("global");
     merge_duplicate_facts_db(&db_path, ws_id, &body.keep_id, &body.merge_ids)?;
@@ -2474,8 +2450,8 @@ async fn merge_knowledge_duplicates(
 }
 
 async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let workspaces = s.storage.list_workspaces().unwrap_or_default();
+    let storage = state.get_storage()?;
+    let workspaces = storage.list_workspaces().unwrap_or_default();
     let mut checks = Vec::new();
 
     // Check API key
@@ -2483,7 +2459,7 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
 
     // Check each workspace
     for ws in &workspaces {
-        let index_path = s
+        let index_path = state
             .base_dir
             .join("workspaces")
             .join(&ws.id)
@@ -2497,7 +2473,7 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
     }
 
     // Check backup dir
-    let backup_dir = s.base_dir.join("backups");
+    let backup_dir = state.base_dir.join("backups");
     checks.push(json!({
         "check": "backup_dir",
         "ok": backup_dir.exists(),
@@ -2505,11 +2481,7 @@ async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
     }));
 
     // Count providers
-    let provider_count = s
-        .storage
-        .list_model_providers()
-        .map(|v| v.len())
-        .unwrap_or(0);
+    let provider_count = storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
     checks.push(json!({
         "check": "model_providers",
         "ok": provider_count > 0,
@@ -2565,9 +2537,7 @@ async fn resolve_approval_handler(
 }
 
 async fn ops_audit_knowledge(State(state): State<SharedState>) -> ApiResult<Value> {
-    let s = state.lock().await;
-    let db_path = s.base_dir.join("auth.db").to_string_lossy().into_owned();
-    let storage = Storage::open(&db_path)?;
+    let storage = state.get_storage()?;
 
     let total_facts: i64 = storage
         .query_one("SELECT COUNT(*) FROM memory_facts", &[])
@@ -2779,7 +2749,7 @@ async fn write_ide_agent_file(Json(req): Json<WriteFileRequest>) -> ApiResult<Va
 // ---------------------------------------------------------------------------
 
 async fn get_settings(State(state): State<SharedState>) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
     let keys = [
         "setting.startup_mode",
         "setting.terminal_app",
@@ -2792,7 +2762,7 @@ async fn get_settings(State(state): State<SharedState>) -> ApiResult<Value> {
     ];
     let mut map = serde_json::Map::new();
     for key in &keys {
-        if let Ok(Some(val)) = s.storage.get_config(key) {
+        if let Ok(Some(val)) = storage.get_config(key) {
             // Never expose the password hash
             if *key == "setting.password_hash" {
                 map.insert("password_set".to_string(), json!(true));
@@ -2824,11 +2794,11 @@ async fn save_settings(
     State(state): State<SharedState>,
     Json(req): Json<SaveSettingsRequest>,
 ) -> ApiResult<Value> {
-    let s = state.lock().await;
+    let storage = state.get_storage()?;
 
     // Handle password change separately — require current password if one is set.
     if let Some(ref new_pw) = req.new_password {
-        let existing_hash = s.storage.get_config("setting.password_hash").ok().flatten();
+        let existing_hash = storage.get_config("setting.password_hash").ok().flatten();
         if let Some(ref hash) = existing_hash {
             let current = req.current_password.as_deref().unwrap_or("");
             if !verify_password(current, hash).map_err(ApiError::from)? {
@@ -2836,21 +2806,20 @@ async fn save_settings(
             }
         }
         let new_hash = hash_password(new_pw).map_err(ApiError::from)?;
-        s.storage.put_config("setting.password_hash", &new_hash)?;
+        storage.put_config("setting.password_hash", &new_hash)?;
     }
 
     if let Some(ref v) = req.startup_mode {
-        s.storage.put_config("setting.startup_mode", v)?;
+        storage.put_config("setting.startup_mode", v)?;
     }
     if let Some(ref v) = req.terminal_app {
-        s.storage.put_config("setting.terminal_app", v)?;
+        storage.put_config("setting.terminal_app", v)?;
     }
     if let Some(ref v) = req.backup_schedule {
-        s.storage.put_config("setting.backup_schedule", v)?;
+        storage.put_config("setting.backup_schedule", v)?;
     }
     if let Some(v) = req.tray_enabled {
-        s.storage
-            .put_config("setting.tray_enabled", if v { "true" } else { "false" })?;
+        storage.put_config("setting.tray_enabled", if v { "true" } else { "false" })?;
     }
 
     Ok(Json(serde_json::json!({ "ok": true })))
@@ -3064,7 +3033,7 @@ pub fn build_router(state: SharedState) -> Router {
 /// Start the API server on the given address.
 /// Prints the API key to stderr so the CLI operator can configure clients.
 pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
-    let _key = state.lock().await.api_key.clone();
+    let _key = state.api_key.clone();
     eprintln!("brainiak-api: listening on http://{addr}");
     // SECURITY: API key is never printed to stderr (ARC-2401).
     //          Retrieve it via the Tauri command layer or read auth.db.
@@ -3095,7 +3064,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = AppState::new(dir.path().to_path_buf()).expect("AppState");
         let key = state.api_key.clone();
-        (Arc::new(Mutex::new(state)), key, dir)
+        (Arc::new(state), key, dir)
     }
 
     fn bearer(key: &str) -> String {
@@ -3219,5 +3188,34 @@ mod tests {
         let providers: Vec<serde_json::Value> = serde_json::from_slice(&list_body).unwrap();
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0]["id"].as_str().unwrap(), "test-prov");
+    }
+
+    #[tokio::test]
+    async fn test_concurrent_requests_dont_block() {
+        let (state, _key, _dir) = test_state().await;
+
+        let start = std::time::Instant::now();
+        let handles: Vec<_> = (0..10)
+            .map(|_| {
+                let state = Arc::clone(&state);
+                tokio::spawn(async move {
+                    // Each request gets its own connection from the pool
+                    let storage = state.get_storage().unwrap();
+                    storage.list_workspaces().unwrap()
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            let result = tokio::time::timeout(std::time::Duration::from_secs(2), handle).await;
+            assert!(result.is_ok(), "concurrent request timed out");
+        }
+
+        let elapsed = start.elapsed();
+        // Should complete much faster than serialized
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "concurrent requests took too long: {elapsed:?}"
+        );
     }
 }

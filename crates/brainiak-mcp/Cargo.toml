@@ -25,6 +25,7 @@ brainiak-ast = { path = "../brainiak-ast" }
 chrono.workspace = true
 futures-util.workspace = true
 hmac = "0.12"
+notify.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true

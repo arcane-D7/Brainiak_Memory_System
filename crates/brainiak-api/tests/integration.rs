@@ -5,14 +5,13 @@ use axum::{
 };
 use brainiak_api::{AppState, SharedState};
 use std::sync::Arc;
-use tokio::sync::Mutex;
 use tower::ServiceExt;
 
 /// Create a fresh test AppState backed by a temporary directory.
 fn test_state() -> Result<SharedState> {
     let dir = tempfile::tempdir()?;
     let state = AppState::new(dir.path().to_path_buf())?;
-    Ok(Arc::new(Mutex::new(state)))
+    Ok(Arc::new(state))
 }
 
 /// Helper to build a request with optional Bearer auth.
@@ -63,10 +62,7 @@ async fn test_health_returns_ok() {
 #[tokio::test]
 async fn test_version_returns_semver() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/version", Some(&api_key)))
@@ -84,10 +80,7 @@ async fn test_version_returns_semver() {
 #[tokio::test]
 async fn test_local_key_returns_api_key() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/local-key", None))
@@ -110,10 +103,7 @@ async fn test_local_key_returns_api_key() {
 #[tokio::test]
 async fn test_workspaces_crud() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
 
     // 1. List should be empty initially.
@@ -224,10 +214,7 @@ async fn test_invalid_token_fails() {
 #[tokio::test]
 async fn test_providers_crud() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
 
     // 1. List should be empty.
@@ -313,10 +300,7 @@ async fn test_providers_crud() {
 #[tokio::test]
 async fn test_subagents_empty_list() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/subagents", Some(&api_key)))
@@ -337,10 +321,7 @@ async fn test_subagents_empty_list() {
 #[tokio::test]
 async fn test_backup_list_empty() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/backup/ws-test/list", Some(&api_key)))
@@ -366,10 +347,7 @@ async fn test_backup_list_empty() {
 #[tokio::test]
 async fn test_settings_empty() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/settings", Some(&api_key)))
@@ -387,10 +365,7 @@ async fn test_settings_empty() {
 #[tokio::test]
 async fn test_settings_save_and_get() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
 
     // Save a setting (PUT).
@@ -439,10 +414,7 @@ async fn test_settings_save_and_get() {
 #[tokio::test]
 async fn test_audit_empty() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/audit", Some(&api_key)))
@@ -472,10 +444,7 @@ async fn test_audit_empty() {
 #[tokio::test]
 async fn test_knowledge_empty() {
     let state = test_state().unwrap();
-    let api_key = {
-        let s = state.lock().await;
-        s.api_key.clone()
-    };
+    let api_key = state.api_key.clone();
     let router = brainiak_api::build_router(state);
     let response = router
         .oneshot(get("/api/v1/knowledge", Some(&api_key)))

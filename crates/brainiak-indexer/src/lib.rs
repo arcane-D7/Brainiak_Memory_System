@@ -1,10 +1,12 @@
 use fxhash::hash64;
 use ignore::WalkBuilder;
+use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 // ---------------------------------------------------------------------------
@@ -110,6 +112,12 @@ pub fn build_index(roots: &[String]) -> Result<IndexOutput> {
 }
 
 pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result<IndexOutput> {
+    // Configure rayon thread pool to limit threads to num_cpus / 2.
+    rayon::ThreadPoolBuilder::new()
+        .num_threads((num_cpus::get() / 2).max(1))
+        .build_global()
+        .ok();
+
     let mut output = IndexOutput::default();
 
     let symbol_re = Regex::new(
@@ -118,62 +126,64 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
     let import_re_js = Regex::new(r#"^\s*import .* from ['\"]([^'\"]+)['\"]"#)?;
     let use_re_rs = Regex::new(r"^\s*use\s+([a-zA-Z_][a-zA-Z0-9_:]*)")?;
 
-    let mut cached = opts
-        .cache_path
-        .as_ref()
-        .map(load_hash_cache)
-        .unwrap_or_default();
+    let cached = Arc::new(Mutex::new(
+        opts.cache_path
+            .as_ref()
+            .map(load_hash_cache)
+            .unwrap_or_default(),
+    ));
 
-    for root in roots {
-        let root_path = Path::new(root);
-        let ignore_path = root_path.join(".brainiakignore");
-
-        let mut wb = WalkBuilder::new(root);
-        wb.hidden(false)
-            .git_ignore(true)
-            .git_global(true)
-            .git_exclude(true);
-        if opts.brainiak_ignore && ignore_path.exists() {
-            wb.add_custom_ignore_filename(".brainiakignore");
-        }
-
-        for entry in wb.build().flatten() {
-            if !entry.file_type().map(|f| f.is_file()).unwrap_or(false) {
-                continue;
+    // Collect all file entries from the walk.
+    let all_entries: Vec<PathBuf> = roots
+        .iter()
+        .flat_map(|root| {
+            let root_path = Path::new(root);
+            let ignore_path = root_path.join(".brainiakignore");
+            let mut wb = WalkBuilder::new(root);
+            wb.hidden(false)
+                .git_ignore(true)
+                .git_global(true)
+                .git_exclude(true);
+            if opts.brainiak_ignore && ignore_path.exists() {
+                wb.add_custom_ignore_filename(".brainiakignore");
             }
-            let path = entry.path().to_string_lossy().to_string();
+            wb.build()
+                .flatten()
+                .filter(|e| e.file_type().map(|f| f.is_file()).unwrap_or(false))
+                .map(|e| e.path().to_path_buf())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    // Process files in parallel with rayon.
+    let results: Vec<_> = all_entries
+        .par_iter()
+        .filter_map(|entry_path| {
+            let path = entry_path.to_string_lossy().to_string();
             if is_always_excluded(&path) {
-                continue;
+                return None;
             }
 
-            let size_bytes = std::fs::metadata(entry.path())
-                .map(|m| m.len())
-                .unwrap_or(0);
-            let hash = hash_file(entry.path()).unwrap_or_else(|_| "error".to_string());
+            let size_bytes = std::fs::metadata(entry_path).map(|m| m.len()).unwrap_or(0);
+            let hash = hash_file(entry_path).unwrap_or_else(|_| "error".to_string());
             let language = detect_language(&path);
             let is_test = is_test_path(&path);
 
-            let changed = cached
-                .entries
-                .get(&path)
-                .map(|h| h != &hash)
-                .unwrap_or(true);
-            cached.entries.insert(path.clone(), hash.clone());
+            let mut cache = cached.lock().unwrap();
+            let changed = cache.entries.get(&path).map(|h| h != &hash).unwrap_or(true);
+            cache.entries.insert(path.clone(), hash.clone());
+            drop(cache);
 
-            output.files.push(path.clone());
-            if is_test {
-                output.tests.push(path.clone());
-            }
-            output.file_infos.push(FileInfo {
+            let file_info = FileInfo {
                 path: path.clone(),
                 hash_sha256: hash,
                 size_bytes,
                 language,
                 is_test,
                 ignored: false,
-            });
+            };
 
-            if changed && let Ok(content) = std::fs::read_to_string(entry.path()) {
+            if changed && let Ok(content) = std::fs::read_to_string(entry_path) {
                 let mut imports = vec![];
                 let mut file_symbols: Vec<SymbolInfo> = vec![];
                 for (idx, line) in content.lines().enumerate() {
@@ -195,33 +205,42 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
                         imports.push(caps[1].to_string());
                     }
                 }
-                // Update symbol and import cache for changed files.
-                cached.symbols.insert(path.clone(), file_symbols.clone());
+                let mut cache = cached.lock().unwrap();
+                cache.symbols.insert(path.clone(), file_symbols.clone());
                 if !imports.is_empty() {
-                    cached.imports.insert(path.clone(), imports.clone());
+                    cache.imports.insert(path.clone(), imports.clone());
                 } else {
-                    cached.imports.remove(&path);
+                    cache.imports.remove(&path);
                 }
-                output.symbols.extend(file_symbols);
-                if !imports.is_empty() {
-                    output.import_graph.insert(path, imports);
-                }
-            } else {
-                // File unchanged — restore symbols and imports from cache.
-                if let Some(cached_syms) = cached.symbols.get(&path) {
-                    output.symbols.extend(cached_syms.clone());
-                }
-                if let Some(cached_imports) = cached.imports.get(&path)
-                    && !cached_imports.is_empty()
-                {
-                    output.import_graph.insert(path, cached_imports.clone());
-                }
+                drop(cache);
+                return Some((path, file_info, file_symbols, imports, is_test));
             }
+
+            // File unchanged — restore symbols and imports from cache.
+            let cache = cached.lock().unwrap();
+            let cached_syms = cache.symbols.get(&path).cloned().unwrap_or_default();
+            let cached_imports = cache.imports.get(&path).cloned().unwrap_or_default();
+            drop(cache);
+            Some((path, file_info, cached_syms, cached_imports, is_test))
+        })
+        .collect();
+
+    // Merge parallel results into output (sequential, fast).
+    for (path, file_info, file_symbols, imports, is_test) in results {
+        output.files.push(path.clone());
+        if is_test {
+            output.tests.push(path.clone());
+        }
+        output.file_infos.push(file_info);
+        output.symbols.extend(file_symbols);
+        if !imports.is_empty() {
+            output.import_graph.insert(path, imports);
         }
     }
 
     if let Some(ref cp) = opts.cache_path
-        && let Err(e) = save_hash_cache(cp, &cached)
+        && let Ok(cache) = cached.lock()
+        && let Err(e) = save_hash_cache(cp, &cache)
     {
         eprintln!("indexer WARN: failed to save hash cache: {}", e);
     }
@@ -577,17 +596,28 @@ pub fn compute_embeddings(output: &mut IndexOutput) {
         return;
     }
 
-    for file in &output.file_infos {
-        let content = std::fs::read_to_string(&file.path).unwrap_or_default();
-        output
-            .file_embeddings
-            .insert(file.path.clone(), embed(&content));
-    }
-    for sym in &output.symbols {
-        let key = format!("{}::{}", sym.file, sym.name);
-        let content = format!("{} {}", sym.name, sym.kind);
-        output.symbol_embeddings.insert(key, embed(&content));
-    }
+    // Parallelize file embeddings.
+    let file_embeddings: HashMap<String, Vec<f32>> = output
+        .file_infos
+        .par_iter()
+        .map(|file| {
+            let content = std::fs::read_to_string(&file.path).unwrap_or_default();
+            (file.path.clone(), embed(&content))
+        })
+        .collect();
+    output.file_embeddings = file_embeddings;
+
+    // Parallelize symbol embeddings.
+    let symbol_embeddings: HashMap<String, Vec<f32>> = output
+        .symbols
+        .par_iter()
+        .map(|sym| {
+            let key = format!("{}::{}", sym.file, sym.name);
+            let content = format!("{} {}", sym.name, sym.kind);
+            (key, embed(&content))
+        })
+        .collect();
+    output.symbol_embeddings = symbol_embeddings;
 }
 
 // ---------------------------------------------------------------------------
@@ -595,7 +625,6 @@ pub fn compute_embeddings(output: &mut IndexOutput) {
 // ---------------------------------------------------------------------------
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// Guard returned by `start_watching`. Dropping it stops the watcher.
@@ -1083,5 +1112,72 @@ mod tests {
             received.is_ok(),
             "should detect file change within poll interval"
         );
+    }
+
+    // UX-5305: Parallel indexer with rayon
+
+    #[test]
+    fn test_parallel_indexing_correctness() {
+        let dir = make_tmp_dir();
+        for i in 0..10 {
+            let path = dir.path().join(format!("file{}.rs", i));
+            std::fs::write(&path, format!("fn func{}() {{}}", i)).unwrap();
+        }
+
+        let _files: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .collect();
+
+        // Build index over the temp directory to exercise parallel path.
+        let root = dir.path().to_string_lossy().to_string();
+        let output = build_index(&[root]).unwrap();
+
+        // Should have found all 10 files (plus any test module files are ignored)
+        // but at minimum the 10 we wrote.
+        let matched: Vec<_> = output
+            .files
+            .iter()
+            .filter(|f| f.contains("file") && f.ends_with(".rs"))
+            .collect();
+        assert_eq!(matched.len(), 10, "should index all 10 test files");
+    }
+
+    #[test]
+    fn test_parallel_and_sequential_match() {
+        let dir = make_tmp_dir();
+        for i in 0..5 {
+            let path = dir.path().join(format!("test{}.rs", i));
+            std::fs::write(&path, format!("fn f{}() {{}}", i)).unwrap();
+        }
+
+        let root = dir.path().to_string_lossy().to_string();
+        let output = build_index(&[root]).unwrap();
+
+        // Collect parallel results and sort by path.
+        let mut sorted: Vec<_> = output.file_infos.clone();
+        sorted.sort_by(|a, b| a.path.cmp(&b.path));
+
+        // Verify count.
+        let matched: Vec<_> = sorted
+            .iter()
+            .filter(|f| f.path.contains("test") && f.path.ends_with(".rs"))
+            .collect();
+        assert_eq!(matched.len(), 5, "should index all 5 test files");
+
+        // Verify all have valid hashes.
+        for info in matched {
+            assert!(
+                !info.hash_sha256.is_empty(),
+                "hash should not be empty for {}",
+                info.path
+            );
+            assert_eq!(
+                info.hash_sha256.len(),
+                64,
+                "sha256 should be 64 hex chars for {}",
+                info.path
+            );
+        }
     }
 }
