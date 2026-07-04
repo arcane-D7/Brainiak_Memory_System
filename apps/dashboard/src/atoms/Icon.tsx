@@ -16,7 +16,11 @@ export type IconName =
 	| "Event Memory"
 	| "Knowledge"
 	| "Security"
-	| "Settings";
+	| "Settings"
+	| "Tech Stack"
+	| "Approval Queue"
+	| "Policy"
+	| "Gateway Metrics";
 
 const ICONS: Record<string, string> = {
 	Overview:
@@ -50,6 +54,14 @@ const ICONS: Record<string, string> = {
 	Security: '<path d="M8 1L14 4v5c0 3.5-6 6-6 6S2 12.5 2 9V4L8 1z"/>',
 	Settings:
 		'<circle cx="8" cy="8" r="2.5"/><path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>',
+	"Tech Stack":
+		'<rect x="2" y="2" width="12" height="2.5" rx="0.5"/><rect x="3.5" y="6" width="9" height="2.5" rx="0.5"/><rect x="5" y="10" width="6" height="2.5" rx="0.5"/>',
+	"Approval Queue":
+		'<rect x="2" y="2" width="5" height="12" rx="0.5"/><rect x="9" y="4" width="5" height="10" rx="0.5"/><path d="M3.5 6L5 7.5L7.5 5"/><line x1="10.5" y1="7" x2="12.5" y2="7"/><line x1="10.5" y1="10" x2="12.5" y2="10"/>',
+	Policy:
+		'<path d="M3 13V3a1 1 0 011-1h8a1 1 0 011 1v10l-5-2-5 2z"/><path d="M6 7l1.5 1.5L10 6"/>',
+	"Gateway Metrics":
+		'<polyline points="2 12 6 7 9 10 14 4"/><circle cx="14" cy="4" r="1.5"/>',
 };
 
 type Ico = () => React.JSX.Element;
