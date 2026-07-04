@@ -372,7 +372,7 @@ pub fn get_workspace_orientation(
             "1. Run prepare_context_pack with your specific task",
             "2. Use find_symbol for targeted symbol lookup",
             "3. Use get_related_tests before any patch",
-            "4. Use preview_patch before run_task",
+            "4. Use preview_patch before terminal_run",
             "5. Use search_workspace_memory for prior decisions"
         ]
     });

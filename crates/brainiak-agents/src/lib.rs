@@ -233,18 +233,6 @@ fn built_in_tools() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
-            name: "run_task".to_string(),
-            description: "Run a sandboxed task such as a test or lint command.".to_string(),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "task": {"type": "string", "description": "Task name, e.g. pnpm_test"},
-                    "args": {"type": "array", "items": {"type": "string"}}
-                },
-                "required": ["task"]
-            }),
-        },
-        ToolSpec {
             name: "finish".to_string(),
             description:
                 "Signal that the agent has completed its task. Call with the final answer."

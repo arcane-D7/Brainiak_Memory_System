@@ -27,7 +27,7 @@ members = [
 , "crates/brainiak-conversations"
 , "crates/brainiak-techstack", "crates/brainiak-ast"
 , "crates/brainiak-bench"
-, "crates/brainiak-gateway", "crates/brainiak-terminal"]
+, "crates/brainiak-gateway", "crates/brainiak-terminal", "crates/brainiak-tool-schema", "crates/brainiak-app-service"]
 
 [workspace.package]
 edition = "2024"
@@ -62,6 +62,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 lazy_static = "1.5"
 uuid = { version = "1", features = ["v4", "serde"] }
 brainiak-ast = { path = "crates/brainiak-ast" }
+brainiak-app-service = { path = "crates/brainiak-app-service" }
 walkdir = "2"
 whatlang = "0.16"
 zstd = "0.13"

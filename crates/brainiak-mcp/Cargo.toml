@@ -22,6 +22,7 @@ brainiak-search = { path = "../brainiak-search" }
 brainiak-storage = { path = "../brainiak-storage" }
 brainiak-subagents = { path = "../brainiak-subagents" }
 brainiak-ast = { path = "../brainiak-ast" }
+brainiak-tool-schema = { path = "../brainiak-tool-schema" }
 chrono.workspace = true
 futures-util.workspace = true
 hmac = "0.12"

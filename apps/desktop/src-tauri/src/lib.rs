@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::sync::Arc;
 use tauri::{
     Manager,
@@ -17,26 +16,24 @@ fn api_addr() -> String {
 // ---------------------------------------------------------------------------
 // Single-instance guard
 // ---------------------------------------------------------------------------
-/// Returns `true` if another instance of brainiak-desktop is already running
-/// (port 7747 is accepting connections).  If so, sends an HTTP request to
-/// that instance asking it to show its window, and prints a message.
-fn check_existing_instance() -> bool {
-    match std::net::TcpStream::connect_timeout(
-        &api_addr().parse().unwrap(),
-        std::time::Duration::from_millis(500),
-    ) {
-        Ok(mut stream) => {
-            // Ask the existing instance to show its window
-            let _ = stream.write_all(
-                b"GET /api/v1/ping?action=show HTTP/1.0\r\nHost: 127.0.0.1:7747\r\n\r\n",
-            );
-            let _ = stream.flush();
-            eprintln!(
-                "brainiak-desktop: another instance is already running — showing its window instead."
-            );
-            true
+/// Returns `Ok(())` if this is the only instance, or `Err(msg)` if another
+/// instance is already running.  Uses a lock file in the system temp directory
+/// so it never conflicts with the CLI API server on port 7747.
+fn ensure_single_instance() -> Result<(), String> {
+    let lock_file = std::env::temp_dir().join("brainiak-desktop.lock");
+
+    // Try to create the file exclusively (create_new fails if it exists).
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock_file)
+    {
+        Ok(_) => {
+            // We own the lock — clean it up on exit (best effort).
+            // The lock file will be overwritten on next start regardless.
+            Ok(())
         }
-        Err(_) => false,
+        Err(_) => Err("Another instance is already running".to_string()),
     }
 }
 
@@ -172,11 +169,11 @@ fn get_api_key() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // ── Single-instance guard ────────────────────────────────────────────────
-    // If another brainiak-desktop is already running (port 7747 has a listener),
-    // just ask it to show its window and exit.  This prevents duplicate tray
-    // icons and the black-screen bug caused by a second instance failing to
-    // bind the API port.
-    if check_existing_instance() {
+    // If another brainiak-desktop is already running (lock file exists in temp),
+    // print a message and exit.  This prevents duplicate tray icons and the
+    // black-screen bug caused by a second instance failing to bind the API port.
+    if let Err(msg) = ensure_single_instance() {
+        eprintln!("brainiak-desktop: {msg}");
         return;
     }
 

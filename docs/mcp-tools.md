@@ -1,8 +1,8 @@
 # Brainiak MCP Tool Output Schemas
 
-*Last updated: 2026-06-13*
+*Last updated: 2026-07-04*
 
-This document defines the 31+ public MCP tools exposed by the Brainiak Memory System, including input parameters and output schemas.
+This document defines the 29+ public MCP tools exposed by the Brainiak Memory System, including input parameters and output schemas.
 
 ## Error Response Format
 
@@ -401,31 +401,6 @@ Run diagnostic checks on the workspace, MCP server, and subagent configs.
     "warn": 1,
     "fail": 0
   }
-}
-```
-
----
-
-## 15. run_task
-
-Execute a named Brainiak task or script in the workspace.
-
-**Input**
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `task_name` | string | Yes | Name of the task to run |
-| `args` | string[] | No | Positional arguments for the task |
-| `env` | object | No | Extra environment variables |
-
-**Output Schema**
-```json
-{
-  "task_id": "uuid-string",
-  "status": "completed",
-  "exit_code": 0,
-  "stdout": "...",
-  "stderr": "...",
-  "duration_ms": 450
 }
 ```
 

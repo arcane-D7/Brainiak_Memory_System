@@ -292,4 +292,24 @@ mod tests {
         let arr = manifest.as_array().unwrap();
         assert_eq!(arr[0]["name"], "my_tool");
     }
+
+    // ── Shared schema consistency ──────────────────────────────────────
+
+    /// Verify that every tool registered in the MCP registry has a matching
+    /// entry in the shared `brainiak-tool-schema` crate.
+    #[test]
+    fn mcp_tools_have_shared_schema_entries() {
+        let reg = crate::build_registry();
+        let manifest = reg.manifest();
+        let tools = manifest.as_array().unwrap();
+
+        for tool in tools {
+            let name = tool["name"].as_str().unwrap();
+            let shared = brainiak_tool_schema::find_tool(name);
+            assert!(
+                shared.is_some(),
+                "MCP tool '{name}' is missing from brainiak-tool-schema::TOOL_DEFINITIONS"
+            );
+        }
+    }
 }
