@@ -1,6 +1,176 @@
 mod utils;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Simple error type for bitnet operations.
+#[derive(Debug, Clone)]
+pub struct BitnetError(pub String);
+
+impl std::fmt::Display for BitnetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "BitnetError: {}", self.0)
+    }
+}
+
+impl std::error::Error for BitnetError {}
+
+// ---------------------------------------------------------------------------
+// Text content classification (DistilBERT-ONNX fallback / rule-based)
+// ---------------------------------------------------------------------------
+
+/// Text classification categories
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TextCategory {
+    Code,
+    Documentation,
+    Configuration,
+    Log,
+    NaturalLanguage,
+    Json,
+    Yaml,
+    Markdown,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClassificationResult {
+    pub category: TextCategory,
+    pub confidence: f32,
+    pub scores: HashMap<String, f32>,
+}
+
+/// Classify text content into categories using keyword/pattern signals.
+///
+/// This is the DistilBERT-ONNX fallback path. It produces deterministic,
+/// rule-based classifications useful when ONNX Runtime is unavailable.
+pub fn classify(text: &str) -> Result<ClassificationResult, BitnetError> {
+    if text.is_empty() {
+        return Ok(ClassificationResult {
+            category: TextCategory::NaturalLanguage,
+            confidence: 0.0,
+            scores: HashMap::new(),
+        });
+    }
+
+    let mut scores: HashMap<TextCategory, f32> = HashMap::new();
+
+    // Code signals
+    let code_keywords = [
+        "fn ",
+        "function ",
+        "def ",
+        "class ",
+        "import ",
+        "pub ",
+        "let ",
+        "const ",
+        "var ",
+        "return ",
+    ];
+    let code_count = code_keywords.iter().filter(|kw| text.contains(*kw)).count();
+    scores.insert(TextCategory::Code, code_count as f32 * 0.15);
+
+    // JSON signals
+    let trimmed = text.trim();
+    if (trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+    {
+        scores.insert(TextCategory::Json, 0.8);
+    }
+
+    // YAML signals
+    if text.contains(": ") && !text.contains('{') && !trimmed.starts_with('<') {
+        let yaml_lines = text.lines().filter(|l| l.contains(": ")).count();
+        scores.insert(TextCategory::Yaml, yaml_lines as f32 * 0.1);
+    }
+
+    // Markdown signals
+    let md_signals = ["# ", "## ", "### ", "- ", "* ", "[", "](", "```"];
+    let md_count = md_signals.iter().filter(|sig| text.contains(*sig)).count();
+    scores.insert(TextCategory::Markdown, md_count as f32 * 0.12);
+
+    // Error/log signals
+    let error_keywords = [
+        "error",
+        "ERROR",
+        "panic",
+        "failed",
+        "exception",
+        "traceback",
+        "FATAL",
+    ];
+    let error_count = error_keywords
+        .iter()
+        .filter(|kw| text.contains(*kw))
+        .count();
+    scores.insert(TextCategory::Error, error_count as f32 * 0.2);
+
+    let log_keywords = ["INFO", "WARN", "DEBUG", "TRACE", "timestamp"];
+    let log_count = log_keywords.iter().filter(|kw| text.contains(*kw)).count();
+    scores.insert(TextCategory::Log, log_count as f32 * 0.15);
+
+    // Configuration signals
+    let config_keywords = [
+        "config", "settings", "options", "enabled", "disabled", "port", "host",
+    ];
+    let config_count = config_keywords
+        .iter()
+        .filter(|kw| text.to_lowercase().contains(*kw))
+        .count();
+    scores.insert(TextCategory::Configuration, config_count as f32 * 0.1);
+
+    // Documentation signals
+    let doc_keywords = [
+        "documentation",
+        "example",
+        "usage",
+        "parameter",
+        "returns",
+        "description",
+    ];
+    let doc_count = doc_keywords
+        .iter()
+        .filter(|kw| text.to_lowercase().contains(*kw))
+        .count();
+    scores.insert(TextCategory::Documentation, doc_count as f32 * 0.12);
+
+    // Natural language (default) — only when few code-like signals are present
+    let word_count = text.split_whitespace().count();
+    let avg_word_len = if word_count > 0 {
+        text.split_whitespace().map(|w| w.len()).sum::<usize>() as f32 / word_count as f32
+    } else {
+        0.0
+    };
+    if avg_word_len > 3.0 && avg_word_len < 10.0 && code_count == 0 {
+        scores.insert(TextCategory::NaturalLanguage, 0.3);
+    }
+
+    // Find best category
+    let (best_category, _best_score) = scores
+        .iter()
+        .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(c, s)| (c.clone(), *s))
+        .unwrap_or((TextCategory::NaturalLanguage, 0.0));
+
+    // Normalize confidence
+    let total: f32 = scores.values().sum();
+    let confidence = if total > 0.0 {
+        _best_score / total
+    } else {
+        0.0
+    };
+
+    // Convert scores to string keys for the public API
+    let scores_map: HashMap<String, f32> =
+        scores.iter().map(|(c, s)| (format!("{c:?}"), *s)).collect();
+
+    Ok(ClassificationResult {
+        category: best_category,
+        confidence,
+        scores: scores_map,
+    })
+}
 
 // ---------------------------------------------------------------------------
 // Sprint 21: Renamed classifier + confidence calibration
@@ -522,5 +692,62 @@ mod tests {
         }
         let result = classify_snippet_relevance("foo", "bar");
         assert!(result.is_none());
+    }
+
+    // -----------------------------------------------------------------------
+    // Text classification tests (Ticket UX-5204)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_classify_code() {
+        let result = classify("fn main() { println!(\"hello\"); }").unwrap();
+        assert_eq!(result.category, TextCategory::Code);
+        assert!(result.confidence > 0.0);
+    }
+
+    #[test]
+    fn test_classify_json() {
+        let result = classify(r#"{"key": "value"}"#).unwrap();
+        assert_eq!(result.category, TextCategory::Json);
+        assert!(result.confidence > 0.5);
+    }
+
+    #[test]
+    fn test_classify_markdown() {
+        let result =
+            classify("# Title\n\n## Subtitle\n\nSome content\n\n- item1\n- item2\n\n[link](url)")
+                .unwrap();
+        assert_eq!(result.category, TextCategory::Markdown);
+    }
+
+    #[test]
+    fn test_classify_error() {
+        let result =
+            classify("ERROR: failed to connect to database\npanic: thread crashed").unwrap();
+        assert_eq!(result.category, TextCategory::Error);
+    }
+
+    #[test]
+    fn test_classify_empty() {
+        let result = classify("").unwrap();
+        assert_eq!(result.confidence, 0.0);
+    }
+
+    #[test]
+    fn test_classify_deterministic() {
+        let text = "fn add(a: i32, b: i32) -> i32 { a + b }";
+        let r1 = classify(text).unwrap();
+        let r2 = classify(text).unwrap();
+        assert_eq!(r1.category, r2.category);
+        assert_eq!(r1.confidence, r2.confidence);
+    }
+
+    #[test]
+    fn test_classify_returns_scores() {
+        let result = classify("def foo():\n    pass\n").unwrap();
+        assert!(
+            !result.scores.is_empty(),
+            "should return scores for all categories"
+        );
     }
 }

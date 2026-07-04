@@ -78,15 +78,11 @@ notify = "8.0"
 # distances = "1.8"
 base64 = "0.22"
 bincode = "1.3"
-rust-embed = { version = "8", features = ["mime-guess"] }
 tower-http = { version = "0.6", features = ["cors"] }
 brainiak-agents = { path = "crates/brainiak-agents" }
-brainiak-api = { path = "crates/brainiak-api" }
 brainiak-audit = { path = "crates/brainiak-audit" }
 brainiak-auth = { path = "crates/brainiak-auth" }
 brainiak-backup = { path = "crates/brainiak-backup" }
-brainiak-sync = { path = "crates/brainiak-sync" }
-brainiak-bitnet = { path = "crates/brainiak-bitnet" }
 brainiak-core = { path = "crates/brainiak-core" }
 brainiak-git = { path = "crates/brainiak-git" }
 brainiak-graph = { path = "crates/brainiak-graph" }
@@ -95,13 +91,10 @@ brainiak-mcp = { path = "crates/brainiak-mcp" }
 brainiak-memory = { path = "crates/brainiak-memory" }
 brainiak-models = { path = "crates/brainiak-models" }
 brainiak-policy = { path = "crates/brainiak-policy" }
-brainiak-retrieval = { path = "crates/brainiak-retrieval" }
 brainiak-sandbox = { path = "crates/brainiak-sandbox" }
 brainiak-storage = { path = "crates/brainiak-storage" }
 brainiak-subagents = { path = "crates/brainiak-subagents" }
 brainiak-telemetry = { path = "crates/brainiak-telemetry" }
-brainiak-tools = { path = "crates/brainiak-tools" }
 brainiak-search = { path = "crates/brainiak-search" }
 brainiak-conversations = { path = "crates/brainiak-conversations" }
 brainiak-techstack = { path = "crates/brainiak-techstack" }
-brainiak-gateway = { path = "crates/brainiak-gateway" }
