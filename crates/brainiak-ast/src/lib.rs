@@ -3,10 +3,8 @@
 //! This crate provides a simplified AST abstraction over source files.
 //! The current implementation uses regex-based heuristics to extract
 //! structural nodes (functions, classes, impls, structs, enums, traits,
-//! interfaces).  A future iteration will swap the parser backend for
-//! tree-sitter without changing the public API.
-//!
-//! TODO: Replace regex stub with tree-sitter integration.
+//! interfaces).  Tree-sitter is integrated for Rust, TypeScript, and Python
+//! parsing.  Regex is used as a fallback for unsupported languages.
 
 use anyhow::Result;
 use regex::Regex;

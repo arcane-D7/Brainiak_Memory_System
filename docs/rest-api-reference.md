@@ -56,7 +56,7 @@ Health check. No auth required.
 ```json
 {
   "status": "ok",
-  "version": "0.15.0"
+  "version": "0.3.0"
 }
 ```
 
@@ -91,9 +91,9 @@ Returns release, build number, and build timestamp. No auth required.
 **Response (200 OK):**
 ```json
 {
-  "release": "0.15.0",
+  "release": "0.3.0",
   "build": 1234,
-  "build_string": "0.15.0+dev.1234",
+  "build_string": "0.3.0+dev.1234",
   "built_at": "2026-07-03T12:00:00Z"
 }
 ```
