@@ -22,13 +22,21 @@ async function refreshApiKey(): Promise<void> {
 	if (isTauri) {
 		const { invoke } = await import("@tauri-apps/api/core");
 		const key = await invoke<string>("get_api_key");
-		if (key) setApiKey(key);
+		if (key) {
+			setApiKey(key);
+		} else {
+			setApiKey("");
+		}
 		return;
 	}
 	const res = await fetch("/api/v1/local-key");
 	if (!res.ok) return;
 	const body = (await res.json()) as { key?: string };
-	if (body.key) setApiKey(body.key);
+	if (body.key) {
+		setApiKey(body.key);
+	} else {
+		setApiKey("");
+	}
 }
 
 export const _keyInit: Promise<void> = refreshApiKey().catch(() => {});
