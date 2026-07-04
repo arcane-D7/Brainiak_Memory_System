@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  brainiak-api:
+    build: .
+    container_name: brainiak-api
+    ports:
+      - "7747:7747"
+    volumes:
+      - brainiak-data:/data
+      - ./brainiak.providers.yaml:/app/brainiak.providers.yaml:ro
+    environment:
+      - RUST_LOG=info
+      - BRAINIAK_DATA_DIR=/data
+      - BRAINIAK_GATEWAY_TOKEN=${BRAINIAK_GATEWAY_TOKEN:-}
+      - BRAINIAK_MCP_TOKEN=${BRAINIAK_MCP_TOKEN:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:7747/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  brainiak-data:
