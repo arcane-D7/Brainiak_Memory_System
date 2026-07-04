@@ -32,6 +32,7 @@ use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
 use rand::RngCore;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -169,6 +170,11 @@ enum Commands {
     Project {
         #[command(subcommand)]
         command: ProjectCommands,
+    },
+    /// Manage named model profiles (provider + model + settings)
+    Profiles {
+        #[command(subcommand)]
+        command: ProfileCommands,
     },
     /// Chat conversation import and management
     Conversations {
@@ -533,6 +539,30 @@ enum ProjectRelationCommands {
         #[arg(long)]
         project: String,
     },
+}
+
+#[derive(Subcommand)]
+enum ProfileCommands {
+    /// List all saved profiles
+    List,
+    /// Show details of a specific profile
+    Show { name: String },
+    /// Set the active profile
+    Use { name: String },
+    /// Create a new profile
+    Create {
+        name: String,
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        model: String,
+        #[arg(long)]
+        temperature: Option<f64>,
+        #[arg(long)]
+        max_tokens: Option<u32>,
+    },
+    /// Delete a profile
+    Delete { name: String },
 }
 
 #[derive(Subcommand)]
@@ -908,6 +938,92 @@ fn parse_runtime(input: &str) -> RuntimeMode {
         "hybrid" => RuntimeMode::Hybrid,
         _ => RuntimeMode::ExternalIdeSubagent,
     }
+}
+
+// ── Profile management ──────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    pub provider: String,
+    pub model: String,
+    #[serde(default = "default_temperature")]
+    pub temperature: f64,
+    #[serde(default = "default_max_tokens")]
+    pub max_tokens: u32,
+}
+
+fn default_temperature() -> f64 {
+    0.7
+}
+
+fn default_max_tokens() -> u32 {
+    4096
+}
+
+fn profiles_path() -> PathBuf {
+    if let Ok(p) = std::env::var("BRAINIAK_PROFILES_PATH") {
+        return PathBuf::from(p);
+    }
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    home.join(".brainiak").join("profiles.yaml")
+}
+
+fn active_profile_path() -> PathBuf {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    home.join(".brainiak").join("active-profile")
+}
+
+fn load_profiles() -> Result<Vec<Profile>, String> {
+    let path = profiles_path();
+    if !path.exists() {
+        return Ok(vec![]);
+    }
+    let content =
+        std::fs::read_to_string(&path).map_err(|e| format!("Failed to read profiles: {}", e))?;
+    #[derive(Deserialize)]
+    struct ProfilesFile {
+        profiles: Vec<Profile>,
+    }
+    let file: ProfilesFile = serde_yaml::from_str(&content)
+        .map_err(|e| format!("Failed to parse profiles YAML: {}", e))?;
+    Ok(file.profiles)
+}
+
+fn save_profiles(profiles: &[Profile]) -> Result<(), String> {
+    let path = profiles_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create profiles dir: {}", e))?;
+    }
+    #[derive(Serialize)]
+    struct ProfilesFile<'a> {
+        profiles: &'a [Profile],
+    }
+    let content = serde_yaml::to_string(&ProfilesFile { profiles })
+        .map_err(|e| format!("Failed to serialize profiles: {}", e))?;
+    std::fs::write(&path, content).map_err(|e| format!("Failed to write profiles: {}", e))?;
+    Ok(())
+}
+
+fn read_active_profile() -> Option<String> {
+    let path = active_profile_path();
+    if !path.exists() {
+        return None;
+    }
+    std::fs::read_to_string(&path)
+        .ok()
+        .map(|s| s.trim().to_string())
+}
+
+fn write_active_profile(name: &str) -> Result<(), String> {
+    let path = active_profile_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create .brainiak dir: {}", e))?;
+    }
+    std::fs::write(&path, name).map_err(|e| format!("Failed to write active profile: {}", e))?;
+    Ok(())
 }
 
 /// Loads the device backup key from a file, or generates and saves one on first use.
@@ -3588,6 +3704,100 @@ fn main() -> Result<()> {
                 },
             }
         }
+        Commands::Profiles { command } => match command {
+            ProfileCommands::List => {
+                let profiles = load_profiles().map_err(|e| anyhow!("{}", e))?;
+                if profiles.is_empty() {
+                    println!("no_profiles");
+                    println!(
+                        "Create one with: brainiak profiles create <name> --provider <p> --model <m>"
+                    );
+                } else {
+                    let active = read_active_profile();
+                    println!(
+                        "{:<24}  {:<16}  {:<20}  active",
+                        "name", "provider", "model"
+                    );
+                    println!("{}", "-".repeat(70));
+                    for p in &profiles {
+                        let mark = if active.as_deref() == Some(&p.name) {
+                            "← active"
+                        } else {
+                            ""
+                        };
+                        println!(
+                            "{:<24}  {:<16}  {:<20}  {}",
+                            p.name, p.provider, p.model, mark
+                        );
+                    }
+                }
+            }
+            ProfileCommands::Show { name } => {
+                let profiles = load_profiles().map_err(|e| anyhow!("{}", e))?;
+                let profile = profiles.iter().find(|p| p.name == name).ok_or_else(|| {
+                    anyhow!("profile '{}' not found.\nRun: brainiak profiles list", name)
+                })?;
+                println!("name:        {}", profile.name);
+                println!("provider:    {}", profile.provider);
+                println!("model:       {}", profile.model);
+                println!("temperature: {}", profile.temperature);
+                println!("max_tokens:  {}", profile.max_tokens);
+                let active = read_active_profile();
+                if active.as_deref() == Some(&profile.name) {
+                    println!("status:      active");
+                }
+            }
+            ProfileCommands::Use { name } => {
+                let profiles = load_profiles().map_err(|e| anyhow!("{}", e))?;
+                if !profiles.iter().any(|p| p.name == name) {
+                    return Err(anyhow!(
+                        "profile '{}' not found.\nRun: brainiak profiles list",
+                        name
+                    ));
+                }
+                write_active_profile(&name).map_err(|e| anyhow!("{}", e))?;
+                println!("profile_active:{}", name);
+            }
+            ProfileCommands::Create {
+                name,
+                provider,
+                model,
+                temperature,
+                max_tokens,
+            } => {
+                let mut profiles = load_profiles().map_err(|e| anyhow!("{}", e))?;
+                if profiles.iter().any(|p| p.name == name) {
+                    return Err(anyhow!("profile '{}' already exists", name));
+                }
+                let profile = Profile {
+                    name: name.clone(),
+                    provider,
+                    model,
+                    temperature: temperature.unwrap_or_else(default_temperature),
+                    max_tokens: max_tokens.unwrap_or_else(default_max_tokens),
+                };
+                profiles.push(profile);
+                save_profiles(&profiles).map_err(|e| anyhow!("{}", e))?;
+                println!("profile_created:{}", name);
+            }
+            ProfileCommands::Delete { name } => {
+                let mut profiles = load_profiles().map_err(|e| anyhow!("{}", e))?;
+                let len_before = profiles.len();
+                profiles.retain(|p| p.name != name);
+                if profiles.len() == len_before {
+                    return Err(anyhow!(
+                        "profile '{}' not found.\nRun: brainiak profiles list",
+                        name
+                    ));
+                }
+                save_profiles(&profiles).map_err(|e| anyhow!("{}", e))?;
+                // If the deleted profile was active, clear the active marker
+                if read_active_profile().as_deref() == Some(&name) {
+                    let _ = write_active_profile("");
+                }
+                println!("profile_deleted:{}", name);
+            }
+        },
         Commands::Conversations { command } => {
             let db_path = base.join("auth.db");
             let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
@@ -3827,6 +4037,151 @@ fn find_skill(
     id: &str,
 ) -> Option<brainiak_core::WorkflowSkill> {
     storage.get_workflow_skill(id).ok().flatten()
+}
+
+// ── Profile tests ───────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static TEST_COUNTER: AtomicU32 = AtomicU32::new(0);
+    /// Serializes env-dependent tests so set_var doesn't race across threads.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Acquire the env lock, recovering from poison if a prior test panicked.
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn temp_profile_path() -> PathBuf {
+        let n = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let mut p = std::env::temp_dir();
+        p.push(format!("brainiak_profile_test_{n}.yaml"));
+        p
+    }
+
+    #[test]
+    fn test_profile_serialization() {
+        let profile = Profile {
+            name: "test".to_string(),
+            provider: "openai".to_string(),
+            model: "gpt-4o".to_string(),
+            temperature: 0.7,
+            max_tokens: 4096,
+        };
+        let yaml = serde_yaml::to_string(&profile).unwrap();
+        assert!(yaml.contains("name: test"));
+        let parsed: Profile = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(parsed.name, "test");
+        assert_eq!(parsed.provider, "openai");
+        assert_eq!(parsed.model, "gpt-4o");
+        assert_eq!(parsed.temperature, 0.7);
+        assert_eq!(parsed.max_tokens, 4096);
+    }
+
+    #[test]
+    fn test_load_profiles_empty_when_missing() {
+        let _guard = env_guard();
+        // Use a path that is guaranteed not to exist
+        let path =
+            std::env::temp_dir().join(format!("brainiak_nonexistent_{}.yaml", std::process::id()));
+        // Remove if somehow left over from a prior test run
+        let _ = std::fs::remove_file(&path);
+        // SAFETY: locked under ENV_LOCK, no concurrent env readers
+        unsafe {
+            std::env::set_var("BRAINIAK_PROFILES_PATH", &path);
+        }
+        let profiles = load_profiles().unwrap();
+        assert!(profiles.is_empty());
+    }
+
+    #[test]
+    fn test_save_and_load_profiles() {
+        let _guard = env_guard();
+        let path = temp_profile_path();
+        // SAFETY: test-isolated, no concurrent env readers
+        unsafe {
+            std::env::set_var("BRAINIAK_PROFILES_PATH", &path);
+        }
+
+        let profiles = vec![
+            Profile {
+                name: "fast".to_string(),
+                provider: "openai".to_string(),
+                model: "gpt-4o-mini".to_string(),
+                temperature: 0.7,
+                max_tokens: 4096,
+            },
+            Profile {
+                name: "quality".to_string(),
+                provider: "anthropic".to_string(),
+                model: "claude-sonnet-4-5".to_string(),
+                temperature: 0.3,
+                max_tokens: 8192,
+            },
+        ];
+
+        save_profiles(&profiles).unwrap();
+
+        let loaded = load_profiles().unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].name, "fast");
+        assert_eq!(loaded[1].name, "quality");
+        assert_eq!(loaded[1].max_tokens, 8192);
+
+        // Cleanup
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_profile_defaults() {
+        let profile = Profile {
+            name: "defaults".to_string(),
+            provider: "ollama".to_string(),
+            model: "llama3.1".to_string(),
+            temperature: default_temperature(),
+            max_tokens: default_max_tokens(),
+        };
+        assert_eq!(profile.temperature, 0.7);
+        assert_eq!(profile.max_tokens, 4096);
+    }
+
+    #[test]
+    fn test_profile_roundtrip_with_serde_yaml() {
+        let _guard = env_guard();
+        let path = temp_profile_path();
+        // SAFETY: locked under ENV_LOCK, no concurrent env readers
+        unsafe {
+            std::env::set_var("BRAINIAK_PROFILES_PATH", &path);
+        }
+
+        let profiles = vec![Profile {
+            name: "roundtrip".to_string(),
+            provider: "google".to_string(),
+            model: "gemini-pro".to_string(),
+            temperature: 0.5,
+            max_tokens: 2048,
+        }];
+
+        save_profiles(&profiles).unwrap();
+
+        // Read raw YAML and verify structure
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("profiles:"));
+        assert!(raw.contains("roundtrip"));
+        assert!(raw.contains("google"));
+
+        let loaded = load_profiles().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].provider, "google");
+        assert_eq!(loaded[0].temperature, 0.5);
+        assert_eq!(loaded[0].max_tokens, 2048);
+
+        let _ = std::fs::remove_file(&path);
+    }
 }
 
 // ---------------------------------------------------------------------------

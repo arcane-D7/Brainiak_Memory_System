@@ -80,50 +80,42 @@ pub struct MemoryGraph {
 }
 
 // ---------------------------------------------------------------------------
-// ANN Vector Index (HNSW stub — ready for hnsw crate integration)
+// ANN Vector Index with HNSW (fast-hnsw) + O(N) linear fallback
 // ---------------------------------------------------------------------------
 
+use hnsw::distance::Cosine;
+use hnsw::labeled::{LabeledIndex, LabeledResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// HNSW rebuild threshold — rebuild graph after 100 inserts.
-const HNSW_REBUILD_THRESHOLD: usize = 100;
-
-/// Approximate Nearest Neighbor index for O(log N) search.
-///
-/// TODO(Sprint 18): Re-integrate `hnsw` crate once API compatibility is resolved.
-/// The `hnsw` 0.11 crate requires `space::Metric` trait with unsigned-integer
-/// distance units and `rand_core` 0.6 RNG, which conflicts with our `rand` 0.9
-/// workspace dependency. Falls back to O(N) linear scan.
-#[derive(Debug, Clone, Default)]
-struct AnnIndex {
-    /// Source-of-truth label-to-embedding store.
-    #[allow(dead_code)]
-    store: std::collections::HashMap<String, Vec<f32>>,
-    /// Number of inserts since last graph rebuild.
-    dirty_count: usize,
-    /// Flat data array (ready for HNSW build).
-    flat_data: Vec<f32>,
-    /// ID-to-index order for HNSW mapping.
-    id_order: Vec<String>,
-}
-
-/// A vector index that supports both O(log N) ANN search (via HNSW)
-/// and O(N) linear fallback for backward compatibility.
+/// A vector index that uses HNSW (via `fast-hnsw`) for O(log N) approximate
+/// nearest-neighbour search with cosine distance, falling back to O(N) linear
+/// cosine-similarity scan for small datasets or when the HNSW index has not
+/// yet been built.
 ///
 /// `vectors` is serialisable and backward-compatible with the legacy
-/// HashMap-based schema. The `ann` field is rebuilt lazily from `vectors`
-/// when the dirty count exceeds `HNSW_REBUILD_THRESHOLD`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// HashMap-based schema. The inner `LabeledIndex` is rebuilt from `vectors`
+/// via [`VectorIndex::rebuild_ann`] and is not serialised.
+#[derive(Default, Serialize, Deserialize)]
 pub struct VectorIndex {
     /// In-memory map from id to vector.
     vectors: HashMap<String, Vec<f32>>,
     /// Whether the index has been persisted this session.
     #[serde(skip)]
     dirty: bool,
-    /// Internal ANN index (not serialised; rebuilt on load).
+    /// HNSW index with string payloads (not serialised; rebuilt on demand).
     #[serde(skip)]
-    ann: Option<AnnIndex>,
+    hnsw: Option<LabeledIndex<Cosine, String>>,
+}
+
+impl std::fmt::Debug for VectorIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VectorIndex")
+            .field("num_vectors", &self.vectors.len())
+            .field("dirty", &self.dirty)
+            .field("hnsw_ready", &self.hnsw.is_some())
+            .finish()
+    }
 }
 
 impl VectorIndex {
@@ -132,16 +124,12 @@ impl VectorIndex {
     }
 
     /// Insert a vector into the index.
+    /// Invalidates the HNSW graph so it gets rebuilt on the next call to
+    /// [`rebuild_ann`].
     pub fn insert(&mut self, id: String, vector: Vec<f32>) {
         self.vectors.insert(id, vector);
         self.dirty = true;
-        // Trigger ANN rebuild if threshold crossed
-        if let Some(ref mut ann) = self.ann {
-            ann.dirty_count += 1;
-            if ann.dirty_count >= HNSW_REBUILD_THRESHOLD {
-                self.rebuild_ann();
-            }
-        }
+        self.hnsw.take();
     }
 
     /// Number of vectors stored.
@@ -154,13 +142,21 @@ impl VectorIndex {
         self.vectors.is_empty()
     }
 
-    /// Search for the top-k nearest neighbors.
+    /// Search for the top-k nearest neighbours.
     ///
-    /// TODO(Sprint 18): Re-integrate HNSW for O(log N) search once crate
-    /// API compatibility is resolved. Currently uses O(N) linear scan.
+    /// Uses HNSW (via `fast-hnsw`) when the graph has been built, falling
+    /// back to O(N) linear cosine-similarity scan otherwise.
     pub fn search(&self, query: &[f32], k: usize) -> Vec<(String, f32)> {
-        // O(N) linear scan (HNSW integration pending crate API fix)
-        let _ = &self.ann; // suppress unused field warning
+        // HNSW path — O(log N) approximate
+        if let Some(ref index) = self.hnsw {
+            let results = index.search(query, k, 50);
+            return results
+                .into_iter()
+                .map(|r: LabeledResult<'_, String>| (r.payload.clone(), r.distance))
+                .collect();
+        }
+
+        // Fallback: O(N) linear scan with cosine similarity
         let mut scored: Vec<(String, f32)> = self
             .vectors
             .iter()
@@ -173,40 +169,30 @@ impl VectorIndex {
         scored.into_iter().take(k).collect()
     }
 
-    /// Rebuild the ANN index from the current vector store.
-    /// Builds both the flat storage structure and the HNSW graph.
+    /// Build (or rebuild) the HNSW index from the current vector store.
+    /// Call this explicitly after a batch of inserts to enable O(log N)
+    /// approximate search.
     pub fn rebuild_ann(&mut self) {
         let count = self.vectors.len();
-        if count < 16 {
-            return; // too few vectors for ANN
-        }
-
-        let dim = self.vectors.values().next().map(|v| v.len()).unwrap_or(0);
-        if dim == 0 {
+        if count < 2 {
             return;
         }
 
-        let mut ann = AnnIndex {
-            store: self.vectors.clone(),
-            dirty_count: 0,
-            flat_data: Vec::with_capacity(count * dim),
-            id_order: Vec::with_capacity(count),
-        };
+        let mut index: LabeledIndex<Cosine, String> = LabeledIndex::new(
+            hnsw::Config {
+                m: 16,
+                ef_construction: 200,
+                ..Default::default()
+            },
+            Cosine,
+        );
 
-        for (id, vec) in self.vectors.iter() {
-            ann.flat_data.extend_from_slice(vec);
-            ann.id_order.push(id.clone());
+        for (id, vec) in &self.vectors {
+            index.insert(vec.clone(), id.clone());
         }
 
-        // TODO(Sprint 18): Build HNSW graph once crate API compatibility is resolved.
-        // The hnsw 0.11 crate requires space::Metric<Unit = unsigned> and rand_core 0.6,
-        // which conflicts with our rand 0.9 workspace dependency.
-        // For now, the flat_data and id_order are maintained for future HNSW integration.
-
-        self.ann = Some(ann);
+        self.hnsw = Some(index);
     }
-
-    /// Persist the index to SQLite BLOB in a `vector_index` table.
     /// Also writes metadata to `vector_index_meta` for index health tracking.
     pub fn persist_to_db(&self, db_path: &str) -> Result<()> {
         let conn = open_db(db_path)?;
@@ -266,7 +252,7 @@ impl VectorIndex {
         Ok(Self {
             vectors,
             dirty: false,
-            ann: None,
+            hnsw: None,
         })
     }
 
