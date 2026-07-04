@@ -75,11 +75,12 @@ Always excluded from context packs regardless of policy:
 ## Alpha Limitations
 
 1. **Session tokens are in-memory only** — server restart invalidates sensitive sessions
-2. **No per-workspace API key** — all workspaces accessible through a single master API key
+2. **~~No per-workspace API key~~** — ✅ Per-workspace API keys implemented (Sprint 16+); stored via `workspace_api_keys` table
 3. **No TLS on REST API** — use a reverse proxy if exposing to LAN
 4. **~~Prompt injection scanning is stub~~** — PII scanner implemented in Sprint 20; actively scans content for sensitive patterns
 5. **BitNet local model is heuristic stub** — `BRAINIAK_BITNET_ENABLED` triggers a heuristic classifier, not a real local LLM
-6. **Cloud backup not implemented** — only local AES-256-GCM backups are available
-7. **Certificate pinning** — validated; enforcement pending Sprint 24
+6. **~~Cloud backup not implemented~~** — ✅ Cloud sync implemented across 5 providers (Supabase, Turso, Neon, PlanetScale, MongoDB Atlas). See [`docs/sync-guide.md`](sync-guide.md) for details.
+7. **~~Certificate pinning~~** — ✅ Implemented and enforced (Sprint 24+)
+8. **Dashboard quality** — React SPA with 15+ pages, alpha quality
 
 These limitations are acceptable for single-user local development. They are **not acceptable** for multi-user or network-exposed deployments.

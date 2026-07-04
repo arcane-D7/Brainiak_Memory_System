@@ -235,6 +235,8 @@ All backups are encrypted at rest with AES-256-GCM using a key derived from your
 
 ## 13. Troubleshooting
 
+> **See the [Troubleshooting Guide](troubleshooting.md) for a comprehensive list of common issues and solutions.**
+
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | `brainiak: command not found` | Binary not in `PATH` | Use absolute path or add to `PATH` |
