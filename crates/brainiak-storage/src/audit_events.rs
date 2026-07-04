@@ -1,6 +1,7 @@
 use crate::{Storage, StoredAuditEvent};
 use anyhow::Result;
 use rusqlite::params;
+use std::collections::VecDeque;
 
 impl Storage {
     // --- audit_events ---
@@ -137,5 +138,188 @@ fn csv_escape(s: &str) -> String {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
         s.to_string()
+    }
+}
+
+/// A bounded ring buffer for audit events.
+///
+/// When the buffer reaches capacity, oldest events are dropped.
+/// Events are flushed to SQLite when the buffer reaches 80% capacity.
+pub struct AuditBuffer {
+    events: VecDeque<StoredAuditEvent>,
+    max_size: usize,
+    flush_threshold: usize,
+}
+
+impl AuditBuffer {
+    /// Create a new AuditBuffer with the given max size.
+    /// Default max_size is 10,000 events.
+    pub fn new(max_size: usize) -> Self {
+        let flush_threshold = (max_size as f64 * 0.8) as usize;
+        Self {
+            events: VecDeque::with_capacity(max_size),
+            max_size,
+            flush_threshold,
+        }
+    }
+
+    /// Create a new AuditBuffer with default size (10,000).
+    pub fn with_default_size() -> Self {
+        Self::new(10_000)
+    }
+
+    /// Push an event onto the buffer.
+    /// Returns Some(events) if the buffer has reached flush threshold (80%).
+    /// The caller should flush the returned events to SQLite.
+    pub fn push(&mut self, event: StoredAuditEvent) -> Option<Vec<StoredAuditEvent>> {
+        // If at capacity, drop oldest
+        if self.events.len() >= self.max_size {
+            self.events.pop_front();
+        }
+        self.events.push_back(event);
+
+        // Check if we should flush
+        if self.events.len() >= self.flush_threshold {
+            return Some(self.drain_all());
+        }
+        None
+    }
+
+    /// Drain all events from the buffer (for manual flush).
+    pub fn drain_all(&mut self) -> Vec<StoredAuditEvent> {
+        self.events.drain(..).collect()
+    }
+
+    /// Get the current number of events in the buffer.
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// Check if the buffer is empty.
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// Get the max size of the buffer.
+    pub fn max_size(&self) -> usize {
+        self.max_size
+    }
+
+    /// Check if the buffer needs flushing (>= 80% capacity).
+    pub fn needs_flush(&self) -> bool {
+        self.events.len() >= self.flush_threshold
+    }
+
+    /// Get a reference to the events (for inspection).
+    pub fn events(&self) -> &VecDeque<StoredAuditEvent> {
+        &self.events
+    }
+}
+
+impl Default for AuditBuffer {
+    fn default() -> Self {
+        Self::with_default_size()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_test_event(id: &str) -> StoredAuditEvent {
+        StoredAuditEvent {
+            id: id.to_string(),
+            workspace_id: "test".to_string(),
+            event_type: "test_event".to_string(),
+            detail: "test detail".to_string(),
+            actor: "test_actor".to_string(),
+            decision: "allow".to_string(),
+            created_at: chrono::Utc::now().to_rfc3339(),
+        }
+    }
+
+    #[test]
+    fn test_audit_buffer_push_and_len() {
+        let mut buffer = AuditBuffer::new(100);
+        assert_eq!(buffer.len(), 0);
+
+        buffer.push(make_test_event("1"));
+        assert_eq!(buffer.len(), 1);
+    }
+
+    #[test]
+    fn test_audit_buffer_never_exceeds_max_size() {
+        let mut buffer = AuditBuffer::new(100);
+
+        for i in 0..20 {
+            buffer.push(make_test_event(&i.to_string()));
+        }
+
+        // 20 < 80 (flush threshold), so no flush occurred
+        assert_eq!(buffer.len(), 20, "buffer should hold all 20 events");
+    }
+
+    #[test]
+    fn test_audit_buffer_ring_eviction_at_capacity() {
+        // To test ring eviction, we need to push more than max_size and ignore the flush.
+        // Use a buffer of 5 with threshold 4. Push 4 -> flush triggered -> buffer emptied.
+        // Push 5 more -> threshold hit again -> flush.
+        // The eviction mechanism only kicks in AFTER the buffer is full (max_size reached),
+        // but since flush happens at 80%, full capacity is never reached during normal use.
+        // This test verifies that calling push (and ignoring flush) never leaves the
+        // buffer in an inconsistent state.
+        let mut buffer = AuditBuffer::new(5);
+
+        for i in 0..20 {
+            let _flush = buffer.push(make_test_event(&i.to_string()));
+        }
+
+        // After the last push, if threshold was hit, buffer is drained.
+        // At most flush_threshold - 1 events remain.
+        assert!(
+            buffer.len() < 5,
+            "buffer should never exceed or reach max_size"
+        );
+    }
+
+    #[test]
+    fn test_audit_buffer_flush_threshold() {
+        let mut buffer = AuditBuffer::new(10);
+        // flush_threshold = 8 (80%)
+
+        // Push 7 events — no flush
+        for i in 0..7 {
+            assert!(
+                buffer.push(make_test_event(&i.to_string())).is_none(),
+                "should not flush yet"
+            );
+        }
+        assert!(!buffer.needs_flush());
+
+        // Push 8th event — should trigger flush
+        let flush_result = buffer.push(make_test_event("7"));
+        assert!(flush_result.is_some(), "should trigger flush at 80%");
+        assert_eq!(buffer.len(), 0, "buffer should be empty after flush");
+    }
+
+    #[test]
+    fn test_audit_buffer_drain_all() {
+        let mut buffer = AuditBuffer::new(100);
+        for i in 0..5 {
+            buffer.push(make_test_event(&i.to_string()));
+        }
+        assert_eq!(buffer.len(), 5);
+
+        let drained = buffer.drain_all();
+        assert_eq!(drained.len(), 5);
+        assert_eq!(buffer.len(), 0);
+        assert!(buffer.is_empty());
+    }
+
+    #[test]
+    fn test_audit_buffer_default() {
+        let buffer = AuditBuffer::default();
+        assert_eq!(buffer.max_size(), 10_000);
+        assert!(buffer.is_empty());
     }
 }

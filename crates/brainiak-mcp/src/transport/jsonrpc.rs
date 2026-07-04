@@ -81,7 +81,8 @@ pub async fn handle_jsonrpc_message(
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
 
-            let index = crate::load_index_for_workspace(base_dir, &workspace_id);
+            let index = crate::cache::get_or_load_index(base_dir, &workspace_id)
+                .unwrap_or_else(|_| Arc::new(brainiak_indexer::IndexOutput::default()));
 
             // Inject default cross-platform file paths
             let mut augmented_args = arguments.clone();
@@ -127,7 +128,7 @@ pub async fn handle_jsonrpc_message(
                     .unwrap_or_else(|| "stdio".to_string()),
             };
 
-            let resp = handle_tool(&req, Arc::new(index)).await?;
+            let resp = handle_tool(&req, index).await?;
             let text = serde_json::to_string_pretty(&resp.output)
                 .unwrap_or_else(|_| resp.output.to_string());
 

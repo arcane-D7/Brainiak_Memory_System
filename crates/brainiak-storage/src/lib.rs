@@ -274,12 +274,27 @@ pub struct StoredToolEvent {
     pub timestamp: String,
 }
 
+/// Apply performance-critical SQLite PRAGMAs to a connection.
+fn apply_pragmas(conn: &rusqlite::Connection) -> std::result::Result<(), rusqlite::Error> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA cache_size = -64000;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA mmap_size = 268435456;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA foreign_keys = ON;
+         PRAGMA wal_autocheckpoint = 1000;
+         PRAGMA optimize;",
+    )?;
+    Ok(())
+}
+
 impl Storage {
     pub fn open(path: &str) -> Result<Self> {
         let conn =
             Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-            .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+        apply_pragmas(&conn)?;
         let storage = Self {
             conn,
             encryption_key: None,
@@ -301,8 +316,7 @@ impl Storage {
     pub fn open_encrypted(path: &str, password: &str) -> Result<Self> {
         let conn =
             Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-            .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+        apply_pragmas(&conn)?;
 
         // Derive encryption key using Argon2id
         let salt = brainiak_core::crypto::generate_salt();
@@ -338,8 +352,7 @@ impl Storage {
     pub fn open_encrypted_with_salt(path: &str, password: &str, salt: &[u8]) -> Result<Self> {
         let conn =
             Connection::open(path).map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-            .map_err(|e| StorageError::ConnectionFailed(e.to_string()))?;
+        apply_pragmas(&conn)?;
 
         let key = brainiak_core::crypto::derive_encryption_key(password, salt);
 
@@ -876,6 +889,22 @@ impl Storage {
             CREATE INDEX IF NOT EXISTS idx_audit_events_workspace ON audit_events(workspace_id);
             CREATE INDEX IF NOT EXISTS idx_graph_nodes_workspace_kind ON graph_nodes(workspace_id, kind);
             CREATE INDEX IF NOT EXISTS idx_graph_edges_workspace_source ON graph_edges(workspace_id, source_id);
+            -- UX-5307: Additional indexes on hot tables for query performance
+            CREATE INDEX IF NOT EXISTS idx_memory_episodes_workspace ON memory_episodes(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_memory_episodes_ts ON memory_episodes(workspace_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_memory_facts_workspace ON memory_facts(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_memory_facts_confidence ON memory_facts(workspace_id, confidence DESC);
+            CREATE INDEX IF NOT EXISTS idx_memory_raw_events_workspace ON memory_raw_events(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_memory_raw_events_ts ON memory_raw_events(workspace_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_projects_workspace ON projects(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_conversations_workspace ON conversations(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_conversations_ts ON conversations(workspace_id, imported_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_graph_nodes_workspace ON graph_nodes(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_edges_source ON graph_edges(source_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_edges_target ON graph_edges(target_id);
+            CREATE INDEX IF NOT EXISTS idx_agent_runs_workspace ON agent_runs(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_agent_runs_created ON agent_runs(started_at DESC);
             ",
         )?;
 
@@ -1584,6 +1613,143 @@ mod tests {
             result.is_err(),
             "SQL injection in table name should be rejected"
         );
+    }
+
+    #[test]
+    fn test_pragmas_applied() {
+        let s = in_memory();
+        let synchronous: i64 = s
+            .conn
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(synchronous, 1, "synchronous should be NORMAL (1)");
+
+        let foreign_keys: i64 = s
+            .conn
+            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(foreign_keys, 1, "foreign_keys should be ON");
+
+        let busy_timeout: i64 = s
+            .conn
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(busy_timeout, 5000, "busy_timeout should be 5000ms");
+    }
+
+    #[test]
+    fn test_cache_size_set() {
+        let s = in_memory();
+        let cache_size: i64 = s
+            .conn
+            .query_row("PRAGMA cache_size", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(cache_size, -64000, "cache_size should be -64000 (64MB)");
+    }
+
+    #[test]
+    fn test_temp_store_memory() {
+        let s = in_memory();
+        let temp_store: i64 = s
+            .conn
+            .query_row("PRAGMA temp_store", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(temp_store, 2, "temp_store should be MEMORY (2)");
+    }
+
+    // -----------------------------------------------------------------------
+    // UX-5307: Verify indexes were created by migrate()
+    // -----------------------------------------------------------------------
+
+    /// Count how many `idx_` prefixed indexes exist (all created by migrate).
+    fn count_indexes(conn: &Connection) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    fn index_exists(conn: &Connection, name: &str) -> bool {
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?1",
+                params![name],
+                |row| row.get(0),
+            )
+            .unwrap();
+        count > 0
+    }
+
+    #[test]
+    fn test_ux5307_indexes_exist() {
+        let s = in_memory();
+        let n = count_indexes(&s.conn);
+        // At least 25 indexes: existing UX-4401, UX-4404, UX-5307, plus conv-graph, policy, gateway
+        assert!(
+            n >= 25,
+            "Expected at least 25 indexes (UX-4401 + UX-4404 + UX-5307 + others), got {}",
+            n
+        );
+    }
+
+    #[test]
+    fn test_ux5307_memory_episodes_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_memory_episodes_workspace"));
+        assert!(index_exists(&s.conn, "idx_memory_episodes_ts"));
+    }
+
+    #[test]
+    fn test_ux5307_memory_facts_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_memory_facts_workspace"));
+        assert!(index_exists(&s.conn, "idx_memory_facts_confidence"));
+    }
+
+    #[test]
+    fn test_ux5307_memory_raw_events_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_memory_raw_events_workspace"));
+        assert!(index_exists(&s.conn, "idx_memory_raw_events_ts"));
+    }
+
+    #[test]
+    fn test_ux5307_projects_index() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_projects_workspace"));
+    }
+
+    #[test]
+    fn test_ux5307_conversations_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_conversations_workspace"));
+        assert!(index_exists(&s.conn, "idx_conversations_ts"));
+    }
+
+    #[test]
+    fn test_ux5307_audit_events_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_audit_events_workspace"));
+        assert!(index_exists(&s.conn, "idx_audit_events_created"));
+    }
+
+    #[test]
+    fn test_ux5307_graph_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_graph_nodes_workspace"));
+        assert!(index_exists(&s.conn, "idx_graph_nodes_workspace_kind"));
+        assert!(index_exists(&s.conn, "idx_graph_edges_workspace_source"));
+        assert!(index_exists(&s.conn, "idx_graph_edges_source"));
+        assert!(index_exists(&s.conn, "idx_graph_edges_target"));
+    }
+
+    #[test]
+    fn test_ux5307_agent_runs_indexes() {
+        let s = in_memory();
+        assert!(index_exists(&s.conn, "idx_agent_runs_workspace"));
+        assert!(index_exists(&s.conn, "idx_agent_runs_created"));
     }
 }
 

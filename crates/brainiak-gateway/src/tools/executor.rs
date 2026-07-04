@@ -172,7 +172,7 @@ impl ApprovalRequest {
 // ---------------------------------------------------------------------------
 
 /// Executes tool calls with validation, approval checks, and secret redaction.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct ToolExecutor {
     validator: ToolValidator,
     policy: ExecutionPolicy,
@@ -192,7 +192,7 @@ impl ToolExecutor {
     /// 3. Execute the tool (stub implementations)
     /// 4. Redact secrets from output using the Redactor
     /// 5. Return the redacted result
-    pub fn execute(
+    pub async fn execute(
         &self,
         call: &ToolCall,
         workspace_root: &std::path::Path,
@@ -236,7 +236,7 @@ impl ToolExecutor {
         }
 
         // Step 3: Execute
-        let exec_result = self.run_tool(call, workspace_root);
+        let exec_result = self.run_tool(call, workspace_root).await;
 
         // Step 4: Redact — scan output for secrets and replace with placeholders
         let (output, error) = match exec_result {
@@ -255,7 +255,7 @@ impl ToolExecutor {
     }
 
     /// Runs the actual tool execution with workspace boundary enforcement.
-    fn run_tool(
+    async fn run_tool(
         &self,
         call: &ToolCall,
         workspace_root: &std::path::Path,
@@ -273,7 +273,7 @@ impl ToolExecutor {
             // Bridged MCP tools (delegated to brainiak-mcp)
             "write_file" | "search_workspace" | "find_symbol" | "outline_module"
             | "run_health_checks" | "preview_patch" | "git_status" => {
-                self.exec_bridged_mcp(call, workspace_root)
+                self.exec_bridged_mcp(call, workspace_root).await
             }
             _ => Err(ExecutionError::ExecutionError(format!(
                 "unknown tool: '{}'",
@@ -803,36 +803,34 @@ impl ToolExecutor {
 
     /// Execute a bridged MCP tool by delegating to the brainiak-mcp registry.
     ///
-    /// Builds a `ToolRequest` from the gateway's `ToolCall`, creates a minimal
-    /// `IndexOutput`, and dispatches via `brainiak_mcp::handle_tool()`.
-    /// Since `run_tool` is synchronous, uses `tokio::task::block_in_place`
-    /// combined with `Handle::current().block_on()` to run the async handler.
-    fn exec_bridged_mcp(
+    /// Builds a `ToolRequest` from the gateway's `ToolCall`, loads the index
+    /// via the cache layer, and dispatches via `brainiak_mcp::handle_tool()`.
+    async fn exec_bridged_mcp(
         &self,
         call: &ToolCall,
         workspace_root: &std::path::Path,
     ) -> Result<String, ExecutionError> {
         use brainiak_core::ToolError;
 
+        let workspace_id = workspace_root
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "gateway-bridge".to_string());
+
         let request = brainiak_core::ToolRequest {
-            workspace_id: workspace_root
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_else(|| "gateway-bridge".to_string()),
+            workspace_id: workspace_id.clone(),
             project_id: None,
             tool: call.tool_name.clone(),
             args: call.arguments.clone(),
             request_id: call.id.clone(),
         };
 
-        let index = std::sync::Arc::new(brainiak_indexer::IndexOutput::default());
+        let db_path = brainiak_mcp::default_db_path();
 
-        let _db_path = brainiak_mcp::default_db_path();
+        let index = brainiak_mcp::cache::get_or_load_index(&db_path, &workspace_id)
+            .map_err(|e| ExecutionError::ExecutionError(e.to_string()))?;
 
-        // Block on the async handle_tool function
-        let response = tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(brainiak_mcp::handle_tool(&request, index))
-        });
+        let response = brainiak_mcp::handle_tool(&request, index).await;
 
         match response {
             Ok(afr) if afr.ok => serde_json::to_string(&afr.data)
@@ -1492,8 +1490,8 @@ mod tests {
 
     #[ignore]
     #[cfg(unix)]
-    #[test]
-    fn test_exec_run_command_timeout() {
+    #[tokio::test]
+    async fn test_exec_run_command_timeout() {
         let executor = ToolExecutor {
             validator: ToolValidator::new(),
             policy: ExecutionPolicy {
@@ -1507,14 +1505,14 @@ mod tests {
             tool_name: "run_command".to_string(),
             arguments: serde_json::json!({"command": "sleep 10"}),
         };
-        let result = executor.run_tool(&call, std::path::Path::new("."));
+        let result = executor.run_tool(&call, std::path::Path::new(".")).await;
         assert!(matches!(result, Err(ExecutionError::Timeout(100))));
     }
 
     #[ignore]
     #[cfg(windows)]
-    #[test]
-    fn test_exec_run_command_timeout() {
+    #[tokio::test]
+    async fn test_exec_run_command_timeout() {
         let executor = ToolExecutor {
             validator: ToolValidator::new(),
             policy: ExecutionPolicy {
@@ -1528,12 +1526,12 @@ mod tests {
             tool_name: "run_command".to_string(),
             arguments: serde_json::json!({"command": "ping -n 10 127.0.0.1"}),
         };
-        let result = executor.run_tool(&call, std::path::Path::new("."));
+        let result = executor.run_tool(&call, std::path::Path::new(".")).await;
         assert!(matches!(result, Err(ExecutionError::Timeout(100))));
     }
 
-    #[test]
-    fn test_exec_run_command_completes_within_timeout() {
+    #[tokio::test]
+    async fn test_exec_run_command_completes_within_timeout() {
         let executor = ToolExecutor {
             validator: ToolValidator::new(),
             policy: ExecutionPolicy {
@@ -1547,13 +1545,13 @@ mod tests {
             tool_name: "run_command".to_string(),
             arguments: serde_json::json!({"command": "cargo --version"}),
         };
-        let result = executor.run_tool(&call, std::path::Path::new("."));
+        let result = executor.run_tool(&call, std::path::Path::new(".")).await;
         assert!(result.is_ok(), "expected Ok, got: {result:?}");
         assert!(result.unwrap().contains("cargo"));
     }
 
-    #[test]
-    fn test_apply_patch_unified_diff() {
+    #[tokio::test]
+    async fn test_apply_patch_unified_diff() {
         use tempfile::TempDir;
         let tmp = TempDir::new().unwrap();
         let file_path = tmp.path().join("test.txt");
@@ -1568,21 +1566,21 @@ mod tests {
                 "patch": "@@ -1,2 +1,3 @@\n line1\n+line2\n line3"
             }),
         };
-        let result = executor.run_tool(&call, tmp.path());
+        let result = executor.run_tool(&call, tmp.path()).await;
         assert!(result.is_ok());
         let content = std::fs::read_to_string(&file_path).unwrap();
         assert_eq!(content, "line1\nline2\nline3");
     }
 
-    #[test]
-    fn test_run_tool_unknown_returns_error() {
+    #[tokio::test]
+    async fn test_run_tool_unknown_returns_error() {
         let executor = ToolExecutor::new();
         let call = ToolCall {
             id: "test".to_string(),
             tool_name: "nonexistent_tool".to_string(),
             arguments: serde_json::json!({}),
         };
-        let result = executor.run_tool(&call, std::path::Path::new("."));
+        let result = executor.run_tool(&call, std::path::Path::new(".")).await;
         assert!(matches!(result, Err(ExecutionError::ExecutionError(_))));
     }
 
@@ -1634,5 +1632,37 @@ mod tests {
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(matches!(err, ExecutionError::ValidationFailed(_)));
+    }
+
+    #[tokio::test]
+    async fn test_exec_bridged_mcp_no_deadlock() {
+        // Verify that concurrent bridged MCP calls don't deadlock
+        // by spawning 10 concurrent calls that resolve through the registry.
+        let mut handles = Vec::new();
+
+        for i in 0..10 {
+            let executor = ToolExecutor::new();
+            let call = ToolCall {
+                id: format!("concurrent-{i}"),
+                tool_name: "write_file".to_string(),
+                arguments: serde_json::json!({
+                    "file_path": format!("/tmp/test-{i}.txt"),
+                    "content": format!("data-{i}")
+                }),
+            };
+            handles.push(tokio::spawn(async move {
+                executor
+                    .exec_bridged_mcp(&call, std::path::Path::new("."))
+                    .await
+            }));
+        }
+
+        for (idx, handle) in handles.into_iter().enumerate() {
+            let result = tokio::time::timeout(std::time::Duration::from_secs(10), handle).await;
+            assert!(
+                result.is_ok(),
+                "concurrent bridged call {idx} timed out (deadlock?)"
+            );
+        }
     }
 }
