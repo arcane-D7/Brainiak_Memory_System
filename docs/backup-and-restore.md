@@ -178,6 +178,8 @@ Shows which local backups are mirrored in the cloud and highlights any missing o
 
 ## Troubleshooting
 
+> **See the [Troubleshooting Guide](troubleshooting.md) for a comprehensive list of common issues and solutions.**
+
 | Symptom | Cause | Solution |
 |---------|-------|----------|
 | `Device key mismatch` | Restore on different machine without key | Copy the device key to the new machine or use the same secret env var |

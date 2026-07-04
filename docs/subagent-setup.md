@@ -199,6 +199,8 @@ After installing a profile, verify it is recognized by your IDE:
 
 ## Troubleshooting
 
+> **See the [Troubleshooting Guide](troubleshooting.md) for a comprehensive list of common issues and solutions.**
+
 | Symptom | Cause | Solution |
 |---------|-------|----------|
 | `Profile not found` after install | Wrong provider or path | Run `brainiak subagent list` to confirm provider; re-run `install` with correct `--provider` |

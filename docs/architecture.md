@@ -50,32 +50,36 @@ flowchart TB
 
 ## 2. Crate Dependency Graph
 
-The Rust workspace is organised into 5 logical layers containing 26 crates.
+The Rust workspace is organised into 5 logical layers containing 29 crates.
 
 ```mermaid
 flowchart TB
     subgraph L4["L4 Presentation"]
         cli["brainiak-cli"]
-        dashboard["brainiak-dashboard"]
-        desktop["brainiak-desktop"]
-        mcp_server["brainiak-mcp-server"]
-        rest_api["brainiak-rest-api"]
+        mcp_server["brainiak-mcp"]
+        rest_api["brainiak-api"]
         gateway["brainiak-gateway"]
+        desktop["brainiak-desktop"]
     end
 
     subgraph L3["L3 Application"]
-        app_core["brainiak-app-core"]
-        task_engine["brainiak-task-engine"]
-        context_packs["brainiak-context-packs"]
-        backup_service["brainiak-backup-service"]
+        backup_service["brainiak-backup"]
+        sync_service["brainiak-sync"]
+        subagents["brainiak-subagents"]
+        agents["brainiak-agents"]
+        terminal["brainiak-terminal"]
     end
 
     subgraph L2["L2 Domain"]
-        domain["brainiak-domain"]
-        index_domain["brainiak-index-domain"]
-        memory_domain["brainiak-memory-domain"]
-        policy_domain["brainiak-policy-domain"]
-        model_domain["brainiak-model-domain"]
+        domain["brainiak-core"]
+        index_domain["brainiak-indexer"]
+        memory_domain["brainiak-memory"]
+        policy_domain["brainiak-policy"]
+        model_domain["brainiak-models"]
+        auth["brainiak-auth"]
+        graph["brainiak-graph"]
+        audit["brainiak-audit"]
+        retrieval["brainiak-retrieval"]
         bitnet["brainiak-bitnet"]
         conversations["brainiak-conversations"]
         techstack["brainiak-techstack"]
@@ -84,20 +88,15 @@ flowchart TB
     subgraph L1["L1 Infrastructure"]
         storage["brainiak-storage"]
         search["brainiak-search"]
-        embeddings["brainiak-embeddings"]
-        git_adapter["brainiak-git-adapter"]
-        crypto["brainiak-crypto"]
-        llm_client["brainiak-llm-client"]
+        git_adapter["brainiak-git"]
         ast["brainiak-ast"]
         sandbox["brainiak-sandbox"]
     end
 
     subgraph L0["L0 Foundation"]
-        common["brainiak-common"]
-        macros["brainiak-macros"]
-        config["brainiak-config"]
-        logging["brainiak-logging"]
+        core["brainiak-core"]
         telemetry["brainiak-telemetry"]
+        bench["brainiak-bench"]
     end
 
     L4 --> L3
@@ -111,11 +110,11 @@ flowchart TB
 
 | Layer | Responsibility |
 |-------|---------------|
-| **L0 Foundation** | Shared types, configuration schemas, procedural macros, logging, telemetry |
-| **L1 Infrastructure** | SQLite access, BM25/vector search, embedding generation, Git parsing, crypto, LLM HTTP clients, AST parsing, sandbox execution |
-| **L2 Domain** | Business entities and rules: workspace, memory, policy, index, model, BitNet, conversations, tech stack |
-| **L3 Application** | Orchestration: task engine, context pack builder, backup scheduler |
-| **L4 Presentation** | User-facing surfaces: CLI, MCP server, REST API, web dashboard, desktop app, local AI gateway |
+| **L0 Foundation** | Shared types, core utilities, telemetry, benchmarks |
+| **L1 Infrastructure** | SQLite access, BM25/vector search, Git parsing, AST parsing, sandbox execution |
+| **L2 Domain** | Business entities and rules: workspace, memory, policy, index, model, auth, graph, audit, retrieval, BitNet, conversations, tech stack |
+| **L3 Application** | Orchestration: backup, sync, subagents, agents, terminal execution |
+| **L4 Presentation** | User-facing surfaces: CLI, MCP server, REST API, desktop app, local AI gateway |
 
 ---
 
@@ -202,20 +201,40 @@ Brainiak uses a single SQLite database per workspace. WAL mode is enabled for co
 
 | Table | Purpose |
 |-------|---------|
-| `workspaces` | Workspace metadata, created_at, policy_id |
-| `files` | Indexed file paths, checksums, last_indexed |
-| `symbols` | Functions, structs, traits, modules with line ranges |
-| `chunks` | Text chunks for embedding and BM25 (content, language, embedding_blob) |
-| `memory_events` | Persistent agent / human learnings (type, title, content, tags, timestamp) |
-| `policies` | JSON rules governing tool access and data sensitivity |
-| `backups` | Backup manifest (provider, path, encryption_key_id, status) |
-| `model_configs` | LLM provider endpoints, API keys (encrypted), priority |
+| `workspaces` | Workspace metadata, roots, storage/runtime modes |
+| `workspace_policies` | Per-workspace policy JSON |
+| `model_providers` | LLM provider endpoints, API keys (encrypted), priority |
+| `subagent_profiles` | Subagent configurations |
+| `audit_events` | Security and policy decision audit trail |
+| `memory_raw_events` | Raw agent / human learnings |
+| `memory_episodes` | Consolidated thematic episodes |
+| `memory_facts` | Structured facts with confidence and evidence |
+| `graph_nodes` / `graph_edges` | Knowledge graph nodes and relationships |
+| `backup_manifests` | Backup provider, path, encryption metadata |
+| `projects` | Project metadata within workspaces |
+| `conversations` / `conversation_messages` | Imported conversation history |
+| `event_memory` | Event memory linking events to entities |
+| `workflow_skills` | Automatically extracted workflow patterns |
+| `policies` | Fine-grained tool access policies |
+| `workspace_api_keys` | Per-workspace API key hashes |
+| `policy_audit_log` | Secret firewall redaction/rehydration events |
+| `conversation_nodes` / `conversation_edges` | Conversation graph nodes and edges |
+| `gateway_telemetry` | Gateway observability metrics |
+| `requests` / `responses` | Raw request and sanitized response logs |
+| `provider_metrics` | Per-provider latency and error metrics |
+| `model_benchmarks` | Per-model benchmark scores |
+| `tool_events` | Tool call history |
 
 ### Indexes
 
-- `idx_chunks_embedding`: IVFFlat index on `chunks.embedding_blob` (via `sqlite-vec`)
-- `idx_symbols_name`: FTS5 on `symbols.name` + `symbols.doc_comment`
-- `idx_memory_tags`: GIN-like tags array for fast filtering
+Key indexes across storage tables for query performance:
+- `idx_audit_events_workspace` on `audit_events(workspace_id)`
+- `idx_graph_nodes_workspace_kind` on `graph_nodes(workspace_id, kind)`
+- `idx_memory_episodes_ts` on `memory_episodes(workspace_id, created_at DESC)`
+- `idx_memory_facts_confidence` on `memory_facts(workspace_id, confidence DESC)`
+- `idx_conversations_workspace` on `conversations(workspace_id)`
+- `idx_gateway_telemetry_timestamp` on `gateway_telemetry(timestamp)`
+- `idx_tool_events_timestamp` on `tool_events(timestamp DESC)`
 
 ---
 
@@ -229,7 +248,7 @@ Brainiak uses a single SQLite database per workspace. WAL mode is enabled for co
 | **Local-first** | All data stays on the user's machine by default; no external dependency for core functionality. |
 | **Workspace isolation** | Each project gets its own DB + index; prevents cross-contamination and simplifies backup. |
 | **Encrypted backups** | AES-256-GCM with PBKDF2 key derivation; master password never stored. |
-| **Modular crate graph** | 25 small crates (incl. bitnet, conversations, techstack, ast, sandbox) compile in parallel and allow consumers to depend only on what they need. |
+| **Modular crate graph** | 29 crates (incl. auth, graph, audit, retrieval, subagents, agents, terminal, bench) compile in parallel and allow consumers to depend only on what they need. |
 | **Rust everywhere** | Type safety, performance, and single-binary deployment. |
 
 ---

@@ -15,13 +15,13 @@ flowchart LR
     end
 
     subgraph Gateway["Gateway (brainiak-gateway)"]
-        GR["Gateway Registry<br/>12 tools"]
+        GR["Gateway Registry<br/>16 tools"]
         EX["Tool Executor"]
         VL["Validation Layer"]
     end
 
     subgraph MCP["MCP Server (brainiak-mcp)"]
-        MR["MCP Registry<br/>32 tools"]
+        MR["MCP Registry<br/>36 tools"]
         HD["Tool Handlers"]
     end
 
@@ -57,7 +57,7 @@ The Gateway Registry manages tools available to LLM models through the OpenAI-co
 
 ### Tool Count
 
-**12 tools total** (5 native + 7 bridged from MCP):
+**16 tools total** (5 native + 11 bridged from MCP):
 
 #### Native Tools (5)
 
@@ -69,7 +69,7 @@ The Gateway Registry manages tools available to LLM models through the OpenAI-co
 | `apply_patch` | CodeEdit | Yes | Yes |
 | `run_command` | Command | Yes | Yes |
 
-#### Bridged MCP Tools (7)
+#### Bridged MCP Tools (11)
 
 These tools are implemented in the MCP registry but accessible through the gateway via `exec_bridged_mcp()`.
 
@@ -82,6 +82,10 @@ These tools are implemented in the MCP registry but accessible through the gatew
 | `run_health_checks` | Command | No | No |
 | `preview_patch` | CodeEdit | No | No |
 | `git_status` | Command | No | No |
+| `git_commit` | CodeEdit | Yes | Yes |
+| `git_diff` | FileSystem | No | No |
+| `run_tests` | Command | No | No |
+| `list_files` | FileSystem | No | No |
 
 ### Tool Profiles
 

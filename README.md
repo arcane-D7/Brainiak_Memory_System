@@ -37,7 +37,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 |------|--------|
 | Release | **Public Alpha (v0.3.0)** |
 | Storage | Local SQLite only (stable) |
-| MCP server | stdio JSON-RPC 2.0 (stable) — **12 tools** |
+| MCP server | stdio JSON-RPC 2.0 (stable) — **36 tools** ([docs](docs/mcp-tools.md), [tool architecture](docs/architecture/tool-architecture.md)) |
 | REST API | Axum, Bearer auth, ~35 endpoints (stable) |
 | Dashboard | React SPA, 15 pages (alpha quality) |
 | Desktop | Tauri v2, single-instance, system tray (alpha) |
@@ -52,7 +52,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
 ## Features
 
 - **Local SQLite memory** — workspace-scoped episodes, facts, themes, and knowledge graph
-- **MCP stdio server** — 12 tools, JSON-RPC 2.0 (LSP Content-Length framing)
+- **MCP stdio server** — 36 tools, JSON-RPC 2.0 (LSP Content-Length framing)
 - **Workspace indexing** — incremental scanner, `.brainiakignore`, git awareness, file hash cache
 - **Context pack generation** — hybrid BM25 + cosine + RRF retrieval, token budget, sensitivity filter
 - **Workspace memory search** — lexical + semantic search across recorded decisions
@@ -79,7 +79,7 @@ Core positioning: **Local context. Safer tools. Cheaper agents.**
                      │ MCP stdio (JSON-RPC 2.0)
                      ▼
 ┌─────────────────────────────────────────────────────┐
-│  brainiak mcp start   (12 tools)                    │
+│  brainiak mcp start   (36 tools)                     │
 ├─────────────────────────────────────────────────────┤
 │  brainiak api         (REST :7747, Bearer token)    │
 │  brainiak dashboard   (React UI, proxy via API)     │
@@ -102,7 +102,7 @@ Key components:
 | Component | Description |
 |-----------|-------------|
 | CLI (`brainiak`) | All operations: init, workspaces, index, context, MCP, API, backup, agents, subagents, sync, skills, audit |
-| MCP server | stdio JSON-RPC, 12 tools exposed to IDE agents |
+| MCP server | stdio JSON-RPC, 36 tools exposed to IDE agents ([docs](docs/mcp-tools.md)) |
 | REST API | Axum, Bearer token, per-IP rate limiting, CORS |
 | Dashboard | Single-file React app (~5000 lines), connects to REST API via proxy |
 | Desktop (Tauri) | Embeds API server + WebView, tray icon, single-instance guard |
@@ -210,22 +210,9 @@ brainiak mcp start
 
 The server communicates over stdio using JSON-RPC 2.0 with LSP Content-Length framing.
 
-**Tools exposed (12):**
+**Tools exposed (36):**
 
-| Tool | Description |
-|------|-------------|
-| `prepare_context_pack` | Main tool — retrieves relevant files, symbols, memory, policy notes |
-| `get_workspace_orientation` | Returns workspace overview for agent orientation |
-| `find_symbol` | Find a symbol by name across the workspace index |
-| `find_file_by_intent` | Find files matching a natural language description |
-| `search_workspace` | Search for a text pattern across all indexed workspace files |
-| `get_related_tests` | Find tests related to a file or symbol |
-| `search_workspace_memory` | Search past decisions and context episodes in workspace memory |
-| `search_global_knowledge` | Search the global cross-workspace knowledge base |
-| `preview_patch` | Preview a diff/patch showing lines affected before applying it |
-| `run_task` | Execute an allowed task (subject to policy) |
-| `record_memory_event` | Record a decision or event in workspace memory |
-| `list_subagents` | List configured subagent profiles |
+See [`docs/mcp-tools.md`](docs/mcp-tools.md) for full input and output schemas, and [`docs/architecture/tool-architecture.md`](docs/architecture/tool-architecture.md) for the dual-registry architecture.
 
 Example `.vscode/mcp.json`:
 
@@ -282,7 +269,18 @@ curl -H "Authorization: Bearer <key>" http://127.0.0.1:7747/api/v1/workspaces
 | `GET` | `/api/v1/backup/:id/list` | List backups |
 | `POST` | `/api/v1/backup/:id/restore` | Restore backup |
 
-See [`docs/cli-reference.md`](docs/cli-reference.md) for full API and CLI documentation.
+## Learn More
+
+- [`docs/cli-reference.md`](docs/cli-reference.md) — Full CLI and REST API reference
+- [`docs/rest-api-reference.md`](docs/rest-api-reference.md) — Complete REST API endpoint reference
+- [`docs/dashboard-guide.md`](docs/dashboard-guide.md) — Dashboard user guide
+- [`docs/desktop-guide.md`](docs/desktop-guide.md) — Desktop app user guide
+- [`docs/sync-guide.md`](docs/sync-guide.md) — Multi-device sync setup
+- [`docs/troubleshooting.md`](docs/troubleshooting.md) — Common issue diagnosis
+- [`docs/configuration-reference.md`](docs/configuration-reference.md) — Config file and env var reference
+- [`docs/architecture.md`](docs/architecture.md) — System architecture documentation
+- [`docs/architecture/tool-architecture.md`](docs/architecture/tool-architecture.md) — Dual-registry tool architecture
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Development and contribution guide
 
 ---
 

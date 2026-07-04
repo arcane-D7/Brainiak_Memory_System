@@ -9,11 +9,11 @@
 
 | # | Sprint | Status | Dependencies | Duration |
 |---|--------|--------|-------------|----------|
-| 14 | [MCP Cleanup](./sprint-14/plan.md) | ⏳ Planning | Sprint 18 | 1 week |
-| 15 | [Documentation Sprint](./sprint-15/plan.md) | 📌 Active | None | 1 week |
-| 16 | [Security Hardening](./sprint-16/plan.md) | ⏳ Planning | Sprint 15 | 1 week |
-| 17 | [Data Governance & AI Infrastructure](./sprint-17/plan.md) | ⏳ Planning | Sprint 16 | 2 weeks |
-| 18 | [Agentic Control Plane](./sprint-18/plan.md) | ⏳ Planning | Sprint 17 | 1 week |
+| 14 | [MCP Cleanup](./sprint-14/plan.md) | ✅ Done | Sprint 18 | 1 week |
+| 15 | [Documentation Sprint](./sprint-15/plan.md) | ✅ Done | None | 1 week |
+| 16 | [Security Hardening](./sprint-16/plan.md) | ✅ Done | Sprint 15 | 1 week |
+| 17 | [Data Governance & AI Infrastructure](./sprint-17/plan.md) | ✅ Done | Sprint 16 | 2 weeks |
+| 18 | [Agentic Control Plane](./sprint-18/plan.md) | ✅ Done | Sprint 17 | 1 week |
 | 19 | [AuthMode Enforcement](./sprint-19/plan.md) | ✅ Done | — | 1 week |
 | 20 | [Security Hardening Phase 2](./sprint-20/plan.md) | ✅ Done | Sprint 19 | 2 weeks |
 | 21 | [AI Pipeline Optimization](./sprint-21/plan.md) | ✅ Done | Sprint 20 | 2 weeks |
