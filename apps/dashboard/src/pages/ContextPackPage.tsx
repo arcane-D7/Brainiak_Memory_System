@@ -3,27 +3,15 @@ import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { usePersistedState } from "../hooks/usePersistedState";
-import type { ContextPack, Workspace } from "../types";
+import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
+import type { ContextPack } from "../types";
 
 export default function ContextPackPage() {
-	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-	const [wsId, setWsId] = usePersistedState("brainiak:cp:wsId", "");
+	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:cp:wsId");
 	const [task, setTask] = usePersistedState("brainiak:cp:task", "");
 	const [result, setResult] = useState<ContextPack | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
-
-	useEffect(() => {
-		api.workspaces
-			.list()
-			.then((ws) => {
-				setWorkspaces(ws);
-				setWsId((cur) =>
-					cur && ws.some((w) => w.id === cur) ? cur : (ws[0]?.id ?? ""),
-				);
-			})
-			.catch(() => {});
-	}, [setWsId]);
 
 	const prepare = async () => {
 		if (!wsId || !task.trim()) {

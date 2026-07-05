@@ -4,7 +4,7 @@ import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { usePersistedState } from "../hooks/usePersistedState";
-import type { Workspace } from "../types";
+import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
 
 type RawEpisode = {
 	id: string;
@@ -19,8 +19,7 @@ type RawEpisode = {
 };
 
 export default function MemoryBrowserPage() {
-	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-	const [wsId, setWsId] = usePersistedState("brainiak:mb:wsId", "");
+	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:mb:wsId");
 	const [episodes, setEpisodes] = useState<RawEpisode[]>([]);
 	const [query, setQuery] = usePersistedState("brainiak:mb:query", "");
 	const [loading, setLoading] = useState(false);
@@ -32,18 +31,6 @@ export default function MemoryBrowserPage() {
 	const [recType, setRecType] = useState("manual.entry");
 	const [recBusy, setRecBusy] = useState(false);
 	const [recMsg, setRecMsg] = useState("");
-
-	useEffect(() => {
-		api.workspaces
-			.list()
-			.then((ws) => {
-				setWorkspaces(ws);
-				setWsId((cur) =>
-					cur && ws.some((w) => w.id === cur) ? cur : (ws[0]?.id ?? ""),
-				);
-			})
-			.catch(() => {});
-	}, [setWsId]);
 
 	const search = useCallback(async () => {
 		if (!wsId) return;
