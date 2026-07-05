@@ -35,6 +35,7 @@ export default function ConversationsPage() {
 	const [loading, setLoading] = useState(false);
 	const [syncing, setSyncing] = useState(false);
 	const [syncMsg, setSyncMsg] = useState("");
+	const [error, setError] = useState("");
 	// Message view
 	const [openConvId, setOpenConvId] = useState<string | null>(null);
 	const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -57,12 +58,12 @@ export default function ConversationsPage() {
 		async (ws = wsId) => {
 			if (!ws) return;
 			setLoading(true);
+			setError("");
 			try {
 				const res = await api.conversations.list(ws);
 				setConvs(res.conversations ?? []);
 			} catch (e: unknown) {
-				const msg = e instanceof Error ? e.message : String(e);
-				window.__termPush?.(`[convs] ${msg}`);
+				setError(String(e));
 			} finally {
 				setLoading(false);
 			}
@@ -78,12 +79,12 @@ export default function ConversationsPage() {
 	const doSearch = useCallback(async () => {
 		if (!wsId || !query) return;
 		setLoading(true);
+		setError("");
 		try {
 			const res = await api.conversations.search(wsId, query);
 			setSearchResults(res.results ?? []);
 		} catch (e: unknown) {
-			const msg = e instanceof Error ? e.message : String(e);
-			window.__termPush?.(`[search] ${msg}`);
+			setError(String(e));
 		} finally {
 			setLoading(false);
 		}
@@ -93,12 +94,12 @@ export default function ConversationsPage() {
 		setOpenConvId(convId);
 		setMessages([]);
 		setMsgLoading(true);
+		setError("");
 		try {
 			const res = await api.conversations.messages(convId);
 			setMessages(res.messages ?? []);
 		} catch (e: unknown) {
-			const msg = e instanceof Error ? e.message : String(e);
-			window.__termPush?.(`[msgs] ${msg}`);
+			setError(String(e));
 		} finally {
 			setMsgLoading(false);
 		}
@@ -486,6 +487,12 @@ export default function ConversationsPage() {
 					</div>
 				</div>
 			)}
+			{error && (
+				<div className="msg-err" style={{ marginTop: 8 }}>
+					{error}
+					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
+				</div>
+			)}
 			{showDelete && wsId && (
 				<ConfirmDialog
 					title="Delete Conversation"
@@ -497,8 +504,7 @@ export default function ConversationsPage() {
 							await api.conversations.delete(wsId, showDelete);
 							setConvs((prev) => prev.filter((c) => c.id !== showDelete));
 						} catch (e: unknown) {
-							const msg = e instanceof Error ? e.message : String(e);
-							window.__termPush?.(`[delete] ${msg}`);
+							setError(String(e));
 						}
 						setShowDelete(null);
 					}}
