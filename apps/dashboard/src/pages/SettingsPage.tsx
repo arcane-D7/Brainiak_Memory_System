@@ -13,6 +13,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 		backup_schedule: "none",
 		theme: "dark",
 	});
+	const [saving, setSaving] = useState(false);
 	const [settingsSaved, setSettingsSaved] = useState(false);
 	const [settingsErr, setSettingsErr] = useState("");
 	const [pwForm, setPwForm] = useState({ current: "", new: "", confirm: "" });
@@ -66,6 +67,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 
 	const saveSettings = async () => {
 		setSettingsErr("");
+		setSaving(true);
 		try {
 			await api.settings.save({
 				startup_mode: settings.startup_mode,
@@ -77,6 +79,8 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 			setTimeout(() => setSettingsSaved(false), 2500);
 		} catch (e) {
 			setSettingsErr(String(e));
+		} finally {
+			setSaving(false);
 		}
 	};
 
@@ -203,8 +207,8 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 					</div>
 				)}
 				<div className="frow">
-					<button type="button" className="btn" onClick={saveSettings}>
-						Save Settings
+					<button type="button" className="btn" onClick={saveSettings} disabled={saving}>
+						{saving ? "Loading…" : "Save Settings"}
 					</button>
 					{settingsSaved && (
 						<span style={{ color: "var(--accent)", fontSize: "0.78rem" }}>

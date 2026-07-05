@@ -30,6 +30,7 @@ export default function BackupPage() {
 	);
 	const [result, setResult] = useState("");
 	const [error, setError] = useState("");
+	const [loading, setLoading] = useState(false);
 	const [backups, setBackups] = useState<{ id: string; created_at?: string }[]>(
 		[],
 	);
@@ -49,12 +50,15 @@ export default function BackupPage() {
 	const runBackup = async () => {
 		setError("");
 		setResult("");
+		setLoading(true);
 		try {
 			const res = (await api.backup.run(workspaceId)) as { backup_id?: string };
 			setResult(`Backup created: ${res.backup_id}`);
 			listBackups();
 		} catch (e) {
 			setError(String(e));
+		} finally {
+			setLoading(false);
 		}
 	};
 
@@ -73,6 +77,7 @@ export default function BackupPage() {
 	const restoreBackup = async (backupId?: string) => {
 		setError("");
 		setResult("");
+		setLoading(true);
 		try {
 			const res = (await api.backup.restore(workspaceId, backupId)) as {
 				bytes?: number;
@@ -81,6 +86,8 @@ export default function BackupPage() {
 			setResult(`Restored ${res.bytes} bytes from backup ${res.backup_id}`);
 		} catch (e) {
 			setError(String(e));
+		} finally {
+			setLoading(false);
 		}
 	};
 
@@ -99,8 +106,8 @@ export default function BackupPage() {
 						value={workspaceId}
 						onChange={(e) => setWorkspaceId(e.target.value)}
 					/>
-					<button type="button" className="btn" onClick={runBackup}>
-						Run Backup
+					<button type="button" className="btn" onClick={runBackup} disabled={loading}>
+						{loading ? "Loading…" : "Run Backup"}
 					</button>
 					<button type="button" className="btn-ghost" onClick={listBackups}>
 						List
@@ -138,8 +145,9 @@ export default function BackupPage() {
 											type="button"
 											className="btn-ghost"
 											onClick={() => restoreBackup(b.id)}
+											disabled={loading}
 										>
-											Restore
+											{loading ? "Loading…" : "Restore"}
 										</button>
 									</td>
 								</tr>
@@ -160,9 +168,9 @@ export default function BackupPage() {
 					type="button"
 					className="btn-ghost"
 					onClick={() => restoreBackup()}
-					disabled={!workspaceId}
+					disabled={!workspaceId || loading}
 				>
-					Restore Latest
+					{loading ? "Loading…" : "Restore Latest"}
 				</button>
 			</div>
 			<div className="card">

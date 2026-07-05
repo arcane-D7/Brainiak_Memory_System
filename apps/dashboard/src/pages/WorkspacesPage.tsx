@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
@@ -8,11 +8,14 @@ import { ConfirmDialog } from "../molecules/ConfirmDialog";
 export default function WorkspacesPage() {
 	const workspaces = useDashboardStore((s) => s.workspaces);
 	const refreshProjects = () => {
+		setLoading(true);
 		api.workspaces
 			.list()
 			.then((ws) => useDashboardStore.getState().setWorkspaces(ws))
-			.catch(() => {});
+			.catch(() => {})
+			.finally(() => setLoading(false));
 	};
+	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [showDelete, setShowDelete] = useState<string | null>(null);
 	const [form, setForm] = useState({
@@ -27,6 +30,10 @@ export default function WorkspacesPage() {
 		refreshProjects();
 		// biome-ignore lint/correctness/useExhaustiveDependencies: refreshProjects is stable from parent
 	}, [refreshProjects]);
+
+	useEffect(() => {
+		refreshProjects();
+	}, []);
 
 	const create = async () => {
 		try {
@@ -99,6 +106,7 @@ export default function WorkspacesPage() {
 					Create Workspace
 				</button>
 			</div>
+			{loading && <div className="msg-info">Loading workspaces…</div>}
 			{workspaces.length > 0 && (
 				<table className="tbl">
 					<thead>

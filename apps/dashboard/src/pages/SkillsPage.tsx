@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
@@ -21,17 +21,30 @@ export default function SkillsPage() {
 	const [skills, setSkills] = useState<WorkflowSkill[]>([]);
 	const [statusFilter, setStatusFilter] = useState("");
 	const [loading, setLoading] = useState(false);
+	const [error, setError] = useState("");
 	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+	// Auto-load skills on mount / when workspace changes
+	useEffect(() => {
+		if (ws) {
+			setLoading(true);
+			setError("");
+			api.skills.list(ws, statusFilter || undefined)
+				.then((res) => setSkills(res.skills ?? []))
+				.catch((e: unknown) => setError(String(e)))
+				.finally(() => setLoading(false));
+		}
+	}, [ws]);
 
 	const load = useCallback(async () => {
 		if (!ws) return;
 		setLoading(true);
+		setError("");
 		try {
 			const res = await api.skills.list(ws, statusFilter || undefined);
 			setSkills(res.skills ?? []);
 		} catch (e: unknown) {
-			const msg = e instanceof Error ? e.message : String(e);
-			window.__termPush?.(`[skills] ${msg}`);
+			setError(String(e));
 		} finally {
 			setLoading(false);
 		}
@@ -65,10 +78,11 @@ export default function SkillsPage() {
 						onClick={load}
 						disabled={loading}
 					>
-						{loading ? "⟳ Loading…" : "Load Skills"}
+						{loading ? "⟳ Refreshing…" : "Refresh"}
 					</button>
 				</div>
 			</div>
+			{error && <div className="msg-err">{error}</div>}
 			{skills.length > 0 ? (
 				skills.map((s) => (
 					<div
@@ -168,7 +182,13 @@ export default function SkillsPage() {
 				<div
 					style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
 				>
-					No skills found. Enter a workspace ID and click Load.
+					No skills found.
+				</div>
+			)}
+			{error && (
+				<div className="msg-err" style={{ marginTop: 8 }}>
+					{error}
+					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
 				</div>
 			)}
 		</div>

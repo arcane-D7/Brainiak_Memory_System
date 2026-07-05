@@ -26,6 +26,7 @@ export default function AuditPage() {
 		checks: Array<{ check: string; ok: boolean; detail: string }>;
 		workspace_count: number;
 	} | null>(null);
+	const [auditLoading, setAuditLoading] = useState(false);
 	const [doctorBusy, setDoctorBusy] = useState(false);
 	const [error, setError] = useState("");
 
@@ -58,18 +59,25 @@ export default function AuditPage() {
 	}, []);
 
 	const fetchFiltered = useCallback(async () => {
+		setAuditLoading(true);
 		const params = new URLSearchParams();
 		if (filters.eventType !== "all") params.set("event_type", filters.eventType);
 		if (filters.dateFrom) params.set("date_from", filters.dateFrom);
 		if (filters.dateTo) params.set("date_to", filters.dateTo);
 		if (filters.workspaceId !== "all") params.set("workspace_id", filters.workspaceId);
 
-		const res = await apiFetch(`/audit?${params}`) as { events: AuditEvent[] };
-		setEvents(res.events ?? []);
+		try {
+			const res = await apiFetch(`/audit?${params}`) as { events: AuditEvent[] };
+			setEvents(res.events ?? []);
+		} catch (e) {
+			setError(String(e));
+		} finally {
+			setAuditLoading(false);
+		}
 	}, [filters]);
 
 	useEffect(() => {
-		fetchFiltered().catch((e) => setError(String(e)));
+		fetchFiltered();
 	}, [fetchFiltered]);
 
 	const exportCSV = useCallback(async () => {
@@ -436,10 +444,11 @@ export default function AuditPage() {
 					<div className="card-title" style={{ marginBottom: 0 }}>
 						Audit Trail
 					</div>
-					<button
+						<button
 						type="button"
 						className="btn-ghost"
 						onClick={exportCSV}
+						disabled={auditLoading}
 					>
 						📥 Export CSV
 					</button>
@@ -502,7 +511,8 @@ export default function AuditPage() {
 					/>
 				</div>
 
-				{events.length === 0 ? (
+				{auditLoading && <div className="msg-info">Loading audit data…</div>}
+				{!auditLoading && events.length === 0 ? (
 					<div
 						style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
 					>

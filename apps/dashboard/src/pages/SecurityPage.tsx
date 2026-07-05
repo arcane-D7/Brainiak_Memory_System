@@ -7,6 +7,7 @@ export default function SecurityPage() {
 	const [curPwd, setCurPwd] = useState("");
 	const [newPwd, setNewPwd] = useState("");
 	const [pwdMsg, setPwdMsg] = useState("");
+	const [loading, setLoading] = useState(false);
 	const [pwdSet, setPwdSet] = useState(false);
 
 	useEffect(() => {
@@ -23,6 +24,7 @@ export default function SecurityPage() {
 			setPwdMsg("New password cannot be empty.");
 			return;
 		}
+		setLoading(true);
 		try {
 			await api.settings.save({
 				new_password: newPwd,
@@ -35,6 +37,8 @@ export default function SecurityPage() {
 			setTimeout(() => setPwdMsg(""), 3000);
 		} catch (e) {
 			setPwdMsg(`Error: ${e}`);
+		} finally {
+			setLoading(false);
 		}
 	};
 
@@ -68,8 +72,8 @@ export default function SecurityPage() {
 						onChange={(e) => setNewPwd(e.target.value)}
 					/>
 				</div>
-				<button type="button" className="btn" onClick={savePassword}>
-					{pwdSet ? "Change Password" : "Set Password"}
+				<button type="button" className="btn" onClick={savePassword} disabled={loading}>
+					{loading ? "Loading…" : pwdSet ? "Change Password" : "Set Password"}
 				</button>
 				{pwdMsg && (
 					<div

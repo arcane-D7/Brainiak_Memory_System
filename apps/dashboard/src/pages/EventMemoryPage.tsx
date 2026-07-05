@@ -96,6 +96,7 @@ export default function EventMemoryPage() {
 	const [query, setQuery] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [selected, setSelected] = useState<EventMemory | null>(null);
+	const [error, setError] = useState("");
 
 	useEffect(() => {
 		api.workspaces
@@ -113,6 +114,7 @@ export default function EventMemoryPage() {
 		async (ws = wsId) => {
 			if (!ws) return;
 			setLoading(true);
+			setError("");
 			try {
 				const res = await api.events.list(
 					ws,
@@ -123,8 +125,7 @@ export default function EventMemoryPage() {
 				);
 				setEvents(res.events ?? []);
 			} catch (e: unknown) {
-				const msg = e instanceof Error ? e.message : String(e);
-				window.__termPush?.(`[events] ${msg}`);
+				setError(String(e));
 			} finally {
 				setLoading(false);
 			}
@@ -409,6 +410,12 @@ export default function EventMemoryPage() {
 						</div>
 						<SyntaxHighlightedJson json={selected.payload_json} />
 					</div>
+				</div>
+			)}
+			{error && (
+				<div className="msg-err" style={{ marginTop: 8 }}>
+					{error}
+					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
 				</div>
 			)}
 		</div>

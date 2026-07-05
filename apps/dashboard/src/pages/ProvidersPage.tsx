@@ -7,6 +7,7 @@ import type { Provider } from "../types";
 
 export default function ProvidersPage() {
 	const [providers, setProviders] = useState<Provider[]>([]);
+	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [showDelete, setShowDelete] = useState<string | null>(null);
 	const [form, setForm] = useState({
@@ -19,10 +20,12 @@ export default function ProvidersPage() {
 	const [testing, setTesting] = useState<Record<string, string>>({});
 
 	const load = useCallback(() => {
+		setLoading(true);
 		api.providers
 			.list()
 			.then((d: unknown) => setProviders(d as Provider[]))
-			.catch((e) => setError(String(e)));
+			.catch((e) => setError(String(e)))
+			.finally(() => setLoading(false));
 	}, []);
 	useEffect(() => {
 		load();
@@ -131,6 +134,7 @@ export default function ProvidersPage() {
 					Add Provider
 				</button>
 			</div>
+			{loading && <div className="msg-info">Loading providers…</div>}
 			{providers.length > 0 && (
 				<table className="tbl">
 					<thead>
