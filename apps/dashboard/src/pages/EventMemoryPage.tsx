@@ -1,8 +1,9 @@
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import type { EventMemory, Workspace } from "../types";
 
 function SyntaxHighlightedJson({ json }: { json: string }) {
@@ -97,6 +98,8 @@ export default function EventMemoryPage() {
 	const [loading, setLoading] = useState(false);
 	const [selected, setSelected] = useState<EventMemory | null>(null);
 	const [error, setError] = useState("");
+	const jsonModalRef = useRef<HTMLDivElement>(null);
+	useFocusTrap(jsonModalRef, selected !== null);
 
 	useEffect(() => {
 		api.workspaces
@@ -333,9 +336,12 @@ export default function EventMemoryPage() {
 						padding: 20,
 					}}
 					onClick={() => setSelected(null)}
+					onKeyDown={(e) => { if (e.key === "Escape") setSelected(null); }}
 				>
 					<div
+						ref={jsonModalRef}
 						role="dialog"
+						aria-modal="true"
 						aria-label="Event detail"
 						style={{
 							background: "var(--surface)",

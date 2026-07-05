@@ -3,12 +3,26 @@ import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 
+function passwordStrength(pw: string): { score: number; label: string; color: string } {
+	if (!pw) return { score: 0, label: "", color: "var(--border)" };
+	let score = 0;
+	if (pw.length >= 8) score++;
+	if (pw.length >= 12) score++;
+	if (/[A-Z]/.test(pw)) score++;
+	if (/[0-9]/.test(pw)) score++;
+	if (/[^A-Za-z0-9]/.test(pw)) score++;
+	const labels = ["Very Weak", "Weak", "Fair", "Good", "Strong"];
+	const colors = ["var(--err)", "var(--err)", "var(--warn)", "var(--warn)", "var(--ok)"];
+	return { score, label: labels[score - 1] || "Very Weak", color: colors[score - 1] || "var(--err)" };
+}
+
 export default function SecurityPage() {
 	const [curPwd, setCurPwd] = useState("");
 	const [newPwd, setNewPwd] = useState("");
 	const [pwdMsg, setPwdMsg] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [pwdSet, setPwdSet] = useState(false);
+	const [showPassword, setShowPassword] = useState(false);
 
 	useEffect(() => {
 		api.settings
@@ -64,13 +78,59 @@ export default function SecurityPage() {
 							onChange={(e) => setCurPwd(e.target.value)}
 						/>
 					)}
-					<input
-						className="field"
-						type="password"
-						placeholder="New password"
-						value={newPwd}
-						onChange={(e) => setNewPwd(e.target.value)}
-					/>
+					<div style={{ display: "flex", gap: 4 }}>
+						<input
+							className="field"
+							type={showPassword ? "text" : "password"}
+							placeholder="New password"
+							value={newPwd}
+							onChange={(e) => setNewPwd(e.target.value)}
+						/>
+						<button
+							type="button"
+							onClick={() => setShowPassword(!showPassword)}
+							style={{
+								background: "none",
+								border: "1px solid var(--border)",
+								borderRadius: 4,
+								color: "var(--t2)",
+								cursor: "pointer",
+								fontSize: "0.8rem",
+								padding: "0 10px",
+								whiteSpace: "nowrap",
+							}}
+						>
+							{showPassword ? "Hide" : "Show"}
+						</button>
+					</div>
+					{newPwd && (() => {
+						const strength = passwordStrength(newPwd);
+						return (
+							<div style={{ marginTop: 4 }}>
+								<div
+									style={{
+										height: 4,
+										background: "var(--border)",
+										borderRadius: 2,
+										overflow: "hidden",
+									}}
+								>
+									<div
+										style={{
+											width: `${(strength.score / 5) * 100}%`,
+											height: "100%",
+											background: strength.color,
+											borderRadius: 2,
+											transition: "width 0.2s, background 0.2s",
+										}}
+									/>
+								</div>
+								<span style={{ fontSize: "0.75rem", color: "var(--t3)" }}>
+									{strength.label}
+								</span>
+							</div>
+						);
+					})()}
 				</div>
 				<button type="button" className="btn" onClick={savePassword} disabled={loading}>
 					{loading ? "Loading…" : pwdSet ? "Change Password" : "Set Password"}

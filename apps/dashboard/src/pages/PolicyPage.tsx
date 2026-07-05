@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ConfirmDialog } from '../molecules/ConfirmDialog';
 import { PageHead } from '../atoms/PageHead';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { api, type PolicyRule } from '../api';
 
 export function PolicyPage() {
@@ -11,6 +12,8 @@ export function PolicyPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [testToolName, setTestToolName] = useState("");
+  const editRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(editRef, editing !== null);
 
   useEffect(() => {
     setLoading(true);
@@ -68,7 +71,7 @@ export function PolicyPage() {
       {error && (
         <div className="msg-err" style={{ marginBottom: 12 }}>
           {error}
-          <button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer", fontWeight: 700 }}>×</button>
+          <button onClick={() => setError("")} aria-label="Dismiss error" style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer", fontWeight: 700 }}>×</button>
         </div>
       )}
 
@@ -117,7 +120,8 @@ export function PolicyPage() {
       )}
 
       {editing && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'oklch(0% 0 0 / 0.65)' }}>
+        <div ref={editRef} role="dialog" aria-modal="true" aria-label={editing.id ? 'Edit Policy' : 'New Policy'} style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'oklch(0% 0 0 / 0.65)' }}
+          onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); }}>
           <div className="card" style={{ maxWidth: 500, width: '90%', padding: '1.5rem' }}>
             <h3>{editing.id ? 'Edit Policy' : 'New Policy'}</h3>
             <div className="field-row"><label>Name</label><input className="field" value={editing.name} onChange={e => setEditing({...editing, name: e.target.value})} /></div>

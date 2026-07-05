@@ -1,32 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { PageHead } from "../atoms/PageHead";
-
-// Persisted state — reads from localStorage on mount, writes on every change
-function usePersistedState<T>(
-	key: string,
-	defaultValue: T,
-): [T, React.Dispatch<React.SetStateAction<T>>] {
-	const [state, setState] = useState<T>(() => {
-		try {
-			const raw = localStorage.getItem(key);
-			return raw !== null ? (JSON.parse(raw) as T) : defaultValue;
-		} catch {
-			return defaultValue;
-		}
-	});
-	React.useEffect(() => {
-		try {
-			localStorage.setItem(key, JSON.stringify(state));
-		} catch {}
-	}, [key, state]);
-	return [state, setState];
-}
+import { ConfirmDialog } from "../molecules/ConfirmDialog";
+import { usePersistedState } from "../hooks/usePersistedState";
 
 export default function BackupPage() {
-	const [workspaceId, setWorkspaceId] = usePersistedState(
-		"brainiak:bk:wsId",
-		"",
+	const [wsId, setWsId] = usePersistedState("brainiak:backup:wsId", "");
+	const [workspaces, setWorkspaces] = useState<import("../types").Workspace[]>(
+		[],
 	);
 	const [result, setResult] = useState("");
 	const [error, setError] = useState("");
@@ -36,6 +17,11 @@ export default function BackupPage() {
 	);
 	const [schedule, setSchedule] = useState("none");
 	const [schedSaved, setSchedSaved] = useState(false);
+	const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
+
+	useEffect(() => {
+		api.workspaces.list().then(setWorkspaces).catch(() => {});
+	}, []);
 
 	const saveSchedule = async () => {
 		try {
@@ -52,7 +38,7 @@ export default function BackupPage() {
 		setResult("");
 		setLoading(true);
 		try {
-			const res = (await api.backup.run(workspaceId)) as { backup_id?: string };
+			const res = (await api.backup.run(wsId)) as { backup_id?: string };
 			setResult(`Backup created: ${res.backup_id}`);
 			listBackups();
 		} catch (e) {
@@ -63,9 +49,9 @@ export default function BackupPage() {
 	};
 
 	const listBackups = async () => {
-		if (!workspaceId) return;
+		if (!wsId) return;
 		try {
-			const res = (await api.backup.list(workspaceId)) as {
+			const res = (await api.backup.list(wsId)) as {
 				backups?: { id: string; created_at?: string }[];
 			};
 			setBackups(res.backups ?? []);
@@ -79,7 +65,7 @@ export default function BackupPage() {
 		setResult("");
 		setLoading(true);
 		try {
-			const res = (await api.backup.restore(workspaceId, backupId)) as {
+			const res = (await api.backup.restore(wsId, backupId)) as {
 				bytes?: number;
 				backup_id?: string;
 			};
@@ -99,13 +85,12 @@ export default function BackupPage() {
 			<div className="card">
 				<div className="card-title">Run Backup</div>
 				<div className="frow">
-					<input
-						className="field"
-						style={{ flex: 1, minWidth: 160 }}
-						placeholder="Workspace ID"
-						value={workspaceId}
-						onChange={(e) => setWorkspaceId(e.target.value)}
-					/>
+					<select className="field" value={wsId} onChange={(e) => setWsId(e.target.value)}>
+						<option value="">Select workspace…</option>
+						{workspaces.map((w) => (
+							<option key={w.id} value={w.id}>{w.name || w.id}</option>
+						))}
+					</select>
 					<button type="button" className="btn" onClick={runBackup} disabled={loading}>
 						{loading ? "Loading…" : "Run Backup"}
 					</button>
@@ -166,13 +151,25 @@ export default function BackupPage() {
 				</p>
 				<button
 					type="button"
-					className="btn-ghost"
-					onClick={() => restoreBackup()}
-					disabled={!workspaceId || loading}
+					className="btn"
+					disabled={loading}
+					onClick={() => setShowRestoreConfirm(true)}
 				>
 					{loading ? "Loading…" : "Restore Latest"}
 				</button>
 			</div>
+			{showRestoreConfirm && (
+				<ConfirmDialog
+					title="Restore Backup?"
+					message="This will overwrite current data with the latest backup. This action cannot be undone."
+					confirmLabel="Restore"
+					onConfirm={async () => {
+						setShowRestoreConfirm(false);
+						await restoreBackup();
+					}}
+					onCancel={() => setShowRestoreConfirm(false)}
+				/>
+			)}
 			<div className="card">
 				<div className="card-title">Automatic Schedule</div>
 				<div className="frow">
