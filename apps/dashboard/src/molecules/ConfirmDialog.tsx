@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 
 interface ConfirmDialogProps {
 	title: string;
@@ -20,6 +21,9 @@ export function ConfirmDialog({
 	onCancel,
 }: ConfirmDialogProps) {
 	const confirmRef = useRef<HTMLButtonElement>(null);
+	const dialogRef = useRef<HTMLDivElement>(null);
+
+	useFocusTrap(dialogRef, true);
 
 	useEffect(() => {
 		confirmRef.current?.focus();
@@ -32,6 +36,7 @@ export function ConfirmDialog({
 
 	return (
 		<div
+			ref={dialogRef}
 			style={{
 				position: "fixed",
 				inset: 0,

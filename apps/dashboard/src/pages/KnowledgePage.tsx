@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 
 type Fact = {
 	id: string;
@@ -349,6 +350,8 @@ export default function KnowledgePage() {
 	const [sessionFacts, setSessionFacts] = useState<Fact[]>([]);
 	const [sessionBusy, setSessionBusy] = useState(false);
 	const [sessionError, setSessionError] = useState("");
+	const modalRef = useRef<HTMLDivElement>(null);
+	useFocusTrap(modalRef, modalFact !== null);
 
 	const loadSessions = useCallback(async () => {
 		setSessionBusy(true);
@@ -726,6 +729,7 @@ export default function KnowledgePage() {
 							e.stopPropagation();
 							setShowDelete(f.id);
 						}}
+						aria-label="Delete fact"
 						title="Delete fact"
 					>
 						🗑️
@@ -893,6 +897,7 @@ export default function KnowledgePage() {
 							load(0);
 						}}
 						disabled={busy}
+						aria-label="Search facts"
 					>
 						{busy ? "⟳" : "🔍"}
 					</button>
@@ -1279,6 +1284,7 @@ export default function KnowledgePage() {
 						style={{ width: 32, justifyContent: "center", padding: "4px 0" }}
 						disabled={page === 0}
 						onClick={() => goPage(page - 1)}
+						aria-label="Previous page"
 					>
 						◀
 					</button>
@@ -1318,6 +1324,7 @@ export default function KnowledgePage() {
 						style={{ width: 32, justifyContent: "center", padding: "4px 0" }}
 						disabled={page >= totalPages - 1}
 						onClick={() => goPage(page + 1)}
+						aria-label="Next page"
 					>
 						▶
 					</button>
@@ -1366,7 +1373,9 @@ export default function KnowledgePage() {
 					}}
 				>
 					<div
+						ref={modalRef}
 						role="dialog"
+						aria-modal="true"
 						aria-label="Fact detail"
 						style={{
 							background: "var(--surface)",

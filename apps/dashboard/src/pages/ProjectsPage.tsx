@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useDashboardStore } from "../stores/useDashboardStore";
 import type { Project } from "../types";
 
@@ -14,6 +15,8 @@ export default function ProjectsPage() {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [confirming, setConfirming] = useState(false);
 	const [error, setError] = useState("");
+	const discoverRef = useRef<HTMLDivElement>(null);
+	useFocusTrap(discoverRef, showModal);
 
 	const refreshProjects = useCallback(() => {
 		api.workspaces
@@ -159,6 +162,10 @@ export default function ProjectsPage() {
 			{/* ── Discovery Modal ── */}
 			{showModal && (
 				<div
+					ref={discoverRef}
+					role="dialog"
+					aria-modal="true"
+					aria-label="Discover projects"
 					style={{
 						position: "fixed",
 						inset: 0,
@@ -170,6 +177,7 @@ export default function ProjectsPage() {
 						backdropFilter: "blur(6px)",
 						animation: "fadein 0.15s ease-out",
 					}}
+					onKeyDown={(e) => { if (e.key === "Escape") setShowModal(false); }}
 				>
 					<div
 						style={{

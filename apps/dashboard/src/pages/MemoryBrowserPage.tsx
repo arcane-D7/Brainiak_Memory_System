@@ -315,6 +315,7 @@ export default function MemoryBrowserPage() {
 										e.stopPropagation();
 										setShowDelete(ep.id);
 									}}
+									aria-label="Delete memory episode"
 									title="Delete episode"
 									style={{
 										position: "absolute",

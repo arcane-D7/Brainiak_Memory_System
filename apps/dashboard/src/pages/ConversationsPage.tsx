@@ -1,9 +1,10 @@
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import type { Conversation, ConversationMessage, Workspace } from "../types";
 
 function usePersistedState<T>(
@@ -41,6 +42,8 @@ export default function ConversationsPage() {
 	const [messages, setMessages] = useState<ConversationMessage[]>([]);
 	const [msgLoading, setMsgLoading] = useState(false);
 	const [showDelete, setShowDelete] = useState<string | null>(null);
+	const msgPanelRef = useRef<HTMLDivElement>(null);
+	useFocusTrap(msgPanelRef, openConvId !== null);
 
 	useEffect(() => {
 		api.workspaces
@@ -347,9 +350,12 @@ export default function ConversationsPage() {
 						justifyContent: "flex-end",
 					}}
 					onClick={() => setOpenConvId(null)}
+					onKeyDown={(e) => { if (e.key === "Escape") setOpenConvId(null); }}
 				>
 					<div
+						ref={msgPanelRef}
 						role="dialog"
+						aria-modal="true"
 						aria-label="Conversation messages"
 						style={{
 							background: "var(--surface)",
@@ -393,6 +399,7 @@ export default function ConversationsPage() {
 								className="btn-ghost"
 								style={{ padding: "2px 10px" }}
 								onClick={() => setOpenConvId(null)}
+								aria-label="Close conversation viewer"
 							>
 								✕
 							</button>

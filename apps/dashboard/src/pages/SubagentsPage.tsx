@@ -269,6 +269,7 @@ export default function SubagentsPage() {
 								onClick={loadIdeFiles}
 								disabled={ideLoading}
 								style={{ padding: "6px 10px" }}
+								aria-label="Refresh IDE agent files"
 							>
 								{ideLoading ? "⟳" : "↻"}
 							</button>
