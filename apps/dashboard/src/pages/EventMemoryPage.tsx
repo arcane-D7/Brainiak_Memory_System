@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { Pagination } from "../atoms/Pagination";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import type { EventMemory, Workspace } from "../types";
+import type { EventMemory } from "../types";
 
 function SyntaxHighlightedJson({ json }: { json: string }) {
 	const lines = useMemo(() => {
@@ -69,49 +70,22 @@ function SyntaxHighlightedJson({ json }: { json: string }) {
 	);
 }
 
-function usePersistedState<T>(
-	key: string,
-	defaultValue: T,
-): [T, React.Dispatch<React.SetStateAction<T>>] {
-	const [state, setState] = useState<T>(() => {
-		try {
-			const raw = localStorage.getItem(key);
-			return raw !== null ? (JSON.parse(raw) as T) : defaultValue;
-		} catch {
-			return defaultValue;
-		}
-	});
-	useEffect(() => {
-		try {
-			localStorage.setItem(key, JSON.stringify(state));
-		} catch {}
-	}, [key, state]);
-	return [state, setState];
-}
+import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
 
 export default function EventMemoryPage() {
-	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-	const [wsId, setWsId] = usePersistedState("brainiak:em:wsId", "");
+	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:em:wsId");
 	const [events, setEvents] = useState<EventMemory[]>([]);
 	const [eventType, setEventType] = useState("");
 	const [query, setQuery] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [selected, setSelected] = useState<EventMemory | null>(null);
 	const [error, setError] = useState("");
+	const [page, setPage] = useState(1);
+	const pageSize = 50;
+	const totalPages = Math.ceil(events.length / pageSize);
+	const pagedEvents = events.slice((page - 1) * pageSize, page * pageSize);
 	const jsonModalRef = useRef<HTMLDivElement>(null);
 	useFocusTrap(jsonModalRef, selected !== null);
-
-	useEffect(() => {
-		api.workspaces
-			.list()
-			.then((ws) => {
-				setWorkspaces(ws);
-				setWsId((cur) =>
-					cur && ws.some((w) => w.id === cur) ? cur : (ws[0]?.id ?? ""),
-				);
-			})
-			.catch(() => {});
-	}, [setWsId]);
 
 	const load = useCallback(
 		async (ws = wsId) => {
@@ -192,6 +166,7 @@ export default function EventMemoryPage() {
 						value={eventType}
 						onChange={(e) => {
 							setEventType(e.target.value);
+							setPage(1);
 							setTimeout(() => load(), 50);
 						}}
 					>
@@ -209,13 +184,16 @@ export default function EventMemoryPage() {
 						style={{ flex: 1, minWidth: 140 }}
 						placeholder="Search payload…"
 						value={query}
-						onChange={(e) => setQuery(e.target.value)}
+						onChange={(e) => {
+							setQuery(e.target.value);
+							setPage(1);
+						}}
 						onKeyDown={(e) => e.key === "Enter" && load()}
 					/>
 					<button
 						type="button"
 						className="btn"
-						onClick={() => load()}
+						onClick={() => { setPage(1); load(); }}
 						disabled={loading}
 					>
 						{loading ? "⟳" : "Load"}
@@ -243,7 +221,7 @@ export default function EventMemoryPage() {
 							</tr>
 						</thead>
 						<tbody>
-							{events.map((e) => (
+							{pagedEvents.map((e) => (
 								<tr
 									key={e.id}
 									style={{ cursor: "pointer" }}
@@ -293,8 +271,7 @@ export default function EventMemoryPage() {
 								</tr>
 							))}
 						</tbody>
-					</table>
-				</div>
+					</table>					<Pagination page={page} totalPages={totalPages} onPageChange={setPage} />				</div>
 			) : (
 				<div
 					style={{

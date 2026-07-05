@@ -5,7 +5,8 @@ import { PageHead } from "../atoms/PageHead";
 import type { G3Edge, G3Node } from "../Graph3D";
 import { Graph3D } from "../Graph3D";
 import { usePersistedState } from "../hooks/usePersistedState";
-import type { GraphData, Workspace } from "../types";
+import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
+import type { GraphData } from "../types";
 
 const KIND_COLOR: Record<
 	string,
@@ -13,8 +14,7 @@ const KIND_COLOR: Record<
 > = { file: "b", function: "g", class: "p", module: "a", type: "r" };
 
 export default function GraphPage() {
-	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-	const [wsId, setWsId] = usePersistedState("brainiak:graph:wsId", "");
+	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:graph:wsId");
 	const [graph, setGraph] = useState<GraphData | null>(null);
 	const [filter, setFilter] = usePersistedState("brainiak:graph:filter", "");
 	const [loading, setLoading] = useState(false);
@@ -23,22 +23,6 @@ export default function GraphPage() {
 		"brainiak:graph:viewTab",
 		"3d",
 	);
-
-	useEffect(() => {
-		api.workspaces
-			.list()
-			.then((ws) => {
-				setWorkspaces(ws);
-				// Keep persisted wsId if it's still a valid workspace; otherwise fall back to first
-				setWsId((cur) =>
-					cur && ws.some((w) => w.id === cur) ? cur : (ws[0]?.id ?? ""),
-				);
-			})
-			.catch(() => {});
-	}, [
-		// Keep persisted wsId if it's still a valid workspace; otherwise fall back to first
-		setWsId,
-	]);
 
 	// Auto-load the graph when wsId changes
 	useEffect(() => {

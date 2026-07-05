@@ -3,33 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { Pagination } from "../atoms/Pagination";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import type { Conversation, ConversationMessage, Workspace } from "../types";
+import type { Conversation, ConversationMessage } from "../types";
 
-function usePersistedState<T>(
-	key: string,
-	defaultValue: T,
-): [T, React.Dispatch<React.SetStateAction<T>>] {
-	const [state, setState] = useState<T>(() => {
-		try {
-			const raw = localStorage.getItem(key);
-			return raw !== null ? (JSON.parse(raw) as T) : defaultValue;
-		} catch {
-			return defaultValue;
-		}
-	});
-	useEffect(() => {
-		try {
-			localStorage.setItem(key, JSON.stringify(state));
-		} catch {}
-	}, [key, state]);
-	return [state, setState];
-}
+import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
 
 export default function ConversationsPage() {
-	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-	const [wsId, setWsId] = usePersistedState("brainiak:cv:wsId", "");
+	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:cv:wsId");
 	const [convs, setConvs] = useState<Conversation[]>([]);
 	const [query, setQuery] = useState("");
 	const [searchResults, setSearchResults] = useState<ConversationMessage[]>([]);
@@ -37,6 +19,10 @@ export default function ConversationsPage() {
 	const [syncing, setSyncing] = useState(false);
 	const [syncMsg, setSyncMsg] = useState("");
 	const [error, setError] = useState("");
+	const [page, setPage] = useState(1);
+	const pageSize = 50;
+	const totalPages = Math.ceil(convs.length / pageSize);
+	const pagedConvs = convs.slice((page - 1) * pageSize, page * pageSize);
 	// Message view
 	const [openConvId, setOpenConvId] = useState<string | null>(null);
 	const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -44,18 +30,6 @@ export default function ConversationsPage() {
 	const [showDelete, setShowDelete] = useState<string | null>(null);
 	const msgPanelRef = useRef<HTMLDivElement>(null);
 	useFocusTrap(msgPanelRef, openConvId !== null);
-
-	useEffect(() => {
-		api.workspaces
-			.list()
-			.then((ws) => {
-				setWorkspaces(ws);
-				setWsId((cur) =>
-					cur && ws.some((w) => w.id === cur) ? cur : (ws[0]?.id ?? ""),
-				);
-			})
-			.catch(() => {});
-	}, [setWsId]);
 
 	const loadList = useCallback(
 		async (ws = wsId) => {
@@ -156,7 +130,7 @@ export default function ConversationsPage() {
 						className="field"
 						style={{ width: "auto", minWidth: 180 }}
 						value={wsId}
-						onChange={(e) => setWsId(e.target.value)}
+						onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					>
 						<option value="">Select workspace…</option>
 						{workspaces.map((w) => (
@@ -263,7 +237,7 @@ export default function ConversationsPage() {
 							</tr>
 						</thead>
 						<tbody>
-							{convs.map((c) => (
+							{pagedConvs.map((c) => (
 								<tr
 									key={c.id}
 									onClick={() => openMessages(c.id)}
@@ -314,8 +288,7 @@ export default function ConversationsPage() {
 								</tr>
 							))}
 						</tbody>
-					</table>
-				</div>
+					</table>					<Pagination page={page} totalPages={totalPages} onPageChange={setPage} />				</div>
 			) : (
 				!loading &&
 				wsId && (

@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { api, apiFetch } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
+import { Pagination } from "../atoms/Pagination";
 import type { AuditEvent } from "../types";
 
 const EVENT_TYPES = [
@@ -29,6 +30,10 @@ export default function AuditPage() {
 	const [auditLoading, setAuditLoading] = useState(false);
 	const [doctorBusy, setDoctorBusy] = useState(false);
 	const [error, setError] = useState("");
+	const [page, setPage] = useState(1);
+	const pageSize = 50;
+	const totalPages = Math.ceil(events.length / pageSize);
+	const pagedEvents = events.slice((page - 1) * pageSize, page * pageSize);
 
 	// Knowledge audit state
 	const [knowledgeAudit, setKnowledgeAudit] = useState<{
@@ -461,9 +466,10 @@ export default function AuditPage() {
 				>
 					<select
 						value={filters.eventType}
-						onChange={(e) =>
-							setFilters((prev) => ({ ...prev, eventType: e.target.value }))
-						}
+						onChange={(e) => {
+							setFilters((prev) => ({ ...prev, eventType: e.target.value }));
+							setPage(1);
+						}}
 						className="select"
 						style={{ minWidth: 160, fontSize: "0.78rem" }}
 					>
@@ -476,9 +482,10 @@ export default function AuditPage() {
 
 					<select
 						value={filters.workspaceId}
-						onChange={(e) =>
-							setFilters((prev) => ({ ...prev, workspaceId: e.target.value }))
-						}
+						onChange={(e) => {
+							setFilters((prev) => ({ ...prev, workspaceId: e.target.value }));
+							setPage(1);
+						}}
 						className="select"
 						style={{ minWidth: 160, fontSize: "0.78rem" }}
 					>
@@ -493,9 +500,10 @@ export default function AuditPage() {
 					<input
 						type="date"
 						value={filters.dateFrom}
-						onChange={(e) =>
-							setFilters((prev) => ({ ...prev, dateFrom: e.target.value }))
-						}
+						onChange={(e) => {
+							setFilters((prev) => ({ ...prev, dateFrom: e.target.value }));
+							setPage(1);
+						}}
 						className="select"
 						style={{ fontSize: "0.78rem" }}
 					/>
@@ -503,9 +511,10 @@ export default function AuditPage() {
 					<input
 						type="date"
 						value={filters.dateTo}
-						onChange={(e) =>
-							setFilters((prev) => ({ ...prev, dateTo: e.target.value }))
-						}
+						onChange={(e) => {
+							setFilters((prev) => ({ ...prev, dateTo: e.target.value }));
+							setPage(1);
+						}}
 						className="select"
 						style={{ fontSize: "0.78rem" }}
 					/>
@@ -529,7 +538,7 @@ export default function AuditPage() {
 							</tr>
 						</thead>
 						<tbody>
-							{events.map((e, i) => (
+							{pagedEvents.map((e, i) => (
 								<tr key={e.id ?? i}>
 									<td>
 										<code>{e.workspace_id}</code>
@@ -551,6 +560,9 @@ export default function AuditPage() {
 							))}
 							</tbody>
 						</table>
+					)}
+					{!auditLoading && events.length > 0 && (
+						<Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 					)}
 			</div>
 		</div>

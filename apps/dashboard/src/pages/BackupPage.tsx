@@ -3,12 +3,10 @@ import { api } from "../api";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
 
 export default function BackupPage() {
-	const [wsId, setWsId] = usePersistedState("brainiak:backup:wsId", "");
-	const [workspaces, setWorkspaces] = useState<import("../types").Workspace[]>(
-		[],
-	);
+	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:backup:wsId");
 	const [result, setResult] = useState("");
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
@@ -18,10 +16,6 @@ export default function BackupPage() {
 	const [schedule, setSchedule] = useState("none");
 	const [schedSaved, setSchedSaved] = useState(false);
 	const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
-
-	useEffect(() => {
-		api.workspaces.list().then(setWorkspaces).catch(() => {});
-	}, []);
 
 	const saveSchedule = async () => {
 		try {
