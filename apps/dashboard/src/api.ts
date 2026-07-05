@@ -93,6 +93,17 @@ export async function gatewayFetch(path: string): Promise<unknown> {
 // Types
 // ---------------------------------------------------------------------------
 
+export interface ApprovalRequest {
+	id: string;
+	agent_id: string;
+	tool_name: string;
+	arguments: unknown;
+	reason: string;
+	workspace_id: string;
+	created_at: string;
+	status: "Pending" | "Approved" | "Denied" | "Expired";
+}
+
 export interface PolicyRule {
 	id: string;
 	name: string;
@@ -350,6 +361,19 @@ export const api = {
 		get: () => apiFetch("/settings") as Promise<import("./types").Settings>,
 		save: (s: import("./types").SettingsSave) =>
 			apiFetch("/settings", { method: "PUT", body: JSON.stringify(s) }),
+	},
+
+	approvals: {
+		pending: () =>
+			apiFetch("/approvals/pending") as Promise<{
+				requests: ApprovalRequest[];
+				count: number;
+			}>,
+		resolve: (id: string, approved: boolean) =>
+			apiFetch(`/approvals/${id}`, {
+				method: "POST",
+				body: JSON.stringify({ approved }),
+			}) as Promise<{ status: string }>,
 	},
 
 	policies: {
