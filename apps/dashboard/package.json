@@ -1,7 +1,7 @@
 {
 	"name": "@brainiak/dashboard",
 	"private": true,
-	"version": "0.1.0",
+	"version": "0.3.0",
 	"type": "module",
 	"license": "Apache-2.0",
 	"scripts": {
@@ -10,8 +10,7 @@
 		"preview": "vite preview",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"test:coverage": "vitest run --coverage",
-		"test:placeholder": "node -e \"console.log('dashboard tests placeholder: ok')\""
+		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
 		"@tauri-apps/api": "^2",
