@@ -105,6 +105,80 @@ impl Storage {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Full-text search across audit events using FTS5.
+    ///
+    /// Searches the `detail` column using FTS5 MATCH. Additional filters for
+    /// workspace_id, event_type, date range can be applied.
+    ///
+    /// Results are ranked by FTS5 relevance and limited to `limit` entries.
+    pub fn search_audit_events_fts(
+        &self,
+        query: &str,
+        workspace_id: Option<&str>,
+        event_type: Option<&str>,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<StoredAuditEvent>> {
+        if query.is_empty() {
+            return self.search_audit_events(workspace_id, event_type, date_from, date_to, limit);
+        }
+
+        // Sanitize the query for FTS5 — escape double quotes and wrap in quotes
+        let sanitized = query.replace('"', "\"\"");
+        let fts_query = format!("\"{sanitized}\"");
+
+        let mut conditions = vec!["audit_events_fts MATCH ?1".to_string()];
+        let mut query_params: Vec<Box<dyn rusqlite::ToSql>> = vec![];
+        query_params.push(Box::new(fts_query));
+
+        if let Some(ws) = workspace_id {
+            conditions.push("a.workspace_id = ?".to_string());
+            query_params.push(Box::new(ws.to_string()));
+        }
+        if let Some(et) = event_type {
+            conditions.push("a.event_type = ?".to_string());
+            query_params.push(Box::new(et.to_string()));
+        }
+        if let Some(from) = date_from {
+            conditions.push("a.created_at >= ?".to_string());
+            query_params.push(Box::new(format!("{}T00:00:00Z", from)));
+        }
+        if let Some(to) = date_to {
+            conditions.push("a.created_at <= ?".to_string());
+            query_params.push(Box::new(format!("{}T23:59:59Z", to)));
+        }
+
+        let sql = format!(
+            "SELECT a.id,a.event_type,a.workspace_id,a.detail,a.actor,a.decision,a.created_at
+             FROM audit_events a
+             JOIN audit_events_fts f ON a.rowid = f.rowid
+             WHERE {}
+             ORDER BY rank
+             LIMIT {}",
+            conditions.join(" AND "),
+            limit
+        );
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let params_ref: Vec<&dyn rusqlite::ToSql> = query_params
+            .iter()
+            .map(|p| p.as_ref() as &dyn rusqlite::ToSql)
+            .collect();
+        let rows = stmt.query_map(&params_ref[..], |row| {
+            Ok(StoredAuditEvent {
+                id: row.get(0)?,
+                event_type: row.get(1)?,
+                workspace_id: row.get(2)?,
+                detail: row.get(3)?,
+                actor: row.get(4)?,
+                decision: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Export audit events as CSV with the same filters as search_audit_events.
     pub fn export_audit_csv(
         &self,

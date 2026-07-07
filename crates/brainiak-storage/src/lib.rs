@@ -957,6 +957,60 @@ impl Storage {
         self.add_column_if_not_exists("event_memory", "embedding", "BLOB")?;
         self.add_column_if_not_exists("event_memory", "embedding_model", "TEXT")?;
 
+        // MCP-5902: FTS5 full-text search indexes for event_memory and audit_events.
+        // These are external content tables — triggers sync data from source tables.
+        self.conn.execute_batch(
+            "
+            CREATE VIRTUAL TABLE IF NOT EXISTS event_memory_fts USING fts5(
+                payload_json,
+                event_type UNINDEXED,
+                workspace_id UNINDEXED,
+                content='event_memory',
+                content_rowid='rowid',
+                tokenize='unicode61 remove_diacritics 1'
+            );
+            CREATE TRIGGER IF NOT EXISTS event_memory_fts_ai AFTER INSERT ON event_memory BEGIN
+                INSERT INTO event_memory_fts(rowid, payload_json, event_type, workspace_id)
+                VALUES (new.rowid, new.payload_json, new.event_type, new.workspace_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS event_memory_fts_ad AFTER DELETE ON event_memory BEGIN
+                INSERT INTO event_memory_fts(event_memory_fts, rowid, payload_json, event_type, workspace_id)
+                VALUES('delete', old.rowid, old.payload_json, old.event_type, old.workspace_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS event_memory_fts_au AFTER UPDATE ON event_memory BEGIN
+                INSERT INTO event_memory_fts(event_memory_fts, rowid, payload_json, event_type, workspace_id)
+                VALUES('delete', old.rowid, old.payload_json, old.event_type, old.workspace_id);
+                INSERT INTO event_memory_fts(rowid, payload_json, event_type, workspace_id)
+                VALUES (new.rowid, new.payload_json, new.event_type, new.workspace_id);
+            END;
+            CREATE VIRTUAL TABLE IF NOT EXISTS audit_events_fts USING fts5(
+                detail,
+                event_type UNINDEXED,
+                workspace_id UNINDEXED,
+                content='audit_events',
+                content_rowid='rowid',
+                tokenize='unicode61 remove_diacritics 1'
+            );
+            CREATE TRIGGER IF NOT EXISTS audit_events_fts_ai AFTER INSERT ON audit_events BEGIN
+                INSERT INTO audit_events_fts(rowid, detail, event_type, workspace_id)
+                VALUES (new.rowid, new.detail, new.event_type, new.workspace_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS audit_events_fts_ad AFTER DELETE ON audit_events BEGIN
+                INSERT INTO audit_events_fts(audit_events_fts, rowid, detail, event_type, workspace_id)
+                VALUES('delete', old.rowid, old.detail, old.event_type, old.workspace_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS audit_events_fts_au AFTER UPDATE ON audit_events BEGIN
+                INSERT INTO audit_events_fts(audit_events_fts, rowid, detail, event_type, workspace_id)
+                VALUES('delete', old.rowid, old.detail, old.event_type, old.workspace_id);
+                INSERT INTO audit_events_fts(rowid, detail, event_type, workspace_id)
+                VALUES (new.rowid, new.detail, new.event_type, new.workspace_id);
+            END;
+            -- Rebuild existing data into FTS indexes (safe to run every time)
+            INSERT INTO event_memory_fts(event_memory_fts) VALUES('rebuild');
+            INSERT INTO audit_events_fts(audit_events_fts) VALUES('rebuild');
+            ",
+        )?;
+
         Ok(())
     }
 
