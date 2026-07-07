@@ -16,11 +16,51 @@ fn api_addr() -> String {
 // ---------------------------------------------------------------------------
 // Single-instance guard
 // ---------------------------------------------------------------------------
+
+/// Check whether a process with the given PID is currently alive.
+///
+/// On Windows: uses `tasklist /FI "PID eq <pid>"`.
+/// On non-Windows: uses `kill -0 <pid>` (standard POSIX check).
+fn is_pid_alive(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .output();
+        match output {
+            Ok(out) => {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                // tasklist prints "INFO: No tasks are running ..." when nothing matches.
+                stdout.contains(&pid.to_string())
+            }
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // kill -0 does not send a signal, just checks if the PID exists.
+        let output = std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        matches!(output, Ok(status) if status.success())
+    }
+}
+
 /// Returns `Ok(())` if this is the only instance, or `Err(msg)` if another
-/// instance is already running.  Uses a lock file in the system temp directory
-/// so it never conflicts with the CLI API server on port 7747.
+/// instance is already running.  Uses a PID-based lock file in the system
+/// temp directory so it never conflicts with the CLI API server on port 7747.
+///
+/// **Stale-lock recovery:** The lock file stores the PID of the process that
+/// created it.  If the lock file exists but that PID is no longer alive
+/// (e.g. after a crash or `taskkill /F`), the stale lock is removed
+/// automatically and this instance proceeds to start normally.
 fn ensure_single_instance() -> Result<(), String> {
     let lock_file = std::env::temp_dir().join("brainiak-desktop.lock");
+    let our_pid = std::process::id();
 
     // Try to create the file exclusively (create_new fails if it exists).
     match std::fs::OpenOptions::new()
@@ -28,12 +68,52 @@ fn ensure_single_instance() -> Result<(), String> {
         .create_new(true)
         .open(&lock_file)
     {
-        Ok(_) => {
-            // We own the lock — clean it up on exit (best effort).
-            // The lock file will be overwritten on next start regardless.
+        Ok(mut file) => {
+            // We got the lock — write our PID into it for stale detection.
+            use std::io::Write;
+            let _ = write!(file, "{our_pid}");
             Ok(())
         }
-        Err(_) => Err("Another instance is already running".to_string()),
+        Err(_) => {
+            // Lock file exists — read the PID and check if it's still alive.
+            let existing_pid = std::fs::read_to_string(&lock_file)
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok());
+
+            match existing_pid {
+                Some(pid) if pid != our_pid && is_pid_alive(pid) => {
+                    // The PID in the lock file belongs to a running process —
+                    // a real other instance is active.
+                    Err("Another instance is already running".to_string())
+                }
+                _ => {
+                    // Either:
+                    //   - the PID file is empty/corrupt (old-style lock), or
+                    //   - the PID is our own (shouldn't happen, but safe), or
+                    //   - the PID is dead (stale lock from crash/force-kill).
+                    //
+                    // In all cases, remove the stale lock and re-create it.
+                    let _ = std::fs::remove_file(&lock_file);
+                    match std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&lock_file)
+                    {
+                        Ok(mut file) => {
+                            use std::io::Write;
+                            let _ = write!(file, "{our_pid}");
+                            eprintln!(
+                                "brainiak-desktop: removed stale lock file (PID {our_pid} now owns it)"
+                            );
+                            Ok(())
+                        }
+                        Err(e) => Err(format!(
+                            "Could not create lock file after removing stale lock: {e}"
+                        )),
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -169,13 +249,23 @@ fn get_api_key() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // ── Single-instance guard ────────────────────────────────────────────────
-    // If another brainiak-desktop is already running (lock file exists in temp),
-    // print a message and exit.  This prevents duplicate tray icons and the
-    // black-screen bug caused by a second instance failing to bind the API port.
+    // If another brainiak-desktop is already running (lock file exists in temp
+    // AND the process is alive), print a message and exit.  If the lock file
+    // exists but no process is running (stale lock from a crash or force-kill),
+    // it is removed automatically and this instance proceeds normally.
     if let Err(msg) = ensure_single_instance() {
         eprintln!("brainiak-desktop: {msg}");
         return;
     }
+
+    // Register a panic hook to clean up the lock file on panic, so an
+    // unexpected crash doesn't leave a stale lock for the next launch.
+    let panic_lock = std::env::temp_dir().join("brainiak-desktop.lock");
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::remove_file(&panic_lock);
+        default_hook(info);
+    }));
 
     // On Windows: tell the shell to group this process as "Brainiak" so
     // Task Manager shows it under "Brainiak" instead of "WebView2 Manager".
@@ -244,8 +334,10 @@ pub fn run() {
                         }
                     }
                     "quit" => {
-                        // Graceful exit — the API thread detects the flag
-                        // and lets the runtime unwind cleanly (drop listeners, flush logs).
+                        // Clean up the single-instance lock file before exiting
+                        // so the next launch doesn't hit a stale lock.
+                        let lock_file = std::env::temp_dir().join("brainiak-desktop.lock");
+                        let _ = std::fs::remove_file(&lock_file);
                         std::process::exit(0);
                     }
                     _ => {}
