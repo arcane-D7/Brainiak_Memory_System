@@ -195,6 +195,9 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
             .push(serde_json::json!({"name": "lint", "command": format!("{} lint", tool)}));
     }
 
+    // Suggest health checks based on file extensions found in the patch
+    let suggested_health_checks = suggest_health_checks(&files_in_patch);
+
     let requires_approval = is_destructive || protected_paths_affected || deletions > 50;
 
     Ok(ToolResponse {
@@ -209,11 +212,75 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
             "requires_approval": requires_approval,
             "protected_paths_affected": protected_paths_affected,
             "health_checks": health_checks,
+            "suggested_health_checks": suggested_health_checks,
             "line_count": patch.lines().count(),
             "summary": format!("{} file(s) staged, +{} -{} lines{}", files_in_patch.len(), additions, deletions,
                 if is_destructive { " [DESTRUCTIVE]" } else { "" }),
         }),
     })
+}
+
+/// Suggest health checks based on file extensions in the patch diff.
+///
+/// Analyzes the file paths from the patch and returns a list of suggested
+/// health check commands appropriate for the languages detected.
+fn suggest_health_checks(files: &[String]) -> Vec<serde_json::Value> {
+    let mut suggestions: Vec<serde_json::Value> = Vec::new();
+
+    for file in files {
+        if file.ends_with(".rs") {
+            // Only add rust checks once
+            if !suggestions.iter().any(|s| s["check"] == "cargo_check") {
+                suggestions.push(serde_json::json!({
+                    "check": "cargo_check",
+                    "command": "cargo check --workspace",
+                    "reason": "Rust file modified",
+                }));
+                suggestions.push(serde_json::json!({
+                    "check": "cargo_test",
+                    "command": "cargo test --workspace",
+                    "reason": "Rust file modified",
+                }));
+                suggestions.push(serde_json::json!({
+                    "check": "cargo_clippy",
+                    "command": "cargo clippy --workspace -- -D warnings",
+                    "reason": "Rust file modified",
+                }));
+            }
+        } else if file.ends_with(".ts") || file.ends_with(".tsx") || file.ends_with(".js") {
+            if !suggestions.iter().any(|s| s["check"] == "tsc") {
+                suggestions.push(serde_json::json!({
+                    "check": "tsc",
+                    "command": "npx tsc --noEmit",
+                    "reason": "TypeScript/JavaScript file modified",
+                }));
+            }
+        } else if file.ends_with(".jsx") {
+            if !suggestions.iter().any(|s| s["check"] == "vitest") {
+                suggestions.push(serde_json::json!({
+                    "check": "vitest",
+                    "command": "npx vitest run",
+                    "reason": "React component modified",
+                }));
+            }
+        } else if file.ends_with(".py") {
+            if !suggestions.iter().any(|s| s["check"] == "pytest") {
+                suggestions.push(serde_json::json!({
+                    "check": "pytest",
+                    "command": "python -m pytest",
+                    "reason": "Python file modified",
+                }));
+            }
+        } else if file.ends_with(".go") && !suggestions.iter().any(|s| s["check"] == "go_test") {
+            suggestions.push(serde_json::json!({
+                "check": "go_test",
+                "command": "go test ./...",
+                "reason": "Go file modified",
+            }));
+        }
+    }
+
+    suggestions
 }
 
 /// `read_file` – Read the contents of a workspace file with optional offset and limit.
@@ -355,6 +422,26 @@ pub fn write_file_tool(request: &ToolRequest) -> Result<ToolResponse> {
                 "message": format!("failed to write {}: {}", file_path, e)
             }),
         }),
+    }
+}
+
+/// Normalize a `node_kind` input to its canonical semantic name.
+///
+/// Accepts both Rust keywords (`fn`, `struct`) and semantic names
+/// (`function`, `struct`) for maximum usability.
+fn normalize_node_kind(kind: &str) -> String {
+    match kind {
+        "fn" | "function" => "function".to_string(),
+        "struct" => "struct".to_string(),
+        "enum" => "enum".to_string(),
+        "trait" => "trait".to_string(),
+        "impl" => "impl".to_string(),
+        "mod" | "module" => "module".to_string(),
+        "macro" => "macro".to_string(),
+        "const" | "constant" => "constant".to_string(),
+        "type" | "type_alias" => "type_alias".to_string(),
+        "field" => "field".to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -600,7 +687,8 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
 /// replace its source text block with the provided `replacement` string.
 pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let file_path = get_str_param(request, "file_path")?;
-    let node_kind = get_str_param(request, "node_kind")?;
+    let raw_node_kind = get_str_param(request, "node_kind")?;
+    let node_kind = normalize_node_kind(raw_node_kind);
     let node_name = get_str_param(request, "node_name")?;
     let replacement = get_str_param(request, "replacement")?;
 
@@ -677,7 +765,7 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
         None
     }
 
-    let target = match find_node(&ast, node_kind, node_name) {
+    let target = match find_node(&ast, &node_kind, node_name) {
         Some(n) => n,
         None => {
             return Ok(ToolResponse {

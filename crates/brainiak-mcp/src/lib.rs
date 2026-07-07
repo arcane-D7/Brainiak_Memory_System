@@ -456,7 +456,7 @@ pub fn build_registry() -> registry::ToolRegistry {
     );
     registry.meta(
         "preview_patch",
-        "Previews a diff/patch showing lines affected before applying it to the workspace. Returns staging_id and suggested health_checks for validate-before-apply flow.",
+        "Preview a unified diff patch before applying it. Returns a staging_id and suggested health checks.\n\nRequired flow:\n1. Call preview_patch to get a staging_id\n2. Call run_health_checks to validate the staged changes\n3. Call apply_patch with the staging_id (and health_token if health checks pass)\n\nThis 3-step flow ensures patches are validated before application.",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"patch":{"type":"string","description":"Unified diff string to preview"}},"required":["workspace_id","patch"]}),
     );
     registry.meta(
@@ -471,7 +471,7 @@ pub fn build_registry() -> registry::ToolRegistry {
     );
     registry.meta(
         "apply_patch",
-        "Apply a unified diff patch to a specific file. Supports insertions and deletions. Optionally use health_token and staging_id for validate-before-apply flow.",
+        "Apply a unified diff patch to a file. Requires a staging_id from preview_patch. Optionally accepts a health_token from run_health_checks for the validate-before-apply flow.\n\nRequired flow:\n1. Call preview_patch to get a staging_id\n2. Call run_health_checks to get a health_token (optional but recommended)\n3. Call apply_patch with the staging_id and health_token",
         serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to patch"},"patch":{"type":"string","description":"Unified diff string to apply"},"health_token":{"type":"string","description":"Optional health token from a passing run_health_checks call"},"staging_id":{"type":"string","description":"Optional staging ID to promote from staging instead of direct apply"}},"required":["workspace_id","file_path","patch"]}),
     );
     registry.meta(
@@ -589,7 +589,7 @@ pub fn build_registry() -> registry::ToolRegistry {
     registry.meta(
         "replace_ast_node",
         "Replace an AST node in a source file by kind and name. The replacement string replaces the matched node's entire text block.",
-        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to patch"},"node_kind":{"type":"string","description":"AST node kind (e.g. 'function', 'struct', 'class')"},"node_name":{"type":"string","description":"Name of the node to replace"},"replacement":{"type":"string","description":"New code to replace the node with"}},"required":["workspace_id","file_path","node_kind","node_name","replacement"]}),
+        serde_json::json!({"type":"object","properties":{"workspace_id":{"type":"string"},"file_path":{"type":"string","description":"Relative file path to patch"},"node_kind":{"type":"string","description":"Type of AST node to find. Accepted values (semantic names): function, struct, enum, trait, impl, module, macro, constant, type_alias, field.\n\nAlso accepts Rust keywords as aliases: fn -> function, struct -> struct, enum -> enum, trait -> trait, impl -> impl, mod -> module, macro -> macro, const -> constant, type -> type_alias."},"node_name":{"type":"string","description":"Name of the node to replace"},"replacement":{"type":"string","description":"New code to replace the node with"}},"required":["workspace_id","file_path","node_kind","node_name","replacement"]}),
     );
     registry.meta(
         "insert_class_method",
@@ -1014,24 +1014,100 @@ pub async fn handle_tool(
 
 // OLD_INLINE_MATCH_REMOVED - registry dispatch is above
 
+// ---------------------------------------------------------------------------
+// Helper: detect project name from manifest files in the workspace root
+// ---------------------------------------------------------------------------
+
+fn detect_project_id_from_manifest(workspace_root: &std::path::Path) -> Option<String> {
+    // Check Cargo.toml for [package].name
+    let cargo_toml = workspace_root.join("Cargo.toml");
+    if cargo_toml.is_file()
+        && let Ok(content) = std::fs::read_to_string(&cargo_toml)
+    {
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if let Some(stripped) = trimmed.strip_prefix("name = ") {
+                let name = stripped.trim().trim_matches('"');
+                if !name.is_empty() {
+                    return Some(name.to_string());
+                }
+            }
+        }
+    }
+
+    // Check package.json
+    let package_json = workspace_root.join("package.json");
+    if package_json.is_file()
+        && let Ok(content) = std::fs::read_to_string(&package_json)
+        && let Ok(json) = serde_json::from_str::<serde_json::Value>(&content)
+        && let Some(name) = json["name"].as_str()
+    {
+        return Some(name.to_string());
+    }
+
+    // Fallback: directory name
+    workspace_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Helper: find hub files (most imported by other files in the graph)
+// ---------------------------------------------------------------------------
+
+fn calculate_hub_files(index: &IndexOutput, top_n: usize) -> Vec<serde_json::Value> {
+    let mut import_counts: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::new();
+    for imports in index.import_graph.values() {
+        for imported in imports {
+            *import_counts.entry(imported.as_str()).or_default() += 1;
+        }
+    }
+
+    let mut sorted: Vec<_> = import_counts.into_iter().collect();
+    sorted.sort_by_key(|b| std::cmp::Reverse(b.1));
+
+    sorted
+        .into_iter()
+        .take(top_n)
+        .map(|(path, count)| serde_json::json!({ "path": path, "import_count": count }))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Helper: find top files (most symbols defined)
+// ---------------------------------------------------------------------------
+
+fn calculate_top_files(index: &IndexOutput, top_n: usize) -> Vec<serde_json::Value> {
+    let mut symbol_counts: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::new();
+    for sym in &index.symbols {
+        *symbol_counts.entry(sym.file.as_str()).or_default() += 1;
+    }
+
+    let mut sorted: Vec<_> = symbol_counts.into_iter().collect();
+    sorted.sort_by_key(|b| std::cmp::Reverse(b.1));
+
+    sorted
+        .into_iter()
+        .take(top_n)
+        .map(|(path, count)| serde_json::json!({ "path": path, "symbol_count": count }))
+        .collect()
+}
+
 /// Returns a high-level workspace orientation: top files, test entrypoints,
 /// import graph summary, project context, and recent git awareness.
 fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Result<ToolResponse> {
-    let top_files: Vec<&String> = index.files.iter().take(20).collect();
     let test_entrypoints: Vec<&String> = index.tests.iter().take(10).collect();
 
     // Top symbols by export status.
     let mut exported_symbols: Vec<_> = index.symbols.iter().filter(|s| s.exported).collect();
     exported_symbols.truncate(30);
 
-    // Files with the most imports (high-degree hub candidates).
-    let mut import_counts: Vec<(usize, &String)> = index
-        .import_graph
-        .iter()
-        .map(|(k, v)| (v.len(), k))
-        .collect();
-    import_counts.sort_by_key(|k| std::cmp::Reverse(k.0));
-    let hub_files: Vec<&String> = import_counts.iter().take(5).map(|(_, f)| *f).collect();
+    // ── Structured top/hub files ────────────────────────────────────────
+    let top_files = calculate_top_files(index, 20);
+    let hub_files = calculate_hub_files(index, 10);
 
     // ── Project context: detect the current project from CWD ──
     let db_path = request
@@ -1049,6 +1125,20 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
     )
     .ok()
     .flatten();
+
+    // ── Fallback: detect project_id from manifest files ─────────────────
+    let manifest_project_id = if detected_project_id.is_none() {
+        (|| -> Option<String> {
+            let storage = brainiak_storage::Storage::open(&db_path).ok()?;
+            let ws = storage.get_workspace(&request.workspace_id).ok()??;
+            let root = std::path::Path::new(ws.roots.first()?);
+            detect_project_id_from_manifest(root)
+        })()
+    } else {
+        None
+    };
+    let final_project_id = detected_project_id.or(manifest_project_id);
+
     let all_projects: Vec<serde_json::Value> = (|| -> Result<_> {
         let s = brainiak_storage::Storage::open(&db_path)?;
         Ok(s.list_projects(&request.workspace_id)?
@@ -1067,7 +1157,7 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
 
     let orientation = serde_json::json!({
         "workspace_id": request.workspace_id,
-        "project_id": detected_project_id,
+        "project_id": final_project_id,
         "available_projects": all_projects,
         "total_files": index.files.len(),
         "total_symbols": index.symbols.len(),

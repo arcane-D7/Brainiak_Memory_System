@@ -399,6 +399,11 @@ pub fn find_files_by_intent(index: &IndexOutput, intent: &str, limit: usize) -> 
         .collect()
 }
 
+/// Find test file paths related to a target source file or module name.
+///
+/// Matches by extracting the file stem from the target and checking if it
+/// appears in any indexed test file path. Also tries with `-` replaced by `_`
+/// so that `my-module` matches `my_module_test.rs`.
 pub fn related_tests(index: &IndexOutput, target: &str) -> Vec<String> {
     let stem = target
         .split('/')
@@ -408,10 +413,44 @@ pub fn related_tests(index: &IndexOutput, target: &str) -> Vec<String> {
         .next()
         .unwrap_or(target)
         .to_lowercase();
+    let stem_normalized = stem.replace('-', "_");
     index
         .tests
         .iter()
-        .filter(|t| t.to_lowercase().contains(&stem))
+        .filter(|t| {
+            let low = t.to_lowercase();
+            low.contains(&stem) || (stem_normalized != stem && low.contains(&stem_normalized))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Find test function names (symbols) related to a target.
+///
+/// Looks for symbols whose name starts with `test_` or ends with `_test`
+/// and whose file path contains the target stem (or stem with `-` → `_`).
+/// The stem is extracted the same way as in `related_tests`: the last path
+/// segment sans extension, lowercased.
+pub fn find_test_functions(index: &IndexOutput, target: &str) -> Vec<SymbolInfo> {
+    let stem = target
+        .split('/')
+        .next_back()
+        .unwrap_or(target)
+        .split('.')
+        .next()
+        .unwrap_or(target)
+        .to_lowercase();
+    let stem_normalized = stem.replace('-', "_");
+    index
+        .symbols
+        .iter()
+        .filter(|s| {
+            let name = s.name.as_str();
+            (name.starts_with("test_") || name.ends_with("_test")) && {
+                let file_lower = s.file.to_lowercase();
+                file_lower.contains(&stem) || file_lower.contains(&stem_normalized)
+            }
+        })
         .cloned()
         .collect()
 }
@@ -576,8 +615,15 @@ fn is_test_path(path: &str) -> bool {
         || low.ends_with("_test.rs")
         || low.ends_with(".test.js")
         || low.ends_with(".spec.js")
+        || low.ends_with(".test.jsx")
+        || low.ends_with(".spec.jsx")
+        || low.ends_with("_test.go")
+        || low.ends_with("_test.py")
         || low.contains("/__tests__/")
         || low.contains("/tests/")
+        || low.contains("/test/")
+        || low.contains("\\tests\\")
+        || low.contains("\\test\\")
 }
 
 fn load_hash_cache(path: &PathBuf) -> CachedHashes {
@@ -1231,5 +1277,91 @@ mod tests {
                 info.path
             );
         }
+    }
+
+    // MCP-5907 — Enhanced test file classification
+
+    #[test]
+    fn is_test_path_new_patterns() {
+        assert!(is_test_path("src/app_test.go"));
+        assert!(is_test_path("src/app_test.py"));
+        assert!(is_test_path("src/app.test.jsx"));
+        assert!(is_test_path("src/app.spec.jsx"));
+        assert!(is_test_path("src/app.test.js"));
+        assert!(is_test_path("src/app.spec.js"));
+        assert!(is_test_path("src/__tests__/app.test.ts"));
+        assert!(is_test_path("src/test/helpers.rs"));
+        assert!(is_test_path("src\\tests\\helpers.rs"));
+        assert!(is_test_path("src\\test\\helpers.rs"));
+        assert!(!is_test_path("src/app.ts"));
+        assert!(!is_test_path("src/app.rs"));
+        assert!(!is_test_path("src/testing_utils.rs"));
+        assert!(!is_test_path("src/attestation.rs"));
+    }
+
+    #[test]
+    fn related_tests_normalizes_hyphen() {
+        let mut output = IndexOutput::default();
+        output.tests = vec!["src/my_module_test.rs".to_string()];
+        output.files = vec!["src/my-module.rs".to_string()];
+        // "my-module" should match "my_module_test.rs" via hyphen normalization
+        let results = related_tests(&output, "src/my-module.rs");
+        assert_eq!(
+            results.len(),
+            1,
+            "should match my-module to my_module_test.rs"
+        );
+    }
+
+    #[test]
+    fn related_tests_no_false_positives() {
+        let mut output = IndexOutput::default();
+        output.tests = vec!["src/other_test.rs".to_string()];
+        let results = related_tests(&output, "src/auth.rs");
+        assert_eq!(results.len(), 0, "should not match unrelated files");
+    }
+
+    #[test]
+    fn find_test_functions_detects_rust_tests() {
+        let mut output = IndexOutput::default();
+        output.symbols.push(SymbolInfo {
+            name: "test_login".to_string(),
+            kind: "fn".to_string(),
+            file: "src/auth_test.rs".to_string(),
+            line: 42,
+            exported: false,
+        });
+        output.symbols.push(SymbolInfo {
+            name: "test_logout".to_string(),
+            kind: "fn".to_string(),
+            file: "src/auth_test.rs".to_string(),
+            line: 55,
+            exported: false,
+        });
+        output.symbols.push(SymbolInfo {
+            name: "handle_login".to_string(),
+            kind: "fn".to_string(),
+            file: "src/auth.rs".to_string(),
+            line: 10,
+            exported: true,
+        });
+        let results = find_test_functions(&output, "auth");
+        assert_eq!(results.len(), 2, "should find 2 test functions");
+        assert!(results.iter().all(|s| s.file == "src/auth_test.rs"));
+    }
+
+    #[test]
+    fn find_test_functions_normalizes_hyphen() {
+        let mut output = IndexOutput::default();
+        output.symbols.push(SymbolInfo {
+            name: "test_my_feature".to_string(),
+            kind: "fn".to_string(),
+            file: "src/my_feature_test.rs".to_string(),
+            line: 5,
+            exported: false,
+        });
+        // "my-feature" should match "my_feature_test.rs" via hyphen normalization
+        let results = find_test_functions(&output, "my-feature");
+        assert_eq!(results.len(), 1);
     }
 }

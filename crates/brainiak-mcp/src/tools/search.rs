@@ -13,7 +13,8 @@ use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_indexer::{
-    FileMatch, IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol, related_tests,
+    FileMatch, IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol,
+    find_test_functions, related_tests,
 };
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 use std::collections::HashMap;
@@ -311,7 +312,16 @@ pub fn find_file_by_intent_tool(
     })
 }
 
-/// `get_related_tests` – Returns test files related to a given source file or module name.
+/// `get_related_tests` – Returns test files and test functions related to a
+/// given source file or module name.
+///
+/// Searches the index for:
+/// 1. Test file paths (via `related_tests`) that contain the target stem
+/// 2. Test functions (symbols starting with `test_` or ending with `_test`)
+///    whose file paths contain the target
+///
+/// Target normalization: `-` is replaced with `_` so that `my-module` matches
+/// `my_module_test.rs`.
 pub fn get_related_tests_tool(
     request: &ToolRequest,
     index: &IndexOutput,
@@ -324,15 +334,29 @@ pub fn get_related_tests_tool(
         let root_prefix = project_root_prefix(db_path, pid);
         tests.retain(|t| root_prefix.as_ref().is_none_or(|rp| t.starts_with(rp)));
     }
+    let test_functions = find_test_functions(index, target);
+    let test_fn_info: Vec<serde_json::Value> = test_functions
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "name": s.name,
+                "file": s.file,
+                "line": s.line,
+            })
+        })
+        .collect();
     let heuristic = "name_similarity_and_import_graph";
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({
             "tests": tests,
+            "test_count": tests.len(),
+            "test_functions": test_fn_info,
+            "function_count": test_fn_info.len(),
             "project_id": resolved_project_id,
             "search_method": "hybrid",
             "heuristic": heuristic,
-            "matched_by": "symbol_name_prefix_and_suffix_match",
+            "matched_by": "file_name_stem_and_symbol_prefix_suffix_match",
         }),
     })
 }
@@ -539,6 +563,52 @@ mod tests {
         let result = get_related_tests_tool(&request, &index, None, "test.db").unwrap();
         assert!(result.ok);
         assert_eq!(result.output["tests"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_get_related_tests_with_results() {
+        let symbols = vec![
+            SymbolInfo {
+                name: "test_login".to_string(),
+                kind: "fn".to_string(),
+                file: "src/auth_test.rs".to_string(),
+                line: 42,
+                exported: false,
+            },
+            SymbolInfo {
+                name: "test_logout".to_string(),
+                kind: "fn".to_string(),
+                file: "src/auth_test.rs".to_string(),
+                line: 55,
+                exported: false,
+            },
+        ];
+        let mut index = IndexOutput::default();
+        index.tests = vec![
+            "src/auth_test.rs".to_string(),
+            "src/auth_helper_test.rs".to_string(),
+        ];
+        index.symbols = symbols;
+        // Build symbol_index
+        for (i, sym) in index.symbols.iter().enumerate() {
+            let key = sym.name.to_lowercase();
+            index.symbol_index.entry(key).or_default().push(i);
+        }
+
+        let request = make_request(
+            "get_related_tests",
+            serde_json::json!({"target": "auth.rs"}),
+        );
+        let index_arc = Arc::new(index);
+        let result = get_related_tests_tool(&request, &index_arc, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["tests"].as_array().unwrap().len(), 2);
+        assert_eq!(result.output["test_count"].as_u64().unwrap(), 2);
+        assert_eq!(result.output["function_count"].as_u64().unwrap(), 2);
+        let functions = result.output["test_functions"].as_array().unwrap();
+        assert_eq!(functions.len(), 2);
+        assert_eq!(functions[0]["name"], "test_login");
+        assert_eq!(functions[1]["name"], "test_logout");
     }
 
     // ── find_symbol_references ──────────────────────────────────────────
