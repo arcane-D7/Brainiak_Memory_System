@@ -26,6 +26,14 @@ pub enum StorageError {
     Io(#[from] std::io::Error),
     #[error("encryption error: {0}")]
     Encryption(String),
+    #[error(
+        "duplicate project: a project with root_path '{root_path}' already exists in workspace '{workspace_id}' (existing id='{existing_id}')"
+    )]
+    DuplicateProject {
+        workspace_id: String,
+        root_path: String,
+        existing_id: String,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, StorageError>;
