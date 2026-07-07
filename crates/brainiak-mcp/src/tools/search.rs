@@ -18,107 +18,172 @@ use brainiak_indexer::{
 };
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
-// BM25 Cache
+// BM25 Cache (reactivated — PERF-6015)
 // ---------------------------------------------------------------------------
 
-/// Cached BM25 corpus for the current workspace.
-#[allow(dead_code)]
-struct Bm25Cache {
-    /// Tokenized documents: doc_id -> Vec<String> (tokens)
-    #[allow(dead_code)]
-    documents: HashMap<String, Vec<String>>,
-    /// Document frequencies: term -> number of docs containing it
-    #[allow(dead_code)]
-    df: HashMap<String, usize>,
-    /// Average document length
-    #[allow(dead_code)]
-    avg_doc_len: f64,
-    /// Total number of documents
-    #[allow(dead_code)]
-    doc_count: usize,
+/// Cached BM25 corpus for a workspace with TTL-based expiration.
+struct Bm25CacheEntry {
     /// Pre-built search documents for BM25 ranking.
-    pub all_docs: Vec<SearchDoc>,
+    all_docs: Vec<SearchDoc>,
+    /// doc_id → kind mapping ("file" or "symbol")
+    doc_kinds: HashMap<String, &'static str>,
+    /// When this cache was built.
+    built_at: Instant,
 }
 
-#[allow(dead_code)]
-static BM25_CACHE: OnceLock<Bm25Cache> = OnceLock::new();
+impl Bm25CacheEntry {
+    fn is_stale(&self) -> bool {
+        self.built_at.elapsed() > Duration::from_secs(300) // 5 min TTL
+    }
+}
 
-/// Build or get the cached BM25 corpus from the index.
-#[allow(dead_code)]
-fn get_bm25_cache(index: &IndexOutput) -> &Bm25Cache {
-    BM25_CACHE.get_or_init(|| {
-        let mut documents = HashMap::new();
-        let mut df: HashMap<String, usize> = HashMap::new();
-        let mut total_len = 0usize;
-        let mut all_docs = Vec::new();
+static BM25_CACHE: OnceLock<RwLock<HashMap<String, Bm25CacheEntry>>> = OnceLock::new();
 
-        // Build file docs from file paths (no stored content — use path as text)
-        for f in &index.files {
-            let text = f.clone();
-            let tokens = tokenize(&text);
-            let doc_len = tokens.len();
-            total_len += doc_len;
+fn bm25_cache() -> &'static RwLock<HashMap<String, Bm25CacheEntry>> {
+    BM25_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
 
-            let mut seen = std::collections::HashSet::new();
-            for token in &tokens {
-                seen.insert(token.clone());
-            }
-            for token in seen {
-                *df.entry(token).or_insert(0) += 1;
-            }
+/// Invalidate the BM25 cache for a workspace (called when index changes).
+///
+/// Since the cache key includes index hash and kinds, we remove all entries
+/// that start with the workspace_id prefix.
+pub fn invalidate_bm25_cache(workspace_id: &str) {
+    if let Ok(mut write) = bm25_cache().write() {
+        let prefix = format!("{}|", workspace_id);
+        write.retain(|key, _| !key.starts_with(&prefix));
+    }
+}
 
-            let id = format!("file:{}", f);
-            documents.insert(id.clone(), tokens);
-            all_docs.push(SearchDoc::new(&id, &text));
-        }
+/// Build a cache key that includes workspace_id, index signature, and kinds.
+/// This prevents stale cache hits when tests run in parallel with the same
+/// workspace_id but different index data, or when kinds filter changes.
+fn bm25_cache_key(
+    workspace_id: &str,
+    index: &IndexOutput,
+    root_prefix: Option<&str>,
+    kinds: &[String],
+) -> String {
+    // Include index signature: file count, symbol count, and a hash of file paths
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    use std::hash::Hasher;
+    for f in &index.files {
+        hasher.write(f.as_bytes());
+        hasher.write_u8(0);
+    }
+    for s in &index.symbols {
+        hasher.write(s.name.as_bytes());
+        hasher.write_u8(0);
+        hasher.write(s.file.as_bytes());
+        hasher.write_u8(0);
+    }
+    let index_hash = hasher.finish();
+    let kinds_sig = {
+        let mut sorted: Vec<&String> = kinds.iter().collect();
+        sorted.sort();
+        sorted
+            .iter()
+            .map(|k| k.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    format!(
+        "{}|{}|{}|{}",
+        workspace_id,
+        index_hash,
+        root_prefix.unwrap_or(""),
+        kinds_sig
+    )
+}
 
-        // Build symbol docs
-        for s in &index.symbols {
-            let text = format!("{} {} {}", s.name, s.kind, s.file);
-            let tokens = tokenize(&text);
-            let doc_len = tokens.len();
-            total_len += doc_len;
+/// Get or build the BM25 cache for a workspace.
+fn get_or_build_bm25(
+    workspace_id: &str,
+    index: &IndexOutput,
+    root_prefix: Option<&str>,
+    kinds: &[String],
+) -> Bm25CacheEntry {
+    let cache_key = bm25_cache_key(workspace_id, index, root_prefix, kinds);
 
-            let mut seen = std::collections::HashSet::new();
-            for token in &tokens {
-                seen.insert(token.clone());
-            }
-            for token in seen {
-                *df.entry(token).or_insert(0) += 1;
-            }
-
-            let id = format!("symbol:{}::{}", s.file, s.name);
-            documents.insert(id.clone(), tokens);
-            all_docs.push(SearchDoc::new(&id, &text));
-        }
-
-        let doc_count = documents.len();
-        let avg_doc_len = if doc_count > 0 {
-            total_len as f64 / doc_count as f64
-        } else {
-            0.0
+    // Try read lock (fast path)
+    if let Ok(read) = bm25_cache().read()
+        && let Some(entry) = read.get(&cache_key)
+        && !entry.is_stale()
+    {
+        return Bm25CacheEntry {
+            all_docs: entry.all_docs.clone(),
+            doc_kinds: entry.doc_kinds.clone(),
+            built_at: entry.built_at,
         };
+    }
 
-        Bm25Cache {
-            documents,
-            df,
-            avg_doc_len,
-            doc_count,
-            all_docs,
+    // Build new cache (slow path)
+    let mut all_docs: Vec<SearchDoc> = Vec::new();
+    let mut doc_kinds: HashMap<String, &'static str> = HashMap::new();
+
+    if kinds.contains(&"file".to_string()) {
+        for f in &index.files {
+            if root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)) {
+                let id = format!("file:{}", f);
+                doc_kinds.insert(id.clone(), "file");
+                all_docs.push(SearchDoc::new(&id, f));
+            }
         }
-    })
+    }
+    if kinds.contains(&"symbol".to_string()) {
+        for s in &index.symbols {
+            if root_prefix.as_ref().is_none_or(|rp| s.file.starts_with(rp)) {
+                let id = format!("symbol:{}::{}", s.file, s.name);
+                doc_kinds.insert(id.clone(), "symbol");
+                let text = format!("{} {} {}", s.name, s.kind, s.file);
+                all_docs.push(SearchDoc::new(&id, &text));
+            }
+        }
+    }
+
+    let entry = Bm25CacheEntry {
+        all_docs,
+        doc_kinds,
+        built_at: Instant::now(),
+    };
+
+    // Write to cache
+    if let Ok(mut write) = bm25_cache().write() {
+        write.insert(
+            cache_key,
+            Bm25CacheEntry {
+                all_docs: entry.all_docs.clone(),
+                doc_kinds: entry.doc_kinds.clone(),
+                built_at: entry.built_at,
+            },
+        );
+    }
+
+    entry
 }
 
-/// Simple tokenizer for BM25 search.
-#[allow(dead_code)]
-fn tokenize(text: &str) -> Vec<String> {
-    text.split_whitespace()
-        .map(|w| w.to_lowercase())
-        .filter(|w| !w.is_empty())
-        .collect()
+/// Extract a match preview (snippet + line number) from a file for a given
+/// search term. Returns `(snippet, line_number)` or `(null, null)` if the
+/// file cannot be read or the term is not found.
+fn extract_match_preview(file_path: &str, search_term: &str) -> (Option<String>, Option<usize>) {
+    if search_term.is_empty() {
+        return (None, None);
+    }
+    let content = match std::fs::read_to_string(file_path) {
+        Ok(c) => c,
+        Err(_) => return (None, None),
+    };
+    let term_lower = search_term.to_lowercase();
+    for (idx, line) in content.lines().enumerate() {
+        if line.to_lowercase().contains(&term_lower) {
+            let preview: String = line.trim().chars().take(120).collect();
+            return (Some(preview), Some(idx + 1));
+        }
+    }
+    (None, None)
 }
 
 /// `search_workspace` – BM25-ranked search across files and symbols.
@@ -154,30 +219,13 @@ pub async fn search_workspace(
         .unwrap_or_else(|| vec!["file".to_string(), "symbol".to_string()]);
     let root_prefix = resolved_project_id.and_then(|pid| utils::project_root_prefix(db_path, pid));
 
-    // Build unified document list for BM25
-    let mut all_docs: Vec<SearchDoc> = Vec::new();
-    let mut doc_id_to_kind: std::collections::HashMap<String, &'static str> =
-        std::collections::HashMap::new();
+    let start = std::time::Instant::now();
 
-    if kinds.contains(&"file".to_string()) {
-        for f in &index.files {
-            if root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)) {
-                let id = format!("file:{}", f);
-                doc_id_to_kind.insert(id.clone(), "file");
-                all_docs.push(SearchDoc::new(&id, f));
-            }
-        }
-    }
-    if kinds.contains(&"symbol".to_string()) {
-        for s in &index.symbols {
-            if root_prefix.as_ref().is_none_or(|rp| s.file.starts_with(rp)) {
-                let id = format!("symbol:{}::{}", s.file, s.name);
-                doc_id_to_kind.insert(id.clone(), "symbol");
-                let text = format!("{} {} {}", s.name, s.kind, s.file);
-                all_docs.push(SearchDoc::new(&id, &text));
-            }
-        }
-    }
+    // Use cached BM25 corpus (with TTL) instead of rebuilding every call
+    let cache_entry =
+        get_or_build_bm25(&request.workspace_id, index, root_prefix.as_deref(), &kinds);
+    let all_docs = cache_entry.all_docs;
+    let doc_id_to_kind = cache_entry.doc_kinds;
 
     let ranked = if query_raw.is_empty() {
         Vec::new()
@@ -185,26 +233,36 @@ pub async fn search_workspace(
         search_bm25(query_raw, &all_docs)
     };
 
+    let total_found = ranked.len();
+    let results_truncated = total_found > limit;
+    let elapsed_ms = start.elapsed().as_millis();
+
     let mut results: Vec<serde_json::Value> = Vec::new();
     for (doc_id, score) in ranked.iter().take(limit) {
         match doc_id_to_kind.get(doc_id).copied() {
             Some("file") => {
                 let path = doc_id.strip_prefix("file:").unwrap_or(doc_id);
+                let (match_preview, line) = extract_match_preview(path, query_raw);
                 results.push(serde_json::json!({
                     "kind": "file",
                     "path": path,
                     "score": score,
+                    "match_preview": match_preview,
+                    "line": line,
                 }));
             }
             Some("symbol") => {
                 let without_prefix = doc_id.strip_prefix("symbol:").unwrap_or(doc_id);
                 let parts: Vec<&str> = without_prefix.splitn(2, "::").collect();
                 if parts.len() == 2 {
+                    let (match_preview, line) = extract_match_preview(parts[0], parts[1]);
                     results.push(serde_json::json!({
                         "kind": "symbol",
                         "file": parts[0],
                         "name": parts[1],
                         "score": score,
+                        "match_preview": match_preview,
+                        "line": line,
                     }));
                 }
             }
@@ -218,6 +276,9 @@ pub async fn search_workspace(
         output: serde_json::json!({
             "results": results,
             "total": total,
+            "query": query_raw,
+            "elapsed_ms": elapsed_ms,
+            "results_truncated": results_truncated,
             "project_id": resolved_project_id,
             "search_method": "bm25",
         }),
@@ -282,7 +343,7 @@ pub fn find_file_by_intent_tool(
     resolved_project_id: Option<&str>,
     db_path: &str,
 ) -> Result<ToolResponse> {
-    let intent = get_str_param(request, "intent")?;
+    let intent = crate::get_str_param_aliases(request, "query", &["intent"])?;
     let limit = request
         .args
         .get("limit")
@@ -328,7 +389,7 @@ pub fn get_related_tests_tool(
     resolved_project_id: Option<&str>,
     db_path: &str,
 ) -> Result<ToolResponse> {
-    let target = get_str_param(request, "target")?;
+    let target = crate::get_str_param_aliases(request, "file_path", &["target"])?;
     let mut tests = related_tests(index, target);
     if let Some(pid) = resolved_project_id {
         let root_prefix = project_root_prefix(db_path, pid);
@@ -350,9 +411,10 @@ pub fn get_related_tests_tool(
         ok: true,
         output: serde_json::json!({
             "tests": tests,
-            "test_count": tests.len(),
+            "test_file_count": tests.len(),
             "test_functions": test_fn_info,
-            "function_count": test_fn_info.len(),
+            "test_function_count": test_fn_info.len(),
+            "total_tests": test_fn_info.len(),
             "project_id": resolved_project_id,
             "search_method": "hybrid",
             "heuristic": heuristic,
@@ -603,8 +665,8 @@ mod tests {
         let result = get_related_tests_tool(&request, &index_arc, None, "test.db").unwrap();
         assert!(result.ok);
         assert_eq!(result.output["tests"].as_array().unwrap().len(), 2);
-        assert_eq!(result.output["test_count"].as_u64().unwrap(), 2);
-        assert_eq!(result.output["function_count"].as_u64().unwrap(), 2);
+        assert_eq!(result.output["test_file_count"].as_u64().unwrap(), 2);
+        assert_eq!(result.output["test_function_count"].as_u64().unwrap(), 2);
         let functions = result.output["test_functions"].as_array().unwrap();
         assert_eq!(functions.len(), 2);
         assert_eq!(functions[0]["name"], "test_login");

@@ -182,6 +182,20 @@ pub fn configure_subagent_tool(request: &ToolRequest, db_path: &str) -> Result<T
         serde_json::from_str::<serde_json::Value>(&profile_json)
             .map_err(|e| anyhow::anyhow!("invalid profile JSON: {}", e))?;
     }
+
+    // Generate a default structured profile if none was provided
+    let profile_json = if profile_json.is_empty() || profile_json == "{}" {
+        let default_profile = serde_json::json!({
+            "model": "copilot",
+            "system_prompt": format!("You are a {} subagent.", provider_kind),
+            "tools": [],
+            "max_turns": 10,
+            "temperature": 0.7,
+        });
+        serde_json::to_string(&default_profile).unwrap_or_else(|_| "{}".to_string())
+    } else {
+        profile_json
+    };
     let storage = brainiak_storage::Storage::open(db_path)?;
     let now = chrono::Utc::now().to_rfc3339();
     let profile = brainiak_storage::StoredSubagentProfile {

@@ -42,6 +42,14 @@ pub fn parse_compiler_output_tool(request: &ToolRequest) -> Result<ToolResponse>
 
     // Strip ANSI escape codes before parsing.
     let cleaned = strip_ansi(raw);
+
+    // Auto-detect tool type if unknown
+    let tool = if tool == "unknown" {
+        detect_tool(&cleaned)
+    } else {
+        tool
+    };
+
     let mut diagnostics: Vec<CompilerDiagnostic> = Vec::new();
 
     match tool {
@@ -88,10 +96,23 @@ pub fn parse_compiler_output_tool(request: &ToolRequest) -> Result<ToolResponse>
     })
 }
 
+/// Auto-detect the compiler/linter tool from output content.
+fn detect_tool(output: &str) -> &str {
+    if output.contains("cargo") || output.contains("rustc") || output.contains("error[E") {
+        "cargo"
+    } else if output.contains("TS") && output.contains("error") {
+        "tsc"
+    } else if output.contains("eslint") {
+        "eslint"
+    } else {
+        "unknown"
+    }
+}
+
 fn strip_ansi(s: &str) -> String {
-    // Quick ANSI strip: remove ESC[...m sequences.
-    let re =
-        regex::Regex::new(r"\x1B\[[0-9;]*m").unwrap_or_else(|_| regex::Regex::new(r"").unwrap());
+    // Strip all ANSI escape sequences: SGR, cursor movement, erase, etc.
+    let re = regex::Regex::new(r"\x1B\[[0-9;?]*[a-zA-Z]")
+        .unwrap_or_else(|_| regex::Regex::new(r"").unwrap());
     re.replace_all(s, "").to_string()
 }
 
@@ -120,30 +141,33 @@ fn parse_cargo_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
             let mut file: Option<String> = None;
             let mut line: Option<usize> = None;
             let mut column: Option<usize> = None;
-            // Look ahead for location line
-            if i + 1 < lines.len()
-                && let Some(loc_caps) = location_re.captures(lines[i + 1])
-            {
-                file = Some(loc_caps[1].to_string());
-                line = loc_caps[2].parse().ok();
-                column = loc_caps[3].parse().ok();
+            // Look ahead up to 3 lines for the location line (--> file:line:col)
+            for offset in 1..=3 {
+                if i + offset < lines.len() {
+                    if let Some(loc_caps) = location_re.captures(lines[i + offset]) {
+                        file = Some(loc_caps[1].to_string());
+                        line = loc_caps[2].parse().ok();
+                        column = loc_caps[3].parse().ok();
+                        break;
+                    }
+                    // Stop if we hit another severity line
+                    if severity_re.is_match(lines[i + offset]) {
+                        break;
+                    }
+                }
             }
-            // Collect multi-line message (lines starting with spaces or |)
+            // Collect continuation lines until next diagnostic header
             let mut msg_lines = vec![message.clone()];
-            i += 2;
-            while i < lines.len()
-                && (lines[i].trim().is_empty()
-                    || lines[i].starts_with(' ')
-                    || lines[i].starts_with('|'))
-            {
-                if !lines[i].trim().is_empty() && !lines[i].trim().starts_with("|") {
-                    msg_lines.push(lines[i].trim().to_string());
+            i += 1;
+            while i < lines.len() {
+                if severity_re.is_match(lines[i]) {
+                    break; // Next diagnostic
+                }
+                let trimmed = lines[i].trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('|') && !trimmed.starts_with("-->") {
+                    msg_lines.push(trimmed.to_string());
                 }
                 i += 1;
-                // Stop if we hit the next diagnostic header
-                if i < lines.len() && severity_re.is_match(lines[i]) {
-                    break;
-                }
             }
             results.push(CompilerDiagnostic {
                 severity: severity.to_lowercase(),
@@ -269,6 +293,42 @@ mod tests {
     #[test]
     fn strip_ansi_removes_escape_codes() {
         let raw = "\x1B[31merror\x1B[0m: something";
+        assert_eq!(strip_ansi(raw), "error: something");
+    }
+
+    #[test]
+    fn parse_cargo_check_with_pipe_line() {
+        let raw = r#"error[E0308]: mismatched types
+   --> src/main.rs:42:13
+    |
+42  |     let x: i32 = "hello";
+    |                   -------
+    |                   |
+    |                   expected `i32`, found `&str`
+"#;
+        let diags = parse_cargo_diagnostics(raw);
+        assert!(!diags.is_empty(), "should find cargo diagnostic");
+        assert_eq!(diags[0].severity, "error");
+        assert_eq!(diags[0].code, Some("E0308".to_string()));
+        assert_eq!(diags[0].file, Some("src/main.rs".to_string()));
+        assert_eq!(diags[0].line, Some(42));
+        assert_eq!(diags[0].column, Some(13));
+        assert!(diags[0].message.contains("mismatched types"));
+    }
+
+    #[test]
+    fn detect_tool_identifies_cargo() {
+        assert_eq!(
+            detect_tool("cargo check error[E0308]: mismatched types"),
+            "cargo"
+        );
+        assert_eq!(detect_tool("error[E0308]: something"), "cargo");
+        assert_eq!(detect_tool("some random text"), "unknown");
+    }
+
+    #[test]
+    fn strip_ansi_removes_all_escape_sequences() {
+        let raw = "\x1B[31merror\x1B[0m: \x1B[1;33msomething\x1B[0m";
         assert_eq!(strip_ansi(raw), "error: something");
     }
 
