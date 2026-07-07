@@ -29,11 +29,8 @@ fn load_or_build_index(base_dir: &str, workspace_id: &str) -> IndexOutput {
         .join(workspace_id)
         .join("index.json");
 
-    // Try loading cached index first
-    if let Some(index) = std::fs::read_to_string(&path).ok().and_then(|s| {
-        let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-        serde_json::from_value(v["index"].clone()).ok()
-    }) {
+    // Try loading cached index first (binary format preferred)
+    if let Some(index) = brainiak_indexer::load_index_binary(&path) {
         return index;
     }
 
@@ -52,13 +49,8 @@ fn load_or_build_index(base_dir: &str, workspace_id: &str) -> IndexOutput {
             brainiak_ignore: true,
         };
         if let Ok(index) = brainiak_indexer::build_index_with_options(&ws.roots, &opts) {
-            // Save index for future calls
-            let parent = path.parent().unwrap_or(std::path::Path::new("."));
-            let _ = std::fs::create_dir_all(parent);
-            let save = serde_json::json!({ "index": index });
-            if let Ok(json) = serde_json::to_vec_pretty(&save) {
-                let _ = std::fs::write(&path, json);
-            }
+            // Save index in binary format for future calls
+            let _ = brainiak_indexer::save_index_binary(&index, &path);
             return index;
         }
     }
@@ -104,11 +96,16 @@ pub fn get_or_load_index(
 /// Invalidate (remove) the cached index for a specific workspace.
 ///
 /// The next call to [`get_or_load_index`] for this workspace will reload it.
+/// Also invalidates the BM25 cache and KV cache for this workspace.
 pub fn invalidate_index(workspace_id: &str) {
     let cache = index_cache();
     if let Ok(mut write) = cache.write() {
         write.remove(workspace_id);
     }
+    // Also invalidate BM25 cache
+    crate::tools::search::invalidate_bm25_cache(workspace_id);
+    // Also invalidate unified KV cache
+    crate::kv_cache::kv_cache().invalidate_workspace(workspace_id);
 }
 
 /// Clear all cached indexes.

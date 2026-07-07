@@ -43,22 +43,20 @@ pub fn resolve_file_path(path_str: &str, workspace_root: &Path) -> Result<PathBu
     // Join against workspace root
     let resolved = workspace_root.join(path);
 
-    // Canonicalize workspace root (best-effort)
-    let canonical_root = workspace_root
-        .canonicalize()
-        .unwrap_or_else(|_| workspace_root.to_path_buf());
+    // Canonicalize workspace root (best-effort) — use dunce to strip \\?\ prefix on Windows
+    let canonical_root =
+        dunce::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
 
     // For existing files, canonicalize normally. For non-existent files,
     // canonicalize the parent directory and rejoin the filename to prevent
     // symlink escape.
-    let canonical_resolved = match resolved.canonicalize() {
+    let canonical_resolved = match dunce::canonicalize(&resolved) {
         Ok(canonical) => canonical,
         Err(_) => {
             let parent = resolved
                 .parent()
                 .ok_or_else(|| "cannot resolve parent directory of the path".to_string())?;
-            let canonical_parent = parent
-                .canonicalize()
+            let canonical_parent = dunce::canonicalize(parent)
                 .map_err(|_| format!("parent directory does not exist: '{}'", parent.display()))?;
             let file_name = resolved
                 .file_name()
@@ -1123,7 +1121,7 @@ pub(crate) mod tests {
         fs::create_dir_all(tmp.join("src")).unwrap();
         fs::write(tmp.join("src/main.rs"), "fn main() {}").unwrap();
 
-        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let canonical_tmp = dunce::canonicalize(&tmp).unwrap_or_else(|_| tmp.clone());
         let result = resolve_file_path("src/main.rs", &canonical_tmp);
         let path = result.unwrap();
         assert!(path.starts_with(&canonical_tmp));
@@ -1138,7 +1136,7 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
-        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let canonical_tmp = dunce::canonicalize(&tmp).unwrap_or_else(|_| tmp.clone());
         let result = resolve_file_path("new_file.txt", &canonical_tmp);
         let path = result.unwrap();
         assert!(path.ends_with("new_file.txt"));
@@ -1154,7 +1152,7 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("sub")).unwrap();
 
-        let canonical_tmp = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let canonical_tmp = dunce::canonicalize(&tmp).unwrap_or_else(|_| tmp.clone());
         let result = resolve_file_path("sub/new_file.rs", &canonical_tmp);
         let path = result.unwrap();
         assert!(path.ends_with("new_file.rs"));

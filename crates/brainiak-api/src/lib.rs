@@ -2284,13 +2284,8 @@ async fn ops_rebuild_index(
     let file_count = output.files.len();
     let symbol_count = output.symbols.len();
 
-    let parent = index_path
-        .parent()
-        .unwrap_or(std::path::Path::new("."))
-        .to_path_buf();
-    std::fs::create_dir_all(&parent)?;
-    let save = serde_json::to_vec_pretty(&json!({ "index": output }))?;
-    std::fs::write(&index_path, save)?;
+    // Save in binary (bincode) format for fast loading, plus JSON for debug
+    brainiak_indexer::save_index_binary(&output, &index_path)?;
 
     Ok(Json(serde_json::json!({
         "ok": true,

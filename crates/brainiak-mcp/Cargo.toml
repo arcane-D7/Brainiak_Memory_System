@@ -24,8 +24,10 @@ brainiak-subagents = { path = "../brainiak-subagents" }
 brainiak-ast = { path = "../brainiak-ast" }
 brainiak-tool-schema = { path = "../brainiak-tool-schema" }
 chrono.workspace = true
+dunce.workspace = true
 futures-util.workspace = true
 hmac = "0.12"
+moka.workspace = true
 notify.workspace = true
 regex.workspace = true
 reqwest.workspace = true
@@ -38,4 +40,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 criterion = "0.8.2"
+tempfile = "3"
 uuid.workspace = true

@@ -319,9 +319,28 @@ pub fn terminal_list_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErr
             })
         });
 
+    // Wrap in { sessions: [...], count: N } structure for consistency
+    let sessions = match &json {
+        serde_json::Value::Array(arr) => arr.clone(),
+        serde_json::Value::Object(obj) => {
+            // If the parsed object has a "sessions" array, use it directly
+            if let Some(s) = obj.get("sessions").and_then(|v| v.as_array()) {
+                s.clone()
+            } else {
+                // Single session object — wrap in array
+                vec![json.clone()]
+            }
+        }
+        _ => vec![],
+    };
+    let count = sessions.len();
+
     Ok(ToolResponse {
         ok: output.status.success(),
-        output: json,
+        output: serde_json::json!({
+            "sessions": sessions,
+            "count": count,
+        }),
     })
 }
 

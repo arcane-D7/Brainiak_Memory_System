@@ -12,8 +12,8 @@ use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_memory::{
-    Episode, RawEvent, hybrid_search_episodes, record_event_db, search_global_knowledge,
-    search_global_knowledge_db, search_workspace_memory,
+    Episode, RawEvent, hybrid_search_episodes, record_event_db, search_global_knowledge_db,
+    search_workspace_memory,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -53,10 +53,13 @@ pub async fn search_workspace_memory_tool(
         let episodes: Vec<_> = scored
             .iter()
             .map(|se| {
+                // Try to parse summary as JSON object; fall back to wrapping in {raw: ...}
+                let parsed_summary: serde_json::Value = serde_json::from_str(&se.episode.summary)
+                    .unwrap_or_else(|_| serde_json::json!({"raw": se.episode.summary}));
                 serde_json::json!({
                     "id": se.episode.id,
                     "title": se.episode.title,
-                    "summary": se.episode.summary,
+                    "summary": parsed_summary,
                     "themes": se.episode.themes,
                     "score": se.score,
                     "match_kind": se.match_kind,
@@ -86,42 +89,46 @@ pub async fn search_workspace_memory_tool(
 /// `search_global_knowledge` – Search cross-workspace knowledge base.
 ///
 /// Prefers SQLite backend when db_path is available; falls back to flat-file.
-pub fn search_global_knowledge_tool(request: &ToolRequest) -> Result<ToolResponse> {
+pub fn search_global_knowledge_tool(
+    request: &ToolRequest,
+    _resolved_project_id: Option<&str>,
+    db_path: &str,
+) -> Result<ToolResponse> {
     let query = request
         .args
         .get("query")
         .and_then(|v| v.as_str())
         .unwrap_or_default();
-    let db_path = request
+    let limit = request
         .args
-        .get("db_path")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    if let Some(ref dp) = db_path {
-        let limit = request
-            .args
-            .get("limit")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(20) as usize;
-        let results = search_global_knowledge_db(dp, "global", query, limit)?;
-        Ok(ToolResponse {
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(20) as usize;
+
+    // When db_path is empty or the DB doesn't exist, fall back to empty results
+    // rather than erroring. This handles test/legacy environments gracefully.
+    if db_path.is_empty() || !std::path::Path::new(db_path).exists() {
+        return Ok(ToolResponse {
             ok: true,
-            output: serde_json::json!({"results": results}),
-        })
-    } else {
-        let memory_path = request
-            .args
-            .get("global_memory_path")
-            .or_else(|| request.args.get("memory_path"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(utils::default_global_memory_path);
-        let results = search_global_knowledge(&memory_path, query)?;
-        Ok(ToolResponse {
-            ok: true,
-            output: serde_json::json!({"results": results}),
-        })
+            output: serde_json::json!({
+                "results": [],
+                "total": 0,
+                "query": query,
+                "search_method": "bm25",
+            }),
+        });
     }
+
+    let results = search_global_knowledge_db(db_path, "global", query, limit)?;
+    Ok(ToolResponse {
+        ok: true,
+        output: serde_json::json!({
+            "results": results,
+            "total": results.len(),
+            "query": query,
+            "search_method": "bm25",
+        }),
+    })
 }
 
 /// `record_memory_event` – Record an observation, decision, or event.
@@ -815,7 +822,7 @@ mod tests {
     fn test_search_global_knowledge_no_db_path_empty_results() {
         let request = make_request("search_global_knowledge", serde_json::json!({}));
         // Falls back to flat-file path — no error, just empty results.
-        let result = search_global_knowledge_tool(&request)
+        let result = search_global_knowledge_tool(&request, None, "")
             .expect("search without db_path should fall back gracefully");
         assert!(result.ok);
     }
@@ -830,7 +837,7 @@ mod tests {
                 "db_path": db_path,
             }),
         );
-        let result = search_global_knowledge_tool(&request)
+        let result = search_global_knowledge_tool(&request, None, &db_path)
             .expect("search with valid db_path should succeed");
         assert!(result.ok);
         assert!(result.output["results"].as_array().unwrap().is_empty());

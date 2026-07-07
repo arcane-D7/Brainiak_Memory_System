@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 pub use brainiak_tool_schema as tool_schema;
 
 pub mod cache;
+pub mod kv_cache;
 pub mod registry;
 pub mod tools;
 pub mod utils;
@@ -156,8 +157,14 @@ pub fn build_registry() -> registry::ToolRegistry {
         "search_global_knowledge",
         |request: Arc<ToolRequest>,
          _index: Arc<IndexOutput>,
-         _resolved_project_id: Option<String>,
-         _db_path: String| crate::tools::memory::search_global_knowledge_tool(&request),
+         resolved_project_id: Option<String>,
+         db_path: String| {
+            crate::tools::memory::search_global_knowledge_tool(
+                &request,
+                resolved_project_id.as_deref(),
+                db_path.as_str(),
+            )
+        },
     );
 
     registry.register_sync(
@@ -736,6 +743,27 @@ pub fn get_str_param<'a>(request: &'a ToolRequest, param: &str) -> Result<&'a st
     }
 }
 
+/// Get a string parameter with alias support for backward compatibility.
+/// Tries the primary parameter name first, then falls back to aliases.
+pub fn get_str_param_aliases<'a>(
+    request: &'a ToolRequest,
+    primary: &str,
+    aliases: &[&str],
+) -> Result<&'a str> {
+    if let Some(s) = request.args.get(primary).and_then(|v| v.as_str()) {
+        return Ok(s);
+    }
+    for alias in aliases {
+        if let Some(s) = request.args.get(*alias).and_then(|v| v.as_str()) {
+            return Ok(s);
+        }
+    }
+    Err(ToolError::MissingParam {
+        name: primary.to_string(),
+    }
+    .into())
+}
+
 pub fn get_u64_param(request: &ToolRequest, param: &str, default: u64) -> u64 {
     request
         .args
@@ -1079,6 +1107,24 @@ fn calculate_hub_files(index: &IndexOutput, top_n: usize) -> Vec<serde_json::Val
 // Helper: find top files (most symbols defined)
 // ---------------------------------------------------------------------------
 
+/// Detect the top 5 programming languages from indexed file extensions.
+/// Filters by files that start with the given root_path prefix.
+fn detect_languages_from_index(index: &IndexOutput, root_path: &str) -> Vec<String> {
+    let mut lang_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    for fi in &index.file_infos {
+        if !fi.path.starts_with(root_path) {
+            continue;
+        }
+        if fi.language != "plaintext" {
+            *lang_counts.entry(fi.language.clone()).or_default() += 1;
+        }
+    }
+    let mut sorted: Vec<_> = lang_counts.into_iter().collect();
+    sorted.sort_by_key(|b| std::cmp::Reverse(b.1));
+    sorted.into_iter().take(5).map(|(lang, _)| lang).collect()
+}
+
 fn calculate_top_files(index: &IndexOutput, top_n: usize) -> Vec<serde_json::Value> {
     let mut symbol_counts: std::collections::HashMap<&str, usize> =
         std::collections::HashMap::new();
@@ -1144,11 +1190,22 @@ fn get_workspace_orientation(request: &ToolRequest, index: &IndexOutput) -> Resu
         Ok(s.list_projects(&request.workspace_id)?
             .into_iter()
             .map(|p| {
+                // Try to parse language_stack_json as array; if empty, detect from index
+                let languages: Vec<String> = p
+                    .language_stack_json
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default();
+                let languages = if languages.is_empty() {
+                    detect_languages_from_index(index, &p.root_path)
+                } else {
+                    languages
+                };
                 serde_json::json!({
                     "id": p.id,
                     "name": p.name,
                     "root_path": p.root_path,
-                    "language": p.language_stack_json,
+                    "language": languages,
                 })
             })
             .collect())
