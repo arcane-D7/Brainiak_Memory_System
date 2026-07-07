@@ -6,7 +6,72 @@ use rusqlite::params;
 use serde_json;
 
 impl Storage {
+    /// Find an existing project by `root_path` within a workspace.
+    /// Used for deduplication — prevents two projects with different IDs
+    /// but the same `root_path` from being registered.
+    pub fn find_project_by_root_path(
+        &self,
+        workspace_id: &str,
+        root_path: &str,
+    ) -> Result<Option<Project>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,name,root_path,relative_label,
+               repo_url,git_remote,git_branch,git_commit,role,
+               language_stack_json,frameworks_json,package_manager,created_at,updated_at
+             FROM projects WHERE workspace_id=?1 AND root_path=?2 LIMIT 1",
+        )?;
+        let mut rows = stmt.query(params![workspace_id, root_path])?;
+        if let Some(row) = rows.next()? {
+            let created_at: String = row.get(13)?;
+            let updated_at: String = row.get(14)?;
+            let role_str: String = row.get(9)?;
+            Ok(Some(Project {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                name: row.get(2)?,
+                root_path: row.get(3)?,
+                relative_label: row.get(4)?,
+                repo_url: row.get(5)?,
+                git_remote: row.get(6)?,
+                git_branch: row.get(7)?,
+                git_commit: row.get(8)?,
+                role: serde_json::from_str(&role_str)
+                    .unwrap_or(brainiak_core::ProjectRole::Unknown),
+                language_stack_json: row.get(10)?,
+                frameworks_json: row.get(11)?,
+                package_manager: row.get(12)?,
+                created_at: DateTime::parse_from_rfc3339(&created_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+                updated_at: DateTime::parse_from_rfc3339(&updated_at)
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or_else(|_| Utc::now()),
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Create a project, preventing duplicates by `root_path` within the same workspace.
+    ///
+    /// If a project with the same `root_path` already exists in the workspace
+    /// (even with a different `id`), returns `StorageError::DuplicateProject`.
+    /// If a project with the same `id` already exists, it is updated (upsert).
     pub fn create_project(&self, project: &Project) -> Result<()> {
+        // Check for duplicate root_path within the same workspace.
+        // This catches the case where a project was created manually (e.g. via CLI
+        // with a custom id) and then auto-discovered (with a different id pattern).
+        if let Some(existing) =
+            self.find_project_by_root_path(&project.workspace_id, &project.root_path)?
+            && existing.id != project.id
+        {
+            return Err(StorageError::DuplicateProject {
+                workspace_id: project.workspace_id.clone(),
+                root_path: project.root_path.clone(),
+                existing_id: existing.id,
+            });
+        }
+
         let role_str = serde_json::to_string(&project.role).unwrap_or_default();
         self.conn.execute(
             "INSERT OR REPLACE INTO projects(id,workspace_id,name,root_path,relative_label,
@@ -56,9 +121,20 @@ impl Storage {
     }
 
     /// Internal: scan workspace roots for subdirectories with project markers.
+    /// Filters out directories that already have a registered project (by root_path),
+    /// preventing duplicates regardless of how the existing project was created
+    /// (manual CLI, auto-discovery, or dashboard confirmation).
     fn scan_project_candidates(&self, workspace: &Workspace) -> Vec<Project> {
         let mut candidates = Vec::new();
         let now = Utc::now();
+
+        // Build a set of root_paths already registered for this workspace.
+        let existing_root_paths: std::collections::HashSet<String> = self
+            .list_projects(&workspace.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.root_path)
+            .collect();
 
         for root in &workspace.roots {
             let root_path = std::path::Path::new(root);
@@ -88,8 +164,15 @@ impl Storage {
                     continue;
                 }
 
-                let project_id = format!("{}/{}", workspace.id, dir_name);
                 let path_str = path.to_string_lossy().to_string();
+
+                // Skip directories that already have a registered project
+                // (prevents duplicates from manual + auto-discovery overlap).
+                if existing_root_paths.contains(&path_str) {
+                    continue;
+                }
+
+                let project_id = format!("{}/{}", workspace.id, dir_name);
 
                 candidates.push(Project {
                     id: project_id,
