@@ -52,6 +52,9 @@
 | 54 | DevOps & Distribution | ⏳ Planned | Sprint 53 | 1 week |
 | 55 | Documentation Completeness | ⏳ Planned | Sprint 54 | 1 week |
 | 56 | Architecture Cleanup & Beta Gate | ⏳ Planned | Sprint 55 | 1 week |
+| 57 | [Dashboard UX Polish](./sprint-57/plan.md) | ✅ Complete | Sprint 56 | 1 week |
+| 58 | [MCP Tools Critical Fixes — AST, Context & Terminal](./sprint-58/plan.md) | 📌 Active | Sprint 57 | 3 weeks |
+| 59 | [MCP Tools Quality Improvements — Serialization, Indexing & Persistence](./sprint-59/plan.md) | ⏳ Planned | Sprint 58 | 2 weeks |
 | — | [Post-v1.0 Backlog](./BACKLOG.md) | ⏹️ Backlog | Sprint 44 | — |
 
 ## Legend
