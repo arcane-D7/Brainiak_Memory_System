@@ -103,43 +103,87 @@ impl Storage {
         event_type: Option<&str>,
         limit: u32,
     ) -> Result<Vec<EventMemory>> {
-        let pattern = query.map(|q| format!("%{q}%")).unwrap_or_default();
         let pid = project_id.unwrap_or("");
         let etype = event_type.unwrap_or("");
 
+        // When a query is provided, use FTS5 MATCH for full-text search with ranking.
+        // Otherwise fall back to simple filtered listing.
+        if let Some(q) = query
+            && !q.is_empty()
+        {
+            // Sanitize the query for FTS5 — escape double quotes and wrap in quotes
+            // to treat it as a phrase search, preventing FTS5 syntax errors.
+            let sanitized = q.replace('"', "\"\"");
+            let fts_query = format!("\"{sanitized}\"");
+
+            let mut stmt = self.conn.prepare(
+                "SELECT e.id,e.workspace_id,e.event_type,e.source,e.project_id,e.file_path,
+                   e.conversation_id,e.symbol,e.context_pack_id,e.payload_json,e.sensitivity,e.created_at
+                 FROM event_memory e
+                 JOIN event_memory_fts f ON e.rowid = f.rowid
+                 WHERE e.workspace_id=?1
+                   AND event_memory_fts MATCH ?2
+                   AND (?3='' OR e.project_id=?3)
+                   AND (?4='' OR e.event_type=?4)
+                 ORDER BY rank
+                 LIMIT ?5",
+            )?;
+            let rows = stmt.query_map(
+                params![workspace_id, fts_query, pid, etype, limit as i64],
+                |row| {
+                    Ok(EventMemory {
+                        id: row.get(0)?,
+                        workspace_id: row.get(1)?,
+                        event_type: row.get(2)?,
+                        source: row.get(3)?,
+                        project_id: row.get(4)?,
+                        file_path: row.get(5)?,
+                        conversation_id: row.get(6)?,
+                        symbol: row.get(7)?,
+                        context_pack_id: row.get(8)?,
+                        payload_json: row.get(9)?,
+                        sensitivity: row.get(10)?,
+                        created_at: row
+                            .get::<_, String>(11)?
+                            .parse()
+                            .ok()
+                            .unwrap_or_else(Utc::now),
+                    })
+                },
+            )?;
+            return Ok(rows.collect::<Result<Vec<_>, _>>()?);
+        }
+
+        // No query — fall back to simple filtered listing (no FTS)
         let mut stmt = self.conn.prepare(
             "SELECT id,workspace_id,event_type,source,project_id,file_path,
                conversation_id,symbol,context_pack_id,payload_json,sensitivity,created_at
              FROM event_memory
              WHERE workspace_id=?1
-               AND (?2='' OR payload_json LIKE ?2)
-               AND (?3='' OR project_id=?3)
-               AND (?4='' OR event_type=?4)
-             ORDER BY created_at DESC LIMIT ?5",
+               AND (?2='' OR project_id=?2)
+               AND (?3='' OR event_type=?3)
+             ORDER BY created_at DESC LIMIT ?4",
         )?;
-        let rows = stmt.query_map(
-            params![workspace_id, pattern, pid, etype, limit as i64],
-            |row| {
-                Ok(EventMemory {
-                    id: row.get(0)?,
-                    workspace_id: row.get(1)?,
-                    event_type: row.get(2)?,
-                    source: row.get(3)?,
-                    project_id: row.get(4)?,
-                    file_path: row.get(5)?,
-                    conversation_id: row.get(6)?,
-                    symbol: row.get(7)?,
-                    context_pack_id: row.get(8)?,
-                    payload_json: row.get(9)?,
-                    sensitivity: row.get(10)?,
-                    created_at: row
-                        .get::<_, String>(11)?
-                        .parse()
-                        .ok()
-                        .unwrap_or_else(Utc::now),
-                })
-            },
-        )?;
+        let rows = stmt.query_map(params![workspace_id, pid, etype, limit as i64], |row| {
+            Ok(EventMemory {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                event_type: row.get(2)?,
+                source: row.get(3)?,
+                project_id: row.get(4)?,
+                file_path: row.get(5)?,
+                conversation_id: row.get(6)?,
+                symbol: row.get(7)?,
+                context_pack_id: row.get(8)?,
+                payload_json: row.get(9)?,
+                sensitivity: row.get(10)?,
+                created_at: row
+                    .get::<_, String>(11)?
+                    .parse()
+                    .ok()
+                    .unwrap_or_else(Utc::now),
+            })
+        })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 }

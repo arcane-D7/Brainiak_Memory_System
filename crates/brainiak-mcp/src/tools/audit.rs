@@ -73,7 +73,7 @@ pub fn run_doctor_tool(request: &ToolRequest, db_path: &str) -> Result<ToolRespo
     })
 }
 
-/// `search_audit_log` – Search the workspace audit log.
+/// `search_audit_log` – Search the workspace audit log using FTS5 full-text search.
 pub fn search_audit_log_tool(request: &ToolRequest, db_path: &str) -> Result<ToolResponse> {
     let query = request
         .args
@@ -84,17 +84,18 @@ pub fn search_audit_log_tool(request: &ToolRequest, db_path: &str) -> Result<Too
         .args
         .get("limit")
         .and_then(|v| v.as_u64())
-        .unwrap_or(50) as u32;
+        .unwrap_or(50) as usize;
     let storage = brainiak_storage::Storage::open(db_path)?;
-    let limit_usize = limit as usize;
-    let events = storage.list_audit_events(&request.workspace_id, limit_usize)?;
+    let events = storage.search_audit_events_fts(
+        query,
+        Some(&request.workspace_id),
+        None,
+        None,
+        None,
+        limit,
+    )?;
     let results: Vec<_> = events
         .into_iter()
-        .filter(|e| {
-            query.is_empty()
-                || e.event_type.to_lowercase().contains(&query.to_lowercase())
-                || e.detail.to_lowercase().contains(&query.to_lowercase())
-        })
         .map(|e| {
             serde_json::json!({
                 "id": e.id,
