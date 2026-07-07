@@ -44,7 +44,7 @@ pub fn outline_module_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let ast = match parse_file(&resolved_path, lang) {
+    let ast = match parse_file(&resolved_path) {
         Ok(a) => a,
         Err(e) => {
             return Ok(ToolResponse {
@@ -90,7 +90,7 @@ pub fn outline_module_tool(request: &ToolRequest) -> Result<ToolResponse> {
         ok: true,
         output: serde_json::json!({
             "file_path": file_path,
-            "language": format!("{:?}", lang),
+            "language": lang,
             "max_depth": max_depth,
             "original_lines": original_lines,
             "outline_nodes": skeleton_line_count,
@@ -186,7 +186,7 @@ mod tests {
             "expected at least one outline node"
         );
         // Should detect Rust language
-        assert_eq!(response.output["language"], "Rust");
+        assert_eq!(response.output["language"], "rust");
         // Max depth defaults to 2
         assert_eq!(response.output["max_depth"], 2);
         // Original lines should match our content

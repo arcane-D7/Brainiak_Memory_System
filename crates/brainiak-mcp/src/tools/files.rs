@@ -633,19 +633,6 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
 
-    let lang = match brainiak_ast::detect_language(&resolved_path) {
-        Some(l) => l,
-        None => {
-            return Ok(ToolResponse {
-                ok: false,
-                output: serde_json::json!({
-                    "error": "unsupported_language",
-                    "message": format!("cannot detect language for {}", file_path)
-                }),
-            });
-        }
-    };
-
     let original = match fs::read_to_string(&resolved_path) {
         Ok(c) => c,
         Err(e) => {
@@ -659,7 +646,7 @@ pub fn replace_ast_node_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let ast = match brainiak_ast::parse_file(&resolved_path, lang) {
+    let ast = match brainiak_ast::parse_file(&resolved_path) {
         Ok(a) => a,
         Err(e) => {
             return Ok(ToolResponse {
@@ -785,19 +772,6 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         });
     }
 
-    let lang = match brainiak_ast::detect_language(&resolved_path) {
-        Some(l) => l,
-        None => {
-            return Ok(ToolResponse {
-                ok: false,
-                output: serde_json::json!({
-                    "error": "unsupported_language",
-                    "message": format!("cannot detect language for {}", file_path)
-                }),
-            });
-        }
-    };
-
     let original = match fs::read_to_string(&resolved_path) {
         Ok(c) => c,
         Err(e) => {
@@ -811,7 +785,7 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    let ast = match brainiak_ast::parse_file(&resolved_path, lang) {
+    let ast = match brainiak_ast::parse_file(&resolved_path) {
         Ok(a) => a,
         Err(e) => {
             return Ok(ToolResponse {

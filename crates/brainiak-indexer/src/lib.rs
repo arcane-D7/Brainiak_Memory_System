@@ -289,9 +289,8 @@ pub fn extract_snippet(path: &str, start_line: usize, max_lines: usize) -> Resul
 /// Walk the brainiak-ast tree to find the smallest enclosing AST node whose
 /// `end_line` is past `start_line`. Returns that `end_line` (1-based).
 fn find_ast_boundary(path: &std::path::Path, start_line: usize) -> Option<usize> {
-    // Try to detect language and parse the file
-    let lang = brainiak_ast::detect_language(path)?;
-    let file_ast = brainiak_ast::parse_file(path, lang).ok()?;
+    // Use the new tree-sitter engine (auto-detects language from extension)
+    let file_ast = brainiak_ast::parse_file(path).ok()?;
     walk_ast_for_boundary(&file_ast, start_line)
 }
 
@@ -333,24 +332,71 @@ pub fn find_symbol(index: &IndexOutput, query: &str) -> Vec<SymbolInfo> {
         .collect()
 }
 
-pub fn find_files_by_intent(index: &IndexOutput, intent: &str, limit: usize) -> Vec<String> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileMatch {
+    pub path: String,
+    pub score: f64,
+    #[serde(default)]
+    pub matched_symbols: Vec<String>,
+    #[serde(default)]
+    pub matched_terms: Vec<String>,
+    #[serde(default)]
+    pub snippet: Option<String>,
+}
+
+pub fn find_files_by_intent(index: &IndexOutput, intent: &str, limit: usize) -> Vec<FileMatch> {
     let terms: Vec<String> = intent
         .to_lowercase()
         .split_whitespace()
         .map(str::to_string)
         .collect();
-    let mut scored: Vec<(i32, String)> = index
+    let max_score = terms.len() as f64;
+
+    let mut scored: Vec<(f64, String, Vec<String>)> = index
         .files
         .iter()
         .map(|f| {
             let low = f.to_lowercase();
-            let score: i32 = terms.iter().map(|t| low.contains(t.as_str()) as i32).sum();
-            (score, f.clone())
+            let matched_terms: Vec<String> = terms
+                .iter()
+                .filter(|t| low.contains(t.as_str()))
+                .cloned()
+                .collect();
+            let score = matched_terms.len() as f64;
+            (score, f.clone(), matched_terms)
         })
-        .filter(|(s, _)| *s > 0)
+        .filter(|(s, _, _)| *s > 0.0)
         .collect();
-    scored.sort_by_key(|k| std::cmp::Reverse(k.0));
-    scored.into_iter().take(limit).map(|(_, f)| f).collect()
+
+    // Normalize score to 0.0-1.0
+    for (score, _, _) in &mut scored {
+        if max_score > 0.0 {
+            *score /= max_score;
+        }
+    }
+
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(score, path, matched_terms)| {
+            let matched_symbols: Vec<String> = index
+                .symbols
+                .iter()
+                .filter(|s| s.file == path)
+                .map(|s| format!("{}:{}", s.kind, s.name))
+                .collect();
+
+            FileMatch {
+                path,
+                score,
+                matched_symbols,
+                matched_terms,
+                snippet: None,
+            }
+        })
+        .collect()
 }
 
 pub fn related_tests(index: &IndexOutput, target: &str) -> Vec<String> {
@@ -482,6 +528,12 @@ fn hash_file(path: &Path) -> Result<String> {
 }
 
 pub fn detect_language(path: &str) -> String {
+    // Try the brainiak-ast registry first (supports 11 languages)
+    if let Some(lang) = brainiak_ast::detect_language(std::path::Path::new(path)) {
+        return lang;
+    }
+    // Fallback: hardcoded extension mapping for languages not yet in the
+    // registry or when the registry is unavailable.
     match path.rsplit('.').next().unwrap_or("") {
         "rs" => "rust",
         "ts" | "tsx" => "typescript",

@@ -13,7 +13,7 @@ use crate::{get_str_param, utils};
 use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_indexer::{
-    IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol, related_tests,
+    FileMatch, IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol, related_tests,
 };
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 use std::collections::HashMap;
@@ -288,19 +288,24 @@ pub fn find_file_by_intent_tool(
         .and_then(|v| v.as_u64())
         .unwrap_or(8) as usize;
     let files = find_files_by_intent(index, intent, limit);
-    let filtered: Vec<_> = if let Some(pid) = resolved_project_id {
+    let filtered: Vec<FileMatch> = if let Some(pid) = resolved_project_id {
         let root_prefix = project_root_prefix(db_path, pid);
         files
             .into_iter()
-            .filter(|f| root_prefix.as_ref().is_none_or(|rp| f.starts_with(rp)))
+            .filter(|f| root_prefix.as_ref().is_none_or(|rp| f.path.starts_with(rp)))
             .collect()
     } else {
         files
     };
+
+    let total = filtered.len();
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({
-            "files": filtered,
+            "ok": true,
+            "query": intent,
+            "results": filtered,
+            "total": total,
             "project_id": resolved_project_id,
         }),
     })
@@ -509,7 +514,7 @@ mod tests {
         let index = index_with_file("src/main.rs");
         let result = find_file_by_intent_tool(&request, &index, None, "test.db").unwrap();
         assert!(result.ok);
-        assert_eq!(result.output["files"].as_array().unwrap().len(), 0);
+        assert_eq!(result.output["results"].as_array().unwrap().len(), 0);
     }
 
     // ── get_related_tests ───────────────────────────────────────────────

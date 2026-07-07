@@ -468,6 +468,10 @@ pub struct ContextPack {
     /// Effective token budget used (max_tokens - POLICY_RESERVE).
     #[serde(default)]
     pub effective_budget: usize,
+    /// Delegation hint telling the calling agent how to handle these results.
+    /// When embeddings are unavailable, this signals `NeedsAgentReranking`.
+    #[serde(default)]
+    pub delegation: Option<DelegationHint>,
 }
 
 /// A detected PII (personally identifiable information) match in scanned content.
@@ -475,6 +479,24 @@ pub struct ContextPack {
 pub struct PiiMatch {
     pub kind: String,
     pub matched: String,
+}
+
+/// Delegation hint for the calling agent when the context pack needs
+/// additional processing (e.g. reranking, human review) before use.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DelegationHint {
+    pub status: DelegationStatus,
+    pub reason: Option<String>,
+    pub instructions_for_agent: Option<String>,
+    pub suggested_next_actions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegationStatus {
+    Complete,
+    Partial,
+    NeedsAgentReranking,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

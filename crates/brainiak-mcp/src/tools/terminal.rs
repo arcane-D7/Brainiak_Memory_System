@@ -35,6 +35,22 @@ const MAX_TIMEOUT_SECS: u64 = 600;
 /// Hard ceiling on output truncation (bytes).
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
+/// Structured result from the brainiak-terminal binary.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TerminalResult {
+    exit_code: i32,
+    stdout: String,
+    stderr: String,
+    duration_ms: u64,
+    #[serde(default)]
+    session_id: Option<String>,
+}
+
+/// Error message when brainiak-terminal binary is not found.
+const BINARY_NOT_FOUND_MSG: &str = "brainiak-terminal binary not installed. \
+    Run 'cargo build -p brainiak-terminal' and add to PATH, \
+    or run 'scripts/install-terminal.ps1' if available.";
+
 /// Find the brainiak-terminal binary.
 fn terminal_binary() -> String {
     // Check BRAINIAK_TERMINAL env var first
@@ -121,9 +137,26 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
         cmd.arg("--background");
     }
 
-    let output = cmd
-        .output()
-        .map_err(|e| ToolError::Internal(format!("failed to run brainiak-terminal: {e}")))?;
+    let output = match cmd.output() {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "isError": true,
+                    "content": [{
+                        "type": "text",
+                        "text": BINARY_NOT_FOUND_MSG
+                    }]
+                }),
+            });
+        }
+        Err(e) => {
+            return Err(ToolError::Internal(format!(
+                "failed to run brainiak-terminal: {e}"
+            )));
+        }
+    };
 
     let mut stdout = String::from_utf8_lossy(&output.stdout).to_string();
 
@@ -132,24 +165,25 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
         stdout.truncate(MAX_OUTPUT_BYTES);
     }
 
-    // Parse JSON output
-    match serde_json::from_str::<serde_json::Value>(&stdout) {
-        Ok(json) => Ok(ToolResponse {
-            ok: true,
-            output: json,
-        }),
-        Err(_) => {
-            // If JSON parsing fails, return raw output
-            Ok(ToolResponse {
-                ok: output.status.success(),
-                output: serde_json::json!({
-                    "stdout": stdout,
-                    "stderr": String::from_utf8_lossy(&output.stderr).to_string(),
-                    "exit_code": output.status.code(),
-                }),
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let exit_code = output.status.code();
+
+    // Parse JSON output — try structured TerminalResult first
+    let json = serde_json::from_str::<TerminalResult>(&stdout)
+        .map(|r| serde_json::to_value(r).unwrap_or_default())
+        .or_else(|_| serde_json::from_str::<serde_json::Value>(&stdout))
+        .unwrap_or_else(|_| {
+            serde_json::json!({
+                "stdout": stdout,
+                "stderr": stderr,
+                "exit_code": exit_code,
             })
-        }
-    }
+        });
+
+    Ok(ToolResponse {
+        ok: output.status.success(),
+        output: json,
+    })
 }
 
 /// terminal_output tool: Get output from a terminal session.
@@ -188,22 +222,48 @@ pub fn terminal_output_tool(request: &ToolRequest) -> Result<ToolResponse, ToolE
         cmd.arg("--filter").arg(filter);
     }
 
-    let output = cmd
-        .output()
-        .map_err(|e| ToolError::Internal(format!("failed to run brainiak-terminal: {e}")))?;
+    let output = match cmd.output() {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "isError": true,
+                    "content": [{
+                        "type": "text",
+                        "text": BINARY_NOT_FOUND_MSG
+                    }]
+                }),
+            });
+        }
+        Err(e) => {
+            return Err(ToolError::Internal(format!(
+                "failed to run brainiak-terminal: {e}"
+            )));
+        }
+    };
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let exit_code = output.status.code();
 
-    match serde_json::from_str::<serde_json::Value>(&stdout) {
-        Ok(json) => Ok(ToolResponse {
-            ok: true,
-            output: json,
-        }),
-        Err(_) => Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({ "error": "failed to parse terminal output", "raw": stdout }),
-        }),
-    }
+    // Parse JSON output — try structured TerminalResult first
+    let json = serde_json::from_str::<TerminalResult>(&stdout)
+        .map(|r| serde_json::to_value(r).unwrap_or_default())
+        .or_else(|_| serde_json::from_str::<serde_json::Value>(&stdout))
+        .unwrap_or_else(|_| {
+            serde_json::json!({
+                "error": "failed to parse terminal output",
+                "raw": stdout,
+                "stderr": stderr,
+                "exit_code": exit_code,
+            })
+        });
+
+    Ok(ToolResponse {
+        ok: output.status.success(),
+        output: json,
+    })
 }
 
 /// terminal_list tool: List terminal sessions.
@@ -221,22 +281,48 @@ pub fn terminal_list_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErr
         cmd.arg("--running-only");
     }
 
-    let output = cmd
-        .output()
-        .map_err(|e| ToolError::Internal(format!("failed to run brainiak-terminal: {e}")))?;
+    let output = match cmd.output() {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "isError": true,
+                    "content": [{
+                        "type": "text",
+                        "text": BINARY_NOT_FOUND_MSG
+                    }]
+                }),
+            });
+        }
+        Err(e) => {
+            return Err(ToolError::Internal(format!(
+                "failed to run brainiak-terminal: {e}"
+            )));
+        }
+    };
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let exit_code = output.status.code();
 
-    match serde_json::from_str::<serde_json::Value>(&stdout) {
-        Ok(json) => Ok(ToolResponse {
-            ok: true,
-            output: json,
-        }),
-        Err(_) => Ok(ToolResponse {
-            ok: false,
-            output: serde_json::json!({ "error": "failed to parse session list", "raw": stdout }),
-        }),
-    }
+    // Parse JSON output — try structured TerminalResult first
+    let json = serde_json::from_str::<TerminalResult>(&stdout)
+        .map(|r| serde_json::to_value(r).unwrap_or_default())
+        .or_else(|_| serde_json::from_str::<serde_json::Value>(&stdout))
+        .unwrap_or_else(|_| {
+            serde_json::json!({
+                "error": "failed to parse session list",
+                "raw": stdout,
+                "stderr": stderr,
+                "exit_code": exit_code,
+            })
+        });
+
+    Ok(ToolResponse {
+        ok: output.status.success(),
+        output: json,
+    })
 }
 
 /// terminal_stop tool: Stop a terminal session.
@@ -258,9 +344,26 @@ pub fn terminal_stop_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErr
     let mut cmd = Command::new(terminal_binary());
     cmd.arg("stop").arg(session_id).arg("--signal").arg(signal);
 
-    let output = cmd
-        .output()
-        .map_err(|e| ToolError::Internal(format!("failed to run brainiak-terminal: {e}")))?;
+    let output = match cmd.output() {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ToolResponse {
+                ok: false,
+                output: serde_json::json!({
+                    "isError": true,
+                    "content": [{
+                        "type": "text",
+                        "text": BINARY_NOT_FOUND_MSG
+                    }]
+                }),
+            });
+        }
+        Err(e) => {
+            return Err(ToolError::Internal(format!(
+                "failed to run brainiak-terminal: {e}"
+            )));
+        }
+    };
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();

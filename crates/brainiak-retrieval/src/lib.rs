@@ -2,6 +2,7 @@ use brainiak_core::PiiMatch;
 use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
 use brainiak_search::{Doc, bm25_rank, estimate_tokens as search_estimate_tokens};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,6 +123,49 @@ pub fn hybrid_rank(index: &IndexOutput, task: &str, recent_changes: &[String]) -
 
     ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
     ranked
+}
+
+/// Compute cosine similarity between two embedding vectors.
+/// Returns a value in [-1.0, 1.0] where 1.0 = identical direction.
+pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f64 {
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    let norm_a: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let norm_b: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm_a == 0.0 || norm_b == 0.0 {
+        return 0.0;
+    }
+    (dot / (norm_a * norm_b)) as f64
+}
+
+/// Rank files using embedding similarity to the query.
+/// Returns a list of (file_path, similarity_score) sorted descending.
+pub fn embedding_rank(
+    query_emb: &[f32],
+    file_embeddings: &HashMap<String, Vec<f32>>,
+) -> Vec<(String, f64)> {
+    let mut scored: Vec<(String, f64)> = file_embeddings
+        .iter()
+        .map(|(path, emb)| (path.clone(), cosine_similarity(query_emb, emb)))
+        .collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored
+}
+
+/// Reciprocal Rank Fusion: combines multiple ranked lists into one.
+/// k=60 is the empirically optimal constant (Cormack et al. 2009).
+pub fn reciprocal_rank_fusion(ranked_lists: &[Vec<(String, f64)>], k: usize) -> Vec<(String, f64)> {
+    let mut rrf_scores: HashMap<String, f64> = HashMap::new();
+
+    for ranked_list in ranked_lists {
+        for (rank, (doc_id, _score)) in ranked_list.iter().enumerate() {
+            let rrf_score = 1.0 / (k + rank + 1) as f64;
+            *rrf_scores.entry(doc_id.clone()).or_default() += rrf_score;
+        }
+    }
+
+    let mut results: Vec<_> = rrf_scores.into_iter().collect();
+    results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    results
 }
 
 /// Default token reserve for safety guardrails (policy notes, exclusions, etc.).
