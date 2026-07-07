@@ -1,17 +1,29 @@
 //! Brainiak AST — Lightweight source-code parsing and structural outline.
 //!
 //! This crate provides a simplified AST abstraction over source files.
-//! The current implementation uses regex-based heuristics to extract
-//! structural nodes (functions, classes, impls, structs, enums, traits,
-//! interfaces).  Tree-sitter is integrated for Rust, TypeScript, and Python
-//! parsing.  Regex is used as a fallback for unsupported languages.
+//! The primary engine uses tree-sitter with a dynamic language registry,
+//! supporting 11 languages via feature gates. Regex-based heuristics are
+//! retained as a backward-compatibility fallback.
+
+pub mod ast_node;
+pub mod backend;
+pub mod languages;
+pub mod registry;
+pub mod transform;
+pub mod tree_sitter;
 
 use anyhow::Result;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Supported programming languages.
+// Re-export key types
+pub use ast_node::AstNode;
+pub use backend::{LanguageBackend, SymbolKind};
+pub use registry::{LanguageRegistry, register_language, registry};
+pub use transform::{insert_into_block, replace_node_bytes};
+
+/// Supported programming languages (legacy enum).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
@@ -21,26 +33,59 @@ pub enum Language {
     Python,
 }
 
-/// A node in the simplified AST.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AstNode {
-    /// Structural kind: "function", "class", "struct", "enum", "trait",
-    /// "interface", "impl", "method", etc.
-    pub kind: String,
-    /// Source text of the node (signature or full body depending on context).
-    pub text: String,
-    /// 1-based start line.
-    pub start_line: usize,
-    /// 1-based end line (inclusive).
-    pub end_line: usize,
-    /// Child nodes — e.g. methods inside a class or impl.
-    pub children: Vec<AstNode>,
+// ---------------------------------------------------------------------------
+// New dynamic API (tree-sitter based)
+// ---------------------------------------------------------------------------
+
+/// Parse a file by detecting its language from the file extension and using
+/// the registered tree-sitter backend.
+pub fn parse_file(path: &Path) -> Result<AstNode> {
+    let source = std::fs::read_to_string(path)?;
+    let backend = registry()
+        .read()
+        .map_err(|e| anyhow::anyhow!("registry lock: {e}"))?
+        .from_path(path)
+        .ok_or_else(|| anyhow::anyhow!("No language backend for file: {}", path.display()))?;
+    tree_sitter::parse_source(&source, &*backend)
 }
 
-/// Detect the source language from a file extension.
+/// Detect the language name from a file path using the registry.
+pub fn detect_language(path: &Path) -> Option<String> {
+    registry()
+        .read()
+        .ok()?
+        .from_path(path)
+        .map(|b| b.name().to_string())
+}
+
+/// List all registered language names.
+pub fn list_languages() -> Vec<String> {
+    registry()
+        .read()
+        .ok()
+        .map(|r| r.list().iter().map(|s| s.to_string()).collect())
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Legacy API (backward compatible)
+// ---------------------------------------------------------------------------
+
+/// Detect the source language from a file extension (legacy).
 ///
 /// Returns `None` for unsupported extensions.
-pub fn detect_language(path: &Path) -> Option<Language> {
+pub fn detect_language_enum(path: &Path) -> Option<Language> {
+    // Try the new registry first, then fall back to old extension matching
+    if let Some(name) = detect_language(path) {
+        match name.as_str() {
+            "rust" => return Some(Language::Rust),
+            "javascript" => return Some(Language::JavaScript),
+            "typescript" => return Some(Language::TypeScript),
+            "python" => return Some(Language::Python),
+            _ => {}
+        }
+    }
+    // Legacy fallback
     match path.extension().and_then(|e| e.to_str())? {
         "rs" => Some(Language::Rust),
         "js" => Some(Language::JavaScript),
@@ -52,16 +97,20 @@ pub fn detect_language(path: &Path) -> Option<Language> {
     }
 }
 
-/// Parse a file and return a simplified AST.
+/// Parse a file using the legacy API (language enum).
 ///
-/// Uses regex-based heuristics.  This is intentionally lightweight and
-/// avoids pulling in heavy parser dependencies; accuracy is "good enough"
-/// for structural outline / skeletonization.
-pub fn parse_file(path: &Path, lang: Language) -> Result<AstNode> {
+/// Delegates to the new tree-sitter engine when possible, with regex
+/// fallback for backward compatibility.
+pub fn parse_file_old(path: &Path, _lang: Language) -> Result<AstNode> {
+    // Attempt the new tree-sitter engine first
+    if let Ok(ast) = parse_file(path) {
+        return Ok(ast);
+    }
+    // Fall back to regex-based parsing
     let source = std::fs::read_to_string(path)?;
     let lines: Vec<&str> = source.lines().collect();
 
-    let children = match lang {
+    let children = match _lang {
         Language::Rust => parse_rust(&source, &lines),
         Language::JavaScript => parse_js_ts(&source, &lines, false),
         Language::TypeScript => parse_js_ts(&source, &lines, true),
@@ -70,10 +119,14 @@ pub fn parse_file(path: &Path, lang: Language) -> Result<AstNode> {
 
     Ok(AstNode {
         kind: "file".to_string(),
+        name: String::new(),
         text: path.to_string_lossy().into_owned(),
         start_line: 1,
         end_line: lines.len().max(1),
+        start_byte: 0,
+        end_byte: source.len(),
         children,
+        language: format!("{:?}", _lang).to_lowercase(),
     })
 }
 
@@ -177,10 +230,14 @@ fn parse_rust(source: &str, lines: &[&str]) -> Vec<AstNode> {
 
         nodes.push(AstNode {
             kind,
+            name: String::new(),
             text: text.to_string(),
             start_line,
             end_line,
+            start_byte: 0,
+            end_byte: 0,
             children: Vec::new(),
+            language: "rust".to_string(),
         });
     }
     nodes
@@ -229,20 +286,28 @@ fn parse_js_ts(source: &str, lines: &[&str], _is_ts: bool) -> Vec<AstNode> {
                 let mtext_extracted = extract_lines(&mtext_lines, mstart_relative, mend_relative);
                 children.push(AstNode {
                     kind: "method".to_string(),
+                    name: String::new(),
                     text: mtext_extracted.to_string(),
                     start_line: start_line + mstart_relative - 1,
                     end_line: start_line + mend_relative - 1,
+                    start_byte: 0,
+                    end_byte: 0,
                     children: Vec::new(),
+                    language: "javascript".to_string(),
                 });
             }
         }
 
         nodes.push(AstNode {
             kind,
+            name: String::new(),
             text: text.to_string(),
             start_line,
             end_line,
+            start_byte: 0,
+            end_byte: 0,
             children,
+            language: if _is_ts { "typescript" } else { "javascript" }.to_string(),
         });
     }
     nodes
@@ -273,10 +338,14 @@ fn parse_python(source: &str, lines: &[&str]) -> Vec<AstNode> {
 
         nodes.push(AstNode {
             kind,
+            name: String::new(),
             text: text.to_string(),
             start_line,
             end_line,
+            start_byte: 0,
+            end_byte: 0,
             children: Vec::new(), // TODO: detect methods inside classes
+            language: "python".to_string(),
         });
     }
     nodes

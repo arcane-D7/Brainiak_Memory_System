@@ -1,11 +1,16 @@
 use anyhow::{Result, anyhow};
-use brainiak_core::{ContextPack, ExcludedItem, PiiMatch, Snippet, ToolRequest, ToolResponse};
+use brainiak_core::{
+    ContextPack, DelegationHint, DelegationStatus, ExcludedItem, PiiMatch, Snippet, ToolRequest,
+    ToolResponse,
+};
 use brainiak_indexer::IndexOutput;
 use brainiak_memory::hybrid_search_episodes;
 use brainiak_retrieval::{
-    ContextBudget, enforce_budget_with_greedy_drop, estimate_tokens, extract_snippets, hybrid_rank,
-    scan_content_for_pii, sensitivity_filter,
+    ContextBudget, RankedFile, embedding_rank, enforce_budget_with_greedy_drop, estimate_tokens,
+    extract_snippets, hybrid_rank, reciprocal_rank_fusion, scan_content_for_pii,
+    sensitivity_filter,
 };
+use std::collections::HashMap;
 
 /// Lightweight search for existing similar events (count only).
 #[allow(dead_code)]
@@ -77,7 +82,60 @@ pub async fn prepare_context_pack(
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
 
-    let ranked = hybrid_rank(index, task, &recent_changes);
+    // --- Try embedding query early (used for both file ranking and memory search) ---
+    let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(db_path, task).await;
+    let embeddings_available = query_emb.is_some();
+
+    // --- BM25 + symbol + git ranking (always works) ---
+    let bm25_ranked = hybrid_rank(index, task, &recent_changes);
+
+    // --- Embedding-based ranking + RRF fusion (when embeddings available) ---
+    let ranked = if let Some(ref emb) = query_emb {
+        let emb_ranked = embedding_rank(emb, &index.file_embeddings);
+        let bm25_pairs: Vec<(String, f64)> = bm25_ranked
+            .iter()
+            .map(|r| (r.path.clone(), r.score as f64))
+            .collect();
+        let fused = reciprocal_rank_fusion(&[bm25_pairs, emb_ranked], 60);
+        let bm25_map: HashMap<&str, &RankedFile> =
+            bm25_ranked.iter().map(|r| (r.path.as_str(), r)).collect();
+        fused
+            .into_iter()
+            .map(|(path, score)| {
+                let mut reasons = bm25_map
+                    .get(path.as_str())
+                    .map(|r| r.reasons.clone())
+                    .unwrap_or_default();
+                reasons.push("rrf_fused".to_string());
+                RankedFile {
+                    path,
+                    score: score as f32,
+                    reasons,
+                }
+            })
+            .collect()
+    } else {
+        bm25_ranked
+    };
+
+    // --- Import graph 1-hop expansion: when BM25 finds seed files, also
+    //     include files they directly import. ---
+    let seed_paths: Vec<String> = ranked.iter().map(|r| r.path.clone()).collect();
+    let mut expanded: Vec<RankedFile> = Vec::new();
+    for seed in &seed_paths {
+        if let Some(imports) = index.import_graph.get(seed) {
+            for imported in imports {
+                if !seed_paths.contains(imported) && !expanded.iter().any(|e| e.path == *imported) {
+                    expanded.push(RankedFile {
+                        path: imported.clone(),
+                        score: 0.1,
+                        reasons: vec!["import_graph_1hop".to_string()],
+                    });
+                }
+            }
+        }
+    }
+    let ranked: Vec<RankedFile> = ranked.into_iter().chain(expanded).collect();
 
     // --- Project-scoped filtering: keep only files under project root ---
     let root_prefix =
@@ -149,7 +207,7 @@ pub async fn prepare_context_pack(
     }
 
     // --- Enrich with memory hits (prior decisions) using optional embedding re-ranking ---
-    let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(&db_path, task).await;
+    // query_emb already computed above — reuse it.
     let prior_decisions: Vec<String> = hybrid_search_episodes(
         &db_path,
         &request.workspace_id,
@@ -212,12 +270,72 @@ pub async fn prepare_context_pack(
         })()
         .unwrap_or_default();
 
-    // Confidence: weight by fraction of files that had positive BM25 score
+    // Confidence: weighted by embedding availability and fraction of scored files.
+    // When embeddings are available, confidence is boosted by 0.15.
     let confidence = if ranked_kept.is_empty() {
         0.0_f32
     } else {
         let scored = ranked_kept.iter().filter(|r| r.score > 0.0).count();
-        (scored as f32 / ranked_kept.len() as f32).clamp(0.1, 1.0)
+        let base = (scored as f32 / ranked_kept.len() as f32).clamp(0.05, 0.9);
+        if embeddings_available {
+            (base + 0.15).min(1.0)
+        } else {
+            base
+        }
+    };
+
+    // Build delegation hint for the calling agent.
+    let delegation = {
+        let emb_status = if embeddings_available {
+            "with embeddings"
+        } else {
+            "BM25-only"
+        };
+        if confidence > 0.7 && embeddings_available {
+            Some(DelegationHint {
+                status: DelegationStatus::Complete,
+                reason: Some(format!(
+                    "High-confidence context pack ({emb_status}, confidence={confidence:.2}). Ready for direct use."
+                )),
+                instructions_for_agent: None,
+                suggested_next_actions: vec![
+                    "Call find_symbol for targeted symbol lookup".to_string(),
+                    "Call get_related_tests to find test files".to_string(),
+                ],
+            })
+        } else if confidence > 0.3 {
+            Some(DelegationHint {
+                status: DelegationStatus::Partial,
+                reason: Some(format!(
+                    "Moderate confidence context pack ({emb_status}, confidence={confidence:.2}). Review before use."
+                )),
+                instructions_for_agent: Some(
+                    "The context pack was built with moderate confidence. Review the snippets and verify they're relevant to the task before using them as context for code generation.".to_string()
+                ),
+                suggested_next_actions: vec![
+                    "Use find_symbol for targeted symbol lookup".to_string(),
+                    "Use get_related_tests to find test files".to_string(),
+                    "Verify snippets are relevant to the task".to_string(),
+                ],
+            })
+        } else {
+            Some(DelegationHint {
+                status: DelegationStatus::NeedsAgentReranking,
+                reason: Some(format!(
+                    "Low-confidence context pack ({emb_status}, confidence={confidence:.2}). BM25-only ranking applied."
+                )),
+                instructions_for_agent: Some(
+                    "BM25-only ranking applied. Consider reranking these candidates with your LLM or calling find_symbol for targeted lookup."
+                        .to_string(),
+                ),
+                suggested_next_actions: vec![
+                    "Rerank candidates with your LLM for better relevance".to_string(),
+                    "Call find_symbol with specific symbol names from the task".to_string(),
+                    "Call get_related_tests for test file discovery".to_string(),
+                    "Call search_workspace_memory for prior decisions".to_string(),
+                ],
+            })
+        }
     };
 
     // --- Policy notes and provider constraints ---
@@ -290,6 +408,7 @@ pub async fn prepare_context_pack(
         budget_enforced: budget_result.budget_enforced,
         tokens_dropped: budget_result.tokens_dropped,
         effective_budget: budget_result.effective_budget,
+        delegation,
     };
 
     Ok(ToolResponse {
