@@ -145,6 +145,133 @@ fn run_git_args(repo_path: &str, args: &[&str]) -> Result<String> {
 // Git Watcher (Bloco H) — observe worktree events
 // ---------------------------------------------------------------------------
 
+/// A single file entry in the git status output.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangedFile {
+    pub path: String,
+    pub status: String,
+}
+
+/// Structured summary of the current git status with proper boolean fields.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitStatusSummary {
+    pub branch: String,
+    pub is_dirty: bool,
+    pub is_staged: bool,
+    pub has_untracked: bool,
+    pub has_conflicts: bool,
+    pub changed_files: Vec<ChangedFile>,
+}
+
+/// Build a `GitStatusSummary` using git2 for proper boolean serialization.
+///
+/// Uses `git2::Status::intersects()` to derive boolean values, avoiding
+/// the string-based serialization that caused `is_dirty` to appear as `""`.
+pub fn git_status_summary(repo_path: &str) -> Result<GitStatusSummary> {
+    let repo = git2::Repository::open(repo_path)?;
+    let branch = match repo.head() {
+        Ok(head) => match head.shorthand() {
+            Ok(name) => name.to_string(),
+            Err(_) => "unknown".to_string(),
+        },
+        Err(_) => "unknown".to_string(),
+    };
+
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(true);
+    opts.recurse_untracked_dirs(true);
+    opts.renames_head_to_index(true);
+    opts.renames_index_to_workdir(true);
+
+    let statuses = repo.statuses(Some(&mut opts))?;
+
+    let is_dirty = statuses.iter().any(|s| {
+        s.status().intersects(
+            git2::Status::WT_MODIFIED
+                | git2::Status::WT_DELETED
+                | git2::Status::WT_RENAMED
+                | git2::Status::WT_TYPECHANGE,
+        )
+    });
+
+    let is_staged = statuses.iter().any(|s| {
+        s.status().intersects(
+            git2::Status::INDEX_NEW
+                | git2::Status::INDEX_MODIFIED
+                | git2::Status::INDEX_DELETED
+                | git2::Status::INDEX_RENAMED
+                | git2::Status::INDEX_TYPECHANGE,
+        )
+    });
+
+    let has_untracked = statuses
+        .iter()
+        .any(|s| s.status().intersects(git2::Status::WT_NEW));
+
+    let has_conflicts = statuses
+        .iter()
+        .any(|s| s.status().intersects(git2::Status::CONFLICTED));
+
+    let changed_files: Vec<ChangedFile> = statuses
+        .iter()
+        .map(|s| {
+            let path = s.path().unwrap_or("unknown").to_string();
+            let status = format_status(s.status());
+            ChangedFile { path, status }
+        })
+        .collect();
+
+    Ok(GitStatusSummary {
+        branch,
+        is_dirty,
+        is_staged,
+        has_untracked,
+        has_conflicts,
+        changed_files,
+    })
+}
+
+fn format_status(status: git2::Status) -> String {
+    let mut parts = Vec::new();
+    if status.intersects(git2::Status::INDEX_NEW) {
+        parts.push("added");
+    }
+    if status.intersects(git2::Status::INDEX_MODIFIED) {
+        parts.push("staged");
+    }
+    if status.intersects(git2::Status::INDEX_DELETED) {
+        parts.push("deleted");
+    }
+    if status.intersects(git2::Status::INDEX_RENAMED) {
+        parts.push("renamed");
+    }
+    if status.intersects(git2::Status::INDEX_TYPECHANGE) {
+        parts.push("typechange");
+    }
+    if status.intersects(git2::Status::WT_MODIFIED) {
+        parts.push("modified");
+    }
+    if status.intersects(git2::Status::WT_DELETED) {
+        parts.push("unstaged-deleted");
+    }
+    if status.intersects(git2::Status::WT_RENAMED) {
+        parts.push("unstaged-renamed");
+    }
+    if status.intersects(git2::Status::WT_TYPECHANGE) {
+        parts.push("unstaged-typechange");
+    }
+    if status.intersects(git2::Status::WT_NEW) {
+        parts.push("untracked");
+    }
+    if status.intersects(git2::Status::CONFLICTED) {
+        parts.push("conflicted");
+    }
+    if parts.is_empty() {
+        parts.push("current");
+    }
+    parts.join("+")
+}
+
 /// Structured summary of the current git state for a repository.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitState {

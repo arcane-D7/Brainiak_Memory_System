@@ -24,7 +24,7 @@ pub fn git_status_tool(
         .get("record_event")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let state = brainiak_git::git_state(&repo_path)?;
+    let state = brainiak_git::git_status_summary(&repo_path)?;
     // Record the observation to event memory (only if record_event is true)
     if record_event
         && let Err(e) = record_event_db(
@@ -35,10 +35,11 @@ pub fn git_status_tool(
             "mcp",
             serde_json::json!({
                 "branch": state.branch,
-                "ahead_by": state.ahead_by,
-                "behind_by": state.behind_by,
+                "is_dirty": state.is_dirty,
+                "is_staged": state.is_staged,
+                "has_untracked": state.has_untracked,
+                "has_conflicts": state.has_conflicts,
                 "changed_files_count": state.changed_files.len(),
-                "merge_in_progress": state.merge_in_progress,
             }),
             "internal",
         )
@@ -68,15 +69,22 @@ mod tests {
 
     #[test]
     fn test_git_status_in_git_repo() {
-        // Current workspace IS a git repo, so status should return real data
+        // Use CARGO_MANIFEST_DIR to get an absolute path to the workspace root
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        // brainiak-mcp is at crates/brainiak-mcp, go up twice to workspace root
+        let repo_path = std::path::Path::new(manifest_dir)
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| ".".to_string());
         let request = make_request(
             "git_status",
             serde_json::json!({
-                "repo_path": ".",
+                "repo_path": repo_path,
             }),
         );
         let result = git_status_tool(&request, ":memory:", None);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "git_status_tool failed: {:?}", result.err());
         let response = result.unwrap();
         assert!(response.ok);
         // In a git repo, branch is never empty
@@ -84,13 +92,29 @@ mod tests {
             response.output["branch"].as_str().unwrap_or("").len() > 0,
             "expected a branch name, got empty"
         );
-        // repo_path should be set
-        assert!(response.output["repo_path"].as_str().unwrap_or("").len() > 0);
+        // is_dirty should be a proper boolean
+        assert!(
+            response.output["is_dirty"].is_boolean(),
+            "is_dirty must be a boolean, got {:?}",
+            response.output["is_dirty"]
+        );
+        assert!(
+            response.output["is_staged"].is_boolean(),
+            "is_staged must be a boolean"
+        );
+        assert!(
+            response.output["has_untracked"].is_boolean(),
+            "has_untracked must be a boolean"
+        );
+        assert!(
+            response.output["has_conflicts"].is_boolean(),
+            "has_conflicts must be a boolean"
+        );
     }
 
     #[test]
     fn test_git_status_nonexistent_repo() {
-        // Non-existent path should gracefully default to "unknown" branch
+        // Non-existent path should fail gracefully with an error
         let request = make_request(
             "git_status",
             serde_json::json!({
@@ -98,9 +122,7 @@ mod tests {
             }),
         );
         let result = git_status_tool(&request, ":memory:", None);
-        assert!(result.is_ok());
-        let response = result.unwrap();
-        assert!(response.ok);
-        assert_eq!(response.output["branch"], "unknown");
+        // git2::Repository::open() will fail, so this returns an error
+        assert!(result.is_err(), "expected error for nonexistent repo path");
     }
 }

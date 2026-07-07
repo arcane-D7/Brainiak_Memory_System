@@ -119,9 +119,14 @@ pub fn search_audit_log_tool(request: &ToolRequest, db_path: &str) -> Result<Too
 }
 
 /// `list_subagents` – List configured subagent profiles for the workspace.
-pub fn list_subagents_tool(request: &ToolRequest, db_path: &str) -> Result<ToolResponse> {
+///
+/// Lists ALL subagent profiles regardless of workspace_id, matching the behavior
+/// of the REST API (`list_all_subagent_profiles`). The workspace_id is returned
+/// per-profile in the output so callers can distinguish which profiles belong
+/// to which workspace.
+pub fn list_subagents_tool(_request: &ToolRequest, db_path: &str) -> Result<ToolResponse> {
     let storage = brainiak_storage::Storage::open(db_path)?;
-    let profiles = storage.list_subagent_profiles(&request.workspace_id)?;
+    let profiles = storage.list_all_subagent_profiles()?;
     let results: Vec<_> = profiles
         .into_iter()
         .map(|p| {
@@ -282,5 +287,66 @@ mod tests {
         let request = make_request("configure_subagent", serde_json::json!({}));
         let result = configure_subagent_tool(&request, ":memory:");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_subagent_roundtrip_configure_then_list() {
+        // Use a temp file so all calls share the same database.
+        let tmp = std::env::temp_dir().join(format!(
+            "brainiak_test_subagent_roundtrip_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let db_path = tmp.join("test.db");
+        let db_str = db_path.to_string_lossy().to_string();
+
+        let ws_id = "test-workspace";
+
+        // First, list should be empty
+        let list_req = make_request("list_subagents", serde_json::json!({}));
+        let list_res = list_subagents_tool(&list_req, &db_str).unwrap();
+        assert!(list_res.ok);
+        assert_eq!(list_res.output["count"], 0);
+
+        // Configure a profile
+        let cfg_args = serde_json::json!({
+            "profile_id": "context-librarian",
+            "provider_kind": "copilot",
+            "profile": "{\"name\":\"Context Librarian\"}"
+        });
+        let cfg_req = make_request("configure_subagent", cfg_args);
+        let cfg_res = configure_subagent_tool(&cfg_req, &db_str).unwrap();
+        assert!(cfg_res.ok);
+        assert_eq!(cfg_res.output["configured"], true);
+        assert_eq!(cfg_res.output["profile_id"], "context-librarian");
+
+        // Now list should show 1 profile
+        let list_req2 = make_request("list_subagents", serde_json::json!({}));
+        let list_res2 = list_subagents_tool(&list_req2, &db_str).unwrap();
+        assert!(list_res2.ok);
+        assert_eq!(list_res2.output["count"], 1);
+        let profiles = list_res2.output["subagents"].as_array().unwrap();
+        assert_eq!(profiles[0]["id"], "context-librarian");
+        assert_eq!(profiles[0]["workspace_id"], ws_id);
+
+        // Configure a second profile
+        let cfg_args2 = serde_json::json!({
+            "profile_id": "memory-keeper",
+            "provider_kind": "copilot",
+            "profile": "{\"name\":\"Memory Keeper\"}"
+        });
+        let cfg_req2 = make_request("configure_subagent", cfg_args2);
+        let cfg_res2 = configure_subagent_tool(&cfg_req2, &db_str).unwrap();
+        assert!(cfg_res2.ok);
+
+        // List should now show 2 profiles
+        let list_req3 = make_request("list_subagents", serde_json::json!({}));
+        let list_res3 = list_subagents_tool(&list_req3, &db_str).unwrap();
+        assert!(list_res3.ok);
+        assert_eq!(list_res3.output["count"], 2);
+
+        // Cleanup
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
