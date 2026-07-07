@@ -1,0 +1,206 @@
+[
+  {
+    "Num": 1,
+    "Tool": "get_workspace_orientation",
+    "Ok": true,
+    "Details": "total_files=1467 total_symbols=13059 project_id=brainiak-context-engine exported_symbols=30 top_files=20 hub_files=10"
+  },
+  {
+    "Num": 2,
+    "Tool": "prepare_context_pack",
+    "Ok": true,
+    "Details": "ok= snippets=6"
+  },
+  {
+    "Num": 3,
+    "Tool": "search_workspace",
+    "Ok": true,
+    "Details": "results=5 search_method=bm25"
+  },
+  {
+    "Num": 4,
+    "Tool": "find_symbol",
+    "Ok": true,
+    "Details": "matches=7"
+  },
+  {
+    "Num": 5,
+    "Tool": "find_file_by_intent",
+    "Ok": true,
+    "Details": "files=8 first_path=detect.rs first_score=0.5"
+  },
+  {
+    "Num": 6,
+    "Tool": "get_related_tests",
+    "Ok": true,
+    "Details": "tests=0"
+  },
+  {
+    "Num": 7,
+    "Tool": "find_symbol_references",
+    "Ok": true,
+    "Details": "refs=0"
+  },
+  {
+    "Num": 8,
+    "Tool": "search_workspace_memory",
+    "Ok": true,
+    "Details": "episodes=0"
+  },
+  {
+    "Num": 9,
+    "Tool": "search_global_knowledge",
+    "Ok": true,
+    "Details": "results=0"
+  },
+  {
+    "Num": 10,
+    "Tool": "record_memory_event",
+    "Ok": true,
+    "Details": "event_id=evt_8575b6e1-6016-446f-9672-e326d8341efc"
+  },
+  {
+    "Num": 11,
+    "Tool": "consolidate_memory",
+    "Ok": true,
+    "Details": "consolidated=7 events_processed=7 facts_created=7"
+  },
+  {
+    "Num": 12,
+    "Tool": "outline_module",
+    "Ok": true,
+    "Details": "outline_nodes=1"
+  },
+  {
+    "Num": 13,
+    "Tool": "replace_ast_node",
+    "Ok": true,
+    "Details": "patched=True"
+  },
+  {
+    "Num": 14,
+    "Tool": "insert_class_method",
+    "Ok": true,
+    "Details": "inserted= error="
+  },
+  {
+    "Num": 15,
+    "Tool": "preview_patch",
+    "Ok": true,
+    "Details": "staging_id=staging-1783426567096 suggested_health_checks=3"
+  },
+  {
+    "Num": 16,
+    "Tool": "read_file",
+    "Ok": true,
+    "Details": "lines_read=5 total_lines=5"
+  },
+  {
+    "Num": 17,
+    "Tool": "write_file",
+    "Ok": true,
+    "Details": "written=True bytes_written=36"
+  },
+  {
+    "Num": 18,
+    "Tool": "apply_patch",
+    "Ok": true,
+    "Details": "applied=True promoted=True"
+  },
+  {
+    "Num": 19,
+    "Tool": "run_health_checks",
+    "Ok": true,
+    "Details": "all_pass=True health_token=health-1783426569-1f87516b6fea46b02ccd84bfbb2c576b26317281085e753f1901429c8f3a6966"
+  },
+  {
+    "Num": 20,
+    "Tool": "parse_compiler_output",
+    "Ok": true,
+    "Details": "diagnostics=1 tool=unknown"
+  },
+  {
+    "Num": 21,
+    "Tool": "terminal_run",
+    "Ok": true,
+    "Details": "exit_code=0 stdout=hello\nworld\n"
+  },
+  {
+    "Num": 22,
+    "Tool": "terminal_output",
+    "Ok": true,
+    "Details": "lines=4 completed=True"
+  },
+  {
+    "Num": 23,
+    "Tool": "terminal_list",
+    "Ok": true,
+    "Details": "sessions=68"
+  },
+  {
+    "Num": 24,
+    "Tool": "terminal_stop",
+    "Ok": true,
+    "Details": "no running sessions to stop"
+  },
+  {
+    "Num": 25,
+    "Tool": "list_subagents",
+    "Ok": true,
+    "Details": "subagents=2"
+  },
+  {
+    "Num": 26,
+    "Tool": "search_event_memory",
+    "Ok": true,
+    "Details": "events=0"
+  },
+  {
+    "Num": 27,
+    "Tool": "upsert_memory_event",
+    "Ok": true,
+    "Details": "event_id=evt_a8deb926-5570-48d5-82c4-13bcc33de378 upserted=True"
+  },
+  {
+    "Num": 28,
+    "Tool": "run_doctor",
+    "Ok": true,
+    "Details": "status=degraded checks=6"
+  },
+  {
+    "Num": 29,
+    "Tool": "search_audit_log",
+    "Ok": true,
+    "Details": "events=0"
+  },
+  {
+    "Num": 30,
+    "Tool": "configure_subagent",
+    "Ok": true,
+    "Details": "configured=True installed=False"
+  },
+  {
+    "Num": 31,
+    "Tool": "run_backup",
+    "Ok": true,
+    "Details": "backup_id=f83ef4ac-37d5-4b66-9dee-ead017ece719 bytes=107"
+  },
+  {
+    "Num": 32,
+    "Tool": "list_backups",
+    "Ok": true,
+    "Details": "backups=3"
+  },
+  {
+    "Num": 33,
+    "Tool": "git_status",
+    "Ok": true,
+    "Details": "branch=main is_dirty=True"
+  },
+  {
+    "Num": 34,
+    "Tool": "search_conversations",
+    "Ok": true,
+    "Details": "results=0"
+  }
+]
