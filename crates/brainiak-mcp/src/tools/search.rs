@@ -1,9 +1,9 @@
 //! Brainiak MCP — Search and retrieval tools.
 //!
 //! This module contains the MCP tools related to searching the workspace:
-//!   - `search_workspace`    – BM25-ranked file and symbol search
+//!   - `search_workspace`    – BM25 + semantic (embedding) hybrid search
 //!   - `find_symbol`         – Locate symbol definitions
-//!   - `find_file_by_intent` – Natural language file search
+//!   - `find_file_by_intent` – Natural language file search with embeddings
 //!
 //! Future additions (get_related_tests, search_workspace_memory, etc.) may be
 //! moved here from `lib.rs` as part of the ongoing modularization effort.
@@ -186,6 +186,104 @@ fn extract_match_preview(file_path: &str, search_term: &str) -> (Option<String>,
     (None, None)
 }
 
+// ---------------------------------------------------------------------------
+// SEM-6201: Semantic search fusion (BM25 + embeddings via RRF)
+// ---------------------------------------------------------------------------
+
+/// Cosine similarity between two vectors. Returns 0.0 if either is empty.
+fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    if a.is_empty() || b.is_empty() || a.len() != b.len() {
+        return 0.0;
+    }
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    let norm_a: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let norm_b: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm_a == 0.0 || norm_b == 0.0 {
+        return 0.0;
+    }
+    dot / (norm_a * norm_b)
+}
+
+/// Reciprocal Rank Fusion (RRF) — merges two ranked lists into one.
+///
+/// Uses the standard RRF formula: `score = 1 / (c + rank)` where `c` is
+/// typically 60. Higher scores are better.
+fn reciprocal_rank_fusion(
+    bm25_results: &[(String, f64)],
+    semantic_results: &[(String, f32)],
+    c: u32,
+) -> Vec<(String, f64)> {
+    let mut scores: HashMap<String, f64> = HashMap::new();
+
+    for (rank, (doc_id, _)) in bm25_results.iter().enumerate() {
+        let rrf_score = 1.0 / (c as f64 + (rank + 1) as f64);
+        *scores.entry(doc_id.clone()).or_insert(0.0) += rrf_score;
+    }
+    for (rank, (doc_id, _)) in semantic_results.iter().enumerate() {
+        let rrf_score = 1.0 / (c as f64 + (rank + 1) as f64);
+        *scores.entry(doc_id.clone()).or_insert(0.0) += rrf_score;
+    }
+
+    let mut fused: Vec<(String, f64)> = scores.into_iter().collect();
+    fused.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    fused
+}
+
+/// Compute semantic similarity rankings for files using embeddings.
+///
+/// Returns a Vec of (doc_id, similarity) sorted by descending similarity.
+fn semantic_rank_files(
+    query_embedding: &[f32],
+    index: &IndexOutput,
+    root_prefix: Option<&str>,
+) -> Vec<(String, f32)> {
+    if index.file_embeddings.is_empty() {
+        return Vec::new();
+    }
+    let mut results: Vec<(String, f32)> = index
+        .file_embeddings
+        .iter()
+        .filter(|(path, _)| root_prefix.is_none_or(|rp| path.starts_with(rp)))
+        .map(|(path, emb)| {
+            let doc_id = format!("file:{}", path);
+            let sim = cosine_similarity(query_embedding, emb);
+            (doc_id, sim)
+        })
+        .filter(|(_, sim)| *sim > 0.0)
+        .collect();
+    results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    results
+}
+
+/// Compute semantic similarity rankings for symbols using embeddings.
+///
+/// Returns a Vec of (doc_id, similarity) sorted by descending similarity.
+fn semantic_rank_symbols(
+    query_embedding: &[f32],
+    index: &IndexOutput,
+    root_prefix: Option<&str>,
+) -> Vec<(String, f32)> {
+    if index.symbol_embeddings.is_empty() {
+        return Vec::new();
+    }
+    let mut results: Vec<(String, f32)> = index
+        .symbol_embeddings
+        .iter()
+        .filter(|(key, _)| {
+            // key is "file::name" — check file prefix
+            root_prefix.is_none_or(|rp| key.starts_with(rp))
+        })
+        .map(|(key, emb)| {
+            let doc_id = format!("symbol:{}", key);
+            let sim = cosine_similarity(query_embedding, emb);
+            (doc_id, sim)
+        })
+        .filter(|(_, sim)| *sim > 0.0)
+        .collect();
+    results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    results
+}
+
 /// `search_workspace` – BM25-ranked search across files and symbols.
 ///
 /// Supports `kinds` filter (file/symbol) and `limit` pagination.
@@ -227,18 +325,59 @@ pub async fn search_workspace(
     let all_docs = cache_entry.all_docs;
     let doc_id_to_kind = cache_entry.doc_kinds;
 
-    let ranked = if query_raw.is_empty() {
+    let bm25_ranked = if query_raw.is_empty() {
         Vec::new()
     } else {
         search_bm25(query_raw, &all_docs)
     };
 
-    let total_found = ranked.len();
+    // SEM-6201: Hybrid search — fuse BM25 with semantic (embedding) results
+    let has_embeddings = !index.file_embeddings.is_empty() || !index.symbol_embeddings.is_empty();
+    let search_method = if has_embeddings && !query_raw.is_empty() {
+        "hybrid"
+    } else {
+        "bm25"
+    };
+
+    let fused: Vec<(String, f64)> = if has_embeddings && !query_raw.is_empty() {
+        let query_emb = brainiak_indexer::embed(query_raw);
+        let mut semantic_results: Vec<(String, f32)> = Vec::new();
+
+        if kinds.contains(&"file".to_string()) {
+            semantic_results.extend(semantic_rank_files(
+                &query_emb,
+                index,
+                root_prefix.as_deref(),
+            ));
+        }
+        if kinds.contains(&"symbol".to_string()) {
+            semantic_results.extend(semantic_rank_symbols(
+                &query_emb,
+                index,
+                root_prefix.as_deref(),
+            ));
+        }
+
+        // Convert bm25 results to (String, f64) for RRF
+        let bm25_vec: Vec<(String, f64)> = bm25_ranked
+            .iter()
+            .map(|(id, score)| (id.clone(), *score as f64))
+            .collect();
+
+        reciprocal_rank_fusion(&bm25_vec, &semantic_results, 60)
+    } else {
+        bm25_ranked
+            .iter()
+            .map(|(id, score)| (id.clone(), *score as f64))
+            .collect()
+    };
+
+    let total_found = fused.len();
     let results_truncated = total_found > limit;
     let elapsed_ms = start.elapsed().as_millis();
 
     let mut results: Vec<serde_json::Value> = Vec::new();
-    for (doc_id, score) in ranked.iter().take(limit) {
+    for (doc_id, score) in fused.iter().take(limit) {
         match doc_id_to_kind.get(doc_id).copied() {
             Some("file") => {
                 let path = doc_id.strip_prefix("file:").unwrap_or(doc_id);
@@ -280,7 +419,7 @@ pub async fn search_workspace(
             "elapsed_ms": elapsed_ms,
             "results_truncated": results_truncated,
             "project_id": resolved_project_id,
-            "search_method": "bm25",
+            "search_method": search_method,
         }),
     })
 }
@@ -337,6 +476,8 @@ pub fn find_symbol_tool(
 /// `find_file_by_intent` – Natural language file search.
 ///
 /// Uses the indexer intent-matching heuristic with an optional `limit`.
+/// SEM-6202: When file embeddings are available, fuses keyword matching
+/// with semantic similarity using RRF for improved recall.
 pub fn find_file_by_intent_tool(
     request: &ToolRequest,
     index: &IndexOutput,
@@ -349,26 +490,75 @@ pub fn find_file_by_intent_tool(
         .get("limit")
         .and_then(|v| v.as_u64())
         .unwrap_or(8) as usize;
-    let files = find_files_by_intent(index, intent, limit);
-    let filtered: Vec<FileMatch> = if let Some(pid) = resolved_project_id {
-        let root_prefix = project_root_prefix(db_path, pid);
-        files
+    let root_prefix = resolved_project_id.and_then(|pid| project_root_prefix(db_path, pid));
+
+    let keyword_files = find_files_by_intent(index, intent, limit * 2);
+    let filtered: Vec<FileMatch> = if let Some(ref rp) = root_prefix {
+        keyword_files
             .into_iter()
-            .filter(|f| root_prefix.as_ref().is_none_or(|rp| f.path.starts_with(rp)))
+            .filter(|f| f.path.starts_with(rp))
             .collect()
     } else {
-        files
+        keyword_files
     };
 
-    let total = filtered.len();
+    // SEM-6202: If file embeddings exist, fuse with semantic ranking
+    let has_embeddings = !index.file_embeddings.is_empty();
+    let search_method = if has_embeddings { "hybrid" } else { "keyword" };
+
+    let final_files: Vec<FileMatch> = if has_embeddings {
+        let query_emb = brainiak_indexer::embed(intent);
+
+        // Semantic ranking
+        let mut semantic_results: Vec<(String, f32)> = index
+            .file_embeddings
+            .iter()
+            .filter(|(path, _)| root_prefix.as_ref().is_none_or(|rp| path.starts_with(rp)))
+            .map(|(path, emb)| {
+                let sim = cosine_similarity(&query_emb, emb);
+                (path.clone(), sim)
+            })
+            .filter(|(_, sim)| *sim > 0.0)
+            .collect();
+        semantic_results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Build RRF: keyword results as one ranking, semantic as another
+        let keyword_ranked: Vec<(String, f64)> =
+            filtered.iter().map(|fm| (fm.path.clone(), 0.0)).collect();
+        let semantic_ranked: Vec<(String, f32)> = semantic_results;
+
+        let fused = reciprocal_rank_fusion(&keyword_ranked, &semantic_ranked, 60);
+
+        // Map fused paths back to FileMatch, or create new ones
+        let mut result: Vec<FileMatch> = Vec::new();
+        for (path, _score) in fused.iter().take(limit) {
+            if let Some(existing) = filtered.iter().find(|fm| &fm.path == path) {
+                result.push(existing.clone());
+            } else {
+                result.push(FileMatch {
+                    path: path.clone(),
+                    score: 0.0,
+                    matched_symbols: vec![],
+                    matched_terms: vec![],
+                    snippet: None,
+                });
+            }
+        }
+        result
+    } else {
+        filtered.into_iter().take(limit).collect()
+    };
+
+    let total = final_files.len();
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({
             "ok": true,
             "query": intent,
-            "results": filtered,
+            "results": final_files,
             "total": total,
             "project_id": resolved_project_id,
+            "search_method": search_method,
         }),
     })
 }
@@ -695,5 +885,131 @@ mod tests {
         let result = find_symbol_references_tool(&request, &index, None, "test.db").unwrap();
         assert!(result.ok);
         assert_eq!(result.output["references"].as_array().unwrap().len(), 0);
+    }
+
+    // ── SEM-6201: Semantic search fusion tests ─────────────────────────
+
+    #[test]
+    fn test_cosine_similarity_identical_vectors() {
+        let a = vec![1.0, 0.0, 0.0];
+        let b = vec![1.0, 0.0, 0.0];
+        let sim = cosine_similarity(&a, &b);
+        assert!((sim - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_cosine_similarity_orthogonal_vectors() {
+        let a = vec![1.0, 0.0];
+        let b = vec![0.0, 1.0];
+        let sim = cosine_similarity(&a, &b);
+        assert!(sim.abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_cosine_similarity_empty_vectors() {
+        let a: Vec<f32> = vec![];
+        let b: Vec<f32> = vec![];
+        assert_eq!(cosine_similarity(&a, &b), 0.0);
+    }
+
+    #[test]
+    fn test_rrf_merges_rankings() {
+        let bm25 = vec![("doc_a".to_string(), 1.0), ("doc_b".to_string(), 0.5)];
+        let semantic = vec![("doc_b".to_string(), 0.9), ("doc_c".to_string(), 0.8)];
+        let fused = reciprocal_rank_fusion(&bm25, &semantic, 60);
+        // doc_b appears in both, so it should rank higher
+        assert_eq!(fused[0].0, "doc_b");
+        // All three docs should be present
+        assert_eq!(fused.len(), 3);
+    }
+
+    #[test]
+    fn test_rrf_empty_inputs() {
+        let bm25: Vec<(String, f64)> = vec![];
+        let semantic: Vec<(String, f32)> = vec![];
+        let fused = reciprocal_rank_fusion(&bm25, &semantic, 60);
+        assert!(fused.is_empty());
+    }
+
+    #[test]
+    fn test_search_workspace_hybrid_with_embeddings() {
+        let mut index = IndexOutput::default();
+        index.files = vec!["src/error_handling.rs".to_string()];
+        index.file_embeddings = {
+            let mut m = HashMap::new();
+            m.insert(
+                "src/error_handling.rs".to_string(),
+                brainiak_indexer::embed("error handling unwrap"),
+            );
+            m
+        };
+
+        let request = make_request(
+            "search_workspace",
+            serde_json::json!({"query": "error handling"}),
+        );
+        let index_arc = Arc::new(index);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(search_workspace(&request, &index_arc, None, "test.db"));
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["search_method"].as_str().unwrap(), "hybrid");
+        // Should find the file
+        let results = response.output["results"].as_array().unwrap();
+        assert!(!results.is_empty());
+    }
+
+    #[test]
+    fn test_search_workspace_bm25_fallback_without_embeddings() {
+        let mut index = IndexOutput::default();
+        index.files = vec!["src/main.rs".to_string()];
+
+        let request = make_request("search_workspace", serde_json::json!({"query": "main"}));
+        let index_arc = Arc::new(index);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(search_workspace(&request, &index_arc, None, "test.db"));
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["search_method"].as_str().unwrap(), "bm25");
+    }
+
+    // ── SEM-6202: find_file_by_intent with embeddings tests ────────────
+
+    #[test]
+    fn test_find_file_by_intent_hybrid_with_embeddings() {
+        let mut index = IndexOutput::default();
+        index.files = vec!["src/auth.rs".to_string()];
+        index.file_embeddings = {
+            let mut m = HashMap::new();
+            m.insert(
+                "src/auth.rs".to_string(),
+                brainiak_indexer::embed("authentication login password"),
+            );
+            m
+        };
+
+        let request = make_request(
+            "find_file_by_intent",
+            serde_json::json!({"intent": "authentication"}),
+        );
+        let index_arc = Arc::new(index);
+        let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["search_method"].as_str().unwrap(), "hybrid");
+    }
+
+    #[test]
+    fn test_find_file_by_intent_keyword_fallback() {
+        let mut index = IndexOutput::default();
+        index.files = vec!["src/main.rs".to_string()];
+
+        let request = make_request(
+            "find_file_by_intent",
+            serde_json::json!({"intent": "main entry point"}),
+        );
+        let index_arc = Arc::new(index);
+        let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db").unwrap();
+        assert!(result.ok);
+        assert_eq!(result.output["search_method"].as_str().unwrap(), "keyword");
     }
 }

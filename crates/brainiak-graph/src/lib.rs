@@ -444,6 +444,155 @@ pub fn export_graph_json(graph: &WorkspaceGraph) -> serde_json::Value {
 }
 
 // ---------------------------------------------------------------------------
+// XCR-6203: Cross-crate reference graph
+// ---------------------------------------------------------------------------
+
+/// A reference that crosses crate boundaries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrossCrateReference {
+    /// The symbol being referenced.
+    pub symbol: String,
+    /// The crate that defines the symbol.
+    pub defining_crate: String,
+    /// The file in the defining crate.
+    pub defining_file: String,
+    /// The line number of the definition.
+    pub defining_line: usize,
+    /// The crate that references the symbol.
+    pub referencing_crate: String,
+    /// The file in the referencing crate.
+    pub referencing_file: String,
+    /// The line number of the reference.
+    pub referencing_line: usize,
+    /// The kind of reference (definition, reference, import).
+    pub kind: String,
+}
+
+/// Find symbol references across multiple crate indexes.
+///
+/// This function takes a symbol name and a list of (crate_name, IndexOutput)
+/// pairs, and finds all references to the symbol across all crates.
+/// References in crate B to symbols defined in crate A are included.
+///
+/// # Arguments
+/// * `symbol_name` - The symbol to search for
+/// * `crate_indexes` - Slice of (crate_name, IndexOutput) tuples
+///
+/// # Returns
+/// A list of CrossCrateReference entries.
+pub fn cross_crate_references(
+    symbol_name: &str,
+    crate_indexes: &[(&str, &IndexOutput)],
+) -> Vec<CrossCrateReference> {
+    let mut results = Vec::new();
+
+    // First pass: find all defining files across all crates
+    let mut definitions: Vec<(String, String, String, usize)> = Vec::new(); // (crate, file, symbol_name, line)
+    for (crate_name, index) in crate_indexes {
+        for sym in &index.symbols {
+            if sym.name == symbol_name {
+                definitions.push((
+                    crate_name.to_string(),
+                    sym.file.clone(),
+                    sym.name.clone(),
+                    sym.line,
+                ));
+            }
+        }
+    }
+
+    // Second pass: find references in all crates
+    for (crate_name, index) in crate_indexes {
+        // Check import graph for cross-crate imports
+        for (source_file, deps) in &index.import_graph {
+            for dep in deps {
+                // Check if this dep references a file from another crate
+                for (def_crate, def_file, _def_sym, def_line) in &definitions {
+                    if dep == def_file || dep.ends_with(def_file) {
+                        results.push(CrossCrateReference {
+                            symbol: symbol_name.to_string(),
+                            defining_crate: def_crate.clone(),
+                            defining_file: def_file.clone(),
+                            defining_line: *def_line,
+                            referencing_crate: crate_name.to_string(),
+                            referencing_file: source_file.clone(),
+                            referencing_line: 0, // Line not available from import graph
+                            kind: "import".to_string(),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Check for text-based references (word-boundary matches)
+        for sym in &index.symbols {
+            if sym.name == symbol_name {
+                // This is a definition in this crate
+                let is_cross_crate = definitions
+                    .iter()
+                    .any(|(dc, _, _, _)| dc.as_str() != *crate_name);
+                if is_cross_crate {
+                    // This crate also defines the symbol — could be a re-export
+                    results.push(CrossCrateReference {
+                        symbol: symbol_name.to_string(),
+                        defining_crate: crate_name.to_string(),
+                        defining_file: sym.file.clone(),
+                        defining_line: sym.line,
+                        referencing_crate: crate_name.to_string(),
+                        referencing_file: sym.file.clone(),
+                        referencing_line: sym.line,
+                        kind: "definition".to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    results
+}
+
+/// Build a cross-crate dependency graph from multiple crate indexes.
+///
+/// Creates edges between crates that have import dependencies.
+pub fn cross_crate_dependency_graph(
+    crate_indexes: &[(&str, &IndexOutput)],
+) -> Vec<(String, String, usize)> {
+    let mut deps: Vec<(String, String, usize)> = Vec::new();
+
+    for (source_crate, source_index) in crate_indexes {
+        for imported_files in source_index.import_graph.values() {
+            for imported in imported_files {
+                // Check if this imported file belongs to another crate
+                for (target_crate, target_index) in crate_indexes {
+                    if source_crate == target_crate {
+                        continue; // Skip same-crate
+                    }
+                    if target_index
+                        .files
+                        .iter()
+                        .any(|f| f == imported || f.ends_with(imported))
+                    {
+                        // Check if we already have this dependency
+                        let src_str = source_crate.to_string();
+                        let tgt_str = target_crate.to_string();
+                        if let Some(entry) = deps
+                            .iter_mut()
+                            .find(|(s, t, _)| *s == src_str && *t == tgt_str)
+                        {
+                            entry.2 += 1;
+                        } else {
+                            deps.push((src_str, tgt_str, 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    deps
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -504,5 +653,107 @@ mod tests {
         let graph = build_workspace_graph("ws-test", &idx, &memory);
         let report = generate_agent_report(&graph);
         assert!(report.contains("ws-test"));
+    }
+
+    // ── XCR-6203: Cross-crate reference graph tests ────────────────────
+
+    fn make_crate_index(
+        crate_name: &str,
+        files: Vec<&str>,
+        symbols: Vec<(&str, &str, usize)>,
+        imports: Vec<(&str, Vec<&str>)>,
+    ) -> (String, IndexOutput) {
+        let mut idx = IndexOutput::default();
+        idx.files = files.iter().map(|s| s.to_string()).collect();
+        idx.symbols = symbols
+            .iter()
+            .map(|(name, file, line)| SymbolInfo {
+                name: name.to_string(),
+                kind: "function".to_string(),
+                file: file.to_string(),
+                line: *line,
+                exported: true,
+            })
+            .collect();
+        for (source, deps) in imports {
+            idx.import_graph.insert(
+                source.to_string(),
+                deps.iter().map(|s| s.to_string()).collect(),
+            );
+        }
+        (crate_name.to_string(), idx)
+    }
+
+    #[test]
+    fn test_cross_crate_references_finds_cross_boundary() {
+        let (crate_a_name, crate_a) = make_crate_index(
+            "crate-a",
+            vec!["src/lib.rs"],
+            vec![("public_func", "src/lib.rs", 10)],
+            vec![],
+        );
+        let (crate_b_name, crate_b) = make_crate_index(
+            "crate-b",
+            vec!["src/main.rs"],
+            vec![],
+            vec![("src/main.rs", vec!["src/lib.rs"])],
+        );
+
+        let crate_indexes: Vec<(&str, &IndexOutput)> =
+            vec![(&crate_a_name, &crate_a), (&crate_b_name, &crate_b)];
+
+        let refs = cross_crate_references("public_func", &crate_indexes);
+        assert!(!refs.is_empty(), "Should find cross-crate references");
+        // Should find that crate-b imports from crate-a
+        let has_cross = refs
+            .iter()
+            .any(|r| r.referencing_crate == "crate-b" && r.defining_crate == "crate-a");
+        assert!(has_cross, "Should find crate-b referencing crate-a");
+    }
+
+    #[test]
+    fn test_cross_crate_references_no_matches() {
+        let (crate_a_name, crate_a) = make_crate_index(
+            "crate-a",
+            vec!["src/lib.rs"],
+            vec![("func_a", "src/lib.rs", 10)],
+            vec![],
+        );
+
+        let crate_indexes: Vec<(&str, &IndexOutput)> = vec![(&crate_a_name, &crate_a)];
+        let refs = cross_crate_references("nonexistent", &crate_indexes);
+        assert!(refs.is_empty());
+    }
+
+    #[test]
+    fn test_cross_crate_dependency_graph() {
+        let (crate_a_name, crate_a) =
+            make_crate_index("crate-a", vec!["src/lib.rs"], vec![], vec![]);
+        let (crate_b_name, crate_b) = make_crate_index(
+            "crate-b",
+            vec!["src/main.rs"],
+            vec![],
+            vec![("src/main.rs", vec!["src/lib.rs"])],
+        );
+
+        let crate_indexes: Vec<(&str, &IndexOutput)> =
+            vec![(&crate_a_name, &crate_a), (&crate_b_name, &crate_b)];
+
+        let deps = cross_crate_dependency_graph(&crate_indexes);
+        assert!(!deps.is_empty(), "Should find cross-crate dependencies");
+        let has_dep = deps
+            .iter()
+            .any(|(s, t, _)| s == "crate-b" && t == "crate-a");
+        assert!(has_dep, "crate-b should depend on crate-a");
+    }
+
+    #[test]
+    fn test_cross_crate_dependency_graph_no_deps() {
+        let (crate_a_name, crate_a) =
+            make_crate_index("crate-a", vec!["src/lib.rs"], vec![], vec![]);
+
+        let crate_indexes: Vec<(&str, &IndexOutput)> = vec![(&crate_a_name, &crate_a)];
+        let deps = cross_crate_dependency_graph(&crate_indexes);
+        assert!(deps.is_empty());
     }
 }

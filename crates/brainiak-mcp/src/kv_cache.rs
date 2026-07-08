@@ -215,7 +215,7 @@ impl PersistentCache {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?
-            .as_secs() as i64;
+            .as_millis() as i64;
         let mut stmt = conn
             .prepare(
                 "SELECT value, expires_at FROM kv_cache
@@ -249,8 +249,8 @@ impl PersistentCache {
         let conn = self.conn.lock().map_err(|e| anyhow::anyhow!("{}", e))?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
-            .as_secs() as i64;
-        let expires_at = ttl_secs.map(|ttl| now + ttl as i64);
+            .as_millis() as i64;
+        let expires_at = ttl_secs.map(|ttl| now + (ttl * 1000) as i64);
         let blob = serde_json::to_vec(value)?;
         conn.execute(
             "INSERT OR REPLACE INTO kv_cache (cache_name, key, value, created_at, expires_at)
@@ -276,7 +276,7 @@ impl PersistentCache {
         let conn = self.conn.lock().map_err(|e| anyhow::anyhow!("{}", e))?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
-            .as_secs() as i64;
+            .as_millis() as i64;
         let deleted = conn.execute(
             "DELETE FROM kv_cache WHERE expires_at IS NOT NULL AND expires_at < ?1",
             rusqlite::params![now],
@@ -293,6 +293,33 @@ impl PersistentCache {
             |row| row.get(0),
         )?;
         Ok(count)
+    }
+
+    /// Get the most recently created keys from a cache.
+    /// Returns up to `limit` keys sorted by created_at descending.
+    /// Used by cache warming to pre-load hot data into L1.
+    pub fn get_recent_keys(
+        &self,
+        cache_name: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<(String, serde_json::Value)>> {
+        let conn = self.conn.lock().map_err(|e| anyhow::anyhow!("{}", e))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis() as i64;
+        let mut stmt = conn.prepare(
+            "SELECT key, value FROM kv_cache
+             WHERE cache_name = ?1 AND (expires_at IS NULL OR expires_at >= ?2)
+             ORDER BY created_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![cache_name, now, limit as i64], |row| {
+            let key: String = row.get(0)?;
+            let value_blob: Vec<u8> = row.get(1)?;
+            let value: serde_json::Value =
+                serde_json::from_slice(&value_blob).unwrap_or(serde_json::Value::Null);
+            Ok((key, value))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 }
 
@@ -358,6 +385,28 @@ impl TieredCache {
     /// Check if L2 persistent cache is available.
     pub fn has_l2(&self) -> bool {
         self.l2.is_some()
+    }
+
+    /// CACHE-6204: Warm the L1 cache by loading recent entries from L2.
+    ///
+    /// Loads the top-N most recently used entries from the SQLite L2 cache
+    /// into the moka L1 cache. This should be called during server startup
+    /// to pre-populate hot data and reduce cold-start latency.
+    ///
+    /// Returns the number of entries loaded into L1.
+    pub fn warm_cache(&self, limit: usize) -> usize {
+        let Some(ref l2) = self.l2 else {
+            return 0;
+        };
+        let entries = match l2.get_recent_keys("tool_results", limit) {
+            Ok(e) => e,
+            Err(_) => return 0,
+        };
+        let count = entries.len();
+        for (key, value) in entries {
+            self.l1.insert_tool_result(&key, value);
+        }
+        count
     }
 }
 
@@ -527,5 +576,100 @@ mod tests {
         tiered.invalidate_workspace("ws1");
         assert!(tiered.get_tool_result("ws1:search:a").is_none());
         assert!(tiered.get_tool_result("ws2:search:b").is_some());
+    }
+
+    // ── CACHE-6204: Cache warming tests ────────────────────────────────
+
+    #[test]
+    fn persistent_cache_get_recent_keys() {
+        let cache = PersistentCache::open(":memory:").unwrap();
+        cache
+            .insert("tool_results", "key1", &serde_json::json!({"v": 1}), None)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cache
+            .insert("tool_results", "key2", &serde_json::json!({"v": 2}), None)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cache
+            .insert("tool_results", "key3", &serde_json::json!({"v": 3}), None)
+            .unwrap();
+
+        let recent = cache.get_recent_keys("tool_results", 2).unwrap();
+        assert_eq!(recent.len(), 2);
+        // Most recent first
+        assert_eq!(recent[0].0, "key3");
+        assert_eq!(recent[1].0, "key2");
+    }
+
+    #[test]
+    fn persistent_cache_get_recent_keys_empty() {
+        let cache = PersistentCache::open(":memory:").unwrap();
+        let recent = cache.get_recent_keys("tool_results", 10).unwrap();
+        assert!(recent.is_empty());
+    }
+
+    #[test]
+    fn tiered_cache_warm_cache_loads_entries() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db_path = dir.path().join("warm_test.db");
+        let db_path_str = db_path.to_string_lossy().to_string();
+
+        // Insert entries into L2 via tiered cache
+        {
+            let tiered = TieredCache::new(Some(&db_path_str));
+            tiered.insert_tool_result("ws1:key1", serde_json::json!({"data": 1}));
+            tiered.insert_tool_result("ws1:key2", serde_json::json!({"data": 2}));
+            tiered.insert_tool_result("ws1:key3", serde_json::json!({"data": 3}));
+        }
+
+        // Create a new tiered cache (simulates restart) and warm it
+        let tiered = TieredCache::new(Some(&db_path_str));
+        assert!(tiered.has_l2());
+
+        let loaded = tiered.warm_cache(10);
+        assert_eq!(loaded, 3, "Should load 3 entries from L2 into L1");
+
+        // Verify entries are now in L1
+        assert!(tiered.get_tool_result("ws1:key1").is_some());
+        assert!(tiered.get_tool_result("ws1:key2").is_some());
+        assert!(tiered.get_tool_result("ws1:key3").is_some());
+    }
+
+    #[test]
+    fn tiered_cache_warm_cache_no_l2() {
+        let tiered = TieredCache::new(None);
+        assert!(!tiered.has_l2());
+        let loaded = tiered.warm_cache(10);
+        assert_eq!(loaded, 0, "Should load 0 entries when no L2");
+    }
+
+    #[test]
+    fn tiered_cache_warm_cache_respects_limit() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db_path = dir.path().join("warm_limit.db");
+        let db_path_str = db_path.to_string_lossy().to_string();
+
+        {
+            let tiered = TieredCache::new(Some(&db_path_str));
+            tiered.insert_tool_result("ws1:key1", serde_json::json!({"data": 1}));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            tiered.insert_tool_result("ws1:key2", serde_json::json!({"data": 2}));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            tiered.insert_tool_result("ws1:key3", serde_json::json!({"data": 3}));
+        }
+
+        let tiered = TieredCache::new(Some(&db_path_str));
+        let loaded = tiered.warm_cache(2);
+        assert_eq!(loaded, 2, "Should only load 2 entries");
+
+        // The most recent 2 should be loaded
+        assert!(tiered.get_tool_result("ws1:key3").is_some());
+        assert!(tiered.get_tool_result("ws1:key2").is_some());
+        // key1 should not be in L1 (was not loaded)
+        // Note: it IS in L2, but warm_cache only loads top-2
+        // Since L1 doesn't have it, get_tool_result will try L2 and find it
+        // So we check L1 directly
+        assert!(tiered.l1().get_tool_result("ws1:key1").is_none());
     }
 }

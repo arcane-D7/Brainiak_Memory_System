@@ -1,0 +1,218 @@
+
+  ╔══════════════════════════════════════════╗
+  ║     BRAINIAK WORKSPACE HEALTH CHECK      ║
+  ╚══════════════════════════════════════════╝
+  2026-07-08 09:35:17
+
+
+  ── Rust ──────────────────────────────────────
+  Running cargo check...
+  [FAIL] CHECK (1.7s)
+    --- CHECK output (last 30 lines) ---
+        |
+
+    531 |                 let is_cross_crate = definitions.iter().any(|(dc, _, _, _)| dc != crate_name.as_str());
+
+        |                                                                                              ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error[E0658]: use of unstable library feature `str_as_str`
+
+       --> crates\brainiak-graph\src\lib.rs:570:97
+
+        |
+
+    570 | ...   if let Some(entry) = deps.iter_mut().find(|(s, t, _)| s == source_crate.as_str() && t == target_crate.as_str()) {
+
+        |                                                                               ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error[E0658]: use of unstable library feature `str_as_str`
+
+       --> crates\brainiak-graph\src\lib.rs:570:127
+
+        |
+
+    570 | ...   if let Some(entry) = deps.iter_mut().find(|(s, t, _)| s == source_crate.as_str() && t == target_crate.as_str()) {
+
+        |                                                                                                             ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    warning: unused variable: `def_sym`
+
+       --> crates\brainiak-graph\src\lib.rs:510:43
+
+        |
+
+    510 |                 for (def_crate, def_file, def_sym, def_line) in &definitions {
+
+        |                                           ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_def_sym`
+
+        |
+
+        = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+    For more information about this error, try `rustc --explain E0658`.
+
+    warning: `brainiak-graph` (lib) generated 1 warning
+
+    error: could not compile `brainiak-graph` (lib) due to 3 previous errors; 1 warning emitted
+
+    warning: build failed, waiting for other jobs to finish...
+
+    --- end ---
+  Running cargo test...
+  [FAIL] RUST-TEST (0 passed) (12.5s)
+    --- RUST-TEST output (last 30 lines) ---
+        |                                                                                              ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error[E0658]: use of unstable library feature `str_as_str`
+
+       --> crates\brainiak-graph\src\lib.rs:570:97
+
+        |
+
+    570 | ...   if let Some(entry) = deps.iter_mut().find(|(s, t, _)| s == source_crate.as_str() && t == target_crate.as_str()) {
+
+        |                                                                               ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error[E0658]: use of unstable library feature `str_as_str`
+
+       --> crates\brainiak-graph\src\lib.rs:570:127
+
+        |
+
+    570 | ...   if let Some(entry) = deps.iter_mut().find(|(s, t, _)| s == source_crate.as_str() && t == target_crate.as_str()) {
+
+        |                                                                                                             ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    warning: unused variable: `def_sym`
+
+       --> crates\brainiak-graph\src\lib.rs:510:43
+
+        |
+
+    510 |                 for (def_crate, def_file, def_sym, def_line) in &definitions {
+
+        |                                           ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_def_sym`
+
+        |
+
+        = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+    For more information about this error, try `rustc --explain E0658`.
+
+    warning: `brainiak-graph` (lib) generated 1 warning
+
+    error: could not compile `brainiak-graph` (lib) due to 3 previous errors; 1 warning emitted
+
+    warning: build failed, waiting for other jobs to finish...
+
+    warning: `brainiak-graph` (lib test) generated 1 warning (1 duplicate)
+
+    error: could not compile `brainiak-graph` (lib test) due to 3 previous errors; 1 warning emitted
+
+    --- end ---
+  Running cargo clippy...
+  [FAIL] CLIPPY (2s)
+    --- CLIPPY output (last 30 lines) ---
+        |
+
+    531 |                 let is_cross_crate = definitions.iter().any(|(dc, _, _, _)| dc != crate_name.as_str());
+
+        |                                                                                              ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error[E0658]: use of unstable library feature `str_as_str`
+
+       --> crates\brainiak-graph\src\lib.rs:570:97
+
+        |
+
+    570 | ...   if let Some(entry) = deps.iter_mut().find(|(s, t, _)| s == source_crate.as_str() && t == target_crate.as_str()) {
+
+        |                                                                               ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error[E0658]: use of unstable library feature `str_as_str`
+
+       --> crates\brainiak-graph\src\lib.rs:570:127
+
+        |
+
+    570 | ...   if let Some(entry) = deps.iter_mut().find(|(s, t, _)| s == source_crate.as_str() && t == target_crate.as_str()) {
+
+        |                                                                                                             ^^^^^^
+
+        |
+
+        = note: see issue #130366 <https://github.com/rust-lang/rust/issues/130366> for more information
+
+    error: unused variable: `def_sym`
+
+       --> crates\brainiak-graph\src\lib.rs:510:43
+
+        |
+
+    510 |                 for (def_crate, def_file, def_sym, def_line) in &definitions {
+
+        |                                           ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_def_sym`
+
+        |
+
+        = note: `-D unused-variables` implied by `-D warnings`
+
+        = help: to override `-D warnings` add `#[allow(unused_variables)]`
+
+    For more information about this error, try `rustc --explain E0658`.
+
+    error: could not compile `brainiak-graph` (lib) due to 4 previous errors
+
+    warning: build failed, waiting for other jobs to finish...
+
+    --- end ---
+
+  ── Dashboard (TypeScript / React) ────────────
+  Running tsc --noEmit...
+  [PASS] TSC (2.6s)
+  Running vitest...
+  [PASS] DASH-TEST (57 passed) (5.3s)
+  Running biome check...
+  [PASS] BIOME (1.8s)
+
+  [SKIP] BENCH (use -WithBench to include benchmark gate)
+
+  [SKIP] TAURI (use -WithUI to include desktop build)
+
+  ╔══════════════════════════════════════════╗
+  ║          HEALTH CHECK FAILED ?          ║
+  ╚══════════════════════════════════════════╝
+  Failed: CHECK, RUST-TEST, CLIPPY
+  Total: 25.9s
