@@ -29,6 +29,9 @@ pub struct CompilerDiagnostic {
 ///   - cargo check / cargo clippy / cargo test
 ///   - npm / pnpm typecheck (tsc)
 ///   - eslint
+///   - go build / go vet / go test
+///   - pylint / mypy / ruff (Python)
+///   - javac / maven (Java)
 ///
 /// If the output cannot be parsed, it is returned wrapped in a generic
 /// diagnostic so no data is lost.
@@ -62,14 +65,32 @@ pub fn parse_compiler_output_tool(request: &ToolRequest) -> Result<ToolResponse>
         "eslint" => {
             diagnostics.extend(parse_eslint_diagnostics(&cleaned));
         }
+        "go" | "go_build" | "go_vet" | "go_test" => {
+            diagnostics.extend(parse_go_diagnostics(&cleaned));
+        }
+        "pylint" | "mypy" | "ruff" | "python" => {
+            diagnostics.extend(parse_python_diagnostics(&cleaned));
+        }
+        "javac" | "maven" | "java" => {
+            diagnostics.extend(parse_java_diagnostics(&cleaned));
+        }
         _ => {
-            // Best-effort: try cargo parser first, then tsc, then eslint.
+            // Best-effort: try all parsers in order.
             diagnostics.extend(parse_cargo_diagnostics(&cleaned));
             if diagnostics.is_empty() {
                 diagnostics.extend(parse_tsc_diagnostics(&cleaned));
             }
             if diagnostics.is_empty() {
                 diagnostics.extend(parse_eslint_diagnostics(&cleaned));
+            }
+            if diagnostics.is_empty() {
+                diagnostics.extend(parse_go_diagnostics(&cleaned));
+            }
+            if diagnostics.is_empty() {
+                diagnostics.extend(parse_python_diagnostics(&cleaned));
+            }
+            if diagnostics.is_empty() {
+                diagnostics.extend(parse_java_diagnostics(&cleaned));
             }
         }
     }
@@ -104,6 +125,25 @@ fn detect_tool(output: &str) -> &str {
         "tsc"
     } else if output.contains("eslint") {
         "eslint"
+    } else if output.contains(".go:")
+        || output.contains("go: ")
+        || output.contains("# go test")
+        || output.contains("PASS")
+        || output.contains("FAIL\t")
+    {
+        "go"
+    } else if output.contains("pylint")
+        || output.contains("mypy")
+        || output.contains("ruff")
+        || output.contains(".py:")
+    {
+        "python"
+    } else if output.contains("javac")
+        || output.contains("maven")
+        || output.contains("BUILD FAILURE")
+        || output.contains(".java:")
+    {
+        "java"
     } else {
         "unknown"
     }
@@ -239,6 +279,184 @@ fn parse_eslint_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
 }
 
 // ---------------------------------------------------------------------------
+// Go compiler/linter output parser (QT-6104)
+// ---------------------------------------------------------------------------
+
+/// Parse Go compiler, `go vet`, and `go test` output.
+///
+/// Go format: `file:line:col: message` or `file:line: message`
+fn parse_go_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
+    let mut results = Vec::new();
+    // Match: file:line:col: message  OR  file:line: message
+    let re_col = regex::Regex::new(r"^(.+):(\d+):(\d+):\s*(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+    let re_nocol = regex::Regex::new(r"^(.+):(\d+):\s*(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+
+    for line in output.lines() {
+        // Skip go test status lines (PASS, FAIL, ok, ---)
+        let trimmed = line.trim();
+        if trimmed.starts_with("PASS")
+            || trimmed.starts_with("FAIL\t")
+            || trimmed.starts_with("ok\t")
+            || trimmed.starts_with("---")
+        {
+            continue;
+        }
+
+        if let Some(caps) = re_col.captures(line) {
+            let message = caps[4].trim().to_string();
+            let severity = if message.contains("error") {
+                "error"
+            } else if message.contains("warning") {
+                "warning"
+            } else {
+                "info"
+            };
+            results.push(CompilerDiagnostic {
+                file: Some(caps[1].to_string()),
+                line: caps[2].parse().ok(),
+                column: caps[3].parse().ok(),
+                severity: severity.to_string(),
+                message,
+                code: None,
+            });
+        } else if let Some(caps) = re_nocol.captures(line) {
+            // Only match if the file part looks like a path (contains .go or /)
+            let file_part = &caps[1];
+            if file_part.contains(".go") || file_part.contains('/') || file_part.contains('\\') {
+                let message = caps[3].trim().to_string();
+                let severity = if message.contains("error") {
+                    "error"
+                } else if message.contains("warning") {
+                    "warning"
+                } else {
+                    "info"
+                };
+                results.push(CompilerDiagnostic {
+                    file: Some(caps[1].to_string()),
+                    line: caps[2].parse().ok(),
+                    column: None,
+                    severity: severity.to_string(),
+                    message,
+                    code: None,
+                });
+            }
+        }
+    }
+    results
+}
+
+// ---------------------------------------------------------------------------
+// Python linter output parser (QT-6104)
+// ---------------------------------------------------------------------------
+
+/// Parse pylint, mypy, and ruff output.
+///
+/// pylint: `file:line: message`
+/// mypy: `file:line: error: message`
+/// ruff: `file:line:col: code message`
+fn parse_python_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
+    let mut results = Vec::new();
+
+    // ruff format: file:line:col: code message
+    let ruff_re = regex::Regex::new(r"^(.+):(\d+):(\d+):\s*([A-Z]\d+)\s+(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+    // mypy format: file:line: error: message  (or warning, note)
+    let mypy_re = regex::Regex::new(r"^(.+):(\d+):\s*(error|warning|note):\s*(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+    // pylint format: file:line: message
+    let pylint_re = regex::Regex::new(r"^(.+):(\d+):\s*(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+
+    for line in output.lines() {
+        if let Some(caps) = ruff_re.captures(line) {
+            results.push(CompilerDiagnostic {
+                file: Some(caps[1].to_string()),
+                line: caps[2].parse().ok(),
+                column: caps[3].parse().ok(),
+                severity: "warning".to_string(),
+                message: caps[5].trim().to_string(),
+                code: Some(caps[4].to_string()),
+            });
+        } else if let Some(caps) = mypy_re.captures(line) {
+            results.push(CompilerDiagnostic {
+                file: Some(caps[1].to_string()),
+                line: caps[2].parse().ok(),
+                column: None,
+                severity: caps[3].to_string(),
+                message: caps[4].trim().to_string(),
+                code: None,
+            });
+        } else if let Some(caps) = pylint_re.captures(line) {
+            // Only match if the file part looks like a Python file
+            let file_part = &caps[1];
+            if file_part.contains(".py") {
+                let message = caps[3].trim().to_string();
+                let severity = if message.starts_with("E") {
+                    "error"
+                } else if message.starts_with("W") {
+                    "warning"
+                } else {
+                    "info"
+                };
+                results.push(CompilerDiagnostic {
+                    file: Some(caps[1].to_string()),
+                    line: caps[2].parse().ok(),
+                    column: None,
+                    severity: severity.to_string(),
+                    message,
+                    code: None,
+                });
+            }
+        }
+    }
+    results
+}
+
+// ---------------------------------------------------------------------------
+// Java compiler output parser (QT-6104)
+// ---------------------------------------------------------------------------
+
+/// Parse javac and Maven output.
+///
+/// javac: `file:line: error: message`
+/// maven: `[ERROR] file:line: error: message` or `BUILD FAILURE`
+fn parse_java_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
+    let mut results = Vec::new();
+
+    // javac format: file:line: error: message  (or warning)
+    let javac_re = regex::Regex::new(r"^(.+):(\d+):\s*(error|warning):\s*(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+    // maven format: [ERROR] file:line: error: message
+    let maven_re = regex::Regex::new(r"^\[ERROR\]\s*(.+):(\d+):\s*(.+)$")
+        .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+
+    for line in output.lines() {
+        if let Some(caps) = javac_re.captures(line) {
+            results.push(CompilerDiagnostic {
+                file: Some(caps[1].to_string()),
+                line: caps[2].parse().ok(),
+                column: None,
+                severity: caps[3].to_string(),
+                message: caps[4].trim().to_string(),
+                code: None,
+            });
+        } else if let Some(caps) = maven_re.captures(line) {
+            results.push(CompilerDiagnostic {
+                file: Some(caps[1].to_string()),
+                line: caps[2].parse().ok(),
+                column: None,
+                severity: "error".to_string(),
+                message: caps[3].trim().to_string(),
+                code: None,
+            });
+        }
+    }
+    results
+}
+
+// ---------------------------------------------------------------------------
 // Tests — Sprint 18.4
 // ---------------------------------------------------------------------------
 
@@ -348,5 +566,106 @@ mod tests {
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0]["severity"], "info");
         assert_eq!(diags[0]["message"], "some random text");
+    }
+
+    // ── QT-6104: Go / Python / Java parser tests ────────────────────────
+
+    #[test]
+    fn parse_go_compiler_finds_diagnostic() {
+        let raw = "main.go:10:3: undefined: foo";
+        let diags = parse_go_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("main.go".to_string()));
+        assert_eq!(diags[0].line, Some(10));
+        assert_eq!(diags[0].column, Some(3));
+        assert!(diags[0].message.contains("undefined"));
+    }
+
+    #[test]
+    fn parse_go_vet_no_column() {
+        let raw = "src/main.go:42: missing argument";
+        let diags = parse_go_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("src/main.go".to_string()));
+        assert_eq!(diags[0].line, Some(42));
+        assert!(diags[0].column.is_none());
+    }
+
+    #[test]
+    fn parse_go_skips_test_status_lines() {
+        let raw = "main.go:5:3: error here\nPASS\nok\texample/pkg\t0.001s";
+        let diags = parse_go_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].line, Some(5));
+    }
+
+    #[test]
+    fn parse_ruff_finds_diagnostic() {
+        let raw = "src/main.py:10:5: E501 line too long";
+        let diags = parse_python_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("src/main.py".to_string()));
+        assert_eq!(diags[0].line, Some(10));
+        assert_eq!(diags[0].column, Some(5));
+        assert_eq!(diags[0].code, Some("E501".to_string()));
+    }
+
+    #[test]
+    fn parse_mypy_finds_diagnostic() {
+        let raw = "src/main.py:42: error: Incompatible types (assignment)";
+        let diags = parse_python_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("src/main.py".to_string()));
+        assert_eq!(diags[0].line, Some(42));
+        assert_eq!(diags[0].severity, "error");
+        assert!(diags[0].message.contains("Incompatible types"));
+    }
+
+    #[test]
+    fn parse_pylint_finds_diagnostic() {
+        let raw = "src/main.py:15: Unused import os";
+        let diags = parse_python_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("src/main.py".to_string()));
+        assert_eq!(diags[0].line, Some(15));
+    }
+
+    #[test]
+    fn parse_javac_finds_diagnostic() {
+        let raw = "src/Main.java:10: error: ';' expected";
+        let diags = parse_java_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("src/Main.java".to_string()));
+        assert_eq!(diags[0].line, Some(10));
+        assert_eq!(diags[0].severity, "error");
+        assert!(diags[0].message.contains("expected"));
+    }
+
+    #[test]
+    fn parse_maven_finds_diagnostic() {
+        let raw = "[ERROR] src/Main.java:25: cannot find symbol";
+        let diags = parse_java_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].file, Some("src/Main.java".to_string()));
+        assert_eq!(diags[0].line, Some(25));
+        assert_eq!(diags[0].severity, "error");
+    }
+
+    #[test]
+    fn detect_tool_identifies_go() {
+        assert_eq!(detect_tool("main.go:10: error: something"), "go");
+        assert_eq!(detect_tool("# go test"), "go");
+    }
+
+    #[test]
+    fn detect_tool_identifies_python() {
+        assert_eq!(detect_tool("src/main.py:10: some error"), "python");
+        assert_eq!(detect_tool("pylint: error in file"), "python");
+    }
+
+    #[test]
+    fn detect_tool_identifies_java() {
+        assert_eq!(detect_tool("src/Main.java:10: error: something"), "java");
+        assert_eq!(detect_tool("BUILD FAILURE"), "java");
     }
 }

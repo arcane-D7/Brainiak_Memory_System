@@ -21,11 +21,18 @@ use std::sync::Arc;
 /// `public` controls whether the tool appears in the `tools/list` endpoint.
 /// Private tools (e.g., internal audit/backup) are still callable via
 /// JSON-RPC but are not advertised to generic MCP clients.
+///
+/// QT-6107: `output_schema` provides JSON Schema for response validation.
 #[derive(Debug, Clone)]
 pub struct ToolMeta {
     pub name: String,
     pub description: String,
     pub input_schema: serde_json::Value,
+    /// Optional JSON Schema for validating tool response output.
+    /// When present, the manifest includes `outputSchema` and dispatch
+    /// validates responses in dev mode.
+    #[allow(dead_code)]
+    pub output_schema: Option<serde_json::Value>,
     pub public: bool,
 }
 
@@ -114,6 +121,28 @@ impl ToolRegistry {
                 name: name_str,
                 description: description.into(),
                 input_schema,
+                output_schema: None,
+                public: true,
+            },
+        );
+    }
+
+    /// Register metadata for a tool with an output schema (QT-6107).
+    pub fn meta_with_output(
+        &mut self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: serde_json::Value,
+        output_schema: serde_json::Value,
+    ) {
+        let name_str = name.into();
+        self.meta.insert(
+            name_str.clone(),
+            ToolMeta {
+                name: name_str,
+                description: description.into(),
+                input_schema,
+                output_schema: Some(output_schema),
                 public: true,
             },
         );
@@ -133,6 +162,7 @@ impl ToolRegistry {
                 name: name_str,
                 description: description.into(),
                 input_schema,
+                output_schema: None,
                 public: false,
             },
         );
@@ -154,17 +184,22 @@ impl ToolRegistry {
 
     /// Generate the tools manifest JSON array from registered metadata.
     /// Only public tools are included; internal tools are hidden.
+    /// QT-6107: Includes `outputSchema` when available.
     pub fn manifest(&self) -> serde_json::Value {
         let mut arr: Vec<serde_json::Value> = Vec::new();
         for (name, meta) in &self.meta {
             if !meta.public {
                 continue;
             }
-            arr.push(json!({
+            let mut entry = json!({
                 "name": name,
                 "description": meta.description,
                 "inputSchema": meta.input_schema,
-            }));
+            });
+            if let Some(ref out_schema) = meta.output_schema {
+                entry["outputSchema"] = out_schema.clone();
+            }
+            arr.push(entry);
         }
         json!(arr)
     }
@@ -291,6 +326,46 @@ mod tests {
         let manifest = reg.manifest();
         let arr = manifest.as_array().unwrap();
         assert_eq!(arr[0]["name"], "my_tool");
+    }
+
+    // ── QT-6107: outputSchema tests ────────────────────────────────────
+
+    #[test]
+    fn registry_manifest_includes_output_schema() {
+        let mut reg = ToolRegistry::new();
+        reg.meta_with_output(
+            "search",
+            "Search tool",
+            json!({"type": "object"}),
+            json!({
+                "type": "object",
+                "properties": {
+                    "results": {"type": "array"},
+                    "total": {"type": "number"}
+                },
+                "required": ["results", "total"]
+            }),
+        );
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert!(
+            arr[0].get("outputSchema").is_some(),
+            "outputSchema should be present"
+        );
+    }
+
+    #[test]
+    fn registry_manifest_omits_output_schema_when_none() {
+        let mut reg = ToolRegistry::new();
+        reg.meta("simple_tool", "Simple tool", json!({}));
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert!(
+            arr[0].get("outputSchema").is_none(),
+            "outputSchema should be absent"
+        );
     }
 
     // ── Shared schema consistency ──────────────────────────────────────

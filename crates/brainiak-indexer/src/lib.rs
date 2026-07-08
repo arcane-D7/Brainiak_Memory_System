@@ -730,6 +730,101 @@ fn extract_column_from_line(file_path: &str, line_num: usize, symbol_name: &str)
 }
 
 // ---------------------------------------------------------------------------
+// PERF-6105: Index pagination for large workspaces
+// ---------------------------------------------------------------------------
+
+/// Paginated result for file queries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaginatedFiles {
+    pub files: Vec<String>,
+    pub total: usize,
+    pub page: usize,
+    pub page_size: usize,
+    pub total_pages: usize,
+}
+
+/// Paginated result for symbol queries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaginatedSymbols {
+    pub symbols: Vec<SymbolInfo>,
+    pub total: usize,
+    pub page: usize,
+    pub page_size: usize,
+    pub total_pages: usize,
+}
+
+/// Get a page of files from the index.
+///
+/// For workspaces with >10K files, this avoids loading all file paths
+/// into a single response. Pages are 1-indexed.
+pub fn paginate_files(index: &IndexOutput, page: usize, page_size: usize) -> PaginatedFiles {
+    let total = index.files.len();
+    let total_pages = if page_size > 0 {
+        total.div_ceil(page_size)
+    } else {
+        1
+    };
+    let page = page.max(1);
+    let start = (page - 1) * page_size;
+    let files: Vec<String> = if start < total {
+        index.files[start..(start + page_size).min(total)].to_vec()
+    } else {
+        Vec::new()
+    };
+    PaginatedFiles {
+        files,
+        total,
+        page,
+        page_size,
+        total_pages,
+    }
+}
+
+/// Get a page of symbols from the index, optionally filtered by kind.
+///
+/// For workspaces with >100K symbols, this avoids loading all symbols
+/// into a single response. Pages are 1-indexed.
+pub fn paginate_symbols(
+    index: &IndexOutput,
+    page: usize,
+    page_size: usize,
+    kind_filter: Option<&str>,
+) -> PaginatedSymbols {
+    let filtered: Vec<&SymbolInfo> = match kind_filter {
+        Some(kind) => index.symbols.iter().filter(|s| s.kind == kind).collect(),
+        None => index.symbols.iter().collect(),
+    };
+    let total = filtered.len();
+    let total_pages = if page_size > 0 {
+        total.div_ceil(page_size)
+    } else {
+        1
+    };
+    let page = page.max(1);
+    let start = (page - 1) * page_size;
+    let symbols: Vec<SymbolInfo> = if start < total {
+        filtered[start..(start + page_size).min(total)]
+            .iter()
+            .map(|s| (*s).clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    PaginatedSymbols {
+        symbols,
+        total,
+        page,
+        page_size,
+        total_pages,
+    }
+}
+
+/// Check if a workspace is "large" and would benefit from pagination.
+pub fn is_large_workspace(index: &IndexOutput) -> bool {
+    index.files.len() > 10_000 || index.symbols.len() > 100_000
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
