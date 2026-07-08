@@ -23,6 +23,7 @@ use std::sync::Arc;
 /// JSON-RPC but are not advertised to generic MCP clients.
 ///
 /// QT-6107: `output_schema` provides JSON Schema for response validation.
+/// STR-6205: `streaming` indicates whether the tool supports streaming responses.
 #[derive(Debug, Clone)]
 pub struct ToolMeta {
     pub name: String,
@@ -33,6 +34,9 @@ pub struct ToolMeta {
     /// validates responses in dev mode.
     #[allow(dead_code)]
     pub output_schema: Option<serde_json::Value>,
+    /// Whether this tool supports streaming responses (STR-6205).
+    /// When true, the manifest includes `"streaming": true`.
+    pub streaming: bool,
     pub public: bool,
 }
 
@@ -122,6 +126,29 @@ impl ToolRegistry {
                 description: description.into(),
                 input_schema,
                 output_schema: None,
+                streaming: false,
+                public: true,
+            },
+        );
+    }
+
+    /// Register metadata for a streaming tool (STR-6205).
+    /// Streaming tools support progressive response delivery.
+    pub fn meta_streaming(
+        &mut self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: serde_json::Value,
+    ) {
+        let name_str = name.into();
+        self.meta.insert(
+            name_str.clone(),
+            ToolMeta {
+                name: name_str,
+                description: description.into(),
+                input_schema,
+                output_schema: None,
+                streaming: true,
                 public: true,
             },
         );
@@ -143,6 +170,7 @@ impl ToolRegistry {
                 description: description.into(),
                 input_schema,
                 output_schema: Some(output_schema),
+                streaming: false,
                 public: true,
             },
         );
@@ -163,6 +191,7 @@ impl ToolRegistry {
                 description: description.into(),
                 input_schema,
                 output_schema: None,
+                streaming: false,
                 public: false,
             },
         );
@@ -185,6 +214,7 @@ impl ToolRegistry {
     /// Generate the tools manifest JSON array from registered metadata.
     /// Only public tools are included; internal tools are hidden.
     /// QT-6107: Includes `outputSchema` when available.
+    /// STR-6205: Includes `streaming` field for all tools.
     pub fn manifest(&self) -> serde_json::Value {
         let mut arr: Vec<serde_json::Value> = Vec::new();
         for (name, meta) in &self.meta {
@@ -195,6 +225,7 @@ impl ToolRegistry {
                 "name": name,
                 "description": meta.description,
                 "inputSchema": meta.input_schema,
+                "streaming": meta.streaming,
             });
             if let Some(ref out_schema) = meta.output_schema {
                 entry["outputSchema"] = out_schema.clone();
@@ -366,6 +397,42 @@ mod tests {
             arr[0].get("outputSchema").is_none(),
             "outputSchema should be absent"
         );
+    }
+
+    // ── STR-6205: Streaming support tests ──────────────────────────────
+
+    #[test]
+    fn registry_manifest_includes_streaming_false_by_default() {
+        let mut reg = ToolRegistry::new();
+        reg.meta("normal_tool", "Normal tool", json!({}));
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["streaming"].as_bool().unwrap(), false);
+    }
+
+    #[test]
+    fn registry_manifest_includes_streaming_true_for_streaming_tools() {
+        let mut reg = ToolRegistry::new();
+        reg.meta_streaming("streaming_search", "Streaming search tool", json!({}));
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["streaming"].as_bool().unwrap(), true);
+    }
+
+    #[test]
+    fn registry_meta_streaming_sets_streaming_flag() {
+        let mut reg = ToolRegistry::new();
+        reg.meta("normal", "Normal", json!({}));
+        reg.meta_streaming("streaming", "Streaming", json!({}));
+        let manifest = reg.manifest();
+        let arr = manifest.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        let normal = arr.iter().find(|e| e["name"] == "normal").unwrap();
+        let streaming = arr.iter().find(|e| e["name"] == "streaming").unwrap();
+        assert_eq!(normal["streaming"].as_bool().unwrap(), false);
+        assert_eq!(streaming["streaming"].as_bool().unwrap(), true);
     }
 
     // ── Shared schema consistency ──────────────────────────────────────
