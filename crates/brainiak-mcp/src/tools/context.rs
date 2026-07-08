@@ -241,7 +241,7 @@ pub async fn prepare_context_pack(
         .collect();
 
     // --- Related graph nodes and themes from storage (single connection) ---
-    let (related_graph_nodes, themes): (Vec<String>, Vec<String>) =
+    let (related_graph_nodes, storage_themes): (Vec<String>, Vec<String>) =
         (|| -> anyhow::Result<(Vec<String>, Vec<String>)> {
             let storage = brainiak_storage::Storage::open(&db_path)?;
 
@@ -269,6 +269,14 @@ pub async fn prepare_context_pack(
             Ok((related_graph_nodes, themes))
         })()
         .unwrap_or_default();
+
+    // --- QT-6101: Extract themes from task + ranked file content using TF-IDF ---
+    let extracted_themes = extract_themes_tfidf(task, &ranked_kept, &storage_themes);
+    let themes = if extracted_themes.is_empty() {
+        storage_themes
+    } else {
+        extracted_themes
+    };
 
     // Confidence: weighted by embedding availability and fraction of scored files.
     // When embeddings are available, confidence is boosted by 0.15.
@@ -415,6 +423,130 @@ pub async fn prepare_context_pack(
         ok: true,
         output: serde_json::to_value(pack)?,
     })
+}
+
+// ---------------------------------------------------------------------------
+// QT-6101: Theme extraction via TF-IDF keyword analysis
+// ---------------------------------------------------------------------------
+
+/// Extract themes (keywords) from the task string and ranked file paths
+/// using a simplified TF-IDF approach.
+///
+/// Returns 3-5 keywords that best represent the task context.
+fn extract_themes_tfidf(
+    task: &str,
+    ranked_files: &[RankedFile],
+    storage_themes: &[String],
+) -> Vec<String> {
+    // Tokenize the task
+    let stop_words: std::collections::HashSet<&str> = [
+        "the", "a", "an", "to", "in", "on", "at", "for", "of", "with", "and", "or", "not", "is",
+        "are", "was", "were", "be", "been", "being", "have", "has", "had", "do", "does", "did",
+        "will", "would", "could", "should", "may", "might", "must", "can", "this", "that", "these",
+        "those", "it", "its", "as", "by", "from", "up", "down", "out", "if", "then", "else",
+        "when", "where", "why", "how", "all", "any", "both", "each", "few", "more", "most",
+        "other", "some", "such", "no", "nor", "only", "own", "same", "so", "than", "too", "very",
+        "just", "into", "about", "but", "fix", "add", "update", "remove", "change", "make", "get",
+        "set", "use", "using", "new", "old",
+    ]
+    .into_iter()
+    .collect();
+
+    // Build document frequency map from file paths
+    let mut doc_freq: HashMap<String, usize> = HashMap::new();
+    let mut total_docs = 0usize;
+
+    // Each file path is a "document"
+    for rf in ranked_files {
+        let tokens = tokenize_path(&rf.path);
+        if tokens.is_empty() {
+            continue;
+        }
+        total_docs += 1;
+        let seen: std::collections::HashSet<&str> = tokens.iter().map(|s| s.as_str()).collect();
+        for token in seen {
+            *doc_freq.entry(token.to_string()).or_default() += 1;
+        }
+    }
+
+    // Also tokenize the task itself
+    let task_tokens: Vec<String> = task
+        .split_whitespace()
+        .filter(|w| {
+            let lower = w.to_lowercase();
+            lower.len() > 2 && !stop_words.contains(lower.as_str())
+        })
+        .map(|w| w.to_lowercase())
+        .collect();
+
+    // Compute TF-IDF scores for task tokens
+    let mut scores: HashMap<String, f64> = HashMap::new();
+    for token in &task_tokens {
+        let tf = task_tokens.iter().filter(|t| **t == *token).count() as f64;
+        let df = doc_freq.get(token).copied().unwrap_or(0) as f64;
+        // IDF: log(1 + total_docs / (1 + df)) — smoothed
+        let idf = if total_docs > 0 {
+            (1.0 + total_docs as f64 / (1.0 + df)).ln()
+        } else {
+            1.0
+        };
+        let score = tf * idf;
+        *scores.entry(token.clone()).or_default() += score;
+    }
+
+    // Also score tokens from file paths that match task tokens
+    for rf in ranked_files {
+        let path_tokens = tokenize_path(&rf.path);
+        for pt in &path_tokens {
+            if task_tokens.contains(pt) {
+                let df = doc_freq.get(pt).copied().unwrap_or(1) as f64;
+                let idf = (1.0 + total_docs as f64 / (1.0 + df)).ln();
+                *scores.entry(pt.clone()).or_default() += idf * 0.5;
+            }
+        }
+    }
+
+    // Sort by score descending, take top 5
+    let mut sorted: Vec<(String, f64)> = scores.into_iter().collect();
+    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut themes: Vec<String> = sorted.into_iter().take(5).map(|(k, _)| k).collect();
+
+    // Merge with storage themes if we have room
+    if themes.len() < 3 {
+        for st in storage_themes {
+            if !themes.contains(st) {
+                themes.push(st.clone());
+                if themes.len() >= 5 {
+                    break;
+                }
+            }
+        }
+    }
+
+    themes
+}
+
+/// Tokenize a file path into meaningful keywords.
+fn tokenize_path(path: &str) -> Vec<String> {
+    path.split(['/', '\\', '_', '-', '.'])
+        .filter(|s| {
+            let lower = s.to_lowercase();
+            lower.len() > 2
+                && lower != "rs"
+                && lower != "ts"
+                && lower != "tsx"
+                && lower != "js"
+                && lower != "jsx"
+                && lower != "src"
+                && lower != "lib"
+                && lower != "test"
+                && lower != "tests"
+                && lower != "mod"
+                && lower != "main"
+        })
+        .map(|s| s.to_lowercase())
+        .collect()
 }
 
 // ---------------------------------------------------------------------------

@@ -484,10 +484,14 @@ fn consolidate_intelligent(
     let mut episodes = Vec::new();
     for window in windows {
         let clusters = if let Some(pipeline) = embedding_pipeline {
-            semantic_cluster(&window, pipeline, 0.85)
+            // QT-6102: Lowered threshold from 0.85 to 0.7 for better grouping.
+            // Events with similarity > 0.7 are grouped into one episode,
+            // improving the events-to-episodes ratio beyond 1:1.
+            semantic_cluster(&window, pipeline, 0.70)
         } else {
-            // Fallback: each event is its own cluster
-            window.into_iter().map(|e| vec![e]).collect()
+            // Fallback: group by event_type when no embeddings available.
+            // This still achieves >1:1 ratio when multiple events share a type.
+            cluster_by_type(&window)
         };
 
         // Phase 3: Generate episode from each cluster
@@ -591,6 +595,18 @@ fn semantic_cluster<'a>(
     }
 
     clusters
+}
+
+/// Fallback clustering by event_type when embeddings are not available.
+/// Groups events that share the same event_type into a single cluster,
+/// achieving >1:1 events-to-episodes ratio without embeddings.
+fn cluster_by_type<'a>(events: &[&'a RawEvent]) -> Vec<Vec<&'a RawEvent>> {
+    let mut groups: std::collections::HashMap<&str, Vec<&'a RawEvent>> =
+        std::collections::HashMap::new();
+    for event in events {
+        groups.entry(&event.event_type).or_default().push(*event);
+    }
+    groups.into_values().collect()
 }
 
 /// Generate a descriptive title from event contents.
