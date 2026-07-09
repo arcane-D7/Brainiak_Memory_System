@@ -11,6 +11,7 @@ pub use brainiak_tool_schema as tool_schema;
 
 pub mod cache;
 pub mod kv_cache;
+pub mod pipeline;
 pub mod registry;
 pub mod tools;
 pub mod utils;

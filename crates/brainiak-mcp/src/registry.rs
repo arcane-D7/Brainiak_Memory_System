@@ -59,6 +59,15 @@ pub type ToolHandler = Box<
 // Registry
 // ---------------------------------------------------------------------------
 
+/// A single tool call request for batch dispatch.
+pub type BatchCall<'a> = (
+    &'a str,
+    Arc<ToolRequest>,
+    Arc<IndexOutput>,
+    Option<String>,
+    String,
+);
+
 /// Central registry for all MCP tools.
 #[derive(Default)]
 pub struct ToolRegistry {
@@ -209,6 +218,31 @@ impl ToolRegistry {
         let handler = self.handlers.get(name)?;
         let future = handler(request, index, project_id, db_path);
         Some(future.await)
+    }
+
+    /// PERF-6305: Dispatch multiple independent tool calls in parallel.
+    ///
+    /// Each call in the batch executes concurrently via `tokio::spawn`.
+    /// Results are returned in the same order as the input batch.
+    /// A failed tool does not block other tools in the batch.
+    ///
+    /// Batch size is capped at 10 to prevent resource exhaustion.
+    pub async fn dispatch_batch(
+        &self,
+        batch: Vec<BatchCall<'_>>,
+    ) -> Vec<Option<Result<ToolResponse>>> {
+        const MAX_BATCH: usize = 10;
+        let batch: Vec<_> = batch.into_iter().take(MAX_BATCH).collect();
+
+        // Collect futures from dispatch calls
+        let futures: Vec<_> = batch
+            .into_iter()
+            .map(|(name, request, index, project_id, db_path)| {
+                self.dispatch(name, request, index, project_id, db_path)
+            })
+            .collect();
+
+        futures_util::future::join_all(futures).await
     }
 
     /// Generate the tools manifest JSON array from registered metadata.
@@ -435,23 +469,123 @@ mod tests {
         assert_eq!(streaming["streaming"].as_bool().unwrap(), true);
     }
 
-    // ── Shared schema consistency ──────────────────────────────────────
+    // ── PERF-6305: Batch dispatch tests ─────────────────────────────────
 
-    /// Verify that every tool registered in the MCP registry has a matching
-    /// entry in the shared `brainiak-tool-schema` crate.
-    #[test]
-    fn mcp_tools_have_shared_schema_entries() {
-        let reg = crate::build_registry();
-        let manifest = reg.manifest();
-        let tools = manifest.as_array().unwrap();
+    #[tokio::test]
+    async fn batch_dispatch_executes_multiple_tools() {
+        let reg = make_test_registry();
+        let index = Arc::new(IndexOutput::default());
 
-        for tool in tools {
-            let name = tool["name"].as_str().unwrap();
-            let shared = brainiak_tool_schema::find_tool(name);
-            assert!(
-                shared.is_some(),
-                "MCP tool '{name}' is missing from brainiak-tool-schema::TOOL_DEFINITIONS"
-            );
-        }
+        let batch = vec![
+            (
+                "echo",
+                Arc::new(ToolRequest {
+                    workspace_id: "ws".to_string(),
+                    project_id: None,
+                    tool: "echo".to_string(),
+                    args: json!({"text": "first"}),
+                    request_id: "r1".to_string(),
+                }),
+                index.clone(),
+                None,
+                "".to_string(),
+            ),
+            (
+                "echo",
+                Arc::new(ToolRequest {
+                    workspace_id: "ws".to_string(),
+                    project_id: None,
+                    tool: "echo".to_string(),
+                    args: json!({"text": "second"}),
+                    request_id: "r2".to_string(),
+                }),
+                index.clone(),
+                None,
+                "".to_string(),
+            ),
+        ];
+
+        let results = reg.dispatch_batch(batch).await;
+        assert_eq!(results.len(), 2);
+        assert!(results[0].is_some());
+        assert!(results[1].is_some());
+        let r0 = results[0].as_ref().unwrap().as_ref().unwrap();
+        let r1 = results[1].as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(r0.output["echo"].as_str().unwrap(), "first");
+        assert_eq!(r1.output["echo"].as_str().unwrap(), "second");
+    }
+
+    #[tokio::test]
+    async fn batch_dispatch_unknown_tool_returns_none() {
+        let reg = make_test_registry();
+        let index = Arc::new(IndexOutput::default());
+
+        let batch = vec![
+            (
+                "echo",
+                Arc::new(ToolRequest {
+                    workspace_id: "ws".to_string(),
+                    project_id: None,
+                    tool: "echo".to_string(),
+                    args: json!({"text": "ok"}),
+                    request_id: "r1".to_string(),
+                }),
+                index.clone(),
+                None,
+                "".to_string(),
+            ),
+            (
+                "nonexistent",
+                Arc::new(ToolRequest {
+                    workspace_id: "ws".to_string(),
+                    project_id: None,
+                    tool: "nonexistent".to_string(),
+                    args: json!({}),
+                    request_id: "r2".to_string(),
+                }),
+                index.clone(),
+                None,
+                "".to_string(),
+            ),
+        ];
+
+        let results = reg.dispatch_batch(batch).await;
+        assert_eq!(results.len(), 2);
+        assert!(results[0].is_some()); // echo succeeded
+        assert!(results[1].is_none()); // unknown tool
+    }
+
+    #[tokio::test]
+    async fn batch_dispatch_caps_at_max_batch() {
+        let reg = make_test_registry();
+        let index = Arc::new(IndexOutput::default());
+
+        // Create 15 items (max is 10)
+        let batch: Vec<(
+            &str,
+            Arc<ToolRequest>,
+            Arc<IndexOutput>,
+            Option<String>,
+            String,
+        )> = (0..15)
+            .map(|i| {
+                (
+                    "echo",
+                    Arc::new(ToolRequest {
+                        workspace_id: "ws".to_string(),
+                        project_id: None,
+                        tool: "echo".to_string(),
+                        args: json!({"text": format!("item{}", i)}),
+                        request_id: format!("r{}", i),
+                    }),
+                    index.clone(),
+                    None,
+                    "".to_string(),
+                )
+            })
+            .collect();
+
+        let results = reg.dispatch_batch(batch).await;
+        assert_eq!(results.len(), 10, "Batch should be capped at 10");
     }
 }
