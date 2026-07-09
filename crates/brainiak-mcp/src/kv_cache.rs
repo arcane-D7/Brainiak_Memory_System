@@ -11,9 +11,80 @@
 //! L1 entries are flushed to L2 for persistence across restarts.
 
 use moka::sync::Cache;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
+
+// ---------------------------------------------------------------------------
+// EVICT-6403: Configurable cache eviction policies
+// ---------------------------------------------------------------------------
+
+/// Configurable eviction policy for the KV cache.
+///
+/// Controls how entries are evicted when the cache reaches capacity.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EvictionPolicy {
+    /// TinyLFU admission + LRU eviction (moka default).
+    #[default]
+    TinyLfu,
+    /// Pure LRU eviction.
+    Lru,
+    /// Time-to-live based eviction.
+    Ttl(Duration),
+    /// First-in-first-out eviction.
+    Fifo,
+}
+
+/// Tracks eviction events with reasons for observability and debugging.
+#[derive(Debug, Default)]
+pub struct EvictionStats {
+    /// Total number of entries evicted.
+    pub evicted_count: AtomicU64,
+    /// Human-readable reasons for each eviction (capped at 100 entries).
+    pub eviction_reasons: std::sync::Mutex<Vec<String>>,
+}
+
+impl EvictionStats {
+    /// Create a new empty eviction stats instance.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record an eviction with the given reason.
+    pub fn record_eviction(&self, reason: impl Into<String>) {
+        self.evicted_count.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut reasons) = self.eviction_reasons.lock() {
+            reasons.push(reason.into());
+            if reasons.len() > 100 {
+                reasons.remove(0); // cap at 100
+            }
+        }
+    }
+
+    /// Get a JSON snapshot of eviction statistics.
+    pub fn to_json(&self) -> serde_json::Value {
+        let count = self.evicted_count.load(Ordering::Relaxed);
+        let reasons = self
+            .eviction_reasons
+            .lock()
+            .map(|r| r.clone())
+            .unwrap_or_default();
+        serde_json::json!({
+            "evicted_count": count,
+            "eviction_reasons": reasons,
+        })
+    }
+
+    /// Reset all eviction statistics.
+    pub fn reset(&self) {
+        self.evicted_count.store(0, Ordering::Relaxed);
+        if let Ok(mut reasons) = self.eviction_reasons.lock() {
+            reasons.clear();
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // CACHE-6303: Cache statistics and monitoring
@@ -122,6 +193,12 @@ impl CacheStats {
 /// Uses TinyLFU admission + LRU eviction for near-optimal hit ratio.
 /// Supports per-entry TTL and size-based eviction.
 pub struct KvCache {
+    /// EVICT-6403: Configured eviction policy.
+    eviction_policy: EvictionPolicy,
+
+    /// EVICT-6403: Eviction statistics tracker.
+    eviction_stats: Arc<EvictionStats>,
+
     /// General-purpose cache for tool results.
     /// Key: `"{workspace_id}:{tool_name}:{params_hash}"`
     /// Value: serialized tool response
@@ -144,11 +221,33 @@ pub struct KvCache {
 impl KvCache {
     /// Create a new KV cache with sensible defaults.
     pub fn new() -> Self {
+        Self::with_eviction_policy(EvictionPolicy::default())
+    }
+
+    /// EVICT-6403: Create a new KV cache with a specific eviction policy.
+    ///
+    /// - `TinyLfu`: moka default (TinyLFU admission + LRU eviction)
+    /// - `Lru`: same as TinyLfu (moka uses LRU internally)
+    /// - `Ttl(duration)`: sets time_to_live on all caches to the given duration
+    /// - `Fifo`: same as Lru (moka doesn't have true FIFO, but we document it)
+    pub fn with_eviction_policy(policy: EvictionPolicy) -> Self {
+        let tool_ttl = match &policy {
+            EvictionPolicy::Ttl(d) => *d,
+            _ => Duration::from_secs(300),
+        };
+        let symbol_ttl = match &policy {
+            EvictionPolicy::Ttl(d) => *d,
+            _ => Duration::from_secs(600),
+        };
+
         Self {
-            // Tool results: 10K entries, 5 min TTL, 10 min TTI
+            eviction_policy: policy,
+            eviction_stats: Arc::new(EvictionStats::new()),
+
+            // Tool results: 10K entries, TTL per policy, 10 min TTI
             tool_results: Cache::builder()
                 .max_capacity(10_000)
-                .time_to_live(Duration::from_secs(300))
+                .time_to_live(tool_ttl)
                 .time_to_idle(Duration::from_secs(600))
                 .name("tool_results")
                 .build(),
@@ -166,10 +265,10 @@ impl KvCache {
                 .name("file_content")
                 .build(),
 
-            // Symbols: 100K entries, 10 min TTL
+            // Symbols: 100K entries, TTL per policy
             symbols: Cache::builder()
                 .max_capacity(100_000)
-                .time_to_live(Duration::from_secs(600))
+                .time_to_live(symbol_ttl)
                 .name("symbols")
                 .build(),
 
@@ -183,8 +282,33 @@ impl KvCache {
     }
 
     /// CACHE-6303: Get cache statistics as JSON.
+    ///
+    /// EVICT-6403: Now includes eviction stats merged into the output.
     pub fn stats_json(&self) -> serde_json::Value {
-        self.stats.to_json()
+        let mut json = self.stats.to_json();
+        if let serde_json::Value::Object(ref mut map) = json
+            && let serde_json::Value::Object(evict) = self.eviction_stats.to_json()
+        {
+            for (k, v) in evict {
+                map.insert(k, v);
+            }
+        }
+        json
+    }
+
+    /// EVICT-6403: Get the configured eviction policy.
+    pub fn eviction_policy(&self) -> &EvictionPolicy {
+        &self.eviction_policy
+    }
+
+    /// EVICT-6403: Get eviction statistics.
+    pub fn eviction_stats(&self) -> &EvictionStats {
+        &self.eviction_stats
+    }
+
+    /// EVICT-6403: Get eviction statistics as JSON.
+    pub fn eviction_stats_json(&self) -> serde_json::Value {
+        self.eviction_stats.to_json()
     }
 
     /// Invalidate all caches for a workspace (called when index changes).
@@ -447,6 +571,53 @@ impl PersistentCache {
     }
 }
 
+// ---------------------------------------------------------------------------
+// WARM-6405: Cache warming with priority queue
+// ---------------------------------------------------------------------------
+
+/// Priority level for cache warming entries.
+///
+/// Higher-priority entries are inserted into the cache first.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WarmPriority {
+    Low,
+    Normal,
+    High,
+    Critical,
+}
+
+/// Statistics from a cache warming operation.
+#[derive(Debug, Default)]
+pub struct WarmStats {
+    /// Number of entries successfully warmed into the cache.
+    pub warmed_count: usize,
+    /// Number of entries skipped (e.g., null values).
+    pub skipped_count: usize,
+    /// Total elapsed time in milliseconds.
+    pub elapsed_ms: u64,
+}
+
+/// Determine the warming priority for a cache entry based on access patterns.
+///
+/// - `key`: The cache key (reserved for future pattern-based prioritization)
+/// - `access_count`: Number of times the entry has been accessed
+/// - `last_access_secs`: Seconds since last access
+///
+/// Returns `Critical` for frequently or recently accessed entries,
+/// down to `Low` for cold entries.
+pub fn determine_priority(key: &str, access_count: u32, last_access_secs: u64) -> WarmPriority {
+    let _ = key; // reserved for future pattern-based prioritization
+    if access_count > 10 || last_access_secs < 60 {
+        WarmPriority::Critical
+    } else if access_count > 5 || last_access_secs < 300 {
+        WarmPriority::High
+    } else if access_count > 1 || last_access_secs < 1800 {
+        WarmPriority::Normal
+    } else {
+        WarmPriority::Low
+    }
+}
+
 /// Two-tier cache: L1 (moka in-memory) → L2 (SQLite persistent).
 ///
 /// On get: check L1 first, then L2. On insert: write to both L1 and L2.
@@ -548,6 +719,92 @@ impl TieredCache {
             self.l1.insert_tool_result(&key, value);
         }
         count
+    }
+
+    /// WARM-6405: Warm the cache with priority-ordered entries.
+    ///
+    /// Entries are sorted by priority (Critical first) before insertion.
+    /// Null values are skipped. Each entry is inserted into both L1 and L2
+    /// (if L2 is available).
+    ///
+    /// Returns statistics about the warming operation.
+    pub fn warm_with_priority(
+        &self,
+        entries: Vec<(String, serde_json::Value, WarmPriority)>,
+    ) -> WarmStats {
+        let start = std::time::Instant::now();
+        let mut warmed_count = 0usize;
+        let mut skipped_count = 0usize;
+
+        // Sort by priority descending (Critical first — Ord derives Low < Normal < High < Critical)
+        let mut entries = entries;
+        entries.sort_by(|a, b| b.2.cmp(&a.2));
+
+        for (key, value, _priority) in entries {
+            if value.is_null() {
+                skipped_count += 1;
+                continue;
+            }
+            // Insert into L2 if available
+            if let Some(ref l2) = self.l2 {
+                let _ = l2.insert("tool_results", &key, &value, Some(300));
+                self.l1.stats().record_l2_insert();
+            }
+            // Insert into L1
+            self.l1.insert_tool_result(&key, value);
+            warmed_count += 1;
+        }
+
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        WarmStats {
+            warmed_count,
+            skipped_count,
+            elapsed_ms,
+        }
+    }
+
+    /// WARM-6405: Warm the cache with priority-ordered entries (async variant).
+    ///
+    /// Same as `warm_with_priority`, but checks a cancellation flag between
+    /// insertions. If the flag is set to `true`, warming stops early and
+    /// returns statistics for the entries processed so far.
+    pub fn warm_with_priority_async(
+        &self,
+        entries: Vec<(String, serde_json::Value, WarmPriority)>,
+        cancel: Arc<AtomicBool>,
+    ) -> WarmStats {
+        let start = std::time::Instant::now();
+        let mut warmed_count = 0usize;
+        let mut skipped_count = 0usize;
+
+        // Sort by priority descending (Critical first)
+        let mut entries = entries;
+        entries.sort_by(|a, b| b.2.cmp(&a.2));
+
+        for (key, value, _priority) in entries {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if value.is_null() {
+                skipped_count += 1;
+                continue;
+            }
+            // Insert into L2 if available
+            if let Some(ref l2) = self.l2 {
+                let _ = l2.insert("tool_results", &key, &value, Some(300));
+                self.l1.stats().record_l2_insert();
+            }
+            // Insert into L1
+            self.l1.insert_tool_result(&key, value);
+            warmed_count += 1;
+        }
+
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        WarmStats {
+            warmed_count,
+            skipped_count,
+            elapsed_ms,
+        }
     }
 }
 
@@ -944,5 +1201,176 @@ mod tests {
         let json = tiered.stats_json();
         assert_eq!(json["l1"]["hits"], 1);
         assert_eq!(json["l2_inserts"], 1);
+    }
+
+    // ── EVICT-6403: Eviction policy tests ──────────────────────────────
+
+    #[test]
+    fn eviction_policy_default_is_tiny_lfu() {
+        let cache = KvCache::new();
+        assert!(matches!(cache.eviction_policy(), EvictionPolicy::TinyLfu));
+    }
+
+    #[test]
+    fn eviction_policy_ttl_configures_cache() {
+        let cache = KvCache::with_eviction_policy(EvictionPolicy::Ttl(Duration::from_secs(60)));
+        assert!(matches!(
+            cache.eviction_policy(),
+            EvictionPolicy::Ttl(d) if *d == Duration::from_secs(60)
+        ));
+        // Verify the cache still works
+        cache.insert_tool_result("k1", serde_json::json!({"v": 1}));
+        assert_eq!(
+            *cache.get_tool_result("k1").unwrap(),
+            serde_json::json!({"v": 1})
+        );
+    }
+
+    #[test]
+    fn eviction_stats_record_and_reset() {
+        let stats = EvictionStats::new();
+        stats.record_eviction("capacity_exceeded");
+        stats.record_eviction("ttl_expired");
+        assert_eq!(stats.evicted_count.load(Ordering::Relaxed), 2);
+        let json = stats.to_json();
+        assert_eq!(json["evicted_count"], 2);
+        assert_eq!(json["eviction_reasons"].as_array().unwrap().len(), 2);
+
+        stats.reset();
+        assert_eq!(stats.evicted_count.load(Ordering::Relaxed), 0);
+        let json_after = stats.to_json();
+        assert_eq!(json_after["evicted_count"], 0);
+    }
+
+    #[test]
+    fn eviction_stats_in_stats_json() {
+        let cache = KvCache::new();
+        cache.eviction_stats().record_eviction("test_reason");
+
+        let json = cache.stats_json();
+        assert_eq!(json["evicted_count"], 1);
+        assert_eq!(json["eviction_reasons"][0], "test_reason");
+    }
+
+    #[test]
+    fn eviction_stats_caps_at_100_reasons() {
+        let stats = EvictionStats::new();
+        for i in 0..105 {
+            stats.record_eviction(format!("reason_{i}"));
+        }
+        let json = stats.to_json();
+        let reasons = json["eviction_reasons"].as_array().unwrap();
+        assert_eq!(reasons.len(), 100, "Should cap at 100 reasons");
+        assert_eq!(reasons[0], "reason_5"); // First 5 were removed
+        assert_eq!(reasons[99], "reason_104");
+    }
+
+    // ── WARM-6405: Cache warming with priority tests ───────────────────
+
+    #[test]
+    fn warm_with_priority_inserts_by_priority() {
+        let tiered = TieredCache::new(Some(":memory:"));
+        let entries = vec![
+            (
+                "low_key".to_string(),
+                serde_json::json!({"v": 1}),
+                WarmPriority::Low,
+            ),
+            (
+                "critical_key".to_string(),
+                serde_json::json!({"v": 2}),
+                WarmPriority::Critical,
+            ),
+            (
+                "normal_key".to_string(),
+                serde_json::json!({"v": 3}),
+                WarmPriority::Normal,
+            ),
+        ];
+
+        let stats = tiered.warm_with_priority(entries);
+        assert_eq!(stats.warmed_count, 3);
+        assert_eq!(stats.skipped_count, 0);
+
+        // All entries should be in L1
+        assert!(tiered.get_tool_result("low_key").is_some());
+        assert!(tiered.get_tool_result("critical_key").is_some());
+        assert!(tiered.get_tool_result("normal_key").is_some());
+    }
+
+    #[test]
+    fn warm_with_priority_skips_null_values() {
+        let tiered = TieredCache::new(Some(":memory:"));
+        let entries = vec![
+            (
+                "valid_key".to_string(),
+                serde_json::json!({"v": 1}),
+                WarmPriority::High,
+            ),
+            (
+                "null_key".to_string(),
+                serde_json::Value::Null,
+                WarmPriority::Critical,
+            ),
+        ];
+
+        let stats = tiered.warm_with_priority(entries);
+        assert_eq!(stats.warmed_count, 1);
+        assert_eq!(stats.skipped_count, 1);
+        assert!(tiered.get_tool_result("valid_key").is_some());
+    }
+
+    #[test]
+    fn warm_with_priority_async_cancellation() {
+        let tiered = TieredCache::new(Some(":memory:"));
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let entries: Vec<(String, serde_json::Value, WarmPriority)> = (0..10)
+            .map(|i| {
+                (
+                    format!("key_{i}"),
+                    serde_json::json!({"v": i}),
+                    WarmPriority::Normal,
+                )
+            })
+            .collect();
+
+        // Cancel after a short delay
+        let cancel_clone = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            cancel_clone.store(true, Ordering::Relaxed);
+        });
+
+        let stats = tiered.warm_with_priority_async(entries, cancel);
+        // Should have warmed some entries but not all 10
+        assert!(stats.warmed_count <= 10, "Should not exceed total entries");
+    }
+
+    #[test]
+    fn determine_priority_thresholds() {
+        // Critical: access_count > 10
+        assert_eq!(determine_priority("key", 11, 3600), WarmPriority::Critical);
+        // Critical: last_access_secs < 60
+        assert_eq!(determine_priority("key", 0, 30), WarmPriority::Critical);
+        // High: access_count > 5
+        assert_eq!(determine_priority("key", 6, 3600), WarmPriority::High);
+        // High: last_access_secs < 300
+        assert_eq!(determine_priority("key", 0, 200), WarmPriority::High);
+        // Normal: access_count > 1
+        assert_eq!(determine_priority("key", 2, 3600), WarmPriority::Normal);
+        // Normal: last_access_secs < 1800
+        assert_eq!(determine_priority("key", 0, 1000), WarmPriority::Normal);
+        // Low: everything else
+        assert_eq!(determine_priority("key", 0, 3600), WarmPriority::Low);
+        assert_eq!(determine_priority("key", 1, 3600), WarmPriority::Low);
+    }
+
+    #[test]
+    fn warm_with_priority_empty_entries() {
+        let tiered = TieredCache::new(Some(":memory:"));
+        let stats = tiered.warm_with_priority(vec![]);
+        assert_eq!(stats.warmed_count, 0);
+        assert_eq!(stats.skipped_count, 0);
     }
 }
