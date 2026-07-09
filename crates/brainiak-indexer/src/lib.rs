@@ -1,3 +1,5 @@
+pub mod shard;
+
 use fxhash::hash64;
 use ignore::WalkBuilder;
 use notify::Watcher;

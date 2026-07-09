@@ -16,8 +16,42 @@ use std::sync::Arc;
 // Types
 // ---------------------------------------------------------------------------
 
+/// Condition for conditional step execution in a pipeline.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub enum Condition {
+    /// Always execute the step (default).
+    #[default]
+    Always,
+    /// Execute only if a prior step's output contains the given string.
+    IfOutputContains {
+        step: String,
+        field: String,
+        value: String,
+    },
+    /// Execute only if a prior step's output equals the given value.
+    IfOutputEquals {
+        step: String,
+        field: String,
+        value: serde_json::Value,
+    },
+    /// Execute only if the named prior step succeeded.
+    IfStepSucceeded { step: String },
+}
+
+/// Error handling policy for a pipeline step.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub enum OnError {
+    /// Abort the entire pipeline (default).
+    #[default]
+    Abort,
+    /// Skip this step and continue.
+    Skip,
+    /// Retry up to N times with exponential backoff.
+    Retry { max_retries: u32, backoff_ms: u64 },
+}
+
 /// A single step in a tool pipeline.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PipelineStep {
     /// Step identifier (used by `depends_on` in later steps).
     pub id: String,
@@ -29,6 +63,12 @@ pub struct PipelineStep {
     /// IDs of steps that must complete before this step can run.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Condition that determines whether this step executes.
+    #[serde(default)]
+    pub condition: Condition,
+    /// Error handling policy for this step.
+    #[serde(default)]
+    pub on_error: OnError,
 }
 
 /// A complete tool pipeline.
@@ -51,6 +91,12 @@ pub struct StepResult {
     pub result: Value,
     /// Duration in milliseconds.
     pub duration_ms: u64,
+    /// Number of retries attempted (0 if first attempt succeeded).
+    #[serde(default)]
+    pub retry_count: u32,
+    /// Last error message if the step failed (None on success).
+    #[serde(default)]
+    pub last_error: Option<String>,
 }
 
 /// Result of executing a complete pipeline.
@@ -64,6 +110,50 @@ pub struct PipelineResult {
     pub total_duration_ms: u64,
     /// Step ID that failed (if any), causing pipeline abort.
     pub failed_at: Option<String>,
+}
+
+/// Retry policy for pipeline step execution.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RetryPolicy {
+    /// Maximum number of retry attempts.
+    pub max_retries: u32,
+    /// Base backoff in milliseconds (doubled each retry).
+    pub backoff_ms: u64,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_retries: 3,
+            backoff_ms: 100,
+        }
+    }
+}
+
+/// Pipeline DSL wrapper for JSON deserialization.
+///
+/// Allows deserializing a pipeline from JSON with a top-level `pipeline` key:
+/// ```json
+/// { "pipeline": { "steps": [...] } }
+/// ```
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PipelineDsl {
+    /// The pipeline definition.
+    pub pipeline: Pipeline,
+}
+
+impl PipelineDsl {
+    /// Deserialize a pipeline DSL from a JSON string.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(json)?;
+        Self::from_value(value)
+    }
+
+    /// Deserialize a pipeline DSL from a serde_json::Value.
+    pub fn from_value(value: serde_json::Value) -> Result<Self> {
+        let dsl: Self = serde_json::from_value(value)?;
+        Ok(dsl)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +235,63 @@ fn substitute_string(s: &str, context: &HashMap<String, Value>) -> Option<Value>
     }
 
     Some(current.clone())
+}
+
+// ---------------------------------------------------------------------------
+// Condition evaluation
+// ---------------------------------------------------------------------------
+
+/// Navigate a dot-separated path within a JSON value.
+///
+/// The path `""` returns the entire value.
+/// Paths like `"result.data.value"` navigate nested objects.
+fn navigate_field<'a>(value: &'a Value, field: &str) -> Option<&'a Value> {
+    if field.is_empty() {
+        return Some(value);
+    }
+    let mut current = value;
+    for segment in field.split('.') {
+        let segment = segment.trim();
+        if segment.is_empty() {
+            continue;
+        }
+        current = current.get(segment)?;
+    }
+    Some(current)
+}
+
+/// Evaluate a pipeline step condition against prior step results.
+///
+/// Returns `true` if the step should execute, `false` if it should be skipped.
+pub fn evaluate_condition(
+    condition: &Condition,
+    context: &HashMap<String, Value>,
+    results: &HashMap<String, StepResult>,
+) -> bool {
+    match condition {
+        Condition::Always => true,
+        Condition::IfOutputContains { step, field, value } => {
+            // Step must have succeeded
+            if !results.get(step).is_some_and(|sr| sr.success) {
+                return false;
+            }
+            // Check output contains the value
+            context
+                .get(step)
+                .and_then(|output| navigate_field(output, field))
+                .is_some_and(|v| v.as_str().is_some_and(|s| s.contains(value.as_str())))
+        }
+        Condition::IfOutputEquals { step, field, value } => {
+            if !results.get(step).is_some_and(|sr| sr.success) {
+                return false;
+            }
+            context
+                .get(step)
+                .and_then(|output| navigate_field(output, field))
+                == Some(value)
+        }
+        Condition::IfStepSucceeded { step } => results.get(step).is_some_and(|sr| sr.success),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -258,7 +405,7 @@ impl Pipeline {
             id: id.into(),
             tool: tool.into(),
             input,
-            depends_on: Vec::new(),
+            ..Default::default()
         });
         self
     }
@@ -276,6 +423,7 @@ impl Pipeline {
             tool: tool.into(),
             input,
             depends_on,
+            ..Default::default()
         });
         self
     }
@@ -283,7 +431,9 @@ impl Pipeline {
     /// Execute the pipeline using the provided tool registry for dispatch.
     ///
     /// Steps with satisfied dependencies run in parallel within each wave.
-    /// A failed step aborts the pipeline.
+    /// Steps whose condition evaluates to false are skipped.
+    /// On failure, the step's `on_error` policy determines whether the
+    /// pipeline aborts, skips the step, or retries with exponential backoff.
     pub async fn execute(
         &self,
         registry: &crate::registry::ToolRegistry,
@@ -298,12 +448,20 @@ impl Pipeline {
         let mut failed_at: Option<String> = None;
 
         for wave in &waves {
-            // Execute all steps in this wave in parallel
             let mut handles = Vec::new();
+            let mut skipped: Vec<(String, String)> = Vec::new();
 
             for &idx in wave {
                 let step = self.steps[idx].clone();
+
+                // Evaluate condition — skip if not met
+                if !evaluate_condition(&step.condition, &context, &results) {
+                    skipped.push((step.id.clone(), step.tool.clone()));
+                    continue;
+                }
+
                 let input = substitute_templates(&step.input, &context);
+                let on_error = step.on_error.clone();
                 let registry_ref = registry;
                 let index_clone = index.clone();
                 let project_id_clone = project_id.clone();
@@ -311,9 +469,13 @@ impl Pipeline {
 
                 handles.push(async move {
                     let step_start = std::time::Instant::now();
+                    let step_id = step.id.clone();
+                    let step_tool = step.tool.clone();
+
+                    // First attempt
                     let request = ToolRequest {
                         tool: step.tool.clone(),
-                        args: input,
+                        args: input.clone(),
                         workspace_id: String::new(),
                         project_id: None,
                         request_id: uuid::Uuid::new_v4().to_string(),
@@ -323,51 +485,130 @@ impl Pipeline {
                         .dispatch(
                             &step.tool,
                             Arc::new(request),
-                            index_clone,
-                            project_id_clone,
-                            db_path_clone,
+                            index_clone.clone(),
+                            project_id_clone.clone(),
+                            db_path_clone.clone(),
                         )
                         .await;
 
-                    let duration_ms = step_start.elapsed().as_millis() as u64;
-
-                    match result {
-                        Some(Ok(resp)) => {
-                            let result_value = serde_json::to_value(&resp).unwrap_or(Value::Null);
-                            (step.id, step.tool, true, result_value, duration_ms)
-                        }
-                        Some(Err(e)) => (
-                            step.id.clone(),
-                            step.tool.clone(),
-                            false,
-                            Value::String(e.to_string()),
-                            duration_ms,
+                    let (mut success, mut result_value, mut last_error) = match result {
+                        Some(Ok(resp)) => (
+                            true,
+                            serde_json::to_value(&resp).unwrap_or(Value::Null),
+                            None,
                         ),
+                        Some(Err(e)) => (false, Value::String(e.to_string()), Some(e.to_string())),
                         None => (
-                            step.id.clone(),
-                            step.tool.clone(),
                             false,
                             Value::String(format!("Unknown tool: {}", step.tool)),
-                            duration_ms,
+                            Some(format!("Unknown tool: {}", step.tool)),
                         ),
+                    };
+
+                    let mut retry_count = 0u32;
+
+                    // Retry with exponential backoff if OnError::Retry
+                    if !success
+                        && let OnError::Retry {
+                            max_retries,
+                            backoff_ms,
+                        } = &on_error
+                    {
+                        for attempt in 0..*max_retries {
+                            let backoff = *backoff_ms * 2u64.pow(attempt);
+                            tokio::time::sleep(std::time::Duration::from_millis(backoff)).await;
+                            retry_count = attempt + 1;
+
+                            let request = ToolRequest {
+                                tool: step.tool.clone(),
+                                args: input.clone(),
+                                workspace_id: String::new(),
+                                project_id: None,
+                                request_id: uuid::Uuid::new_v4().to_string(),
+                            };
+
+                            let retry_result = registry_ref
+                                .dispatch(
+                                    &step.tool,
+                                    Arc::new(request),
+                                    index_clone.clone(),
+                                    project_id_clone.clone(),
+                                    db_path_clone.clone(),
+                                )
+                                .await;
+
+                            match retry_result {
+                                Some(Ok(resp)) => {
+                                    result_value =
+                                        serde_json::to_value(&resp).unwrap_or(Value::Null);
+                                    last_error = None;
+                                    success = true;
+                                    break;
+                                }
+                                Some(Err(e2)) => {
+                                    result_value = Value::String(e2.to_string());
+                                    last_error = Some(e2.to_string());
+                                }
+                                None => {
+                                    let msg = format!("Unknown tool: {}", step.tool);
+                                    result_value = Value::String(msg.clone());
+                                    last_error = Some(msg);
+                                }
+                            }
+                        }
                     }
+
+                    let duration_ms = step_start.elapsed().as_millis() as u64;
+                    (
+                        step_id,
+                        step_tool,
+                        success,
+                        result_value,
+                        duration_ms,
+                        retry_count,
+                        last_error,
+                        on_error,
+                    )
                 });
             }
 
             // Wait for all steps in the wave
             let wave_results = futures_util::future::join_all(handles).await;
 
-            for (step_id, tool_name, success, result_value, duration_ms) in wave_results {
+            for (
+                step_id,
+                tool_name,
+                success,
+                result_value,
+                duration_ms,
+                retry_count,
+                last_error,
+                on_error,
+            ) in wave_results
+            {
                 let sr = StepResult {
                     id: step_id.clone(),
                     tool: tool_name,
                     success,
                     result: result_value.clone(),
                     duration_ms,
+                    retry_count,
+                    last_error,
                 };
 
                 if !success {
-                    failed_at = Some(step_id.clone());
+                    match &on_error {
+                        OnError::Abort => {
+                            failed_at = Some(step_id.clone());
+                        }
+                        OnError::Skip => {
+                            // Don't set failed_at — continue pipeline
+                        }
+                        OnError::Retry { .. } => {
+                            // Retries exhausted — abort pipeline
+                            failed_at = Some(step_id.clone());
+                        }
+                    }
                 }
 
                 // Store result for template substitution in later steps
@@ -375,7 +616,21 @@ impl Pipeline {
                 results.insert(step_id, sr);
             }
 
-            // If any step failed, abort the pipeline
+            // Record skipped steps
+            for (step_id, tool_name) in skipped {
+                let sr = StepResult {
+                    id: step_id.clone(),
+                    tool: tool_name,
+                    success: false,
+                    result: Value::String("skipped: condition not met".to_string()),
+                    duration_ms: 0,
+                    retry_count: 0,
+                    last_error: None,
+                };
+                results.insert(step_id, sr);
+            }
+
+            // If any step failed with Abort/Retry-exhausted, stop the pipeline
             if failed_at.is_some() {
                 break;
             }
@@ -390,6 +645,28 @@ impl Pipeline {
             total_duration_ms,
             failed_at,
         })
+    }
+
+    /// Execute the pipeline with a retry policy applied to all steps.
+    ///
+    /// This wraps each step's execution with the given retry policy,
+    /// overriding any per-step `on_error` setting.
+    pub async fn execute_with_retry(
+        &self,
+        registry: &crate::registry::ToolRegistry,
+        index: Arc<IndexOutput>,
+        project_id: Option<String>,
+        db_path: String,
+        retry_policy: RetryPolicy,
+    ) -> Result<PipelineResult> {
+        let mut pipeline = self.clone();
+        for step in &mut pipeline.steps {
+            step.on_error = OnError::Retry {
+                max_retries: retry_policy.max_retries,
+                backoff_ms: retry_policy.backoff_ms,
+            };
+        }
+        pipeline.execute(registry, index, project_id, db_path).await
     }
 }
 
@@ -461,18 +738,21 @@ mod tests {
                 tool: "t1".into(),
                 input: Value::Null,
                 depends_on: vec![],
+                ..Default::default()
             },
             PipelineStep {
                 id: "b".into(),
                 tool: "t2".into(),
                 input: Value::Null,
                 depends_on: vec!["a".into()],
+                ..Default::default()
             },
             PipelineStep {
                 id: "c".into(),
                 tool: "t3".into(),
                 input: Value::Null,
                 depends_on: vec!["b".into()],
+                ..Default::default()
             },
         ];
 
@@ -488,18 +768,21 @@ mod tests {
                 tool: "t1".into(),
                 input: Value::Null,
                 depends_on: vec![],
+                ..Default::default()
             },
             PipelineStep {
                 id: "b".into(),
                 tool: "t2".into(),
                 input: Value::Null,
                 depends_on: vec![],
+                ..Default::default()
             },
             PipelineStep {
                 id: "c".into(),
                 tool: "t3".into(),
                 input: Value::Null,
                 depends_on: vec!["a".into(), "b".into()],
+                ..Default::default()
             },
         ];
 
@@ -520,12 +803,14 @@ mod tests {
                 tool: "t1".into(),
                 input: Value::Null,
                 depends_on: vec!["b".into()],
+                ..Default::default()
             },
             PipelineStep {
                 id: "b".into(),
                 tool: "t2".into(),
                 input: Value::Null,
                 depends_on: vec!["a".into()],
+                ..Default::default()
             },
         ];
 
@@ -541,18 +826,21 @@ mod tests {
                 tool: "t1".into(),
                 input: Value::Null,
                 depends_on: vec![],
+                ..Default::default()
             },
             PipelineStep {
                 id: "b".into(),
                 tool: "t2".into(),
                 input: Value::Null,
                 depends_on: vec![],
+                ..Default::default()
             },
             PipelineStep {
                 id: "c".into(),
                 tool: "t3".into(),
                 input: Value::Null,
                 depends_on: vec!["a".into(), "b".into()],
+                ..Default::default()
             },
         ];
 
@@ -588,9 +876,265 @@ mod tests {
             tool: "t1".into(),
             input: Value::Null,
             depends_on: vec!["nonexistent".into()],
+            ..Default::default()
         }];
 
         let result = topological_sort(&steps);
+        assert!(result.is_err());
+    }
+
+    // -----------------------------------------------------------------------
+    // DSL-6401: Condition tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_condition_default_is_always() {
+        assert_eq!(Condition::default(), Condition::Always);
+    }
+
+    #[test]
+    fn test_condition_always_evaluates_true() {
+        let context = HashMap::new();
+        let results = HashMap::new();
+        assert!(evaluate_condition(&Condition::Always, &context, &results));
+    }
+
+    #[test]
+    fn test_condition_if_step_succeeded() {
+        let context = HashMap::new();
+        let mut results = HashMap::new();
+        results.insert(
+            "s1".to_string(),
+            StepResult {
+                id: "s1".to_string(),
+                tool: "t1".to_string(),
+                success: true,
+                result: Value::Null,
+                duration_ms: 10,
+                retry_count: 0,
+                last_error: None,
+            },
+        );
+
+        let cond = Condition::IfStepSucceeded { step: "s1".into() };
+        assert!(evaluate_condition(&cond, &context, &results));
+
+        let cond_missing = Condition::IfStepSucceeded { step: "s2".into() };
+        assert!(!evaluate_condition(&cond_missing, &context, &results));
+
+        // Failed step should not satisfy condition
+        let mut results_fail = HashMap::new();
+        results_fail.insert(
+            "s1".to_string(),
+            StepResult {
+                id: "s1".to_string(),
+                tool: "t1".to_string(),
+                success: false,
+                result: Value::String("error".to_string()),
+                duration_ms: 10,
+                retry_count: 0,
+                last_error: Some("error".to_string()),
+            },
+        );
+        assert!(!evaluate_condition(&cond, &context, &results_fail));
+    }
+
+    #[test]
+    fn test_condition_if_output_contains() {
+        let mut context = HashMap::new();
+        context.insert(
+            "s1".to_string(),
+            serde_json::json!({"result": "hello world"}),
+        );
+
+        let mut results = HashMap::new();
+        results.insert(
+            "s1".to_string(),
+            StepResult {
+                id: "s1".to_string(),
+                tool: "t1".to_string(),
+                success: true,
+                result: serde_json::json!({"result": "hello world"}),
+                duration_ms: 10,
+                retry_count: 0,
+                last_error: None,
+            },
+        );
+
+        let cond = Condition::IfOutputContains {
+            step: "s1".to_string(),
+            field: "result".to_string(),
+            value: "hello".to_string(),
+        };
+        assert!(evaluate_condition(&cond, &context, &results));
+
+        let cond2 = Condition::IfOutputContains {
+            step: "s1".to_string(),
+            field: "result".to_string(),
+            value: "goodbye".to_string(),
+        };
+        assert!(!evaluate_condition(&cond2, &context, &results));
+    }
+
+    #[test]
+    fn test_condition_if_output_equals() {
+        let mut context = HashMap::new();
+        context.insert(
+            "s1".to_string(),
+            serde_json::json!({"status": "ok", "count": 42}),
+        );
+
+        let mut results = HashMap::new();
+        results.insert(
+            "s1".to_string(),
+            StepResult {
+                id: "s1".to_string(),
+                tool: "t1".to_string(),
+                success: true,
+                result: serde_json::json!({"status": "ok", "count": 42}),
+                duration_ms: 10,
+                retry_count: 0,
+                last_error: None,
+            },
+        );
+
+        let cond = Condition::IfOutputEquals {
+            step: "s1".to_string(),
+            field: "status".to_string(),
+            value: serde_json::json!("ok"),
+        };
+        assert!(evaluate_condition(&cond, &context, &results));
+
+        let cond2 = Condition::IfOutputEquals {
+            step: "s1".to_string(),
+            field: "count".to_string(),
+            value: serde_json::json!(42),
+        };
+        assert!(evaluate_condition(&cond2, &context, &results));
+
+        let cond3 = Condition::IfOutputEquals {
+            step: "s1".to_string(),
+            field: "count".to_string(),
+            value: serde_json::json!(99),
+        };
+        assert!(!evaluate_condition(&cond3, &context, &results));
+    }
+
+    #[test]
+    fn test_navigate_field() {
+        let value = serde_json::json!({
+            "result": {
+                "data": {
+                    "value": 42
+                }
+            }
+        });
+
+        assert_eq!(navigate_field(&value, ""), Some(&value));
+        assert_eq!(
+            navigate_field(&value, "result.data.value"),
+            Some(&serde_json::json!(42))
+        );
+        assert_eq!(
+            navigate_field(&value, "result.data"),
+            Some(&serde_json::json!({"value": 42}))
+        );
+        assert_eq!(navigate_field(&value, "nonexistent"), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // PIPE-6404: OnError and RetryPolicy tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_on_error_default_is_abort() {
+        assert_eq!(OnError::default(), OnError::Abort);
+    }
+
+    #[test]
+    fn test_retry_policy_default() {
+        let policy = RetryPolicy::default();
+        assert_eq!(policy.max_retries, 3);
+        assert_eq!(policy.backoff_ms, 100);
+    }
+
+    #[test]
+    fn test_pipeline_step_default() {
+        let step = PipelineStep::default();
+        assert_eq!(step.id, "");
+        assert_eq!(step.tool, "");
+        assert_eq!(step.input, Value::Null);
+        assert!(step.depends_on.is_empty());
+        assert_eq!(step.condition, Condition::Always);
+        assert_eq!(step.on_error, OnError::Abort);
+    }
+
+    #[test]
+    fn test_pipeline_dsl_from_json() {
+        let json = r#"{
+            "pipeline": {
+                "steps": [
+                    {
+                        "id": "s1",
+                        "tool": "search",
+                        "input": {"query": "test"}
+                    },
+                    {
+                        "id": "s2",
+                        "tool": "find",
+                        "input": {},
+                        "depends_on": ["s1"],
+                        "condition": {
+                            "IfStepSucceeded": { "step": "s1" }
+                        },
+                        "on_error": "Skip"
+                    }
+                ]
+            }
+        }"#;
+
+        let dsl = PipelineDsl::from_json(json).unwrap();
+        assert_eq!(dsl.pipeline.steps.len(), 2);
+        assert_eq!(dsl.pipeline.steps[0].id, "s1");
+        assert_eq!(dsl.pipeline.steps[0].condition, Condition::Always);
+        assert_eq!(dsl.pipeline.steps[0].on_error, OnError::Abort);
+        assert_eq!(dsl.pipeline.steps[1].id, "s2");
+        assert_eq!(dsl.pipeline.steps[1].on_error, OnError::Skip);
+        assert!(matches!(
+            &dsl.pipeline.steps[1].condition,
+            Condition::IfStepSucceeded { step } if step == "s1"
+        ));
+    }
+
+    #[test]
+    fn test_pipeline_dsl_from_value() {
+        let value = serde_json::json!({
+            "pipeline": {
+                "steps": [
+                    {
+                        "id": "x",
+                        "tool": "t",
+                        "input": null,
+                        "on_error": {"Retry": {"max_retries": 5, "backoff_ms": 200}}
+                    }
+                ]
+            }
+        });
+
+        let dsl = PipelineDsl::from_value(value).unwrap();
+        assert_eq!(dsl.pipeline.steps.len(), 1);
+        assert_eq!(
+            dsl.pipeline.steps[0].on_error,
+            OnError::Retry {
+                max_retries: 5,
+                backoff_ms: 200
+            }
+        );
+    }
+
+    #[test]
+    fn test_pipeline_dsl_invalid_json_errors() {
+        let result = PipelineDsl::from_json("not valid json");
         assert!(result.is_err());
     }
 }
