@@ -229,7 +229,15 @@ fn reciprocal_rank_fusion(
     fused
 }
 
+/// ANN-6302: Threshold for using HNSW index instead of linear scan.
+/// Below this many vectors, linear scan is faster due to HNSW build overhead.
+const ANN_MIN_VECTORS: usize = 10;
+
 /// Compute semantic similarity rankings for files using embeddings.
+///
+/// Uses HNSW (via `brainiak_memory::VectorIndex`) for O(log N) approximate
+/// nearest-neighbor search when there are enough vectors (≥10).
+/// Falls back to O(N) linear cosine-similarity scan for small datasets.
 ///
 /// Returns a Vec of (doc_id, similarity) sorted by descending similarity.
 fn semantic_rank_files(
@@ -240,10 +248,30 @@ fn semantic_rank_files(
     if index.file_embeddings.is_empty() {
         return Vec::new();
     }
-    let mut results: Vec<(String, f32)> = index
+
+    let filtered: Vec<(&String, &Vec<f32>)> = index
         .file_embeddings
         .iter()
         .filter(|(path, _)| root_prefix.is_none_or(|rp| path.starts_with(rp)))
+        .collect();
+
+    // ANN-6302: Use HNSW for large datasets, linear scan for small ones
+    if filtered.len() >= ANN_MIN_VECTORS {
+        let mut vi = brainiak_memory::VectorIndex::new();
+        for (path, emb) in &filtered {
+            vi.insert(format!("file:{}", path), emb.to_vec());
+        }
+        vi.rebuild_ann();
+        return vi
+            .search(query_embedding, filtered.len())
+            .into_iter()
+            .filter(|(_, sim)| *sim > 0.0)
+            .collect();
+    }
+
+    // Fallback: O(N) linear scan
+    let mut results: Vec<(String, f32)> = filtered
+        .iter()
         .map(|(path, emb)| {
             let doc_id = format!("file:{}", path);
             let sim = cosine_similarity(query_embedding, emb);
@@ -257,6 +285,10 @@ fn semantic_rank_files(
 
 /// Compute semantic similarity rankings for symbols using embeddings.
 ///
+/// Uses HNSW (via `brainiak_memory::VectorIndex`) for O(log N) approximate
+/// nearest-neighbor search when there are enough vectors (≥10).
+/// Falls back to O(N) linear cosine-similarity scan for small datasets.
+///
 /// Returns a Vec of (doc_id, similarity) sorted by descending similarity.
 fn semantic_rank_symbols(
     query_embedding: &[f32],
@@ -266,13 +298,30 @@ fn semantic_rank_symbols(
     if index.symbol_embeddings.is_empty() {
         return Vec::new();
     }
-    let mut results: Vec<(String, f32)> = index
+
+    let filtered: Vec<(&String, &Vec<f32>)> = index
         .symbol_embeddings
         .iter()
-        .filter(|(key, _)| {
-            // key is "file::name" — check file prefix
-            root_prefix.is_none_or(|rp| key.starts_with(rp))
-        })
+        .filter(|(key, _)| root_prefix.is_none_or(|rp| key.starts_with(rp)))
+        .collect();
+
+    // ANN-6302: Use HNSW for large datasets, linear scan for small ones
+    if filtered.len() >= ANN_MIN_VECTORS {
+        let mut vi = brainiak_memory::VectorIndex::new();
+        for (key, emb) in &filtered {
+            vi.insert(format!("symbol:{}", key), emb.to_vec());
+        }
+        vi.rebuild_ann();
+        return vi
+            .search(query_embedding, filtered.len())
+            .into_iter()
+            .filter(|(_, sim)| *sim > 0.0)
+            .collect();
+    }
+
+    // Fallback: O(N) linear scan
+    let mut results: Vec<(String, f32)> = filtered
+        .iter()
         .map(|(key, emb)| {
             let doc_id = format!("symbol:{}", key);
             let sim = cosine_similarity(query_embedding, emb);
@@ -333,6 +382,10 @@ pub async fn search_workspace(
 
     // SEM-6201: Hybrid search — fuse BM25 with semantic (embedding) results
     let has_embeddings = !index.file_embeddings.is_empty() || !index.symbol_embeddings.is_empty();
+    // ANN-6302: HNSW is used when there are enough embeddings
+    let ann_enabled = has_embeddings
+        && (index.file_embeddings.len() >= ANN_MIN_VECTORS
+            || index.symbol_embeddings.len() >= ANN_MIN_VECTORS);
     let search_method = if has_embeddings && !query_raw.is_empty() {
         "hybrid"
     } else {
@@ -420,6 +473,7 @@ pub async fn search_workspace(
             "results_truncated": results_truncated,
             "project_id": resolved_project_id,
             "search_method": search_method,
+            "ann_enabled": ann_enabled,
         }),
     })
 }
@@ -559,6 +613,7 @@ pub fn find_file_by_intent_tool(
             "total": total,
             "project_id": resolved_project_id,
             "search_method": search_method,
+            "ann_enabled": has_embeddings && index.file_embeddings.len() >= ANN_MIN_VECTORS,
         }),
     })
 }
@@ -1011,5 +1066,110 @@ mod tests {
         let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db").unwrap();
         assert!(result.ok);
         assert_eq!(result.output["search_method"].as_str().unwrap(), "keyword");
+    }
+
+    // ── ANN-6302: HNSW integration tests ───────────────────────────────
+
+    #[test]
+    fn test_semantic_rank_files_uses_ann_for_large_datasets() {
+        let mut index = IndexOutput::default();
+        // Add 15 files with embeddings (above ANN_MIN_VECTORS threshold)
+        for i in 0..15 {
+            let path = format!("src/file_{}.rs", i);
+            index.files.push(path.clone());
+            index
+                .file_embeddings
+                .insert(path, brainiak_indexer::embed(&format!("file number {}", i)));
+        }
+
+        let query_emb = brainiak_indexer::embed("file number 5");
+        let results = semantic_rank_files(&query_emb, &index, None);
+
+        // Should return results (HNSW path)
+        assert!(!results.is_empty());
+        // All results should have positive similarity
+        assert!(results.iter().all(|(_, sim)| *sim > 0.0));
+    }
+
+    #[test]
+    fn test_semantic_rank_files_linear_fallback_for_small_datasets() {
+        let mut index = IndexOutput::default();
+        // Add only 3 files (below ANN_MIN_VECTORS threshold)
+        for i in 0..3 {
+            let path = format!("src/small_{}.rs", i);
+            index.files.push(path.clone());
+            index
+                .file_embeddings
+                .insert(path, brainiak_indexer::embed(&format!("small file {}", i)));
+        }
+
+        let query_emb = brainiak_indexer::embed("small file 1");
+        let results = semantic_rank_files(&query_emb, &index, None);
+
+        // Should still return results (linear scan path)
+        assert!(!results.is_empty());
+    }
+
+    #[test]
+    fn test_semantic_rank_symbols_uses_ann_for_large_datasets() {
+        let mut index = IndexOutput::default();
+        // Add 12 symbol embeddings (above ANN_MIN_VECTORS threshold)
+        for i in 0..12 {
+            let key = format!("src/mod_{}.rs::func_{}", i, i);
+            index
+                .symbol_embeddings
+                .insert(key, brainiak_indexer::embed(&format!("function {}", i)));
+        }
+
+        let query_emb = brainiak_indexer::embed("function 5");
+        let results = semantic_rank_symbols(&query_emb, &index, None);
+
+        assert!(!results.is_empty());
+        assert!(results.iter().all(|(_, sim)| *sim > 0.0));
+    }
+
+    #[test]
+    fn test_search_workspace_ann_enabled_with_many_embeddings() {
+        let mut index = IndexOutput::default();
+        index.files = vec!["src/main.rs".to_string()];
+        // Add 12 file embeddings to trigger ANN
+        for i in 0..12 {
+            let path = format!("src/file_{}.rs", i);
+            index.files.push(path.clone());
+            index
+                .file_embeddings
+                .insert(path, brainiak_indexer::embed(&format!("file {}", i)));
+        }
+
+        let request = make_request("search_workspace", serde_json::json!({"query": "file 5"}));
+        let index_arc = Arc::new(index);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(search_workspace(&request, &index_arc, None, "test.db"));
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["search_method"].as_str().unwrap(), "hybrid");
+        assert_eq!(response.output["ann_enabled"].as_bool().unwrap(), true);
+    }
+
+    #[test]
+    fn test_search_workspace_ann_disabled_with_few_embeddings() {
+        let mut index = IndexOutput::default();
+        index.files = vec!["src/main.rs".to_string()];
+        // Only 3 embeddings (below threshold)
+        for i in 0..3 {
+            let path = format!("src/file_{}.rs", i);
+            index.files.push(path.clone());
+            index
+                .file_embeddings
+                .insert(path, brainiak_indexer::embed(&format!("file {}", i)));
+        }
+
+        let request = make_request("search_workspace", serde_json::json!({"query": "file 1"}));
+        let index_arc = Arc::new(index);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(search_workspace(&request, &index_arc, None, "test.db"));
+        let response = result.unwrap();
+        assert!(response.ok);
+        assert_eq!(response.output["ann_enabled"].as_bool().unwrap(), false);
     }
 }

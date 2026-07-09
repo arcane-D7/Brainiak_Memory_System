@@ -311,6 +311,147 @@ pub fn load_index_binary(json_path: &Path) -> Option<IndexOutput> {
         .and_then(|v: serde_json::Value| serde_json::from_value(v["index"].clone()).ok())
 }
 
+// ---------------------------------------------------------------------------
+// IDX-6304: Incremental index persistence (delta save/load)
+// ---------------------------------------------------------------------------
+
+/// A delta representing changes to the index since the last save.
+///
+/// Only changed files are included, making save/load much faster for
+/// large workspaces where only a few files change between saves.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct IndexDelta {
+    /// Files that were added or modified (path → FileInfo).
+    pub changed_files: Vec<FileInfo>,
+    /// Files that were removed (paths only).
+    pub removed_files: Vec<String>,
+    /// Symbols from changed files (replaces all symbols for those files).
+    pub changed_symbols: Vec<SymbolInfo>,
+    /// Import graph entries for changed files (path → imports).
+    pub changed_imports: HashMap<String, Vec<String>>,
+    /// File embeddings for changed files (path → embedding).
+    #[serde(default)]
+    pub changed_file_embeddings: HashMap<String, Vec<f32>>,
+    /// Symbol embeddings for changed symbols (key → embedding).
+    #[serde(default)]
+    pub changed_symbol_embeddings: HashMap<String, Vec<f32>>,
+    /// Timestamp of this delta (for ordering).
+    pub timestamp: u64,
+}
+
+/// IDX-6304: Save only the changed entries as a delta file.
+///
+/// Writes a `.delta.bin` file next to the main index. On load, the delta
+/// is applied on top of the existing index. If the main index is missing or
+/// corrupt, a full rebuild is triggered.
+///
+/// Returns the number of changed entries in the delta.
+pub fn save_index_delta(delta: &IndexDelta, json_path: &Path) -> Result<usize> {
+    if let Some(parent) = json_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let delta_path = json_path.with_extension("delta.bin");
+    if let Ok(data) = bincode::serialize(delta) {
+        std::fs::write(&delta_path, data)?;
+    }
+    Ok(delta.changed_files.len() + delta.removed_files.len())
+}
+
+/// IDX-6304: Load index and apply any pending deltas.
+///
+/// Loads the base index from binary/JSON, then checks for a `.delta.bin`
+/// file and applies it on top. The delta is applied by:
+/// 1. Removing entries for `removed_files`
+/// 2. Updating entries for `changed_files`
+/// 3. Rebuilding the symbol index
+///
+/// If the delta file doesn't exist or is corrupt, the base index is returned
+/// as-is (graceful degradation).
+pub fn load_index_with_delta(json_path: &Path) -> Option<IndexOutput> {
+    let mut index = load_index_binary(json_path)?;
+
+    // Check for delta file
+    let delta_path = json_path.with_extension("delta.bin");
+    if let Ok(data) = std::fs::read(&delta_path)
+        && let Ok(delta) = bincode::deserialize::<IndexDelta>(&data)
+    {
+        apply_delta(&mut index, &delta);
+    }
+
+    Some(index)
+}
+
+/// Apply a delta to an existing index in-place.
+fn apply_delta(index: &mut IndexOutput, delta: &IndexDelta) {
+    // Remove deleted files
+    for path in &delta.removed_files {
+        index.files.retain(|f| f != path);
+        index.file_infos.retain(|f| f.path != *path);
+        index.tests.retain(|t| t != path);
+        index.import_graph.remove(path);
+        index.file_embeddings.remove(path);
+    }
+
+    // Remove symbols from changed/removed files (they'll be re-added)
+    let changed_paths: std::collections::HashSet<&str> = delta
+        .changed_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .chain(delta.removed_files.iter().map(|s| s.as_str()))
+        .collect();
+    index
+        .symbols
+        .retain(|s| !changed_paths.contains(s.file.as_str()));
+    index.symbol_embeddings.retain(|k, _| {
+        // key is "file::name" — check if the file part is in changed_paths
+        let file_part = k.split("::").next().unwrap_or("");
+        !changed_paths.contains(file_part)
+    });
+
+    // Apply changed files
+    for fi in &delta.changed_files {
+        // Update file_infos
+        if let Some(existing) = index.file_infos.iter_mut().find(|f| f.path == fi.path) {
+            *existing = fi.clone();
+        } else {
+            index.file_infos.push(fi.clone());
+        }
+        // Update files list
+        if !index.files.contains(&fi.path) {
+            index.files.push(fi.path.clone());
+        }
+        // Update tests
+        if fi.is_test && !index.tests.contains(&fi.path) {
+            index.tests.push(fi.path.clone());
+        } else if !fi.is_test {
+            index.tests.retain(|t| t != &fi.path);
+        }
+    }
+
+    // Apply changed symbols
+    index.symbols.extend(delta.changed_symbols.clone());
+
+    // Apply changed imports
+    for (path, imports) in &delta.changed_imports {
+        index.import_graph.insert(path.clone(), imports.clone());
+    }
+
+    // Apply changed embeddings
+    for (path, emb) in &delta.changed_file_embeddings {
+        index.file_embeddings.insert(path.clone(), emb.clone());
+    }
+    for (key, emb) in &delta.changed_symbol_embeddings {
+        index.symbol_embeddings.insert(key.clone(), emb.clone());
+    }
+
+    // Rebuild symbol index for O(1) lookup
+    index.symbol_index.clear();
+    for (i, sym) in index.symbols.iter().enumerate() {
+        let key = sym.name.to_lowercase();
+        index.symbol_index.entry(key).or_default().push(i);
+    }
+}
+
 /// Returns up to `max_lines` lines starting at `start_line` (1-based).
 ///
 /// When `resolve_boundary` is true, attempts to extend `max_lines` to the
@@ -1018,6 +1159,11 @@ impl WatchGuard {
 impl Drop for WatchGuard {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        // Drop the watcher FIRST so the internal sender is dropped,
+        // causing the receiver loop in the watcher thread to end.
+        // If we join() before dropping the watcher, the thread blocks
+        // forever on rx.recv() — a classic deadlock.
+        self.watcher.take();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -1843,5 +1989,159 @@ mod tests {
         // "my-feature" should match "my_feature_test.rs" via hyphen normalization
         let results = find_test_functions(&output, "my-feature");
         assert_eq!(results.len(), 1);
+    }
+
+    // ── IDX-6304: Incremental index persistence tests ──────────────────
+
+    #[test]
+    fn index_delta_save_and_load() {
+        let dir = make_tmp_dir();
+        let index_path = dir.path().join("index.json");
+
+        // Save a base index
+        let mut base_index = IndexOutput::default();
+        base_index.files.push("src/main.rs".to_string());
+        base_index.files.push("src/lib.rs".to_string());
+        base_index.file_infos.push(FileInfo {
+            path: "src/main.rs".to_string(),
+            hash_sha256: "abc".to_string(),
+            size_bytes: 100,
+            language: "rust".to_string(),
+            is_test: false,
+            ignored: false,
+        });
+        base_index.symbols.push(SymbolInfo {
+            name: "main".to_string(),
+            kind: "fn".to_string(),
+            file: "src/main.rs".to_string(),
+            line: 1,
+            exported: false,
+        });
+        save_index_binary(&base_index, &index_path).unwrap();
+
+        // Create a delta: add a new file, remove an old one
+        let delta = IndexDelta {
+            changed_files: vec![FileInfo {
+                path: "src/new.rs".to_string(),
+                hash_sha256: "def".to_string(),
+                size_bytes: 200,
+                language: "rust".to_string(),
+                is_test: false,
+                ignored: false,
+            }],
+            removed_files: vec!["src/lib.rs".to_string()],
+            changed_symbols: vec![SymbolInfo {
+                name: "new_func".to_string(),
+                kind: "fn".to_string(),
+                file: "src/new.rs".to_string(),
+                line: 5,
+                exported: true,
+            }],
+            changed_imports: HashMap::from([(
+                "src/new.rs".to_string(),
+                vec!["std::io".to_string()],
+            )]),
+            changed_file_embeddings: HashMap::new(),
+            changed_symbol_embeddings: HashMap::new(),
+            timestamp: 12345,
+        };
+
+        let count = save_index_delta(&delta, &index_path).unwrap();
+        assert_eq!(count, 2); // 1 changed + 1 removed
+
+        // Load with delta applied
+        let loaded = load_index_with_delta(&index_path).unwrap();
+
+        // Check removed file is gone
+        assert!(!loaded.files.contains(&"src/lib.rs".to_string()));
+        // Check new file is present
+        assert!(loaded.files.contains(&"src/new.rs".to_string()));
+        // Check new symbol is present
+        assert!(loaded.symbols.iter().any(|s| s.name == "new_func"));
+        // Check old symbol is still present
+        assert!(loaded.symbols.iter().any(|s| s.name == "main"));
+        // Check import graph
+        assert!(loaded.import_graph.contains_key("src/new.rs"));
+        // Check symbol_index was rebuilt
+        assert!(loaded.symbol_index.contains_key("main"));
+        assert!(loaded.symbol_index.contains_key("new_func"));
+    }
+
+    #[test]
+    fn index_delta_load_without_delta_returns_base() {
+        let dir = make_tmp_dir();
+        let index_path = dir.path().join("index.json");
+
+        let mut base_index = IndexOutput::default();
+        base_index.files.push("src/a.rs".to_string());
+        save_index_binary(&base_index, &index_path).unwrap();
+
+        // No delta file — should return base index as-is
+        let loaded = load_index_with_delta(&index_path).unwrap();
+        assert_eq!(loaded.files, vec!["src/a.rs".to_string()]);
+    }
+
+    #[test]
+    fn index_delta_apply_removes_embeddings() {
+        let mut index = IndexOutput::default();
+        index
+            .file_embeddings
+            .insert("src/old.rs".to_string(), vec![0.1, 0.2]);
+        index
+            .symbol_embeddings
+            .insert("src/old.rs::func".to_string(), vec![0.3, 0.4]);
+
+        let delta = IndexDelta {
+            changed_files: vec![],
+            removed_files: vec!["src/old.rs".to_string()],
+            changed_symbols: vec![],
+            changed_imports: HashMap::new(),
+            changed_file_embeddings: HashMap::new(),
+            changed_symbol_embeddings: HashMap::new(),
+            timestamp: 0,
+        };
+
+        apply_delta(&mut index, &delta);
+        assert!(!index.file_embeddings.contains_key("src/old.rs"));
+        assert!(!index.symbol_embeddings.contains_key("src/old.rs::func"));
+    }
+
+    #[test]
+    fn index_delta_apply_updates_file_info() {
+        let mut index = IndexOutput::default();
+        index.file_infos.push(FileInfo {
+            path: "src/main.rs".to_string(),
+            hash_sha256: "old_hash".to_string(),
+            size_bytes: 100,
+            language: "rust".to_string(),
+            is_test: false,
+            ignored: false,
+        });
+
+        let delta = IndexDelta {
+            changed_files: vec![FileInfo {
+                path: "src/main.rs".to_string(),
+                hash_sha256: "new_hash".to_string(),
+                size_bytes: 200,
+                language: "rust".to_string(),
+                is_test: false,
+                ignored: false,
+            }],
+            removed_files: vec![],
+            changed_symbols: vec![],
+            changed_imports: HashMap::new(),
+            changed_file_embeddings: HashMap::new(),
+            changed_symbol_embeddings: HashMap::new(),
+            timestamp: 0,
+        };
+
+        apply_delta(&mut index, &delta);
+        let fi = index
+            .file_infos
+            .iter()
+            .find(|f| f.path == "src/main.rs")
+            .unwrap();
+        assert_eq!(fi.hash_sha256, "new_hash");
+        assert_eq!(fi.size_bytes, 200);
     }
 }

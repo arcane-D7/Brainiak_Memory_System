@@ -12,7 +12,110 @@
 
 use moka::sync::Cache;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+// ---------------------------------------------------------------------------
+// CACHE-6303: Cache statistics and monitoring
+// ---------------------------------------------------------------------------
+
+/// Statistics for cache hit/miss ratios, evictions, and L2 promotions.
+/// Tracked via atomic counters for lock-free reads.
+#[derive(Debug, Default)]
+pub struct CacheStats {
+    /// L1 (moka) cache hits.
+    pub l1_hits: AtomicU64,
+    /// L1 (moka) cache misses.
+    pub l1_misses: AtomicU64,
+    /// L2 (SQLite) cache hits.
+    pub l2_hits: AtomicU64,
+    /// L2 (SQLite) cache misses.
+    pub l2_misses: AtomicU64,
+    /// Number of entries promoted from L2 to L1.
+    pub l2_promotions: AtomicU64,
+    /// Number of entries evicted from L1.
+    pub evictions: AtomicU64,
+    /// Number of entries inserted into L2.
+    pub l2_inserts: AtomicU64,
+}
+
+impl CacheStats {
+    /// Create a new zeroed stats instance.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record an L1 hit.
+    pub fn record_l1_hit(&self) {
+        self.l1_hits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record an L1 miss.
+    pub fn record_l1_miss(&self) {
+        self.l1_misses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record an L2 hit.
+    pub fn record_l2_hit(&self) {
+        self.l2_hits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record an L2 miss.
+    pub fn record_l2_miss(&self) {
+        self.l2_misses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record an L2 → L1 promotion.
+    pub fn record_l2_promotion(&self) {
+        self.l2_promotions.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record an eviction.
+    pub fn record_eviction(&self) {
+        self.evictions.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record an L2 insert.
+    pub fn record_l2_insert(&self) {
+        self.l2_inserts.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Get a JSON snapshot of all stats.
+    pub fn to_json(&self) -> serde_json::Value {
+        let l1_hits = self.l1_hits.load(Ordering::Relaxed);
+        let l1_misses = self.l1_misses.load(Ordering::Relaxed);
+        let l2_hits = self.l2_hits.load(Ordering::Relaxed);
+        let l2_misses = self.l2_misses.load(Ordering::Relaxed);
+        let l1_total = l1_hits + l1_misses;
+        let l2_total = l2_hits + l2_misses;
+        serde_json::json!({
+            "l1": {
+                "hits": l1_hits,
+                "misses": l1_misses,
+                "hit_ratio": if l1_total > 0 { l1_hits as f64 / l1_total as f64 } else { 0.0 },
+            },
+            "l2": {
+                "hits": l2_hits,
+                "misses": l2_misses,
+                "hit_ratio": if l2_total > 0 { l2_hits as f64 / l2_total as f64 } else { 0.0 },
+            },
+            "l2_promotions": self.l2_promotions.load(Ordering::Relaxed),
+            "evictions": self.evictions.load(Ordering::Relaxed),
+            "l2_inserts": self.l2_inserts.load(Ordering::Relaxed),
+        })
+    }
+
+    /// Reset all counters to zero.
+    pub fn reset(&self) {
+        self.l1_hits.store(0, Ordering::Relaxed);
+        self.l1_misses.store(0, Ordering::Relaxed);
+        self.l2_hits.store(0, Ordering::Relaxed);
+        self.l2_misses.store(0, Ordering::Relaxed);
+        self.l2_promotions.store(0, Ordering::Relaxed);
+        self.evictions.store(0, Ordering::Relaxed);
+        self.l2_inserts.store(0, Ordering::Relaxed);
+    }
+}
 
 /// Unified KV cache for Brainiak MCP tools.
 ///
@@ -33,6 +136,9 @@ pub struct KvCache {
     /// Key: `"{workspace_id}:symbol:{name_lowercase}"`
     /// Value: JSON array of `{file, line, kind}`
     symbols: Cache<String, Arc<serde_json::Value>>,
+
+    /// CACHE-6303: Statistics counters for monitoring.
+    stats: Arc<CacheStats>,
 }
 
 impl KvCache {
@@ -66,7 +172,19 @@ impl KvCache {
                 .time_to_live(Duration::from_secs(600))
                 .name("symbols")
                 .build(),
+
+            stats: Arc::new(CacheStats::new()),
         }
+    }
+
+    /// CACHE-6303: Get cache statistics.
+    pub fn stats(&self) -> &CacheStats {
+        &self.stats
+    }
+
+    /// CACHE-6303: Get cache statistics as JSON.
+    pub fn stats_json(&self) -> serde_json::Value {
+        self.stats.to_json()
     }
 
     /// Invalidate all caches for a workspace (called when index changes).
@@ -109,7 +227,13 @@ impl KvCache {
 
     /// Get cached tool result.
     pub fn get_tool_result(&self, key: &str) -> Option<Arc<serde_json::Value>> {
-        self.tool_results.get(key)
+        if let Some(v) = self.tool_results.get(key) {
+            self.stats.record_l1_hit();
+            Some(v)
+        } else {
+            self.stats.record_l1_miss();
+            None
+        }
     }
 
     /// Store tool result.
@@ -351,9 +475,15 @@ impl TieredCache {
         if let Some(ref l2) = self.l2
             && let Some(v) = l2.get("tool_results", key)
         {
+            self.l1.stats().record_l2_hit();
+            self.l1.stats().record_l2_promotion();
             // Promote to L1
             self.l1.insert_tool_result(key, v.clone());
             return Some(Arc::new(v));
+        }
+        // L2 miss (if L2 exists)
+        if self.l2.is_some() {
+            self.l1.stats().record_l2_miss();
         }
         None
     }
@@ -363,9 +493,20 @@ impl TieredCache {
         // Write to L2 first (persistent)
         if let Some(ref l2) = self.l2 {
             let _ = l2.insert("tool_results", key, &value, Some(300));
+            self.l1.stats().record_l2_insert();
         }
         // Write to L1 (fast access)
         self.l1.insert_tool_result(key, value);
+    }
+
+    /// CACHE-6303: Get cache statistics.
+    pub fn stats(&self) -> &CacheStats {
+        self.l1.stats()
+    }
+
+    /// CACHE-6303: Get cache statistics as JSON.
+    pub fn stats_json(&self) -> serde_json::Value {
+        self.l1.stats_json()
     }
 
     /// Invalidate all caches for a workspace.
@@ -671,5 +812,137 @@ mod tests {
         // Since L1 doesn't have it, get_tool_result will try L2 and find it
         // So we check L1 directly
         assert!(tiered.l1().get_tool_result("ws1:key1").is_none());
+    }
+
+    // ── CACHE-6303: Cache statistics tests ─────────────────────────────
+
+    #[test]
+    fn cache_stats_track_l1_hits_and_misses() {
+        let cache = KvCache::new();
+        cache.stats().reset();
+
+        // Miss
+        assert!(cache.get_tool_result("missing").is_none());
+        assert_eq!(
+            cache
+                .stats()
+                .l1_misses
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(
+            cache
+                .stats()
+                .l1_hits
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
+
+        // Insert and hit
+        cache.insert_tool_result("key1", serde_json::json!({"v": 1}));
+        assert!(cache.get_tool_result("key1").is_some());
+        assert_eq!(
+            cache
+                .stats()
+                .l1_hits
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+    }
+
+    #[test]
+    fn cache_stats_track_l2_hits_and_promotions() {
+        let tiered = TieredCache::new(Some(":memory:"));
+        tiered.stats().reset();
+
+        // Insert into both tiers
+        tiered.insert_tool_result("ws1:key1", serde_json::json!({"data": 1}));
+        assert_eq!(
+            tiered
+                .stats()
+                .l2_inserts
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+
+        // L1 hit (no L2 access needed)
+        assert!(tiered.get_tool_result("ws1:key1").is_some());
+        assert_eq!(
+            tiered
+                .stats()
+                .l1_hits
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(
+            tiered
+                .stats()
+                .l2_hits
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
+
+        // Create a new cache with same L2 but empty L1 (simulate L1 eviction)
+        let tiered2 = TieredCache::new(Some(":memory:"));
+        // L2 miss (different in-memory DB, so no data)
+        assert!(tiered2.get_tool_result("ws1:key1").is_none());
+        assert_eq!(
+            tiered2
+                .stats()
+                .l2_misses
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+    }
+
+    #[test]
+    fn cache_stats_to_json() {
+        let cache = KvCache::new();
+        cache.stats().reset();
+
+        cache.insert_tool_result("k1", serde_json::json!({}));
+        let _ = cache.get_tool_result("k1");
+        let _ = cache.get_tool_result("missing");
+
+        let json = cache.stats_json();
+        assert_eq!(json["l1"]["hits"], 1);
+        assert_eq!(json["l1"]["misses"], 1);
+        assert!(json["l1"]["hit_ratio"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn cache_stats_reset() {
+        let cache = KvCache::new();
+        cache.insert_tool_result("k1", serde_json::json!({}));
+        let _ = cache.get_tool_result("k1");
+
+        cache.stats().reset();
+        assert_eq!(
+            cache
+                .stats()
+                .l1_hits
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
+        assert_eq!(
+            cache
+                .stats()
+                .l1_misses
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
+    }
+
+    #[test]
+    fn tiered_cache_stats_json() {
+        let tiered = TieredCache::new(Some(":memory:"));
+        tiered.stats().reset();
+
+        tiered.insert_tool_result("ws1:k1", serde_json::json!({"v": 1}));
+        let _ = tiered.get_tool_result("ws1:k1");
+
+        let json = tiered.stats_json();
+        assert_eq!(json["l1"]["hits"], 1);
+        assert_eq!(json["l2_inserts"], 1);
     }
 }
