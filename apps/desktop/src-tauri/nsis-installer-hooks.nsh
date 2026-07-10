@@ -3,128 +3,30 @@
 ; ============================================================================
 ; These macros are injected into the Tauri-generated NSIS installer.
 ;
-; NSIS_HOOK_POSTINSTALL: After files are copied, installs the CLI and
-;   Terminal binaries to ~/.cargo/bin and ~/.brainiak/bin respectively,
-;   and adds ~/.brainiak/bin to the user's PATH.
+; Features:
+;   - Install type selection: Full (all modules) or Custom (pick modules)
+;   - Version synchronization check during updates
+;   - CLI installed to ~/.cargo/bin/brainiak.exe
+;   - Terminal installed to ~/.brainiak/bin/brainiak-terminal.exe
+;   - ~/.brainiak/bin added to user PATH
+;   - Start Menu shortcut
 ;
-; NSIS_HOOK_POSTUNINSTALL: After uninstall, removes the copied binaries
-;   and cleans up the PATH entry.
+; Registry keys (HKCU\Software\ai.brainiak.desktop):
+;   "DesktopVersion"  - installed desktop version (set by Tauri)
+;   "CLIVersion"      - installed CLI version
+;   "TerminalVersion" - installed terminal version
+;   "InstallType"     - "full" or "custom"
 ; ============================================================================
 
-!macro NSIS_HOOK_POSTINSTALL
-  ; ── Install brainiak CLI to ~/.cargo/bin ──────────────────────────────
-  DetailPrint "Installing brainiak CLI to ~/.cargo/bin..."
-
-  ; Get the user's home directory
-  ReadEnvStr $0 "USERPROFILE"
-  StrCpy $1 "$0\.cargo\bin"
-
-  ; Create ~/.cargo/bin if it doesn't exist
-  CreateDirectory "$1"
-
-  ; Copy CLI binary from the bundled resources
-  CopyFiles /SILENT "$INSTDIR\bin\brainiak.exe" "$1\brainiak.exe"
-  DetailPrint "  CLI installed to $1\brainiak.exe"
-
-  ; ── Install brainiak-terminal to ~/.brainiak/bin ─────────────────────
-  DetailPrint "Installing brainiak-terminal to ~/.brainiak/bin..."
-
-  StrCpy $2 "$0\.brainiak\bin"
-  CreateDirectory "$2"
-
-  CopyFiles /SILENT "$INSTDIR\bin\brainiak-terminal.exe" "$2\brainiak-terminal.exe"
-  DetailPrint "  Terminal installed to $2\brainiak-terminal.exe"
-
-  ; ── Add ~/.brainiak/bin to user PATH ──────────────────────────────────
-  DetailPrint "Adding ~/.brainiak/bin to user PATH..."
-
-  ; Read current user PATH
-  ReadRegStr $3 HKCU "Environment" "PATH"
-
-  ; Check if the directory is already in PATH
-  StrCpy $4 0
-  StrLen $5 $2
-  loop:
-    StrCpy $6 $3 $5 $4
-    StrCmp $6 $2 found_in_path 0
-    IntOp $4 $4 + 1
-    IntCmp $4 $5 not_in_path not_in_path loop
-  found_in_path:
-    DetailPrint "  ~/.brainiak/bin already in PATH"
-    Goto path_done
-  not_in_path:
-    ; Append to PATH
-    StrCpy $3 "$3;$2"
-    WriteRegExpandStr HKCU "Environment" "PATH" "$3"
-    DetailPrint "  Added $2 to user PATH"
-    ; Broadcast WM_SETTINGCHANGE so other apps pick up the new PATH
-    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
-  path_done:
-
-  ; ── Create Start Menu shortcuts ───────────────────────────────────────
-  DetailPrint "Creating shortcuts..."
-  CreateShortcut "$SMPROGRAMS\Brainiak.lnk" "$INSTDIR\brainiak-desktop.exe" "" "$INSTDIR\brainiak-desktop.exe" 0
-  DetailPrint "  Start Menu shortcut created"
-
-  DetailPrint "Brainiak CLI and Terminal installed successfully."
-!macroend
-
-
-!macro NSIS_HOOK_POSTUNINSTALL
-  ; ── Remove brainiak CLI from ~/.cargo/bin ─────────────────────────────
-  DetailPrint "Removing brainiak CLI..."
-
-  ReadEnvStr $0 "USERPROFILE"
-  StrCpy $1 "$0\.cargo\bin\brainiak.exe"
-
-  IfFileExists "$1" 0 +2
-    Delete "$1"
-  DetailPrint "  Removed $1"
-
-  ; ── Remove brainiak-terminal from ~/.brainiak/bin ────────────────────
-  StrCpy $2 "$0\.brainiak\bin\brainiak-terminal.exe"
-
-  IfFileExists "$2" 0 +2
-    Delete "$2"
-  DetailPrint "  Removed $2"
-
-  ; ── Remove ~/.brainiak/bin from user PATH ────────────────────────────
-  ReadRegStr $3 HKCU "Environment" "PATH"
-
-  ; Use NSIS string replacement to remove the path entry
-  StrCpy $4 "$2"                          ; full path to terminal exe
-  StrCpy $5 "$0\.brainiak\bin"            ; directory to remove from PATH
-
-  ; Simple approach: if the dir is in PATH, remove it
-  Push "$3"                               ; original string
-  Push ";$5"                              ; search for ;dir
-  Push ""                                 ; replace with nothing
-  Call StrRep
-  Pop $3
-
-  Push "$3"
-  Push "$5;"
-  Push ""
-  Call StrRep
-  Pop $3
-
-  Push "$3"
-  Push "$5"
-  Push ""
-  Call StrRep
-  Pop $3
-
-  WriteRegExpandStr HKCU "Environment" "PATH" "$3"
-  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
-  DetailPrint "  Removed $5 from user PATH"
-
-  ; ── Remove Start Menu shortcut ────────────────────────────────────────
-  Delete "$SMPROGRAMS\Brainiak.lnk"
-  DetailPrint "  Removed Start Menu shortcut"
-
-  DetailPrint "Brainiak CLI and Terminal removed."
-!macroend
-
+; ── Variables for module selection ──────────────────────────────────────────
+Var InstallType
+Var InstallCLI
+Var InstallTerminal
+Var InstallDesktop
+Var ChkCLI
+Var ChkTerminal
+Var ChkDesktop
+Var LblSyncWarning
 
 ; ── String replacement helper ─────────────────────────────────────────────
 ; Usage: Push "string", Push "search", Push "replace", Call StrRep, Pop result
@@ -187,3 +89,249 @@
 Function StrRep
   !insertmacro StrRepMacro
 FunctionEnd
+
+
+; ============================================================================
+; NSIS_HOOK_PREINSTALL — runs before files are copied
+; ============================================================================
+; Shows a custom page to select which modules to install.
+; If upgrading, checks version synchronization and warns if mismatched.
+!macro NSIS_HOOK_PREINSTALL
+  ; Default: install everything
+  StrCpy $InstallType "full"
+  StrCpy $InstallCLI "1"
+  StrCpy $InstallTerminal "1"
+  StrCpy $InstallDesktop "1"
+
+  ; ── Check for existing installation ────────────────────────────────────
+  ReadRegStr $0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
+  ReadRegStr $1 HKCU "Software\ai.brainiak.desktop" "CLIVersion"
+  ReadRegStr $2 HKCU "Software\ai.brainiak.desktop" "TerminalVersion"
+
+  StrCmp $0 "" fresh_install 0
+
+  ; ── Existing installation detected — this is an update ─────────────────
+  ; Show module selection dialog with version sync info
+  nsDialogs::Create 1018
+  Pop $R0
+
+  ${NSD_CreateLabel} 0 0 100% 40u "Brainiak is already installed.$\r$\n$\r$\nInstalled versions:$\r$\n  Desktop: $0$\r$\n  CLI: $1$\r$\n  Terminal: $2"
+  Pop $R0
+
+  ; Check if versions are synchronized
+  StrCpy $R3 ""
+  StrCmp $0 $1 0 sync_mismatch
+  StrCmp $1 $2 0 sync_mismatch
+  StrCpy $R3 "All modules are synchronized (v$0)."
+  Goto sync_check_done
+
+  sync_mismatch:
+  StrCpy $R3 "WARNING: Module versions are NOT synchronized!$\r$\nThis update will sync all selected modules to the same version."
+
+  sync_check_done:
+  ${NSD_CreateLabel} 0 50u 100% 32u "$R3"
+  Pop $LblSyncWarning
+  ; Set warning color to red if mismatched
+  StrCmp $R3 "All modules are synchronized (v$0)." +4 0
+  CreateFont $R4 "MS Shell Dlg" 8 700
+  SendMessage $LblSyncWarning ${WM_SETFONT} $R4 0
+  SetCtlColors $LblSyncWarning FF0000 transparent
+
+  ${NSD_CreateLabel} 0 90u 100% 12u "Select modules to install/update:"
+  Pop $R0
+
+  ${NSD_CreateCheckbox} 10u 110u 100% 12u "Desktop (Brainiak Dashboard)"
+  Pop $ChkDesktop
+  ${NSD_SetState} $ChkDesktop ${BST_CHECKED}
+
+  ${NSD_CreateCheckbox} 10u 130u 100% 12u "CLI (brainiak command-line tool)"
+  Pop $ChkCLI
+  ${NSD_SetState} $ChkCLI ${BST_CHECKED}
+
+  ${NSD_CreateCheckbox} 10u 150u 100% 12u "Terminal (brainiak-terminal)"
+  Pop $ChkTerminal
+  ${NSD_SetState} $ChkTerminal ${BST_CHECKED}
+
+  ${NSD_CreateLabel} 0 180u 100% 16u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
+  Pop $R0
+
+  nsDialogs::Show
+
+  ; Read checkbox states after dialog closes
+  ${NSD_GetState} $ChkDesktop $InstallDesktop
+  ${NSD_GetState} $ChkCLI $InstallCLI
+  ${NSD_GetState} $ChkTerminal $InstallTerminal
+
+  ; Determine install type
+  StrCmp $InstallDesktop "1" 0 custom_install
+  StrCmp $InstallCLI "1" 0 custom_install
+  StrCmp $InstallTerminal "1" 0 custom_install
+  StrCpy $InstallType "full"
+  Goto preinstall_done
+
+  custom_install:
+  StrCpy $InstallType "custom"
+
+  Goto preinstall_done
+
+  fresh_install:
+  ; Fresh install — default to full, no dialog needed
+  ; (Tauri's standard install flow handles this)
+
+  preinstall_done:
+!macroend
+
+
+; ============================================================================
+; NSIS_HOOK_POSTINSTALL — runs after files are copied
+; ============================================================================
+; Installs selected modules to their target directories.
+!macro NSIS_HOOK_POSTINSTALL
+  ReadEnvStr $0 "USERPROFILE"
+
+  ; ── Install CLI (if selected) ──────────────────────────────────────────
+  StrCmp $InstallCLI "1" 0 skip_cli
+    DetailPrint "Installing brainiak CLI to ~/.cargo/bin..."
+    StrCpy $1 "$0\.cargo\bin"
+    CreateDirectory "$1"
+    CopyFiles /SILENT "$INSTDIR\bin\brainiak.exe" "$1\brainiak.exe"
+    DetailPrint "  CLI installed to $1\brainiak.exe"
+
+    ; Write CLI version to registry (same as desktop version)
+    ReadRegStr $R0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
+    WriteRegStr HKCU "Software\ai.brainiak.desktop" "CLIVersion" "$R0"
+  skip_cli:
+
+  ; ── Install Terminal (if selected) ──────────────────────────────────────
+  StrCmp $InstallTerminal "1" 0 skip_terminal
+    DetailPrint "Installing brainiak-terminal to ~/.brainiak/bin..."
+    StrCpy $2 "$0\.brainiak\bin"
+    CreateDirectory "$2"
+    CopyFiles /SILENT "$INSTDIR\bin\brainiak-terminal.exe" "$2\brainiak-terminal.exe"
+    DetailPrint "  Terminal installed to $2\brainiak-terminal.exe"
+
+    ; Add ~/.brainiak/bin to user PATH
+    ReadRegStr $3 HKCU "Environment" "PATH"
+    StrCpy $4 0
+    StrLen $5 $2
+    path_loop:
+      StrCpy $6 $3 $5 $4
+      StrCmp $6 $2 path_found 0
+      IntOp $4 $4 + 1
+      IntCmp $4 $5 path_not_found path_not_found path_loop
+    path_found:
+      DetailPrint "  ~/.brainiak/bin already in PATH"
+      Goto path_done
+    path_not_found:
+      StrCpy $3 "$3;$2"
+      WriteRegExpandStr HKCU "Environment" "PATH" "$3"
+      DetailPrint "  Added $2 to user PATH"
+      SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+    path_done:
+
+    ; Write Terminal version to registry (same as desktop version)
+    ReadRegStr $R0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
+    WriteRegStr HKCU "Software\ai.brainiak.desktop" "TerminalVersion" "$R0"
+  skip_terminal:
+
+  ; ── Write install type to registry ──────────────────────────────────────
+  WriteRegStr HKCU "Software\ai.brainiak.desktop" "InstallType" "$InstallType"
+
+  ; ── Create Start Menu shortcut (if Desktop selected) ────────────────────
+  StrCmp $InstallDesktop "1" 0 skip_shortcut
+    DetailPrint "Creating shortcuts..."
+    CreateShortcut "$SMPROGRAMS\Brainiak.lnk" "$INSTDIR\brainiak-desktop.exe" "" "$INSTDIR\brainiak-desktop.exe" 0
+    DetailPrint "  Start Menu shortcut created"
+  skip_shortcut:
+
+  ; ── Version sync summary ────────────────────────────────────────────────
+  ReadRegStr $R0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
+  ReadRegStr $R1 HKCU "Software\ai.brainiak.desktop" "CLIVersion"
+  ReadRegStr $R2 HKCU "Software\ai.brainiak.desktop" "TerminalVersion"
+  DetailPrint ""
+  DetailPrint "=== Installation Summary ==="
+  DetailPrint "  Install type: $InstallType"
+  DetailPrint "  Desktop:  $R0"
+  StrCmp $InstallCLI "1" 0 +2
+  DetailPrint "  CLI:      $R1"
+  StrCmp $InstallTerminal "1" 0 +2
+  DetailPrint "  Terminal: $R2"
+  DetailPrint "============================="
+
+  ; ── Warn if custom install with version mismatch ────────────────────────
+  StrCmp $InstallType "full" postinstall_done 0
+  StrCmp $InstallCLI "1" 0 check_terminal_sync
+  StrCmp $R1 $R0 0 warn_mismatch
+  check_terminal_sync:
+  StrCmp $InstallTerminal "1" 0 postinstall_done
+  StrCmp $R2 $R0 0 warn_mismatch
+  Goto postinstall_done
+
+  warn_mismatch:
+  DetailPrint ""
+  DetailPrint "WARNING: Module versions are not synchronized!"
+  DetailPrint "  Desktop=$R0, CLI=$R1, Terminal=$R2"
+  DetailPrint "  Please reinstall all modules to ensure compatibility."
+  MessageBox MB_ICONWARNING|MB_OK "Module version mismatch detected!$\r$\n$\r$\nSome modules were not updated and may be at a different version.$\r$\nFor best compatibility, install all modules at the same version."
+
+  postinstall_done:
+!macroend
+
+
+; ============================================================================
+; NSIS_HOOK_POSTUNINSTALL — runs after files are removed
+; ============================================================================
+!macro NSIS_HOOK_POSTUNINSTALL
+  ReadEnvStr $0 "USERPROFILE"
+
+  ; ── Remove CLI ──────────────────────────────────────────────────────────
+  DetailPrint "Removing brainiak CLI..."
+  StrCpy $1 "$0\.cargo\bin\brainiak.exe"
+  IfFileExists "$1" 0 +2
+    Delete "$1"
+  DetailPrint "  Removed $1"
+
+  ; ── Remove Terminal ──────────────────────────────────────────────────────
+  DetailPrint "Removing brainiak-terminal..."
+  StrCpy $2 "$0\.brainiak\bin\brainiak-terminal.exe"
+  IfFileExists "$2" 0 +2
+    Delete "$2"
+  DetailPrint "  Removed $2"
+
+  ; ── Remove ~/.brainiak/bin from PATH ────────────────────────────────────
+  StrCpy $5 "$0\.brainiak\bin"
+  ReadRegStr $3 HKCU "Environment" "PATH"
+
+  Push "$3"
+  Push ";$5"
+  Push ""
+  Call StrRep
+  Pop $3
+
+  Push "$3"
+  Push "$5;"
+  Push ""
+  Call StrRep
+  Pop $3
+
+  Push "$3"
+  Push "$5"
+  Push ""
+  Call StrRep
+  Pop $3
+
+  WriteRegExpandStr HKCU "Environment" "PATH" "$3"
+  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+  DetailPrint "  Removed $5 from user PATH"
+
+  ; ── Remove Start Menu shortcut ──────────────────────────────────────────
+  Delete "$SMPROGRAMS\Brainiak.lnk"
+  DetailPrint "  Removed Start Menu shortcut"
+
+  ; ── Clean up registry version keys ──────────────────────────────────────
+  DeleteRegValue HKCU "Software\ai.brainiak.desktop" "CLIVersion"
+  DeleteRegValue HKCU "Software\ai.brainiak.desktop" "TerminalVersion"
+  DeleteRegValue HKCU "Software\ai.brainiak.desktop" "InstallType"
+
+  DetailPrint "Brainiak CLI and Terminal removed."
+!macroend

@@ -247,11 +247,13 @@ if (Test-Path $desktopSrc) {
 Write-Step "7/7  Verification…"
 
 $allOK = $true
+$versions = @{}
 
 # CLI
 try {
     $cliVersion = & brainiak --version 2>&1
     Write-OK "CLI: $cliVersion"
+    $versions.CLI = ($cliVersion -split '\s+')[-1]
 } catch {
     Write-Err "CLI verification failed: $_"
     $allOK = $false
@@ -263,6 +265,7 @@ if (Test-Path $termPath) {
     try {
         $termVersion = & $termPath --version 2>&1
         Write-OK "Terminal: $termVersion"
+        $versions.Terminal = ($termVersion -split '\s+')[-1]
     } catch {
         Write-Err "Terminal verification failed: $_"
         $allOK = $false
@@ -274,8 +277,23 @@ if (Test-Path $termPath) {
 # Desktop
 if (Test-Path $desktopDst) {
     Write-OK "Desktop: installed at $desktopDst"
+    $versions.Desktop = (Get-Item $desktopDst).VersionInfo.ProductVersion
 } else {
     Write-Warn "Desktop binary not found at $desktopDst"
+}
+
+# ── Version sync check ───────────────────────────────────────────────────────
+if ($versions.Count -ge 2) {
+    $uniqueVersions = $versions.Values | Select-Object -Unique
+    if ($uniqueVersions.Count -gt 1) {
+        Write-Warn "Module versions are NOT synchronized!"
+        foreach ($k in $versions.Keys) {
+            Write-Host "       $k : $($versions[$k])" -ForegroundColor Yellow
+        }
+        Write-Warn "For best compatibility, reinstall all modules at the same version."
+    } else {
+        Write-OK "All modules synchronized at v$($uniqueVersions[0])"
+    }
 }
 
 if (-not $allOK) {
