@@ -25,26 +25,30 @@ use uuid::Uuid;
 pub async fn search_workspace_memory_tool(
     request: &ToolRequest,
     _resolved_project_id: Option<&str>,
+    db_path: &str,
 ) -> Result<ToolResponse> {
     let query = request
         .args
         .get("query")
         .and_then(|v| v.as_str())
         .unwrap_or_default();
-    let db_path = request
+    // Use the db_path passed by the registry (defaults to auth.db),
+    // but allow override via args for testing.
+    let dp = request
         .args
         .get("db_path")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    if let Some(ref dp) = db_path {
-        let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(dp, query).await;
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| db_path.to_string());
+    if !dp.is_empty() {
+        let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(&dp, query).await;
         let limit = request
             .args
             .get("limit")
             .and_then(|v| v.as_u64())
             .unwrap_or(20) as usize;
         let scored = hybrid_search_episodes(
-            dp,
+            &dp,
             &request.workspace_id,
             query,
             query_emb.as_deref(),
@@ -808,7 +812,7 @@ mod tests {
             }),
         );
         // Falls back to flat-file path — returns empty episodes, not an error.
-        let result = search_workspace_memory_tool(&request, None)
+        let result = search_workspace_memory_tool(&request, None, "")
             .await
             .expect("search without db_path should fall back gracefully");
         assert!(result.ok);
@@ -821,10 +825,10 @@ mod tests {
             "search_workspace_memory",
             serde_json::json!({
                 "query": "nonexistent",
-                "db_path": db_path,
+                "db_path": db_path.clone(),
             }),
         );
-        let result = search_workspace_memory_tool(&request, None)
+        let result = search_workspace_memory_tool(&request, None, &db_path)
             .await
             .expect("search with valid db_path should succeed");
         assert!(result.ok);

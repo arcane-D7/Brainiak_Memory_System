@@ -320,7 +320,7 @@ pub fn terminal_list_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErr
         });
 
     // Wrap in { sessions: [...], count: N } structure for consistency
-    let sessions = match &json {
+    let mut sessions = match &json {
         serde_json::Value::Array(arr) => arr.clone(),
         serde_json::Value::Object(obj) => {
             // If the parsed object has a "sessions" array, use it directly
@@ -333,6 +333,17 @@ pub fn terminal_list_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErr
         }
         _ => vec![],
     };
+
+    // Limit the number of sessions returned to prevent unbounded growth
+    // in the response. Default: 50 most recent sessions.
+    let limit = request
+        .args
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(50) as usize;
+    if sessions.len() > limit {
+        sessions = sessions.into_iter().take(limit).collect();
+    }
     let count = sessions.len();
 
     Ok(ToolResponse {

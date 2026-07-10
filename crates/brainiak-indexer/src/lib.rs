@@ -539,9 +539,18 @@ pub struct FileMatch {
 }
 
 pub fn find_files_by_intent(index: &IndexOutput, intent: &str, limit: usize) -> Vec<FileMatch> {
+    // Common stop words to filter out from intent matching.
+    const STOP_WORDS: &[&str] = &[
+        "a", "an", "the", "de", "da", "do", "das", "dos", "ao", "aos", "as", "os", "and", "or",
+        "not", "in", "on", "at", "to", "for", "of", "with", "by", "is", "it", "that", "this",
+        "from", "as", "be", "are", "was", "were", "will", "would", "could", "should", "has",
+        "have", "had", "can", "may", "um", "uma", "uns", "umas", "no", "na", "nos", "nas", "pelo",
+        "pela", "que", "se", "para", "por", "com", "sem", "sobre", "entre", "ate",
+    ];
     let terms: Vec<String> = intent
         .to_lowercase()
         .split_whitespace()
+        .filter(|t| !STOP_WORDS.contains(t) && t.len() > 1)
         .map(str::to_string)
         .collect();
     let max_score = terms.len() as f64;
