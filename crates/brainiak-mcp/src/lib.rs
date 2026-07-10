@@ -15,7 +15,10 @@ pub mod kv_cache;
 pub mod metrics;
 pub mod pipeline;
 pub mod pipeline_engine;
+pub mod prefetch;
+pub mod rate_limiter;
 pub mod registry;
+pub mod schema_validation;
 pub mod tools;
 pub mod utils;
 

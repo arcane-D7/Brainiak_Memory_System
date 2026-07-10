@@ -428,6 +428,57 @@ impl Pipeline {
         self
     }
 
+    /// DOT-6604: Generate a Graphviz DOT representation of the pipeline.
+    ///
+    /// Produces a DOT graph where each step is a node and dependencies are
+    /// edges. Node styling encodes additional metadata:
+    /// - **Fill color** reflects the `on_error` policy:
+    ///   - `Abort` → red
+    ///   - `Skip` → orange
+    ///   - `Retry` → yellow
+    ///   - (default / no error policy override) → lightblue
+    /// - **Border style** is `dashed` for conditional steps (non-`Always`).
+    pub fn to_dot_graph(&self) -> String {
+        let mut out = String::new();
+        out.push_str("digraph pipeline {\n");
+        out.push_str("    rankdir=LR;\n");
+        out.push_str("    node [shape=box, style=filled];\n");
+        out.push('\n');
+
+        // Emit nodes
+        for step in &self.steps {
+            let fillcolor = match &step.on_error {
+                OnError::Abort => "red",
+                OnError::Skip => "orange",
+                OnError::Retry { .. } => "yellow",
+            };
+            let style = if step.condition != Condition::Always {
+                "filled,dashed"
+            } else {
+                "filled"
+            };
+            // Escape backslashes in the label for DOT
+            out.push_str(&format!(
+                "    \"{}\" [label=\"{}\\n({})\", fillcolor={}, style=\"{}\"];\n",
+                step.id, step.id, step.tool, fillcolor, style
+            ));
+        }
+        out.push('\n');
+
+        // Emit edges for dependencies
+        for step in &self.steps {
+            for dep in &step.depends_on {
+                out.push_str(&format!(
+                    "    \"{}\" -> \"{}\" [label=\"depends_on\"];\n",
+                    dep, step.id
+                ));
+            }
+        }
+
+        out.push_str("}\n");
+        out
+    }
+
     /// Execute the pipeline using the provided tool registry for dispatch.
     ///
     /// Steps with satisfied dependencies run in parallel within each wave.
@@ -1136,5 +1187,113 @@ mod tests {
     fn test_pipeline_dsl_invalid_json_errors() {
         let result = PipelineDsl::from_json("not valid json");
         assert!(result.is_err());
+    }
+
+    // -----------------------------------------------------------------------
+    // DOT-6604: DOT graph export tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_dot_graph_simple_linear_pipeline() {
+        let pipeline = Pipeline::new()
+            .step(
+                "s1",
+                "search_workspace",
+                serde_json::json!({"query": "test"}),
+            )
+            .step_with_deps(
+                "s2",
+                "find_symbol",
+                serde_json::json!({}),
+                vec!["s1".into()],
+            );
+
+        let dot = pipeline.to_dot_graph();
+
+        // Basic structure
+        assert!(dot.starts_with("digraph pipeline {"));
+        assert!(dot.contains("rankdir=LR;"));
+        assert!(dot.contains("node [shape=box, style=filled]"));
+
+        // Both nodes present with correct labels
+        assert!(dot.contains("\"s1\" [label=\"s1\\n(search_workspace)\""));
+        assert!(dot.contains("\"s2\" [label=\"s2\\n(find_symbol)\""));
+
+        // Edge from s1 to s2
+        assert!(dot.contains("\"s1\" -> \"s2\" [label=\"depends_on\"]"));
+
+        // Default on_error is Abort → red fill
+        assert!(dot.contains("fillcolor=red"));
+    }
+
+    #[test]
+    fn test_dot_graph_parallel_steps() {
+        let pipeline = Pipeline::new()
+            .step("a", "search_workspace", Value::Null)
+            .step("b", "find_symbol", Value::Null)
+            .step_with_deps("c", "get_file", Value::Null, vec!["a".into(), "b".into()]);
+
+        let dot = pipeline.to_dot_graph();
+
+        // Two edges: a→c and b→c
+        assert!(dot.contains("\"a\" -> \"c\" [label=\"depends_on\"]"));
+        assert!(dot.contains("\"b\" -> \"c\" [label=\"depends_on\"]"));
+
+        // No edge between a and b (they're parallel)
+        assert!(!dot.contains("\"a\" -> \"b\""));
+        assert!(!dot.contains("\"b\" -> \"a\""));
+    }
+
+    #[test]
+    fn test_dot_graph_conditions_and_error_policies() {
+        let mut pipeline = Pipeline::new();
+
+        // Step with condition → dashed border
+        pipeline.steps.push(PipelineStep {
+            id: "cond_step".into(),
+            tool: "search_workspace".into(),
+            input: Value::Null,
+            depends_on: vec![],
+            condition: Condition::IfStepSucceeded {
+                step: "prev".into(),
+            },
+            on_error: OnError::Skip,
+        });
+
+        // Step with Retry → yellow fill
+        pipeline.steps.push(PipelineStep {
+            id: "retry_step".into(),
+            tool: "find_symbol".into(),
+            input: Value::Null,
+            depends_on: vec!["cond_step".into()],
+            condition: Condition::Always,
+            on_error: OnError::Retry {
+                max_retries: 3,
+                backoff_ms: 100,
+            },
+        });
+
+        // Step with Abort → red fill, no condition → solid border
+        pipeline.steps.push(PipelineStep {
+            id: "abort_step".into(),
+            tool: "get_file".into(),
+            input: Value::Null,
+            depends_on: vec!["retry_step".into()],
+            condition: Condition::Always,
+            on_error: OnError::Abort,
+        });
+
+        let dot = pipeline.to_dot_graph();
+
+        // Conditional step has dashed style
+        assert!(dot.contains("style=\"filled,dashed\""));
+
+        // Non-conditional steps have solid style
+        assert!(dot.contains("style=\"filled\""));
+
+        // Skip → orange, Retry → yellow, Abort → red
+        assert!(dot.contains("fillcolor=orange"));
+        assert!(dot.contains("fillcolor=yellow"));
+        assert!(dot.contains("fillcolor=red"));
     }
 }
