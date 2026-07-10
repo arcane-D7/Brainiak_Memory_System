@@ -19,6 +19,7 @@
 		"resources": ["bin/*"],
 		"windows": {
 			"nsis": {
+				"template": "installer-template.nsi",
 				"installerHooks": "nsis-installer-hooks.nsh",
 				"installMode": "currentUser",
 				"languages": ["English"],

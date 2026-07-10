@@ -1,15 +1,20 @@
 ; ============================================================================
 ; Brainiak NSIS Installer Hooks
 ; ============================================================================
-; These macros are injected into the Tauri-generated NSIS installer.
+; These macros are injected into the custom NSIS template (installer-template.nsi).
 ;
-; Features:
-;   - Install type selection: Full (all modules) or Custom (pick modules)
-;   - Version synchronization check during updates
-;   - CLI installed to ~/.cargo/bin/brainiak.exe
-;   - Terminal installed to ~/.brainiak/bin/brainiak-terminal.exe
+; The module selection dialog is handled by a custom Page in the template
+; (PageModuleSelect / PageLeaveModuleSelect), NOT by these hooks.
+;
+; These hooks handle:
+;   - CLI installation to ~/.cargo/bin/brainiak.exe
+;   - Terminal installation to ~/.brainiak/bin/brainiak-terminal.exe
 ;   - ~/.brainiak/bin added to user PATH
-;   - Start Menu shortcut
+;   - Version info written to registry
+;   - Cleanup on uninstall
+;
+; Variables (defined in the template, not here):
+;   $InstallType, $InstallCLI, $InstallTerminal, $InstallDesktop
 ;
 ; Registry keys:
 ;   HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak
@@ -19,23 +24,6 @@
 ;     "TerminalVersion" - installed terminal version
 ;     "InstallType"     - "full" or "custom"
 ; ============================================================================
-
-; ── Variables for module selection ──────────────────────────────────────────
-Var InstallType
-Var InstallCLI
-Var InstallTerminal
-Var InstallDesktop
-Var ChkCLI
-Var ChkTerminal
-Var ChkDesktop
-Var ModuleDialog
-Var ModuleDialogHWND
-Var BtnOK
-Var BtnCancel
-Var LblSyncWarning
-Var LblVersions
-Var LblHeader
-Var SyncWarningText
 
 ; ── String replacement helper ─────────────────────────────────────────────
 ; Usage: Push "string", Push "search", Push "replace", Call StrRep, Pop result
@@ -107,154 +95,13 @@ FunctionEnd
 ; ============================================================================
 ; NSIS_HOOK_PREINSTALL — runs before files are copied
 ; ============================================================================
-; Shows a custom dialog with checkboxes for module selection.
-; If upgrading, checks version synchronization and warns if mismatched.
+; The module selection dialog is handled by the custom Page in the template.
+; This hook is kept empty — all logic is in the template's PageModuleSelect.
 !macro NSIS_HOOK_PREINSTALL
-  ; Default: install everything
-  StrCpy $InstallType "full"
-  StrCpy $InstallCLI "1"
-  StrCpy $InstallTerminal "1"
-  StrCpy $InstallDesktop "1"
-
-  ; ── Check for existing installation ────────────────────────────────────
-  ; Tauri writes DisplayVersion to the Windows uninstall registry key
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak" "DisplayVersion"
-  ReadRegStr $1 HKCU "Software\brainiak\Brainiak" "CLIVersion"
-  ReadRegStr $2 HKCU "Software\brainiak\Brainiak" "TerminalVersion"
-
-  StrCmp $0 "" fresh_install 0
-
-  ; ── Existing installation detected — this is an update ─────────────────
-  ; All modules should always be at the same version.
-  ; If CLI/Terminal versions are empty (first update from old installer),
-  ; show them as the desktop version since they'll be synced.
-  StrCmp $1 "" 0 +2
-    StrCpy $1 "$0"
-  StrCmp $2 "" 0 +2
-    StrCpy $2 "$0"
-
-  ; Check if versions are synchronized
-  StrCpy $SyncWarningText ""
-  StrCmp $0 $1 0 sync_mismatch
-  StrCmp $1 $2 0 sync_mismatch
-  StrCpy $SyncWarningText "All modules are synchronized (v$0)."
-  Goto sync_check_done
-
-  sync_mismatch:
-  StrCpy $SyncWarningText "WARNING: Module versions are NOT synchronized!$\r$\nThis update will sync all selected modules to v$0."
-
-  sync_check_done:
-
-  ; ── Show module selection dialog ───────────────────────────────────────
-  ; Use a standalone nsDialogs popup window (parent = 0) so it has its own
-  ; scroll area and is not constrained by the wizard's inner dialog.
-  nsDialogs::Create /NOUNLOAD 0
-  Pop $ModuleDialog
-
-  ${If} $ModuleDialog == error
-    ; Fallback to MessageBox if dialog creation fails
-    MessageBox MB_YESNO|MB_ICONQUESTION \
-      "Brainiak is already installed.$\r$\n$\r$\nInstalled versions:$\r$\n  Desktop: $0$\r$\n  CLI: $1$\r$\n  Terminal: $2$\r$\n$\r$\n$SyncWarningText$\r$\n$\r$\nInstall all modules (Desktop + CLI + Terminal)?" \
-      IDNO preinstall_cancel
-    Goto preinstall_done
-  ${EndIf}
-
-  ; Set window title
-  SendMessage $ModuleDialog ${WM_SETTEXT} 0 "STR:Brainiak Module Selection"
-
-  ; Header label
-  ${NSD_CreateLabel} 0 0 100% 24u "Brainiak is already installed.$\r$\nInstalled versions:  Desktop=$0  |  CLI=$1  |  Terminal=$2"
-  Pop $LblHeader
-
-  ; Sync warning label
-  ${NSD_CreateLabel} 0 30u 100% 28u "$SyncWarningText"
-  Pop $LblSyncWarning
-  ; Set red color for mismatch warning
-  StrCmp $SyncWarningText "All modules are synchronized (v$0)." +3 0
-  SetCtlColors $LblSyncWarning FF0000 transparent
-  CreateFont $R4 "MS Shell Dlg" 8 700
-  SendMessage $LblSyncWarning ${WM_SETFONT} $R4 0
-
-  ; Separator
-  ${NSD_CreateLabel} 0 65u 100% 12u "Select modules to install/update:"
-  Pop $R0
-
-  ; Checkboxes — all checked by default
-  ${NSD_CreateCheckbox} 10u 82u 100% 12u "Desktop (Brainiak Dashboard)"
-  Pop $ChkDesktop
-  ${NSD_SetState} $ChkDesktop ${BST_CHECKED}
-
-  ${NSD_CreateCheckbox} 10u 98u 100% 12u "CLI (brainiak command-line tool)"
-  Pop $ChkCLI
-  ${NSD_SetState} $ChkCLI ${BST_CHECKED}
-
-  ${NSD_CreateCheckbox} 10u 114u 100% 12u "Terminal (brainiak-terminal)"
-  Pop $ChkTerminal
-  ${NSD_SetState} $ChkTerminal ${BST_CHECKED}
-
-  ; Note
-  ${NSD_CreateLabel} 0 135u 100% 16u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
-  Pop $R0
-
-  ; OK and Cancel buttons
-  ${NSD_CreateButton} 50u 160u 80u 16u "Install"
-  Pop $BtnOK
-  ${NSD_CreateButton} 140u 160u 80u 16u "Cancel"
-  Pop $BtnCancel
-
-  ; The dialog HWND is the same as what nsDialogs::Create returned
-  StrCpy $ModuleDialogHWND $ModuleDialog
-
-  ; Set button click callbacks using nsDialogs::OnClick directly
-  nsDialogs::OnClick /NOUNLOAD $BtnOK onModuleDialogOK
-  nsDialogs::OnClick /NOUNLOAD $BtnCancel onModuleDialogCancel
-
-  ; Show dialog (blocks until a button is clicked)
-  nsDialogs::Show
-
-  ; Check if user cancelled
-  StrCmp $InstallType "cancel" preinstall_cancel 0
-
-  ; Read checkbox states after dialog closes
-  ${NSD_GetState} $ChkDesktop $InstallDesktop
-  ${NSD_GetState} $ChkCLI $InstallCLI
-  ${NSD_GetState} $ChkTerminal $InstallTerminal
-
-  ; Determine install type
-  StrCmp $InstallDesktop "1" 0 custom_install
-  StrCmp $InstallCLI "1" 0 custom_install
-  StrCmp $InstallTerminal "1" 0 custom_install
-  StrCpy $InstallType "full"
-  Goto preinstall_done
-
-  custom_install:
-  StrCpy $InstallType "custom"
-  Goto preinstall_done
-
-  preinstall_cancel:
-  Abort
-
-  fresh_install:
-  ; Fresh install — default to full, no dialog needed
-  ; (Tauri's standard install flow handles this)
-
-  preinstall_done:
+  ; Module selection is handled by PageModuleSelect in the template.
+  ; Variables $InstallType, $InstallCLI, $InstallTerminal, $InstallDesktop
+  ; are already set by PageLeaveModuleSelect before we get here.
 !macroend
-
-; ── Dialog button callbacks ─────────────────────────────────────────────────
-Function onModuleDialogOK
-  ; Close the dialog — nsDialogs::Show will return
-  SendMessage $ModuleDialogHWND ${WM_CLOSE} 0 0
-FunctionEnd
-
-Function onModuleDialogCancel
-  ; Set flags to cancel and close
-  StrCpy $InstallDesktop "0"
-  StrCpy $InstallCLI "0"
-  StrCpy $InstallTerminal "0"
-  StrCpy $InstallType "cancel"
-  SendMessage $ModuleDialogHWND ${WM_CLOSE} 0 0
-FunctionEnd
 
 
 ; ============================================================================
@@ -262,11 +109,6 @@ FunctionEnd
 ; ============================================================================
 ; Installs selected modules to their target directories.
 !macro NSIS_HOOK_POSTINSTALL
-  ; If user cancelled in PREINSTALL dialog, skip everything
-  StrCmp $InstallType "cancel" 0 +3
-    DetailPrint "Installation cancelled by user."
-    Goto postinstall_done
-
   ReadEnvStr $0 "USERPROFILE"
 
   ; ── Install CLI (if selected) ──────────────────────────────────────────
@@ -317,13 +159,6 @@ FunctionEnd
 
   ; ── Write install type to registry ──────────────────────────────────────
   WriteRegStr HKCU "Software\brainiak\Brainiak" "InstallType" "$InstallType"
-
-  ; ── Create Start Menu shortcut (if Desktop selected) ────────────────────
-  StrCmp $InstallDesktop "1" 0 skip_shortcut
-    DetailPrint "Creating shortcuts..."
-    CreateShortcut "$SMPROGRAMS\Brainiak.lnk" "$INSTDIR\brainiak-desktop.exe" "" "$INSTDIR\brainiak-desktop.exe" 0
-    DetailPrint "  Start Menu shortcut created"
-  skip_shortcut:
 
   ; ── Version sync summary ────────────────────────────────────────────────
   ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak" "DisplayVersion"
@@ -404,10 +239,6 @@ FunctionEnd
   WriteRegExpandStr HKCU "Environment" "PATH" "$3"
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
   DetailPrint "  Removed $5 from user PATH"
-
-  ; ── Remove Start Menu shortcut ──────────────────────────────────────────
-  Delete "$SMPROGRAMS\Brainiak.lnk"
-  DetailPrint "  Removed Start Menu shortcut"
 
   ; ── Clean up registry version keys ──────────────────────────────────────
   DeleteRegValue HKCU "Software\brainiak\Brainiak" "CLIVersion"
