@@ -145,11 +145,10 @@ FunctionEnd
 
   sync_check_done:
 
-  ; ── Create modal dialog with checkboxes ───────────────────────────────
-  ; We use nsDialogs::Create with a custom dialog that has OK/Cancel buttons.
-  ; This works inside a Section (unlike Page custom) because nsDialogs::Show
-  ; blocks until the dialog is closed by our own button callbacks.
-  nsDialogs::Create /NOUNLOAD 1018
+  ; ── Show module selection dialog ───────────────────────────────────────
+  ; Use a standalone nsDialogs popup window (parent = 0) so it has its own
+  ; scroll area and is not constrained by the wizard's inner dialog.
+  nsDialogs::Create /NOUNLOAD 0
   Pop $ModuleDialog
 
   ${If} $ModuleDialog == error
@@ -159,6 +158,9 @@ FunctionEnd
       IDNO preinstall_cancel
     Goto preinstall_done
   ${EndIf}
+
+  ; Set window title
+  SendMessage $ModuleDialog ${WM_SETTEXT} 0 "STR:Brainiak Module Selection"
 
   ; Header label
   ${NSD_CreateLabel} 0 0 100% 24u "Brainiak is already installed.$\r$\nInstalled versions:  Desktop=$0  |  CLI=$1  |  Terminal=$2"
@@ -203,12 +205,15 @@ FunctionEnd
   ; The dialog HWND is the same as what nsDialogs::Create returned
   StrCpy $ModuleDialogHWND $ModuleDialog
 
-  ; Set button click callbacks
-  ${NSD_OnClick} $BtnOK onModuleDialogOK
-  ${NSD_OnClick} $BtnCancel onModuleDialogCancel
+  ; Set button click callbacks using nsDialogs::OnClick directly
+  nsDialogs::OnClick /NOUNLOAD $BtnOK onModuleDialogOK
+  nsDialogs::OnClick /NOUNLOAD $BtnCancel onModuleDialogCancel
 
   ; Show dialog (blocks until a button is clicked)
   nsDialogs::Show
+
+  ; Check if user cancelled
+  StrCmp $InstallType "cancel" preinstall_cancel 0
 
   ; Read checkbox states after dialog closes
   ${NSD_GetState} $ChkDesktop $InstallDesktop
