@@ -423,11 +423,11 @@ Function PageModuleSelect
   !insertmacro MUI_HEADER_TEXT "Brainiak Module Selection" "Choose which modules to install or update."
 
   ; Header label with installed versions
-  ${NSD_CreateLabel} 0 0 100% 24u "Brainiak is already installed.$\r$\nInstalled:  Desktop=$ExistingDesktopVer  |  CLI=$ExistingCLIVer  |  Terminal=$ExistingTerminalVer"
+  ${NSD_CreateLabel} 0 0 100% 18u "Brainiak is already installed.$\r$\nInstalled:  Desktop=$ExistingDesktopVer  |  CLI=$ExistingCLIVer  |  Terminal=$ExistingTerminalVer"
   Pop $R0
 
   ; Sync warning label
-  ${NSD_CreateLabel} 0 28u 100% 28u "$SyncWarningText"
+  ${NSD_CreateLabel} 0 20u 100% 18u "$SyncWarningText"
   Pop $LblSyncWarning
   ; Set red color for mismatch warning
   StrCmp $SyncWarningText "All modules are synchronized (v$ExistingDesktopVer)." +3 0
@@ -435,24 +435,24 @@ Function PageModuleSelect
   SendMessage $LblSyncWarning ${WM_SETFONT} $R0 0
 
   ; Separator label
-  ${NSD_CreateLabel} 0 62u 100% 12u "Select modules to install/update:"
+  ${NSD_CreateLabel} 0 40u 100% 10u "Select modules to install/update:"
   Pop $R0
 
   ; Checkboxes — all checked by default
-  ${NSD_CreateCheckbox} 10u 78u 100% 12u "Desktop (Brainiak Dashboard)"
+  ${NSD_CreateCheckbox} 10u 52u 100% 10u "Desktop (Brainiak Dashboard)"
   Pop $ChkDesktop
   ${NSD_SetState} $ChkDesktop ${BST_CHECKED}
 
-  ${NSD_CreateCheckbox} 10u 94u 100% 12u "CLI (brainiak command-line tool)"
+  ${NSD_CreateCheckbox} 10u 64u 100% 10u "CLI (brainiak command-line tool)"
   Pop $ChkCLI
   ${NSD_SetState} $ChkCLI ${BST_CHECKED}
 
-  ${NSD_CreateCheckbox} 10u 110u 100% 12u "Terminal (brainiak-terminal)"
+  ${NSD_CreateCheckbox} 10u 76u 100% 10u "Terminal (brainiak-terminal)"
   Pop $ChkTerminal
   ${NSD_SetState} $ChkTerminal ${BST_CHECKED}
 
   ; Note label
-  ${NSD_CreateLabel} 0 128u 100% 16u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
+  ${NSD_CreateLabel} 0 88u 100% 14u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
   Pop $R0
 
   nsDialogs::Show
