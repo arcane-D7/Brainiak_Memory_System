@@ -2,17 +2,18 @@
 <#
 .SYNOPSIS
   Pre-build script for Tauri — builds CLI, Terminal, and dashboard frontend
-  before the Tauri bundler runs. Stages binaries as resources.
+  before the Tauri bundler runs. Stages binaries and version manifest as resources.
 
 .DESCRIPTION
   1. Builds the dashboard frontend (pnpm build)
   2. Builds brainiak-cli in release mode
   3. Builds brainiak-terminal in release mode
   4. Copies binaries to src-tauri/bin/ for Tauri resources bundling
+  5. Generates version.json manifest for install-time version sync checks
 
   This script is called by tauri.conf.json > build > beforeBuildCommand.
-  The NSIS installer hooks (nsis-installer-hooks.nsh) then copy these
-  binaries to ~/.cargo/bin and ~/.brainiak/bin during installation.
+  The NSIS installer hooks (nsis-installer-hooks.nsh) use the version manifest
+  to check version synchronization and offer module selection during install.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -46,7 +47,7 @@ if ($LASTEXITCODE -ne 0) { throw "cargo build brainiak-terminal failed" }
 Write-Host "  ✓ Terminal built" -ForegroundColor Green
 
 # ── 4. Stage binaries as Tauri resources ─────────────────────────────────────
-Write-Host "[4/4] Staging binaries for Tauri resources..." -ForegroundColor Yellow
+Write-Host "[4/5] Staging binaries for Tauri resources..." -ForegroundColor Yellow
 
 $binDir = Join-Path $script:Root "apps\desktop\src-tauri\bin"
 if (-not (Test-Path $binDir)) {
@@ -64,6 +65,27 @@ $termSrc = Join-Path $script:Root "target\release\brainiak-terminal.exe"
 $termDst = Join-Path $binDir "brainiak-terminal.exe"
 Copy-Item -Path $termSrc -Destination $termDst -Force
 Write-Host "  ✓ Terminal staged: $termDst" -ForegroundColor Green
+
+# ── 5. Generate version manifest ─────────────────────────────────────────────
+Write-Host "[5/5] Generating version manifest..." -ForegroundColor Yellow
+
+$meta = Get-Content (Join-Path $script:Root "build-meta.json") -Raw | ConvertFrom-Json
+$version = $meta.release
+$build = $meta.build
+$builtAt = $meta.last_built
+
+$manifest = @{
+    desktop  = $version
+    cli      = $version
+    terminal = $version
+    build    = $build
+    built_at = $builtAt
+} | ConvertTo-Json -Depth 2
+
+$manifestPath = Join-Path $binDir "version.json"
+Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8
+Write-Host "  ✓ Version manifest: $manifestPath" -ForegroundColor Green
+Write-Host "    Version: $version+build.$build ($builtAt)" -ForegroundColor Gray
 
 Write-Host ""
 Write-Host "=== Pre-build complete ===" -ForegroundColor Cyan
