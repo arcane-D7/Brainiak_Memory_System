@@ -9,8 +9,8 @@ use std::sync::Arc;
 #[test]
 fn test_registry_has_31_handlers() {
     let registry = build_registry();
-    // The registry should have 31 tool handlers registered
-    // (22 public + 9 internal)
+    // The registry should have at least 23 tool handlers registered
+    // (25 public + 9 internal = 34 as of current sprint)
     assert!(
         registry.len() >= 23,
         "expected at least 23 tools, got {}",
@@ -68,8 +68,8 @@ fn test_manifest_filters_to_public_tools() {
     );
 }
 
-#[test]
-fn test_dispatch_known_tool() {
+#[tokio::test]
+async fn test_dispatch_known_tool() {
     let registry = build_registry();
     let request = common::make_tool_request(
         "read_file",
@@ -80,53 +80,53 @@ fn test_dispatch_known_tool() {
     let index = Arc::new(IndexOutput::default());
 
     // Dispatch should return Some(result) for a known tool
-    let result = tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(registry.dispatch(
+    let result = registry
+        .dispatch(
             "read_file",
             Arc::new(request),
             index,
             None,
             "test.db".to_string(),
-        ));
+        )
+        .await;
     assert!(result.is_some(), "known tool should dispatch");
 }
 
-#[test]
-fn test_dispatch_unknown_tool() {
+#[tokio::test]
+async fn test_dispatch_unknown_tool() {
     let registry = build_registry();
     let request = common::make_tool_request("nonexistent_tool", serde_json::json!({}));
     let index = Arc::new(IndexOutput::default());
 
     // Dispatch should return None for an unknown tool
-    let result = tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(registry.dispatch(
+    let result = registry
+        .dispatch(
             "nonexistent_tool",
             Arc::new(request),
             index,
             None,
             "test.db".to_string(),
-        ));
+        )
+        .await;
     assert!(result.is_none(), "unknown tool should not dispatch");
 }
 
-#[test]
-fn test_dispatch_internal_tool() {
+#[tokio::test]
+async fn test_dispatch_internal_tool() {
     let registry = build_registry();
     let request = common::make_tool_request("run_doctor", serde_json::json!({}));
     let index = Arc::new(IndexOutput::default());
 
     // Internal tools should still be dispatchable (they're just hidden from manifest)
-    let result = tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(registry.dispatch(
+    let result = registry
+        .dispatch(
             "run_doctor",
             Arc::new(request),
             index,
             None,
             "test.db".to_string(),
-        ));
+        )
+        .await;
     assert!(result.is_some(), "internal tool should dispatch");
 }
 
