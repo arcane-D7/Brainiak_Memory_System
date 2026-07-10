@@ -90,6 +90,10 @@ Function StrRep
   !insertmacro StrRepMacro
 FunctionEnd
 
+Function un.StrRep
+  !insertmacro StrRepMacro
+FunctionEnd
+
 
 ; ============================================================================
 ; NSIS_HOOK_PREINSTALL — runs before files are copied
@@ -272,7 +276,7 @@ FunctionEnd
   DetailPrint "WARNING: Module versions are not synchronized!"
   DetailPrint "  Desktop=$R0, CLI=$R1, Terminal=$R2"
   DetailPrint "  Please reinstall all modules to ensure compatibility."
-  MessageBox MB_ICONWARNING|MB_OK "Module version mismatch detected!$\r$\n$\r$\nSome modules were not updated and may be at a different version.$\r$\nFor best compatibility, install all modules at the same version."
+  MessageBox MB_ICONEXCLAMATION|MB_OK "Module version mismatch detected!$\r$\n$\r$\nSome modules were not updated and may be at a different version.$\r$\nFor best compatibility, install all modules at the same version."
 
   postinstall_done:
 !macroend
@@ -305,19 +309,19 @@ FunctionEnd
   Push "$3"
   Push ";$5"
   Push ""
-  Call StrRep
+  Call un.StrRep
   Pop $3
 
   Push "$3"
   Push "$5;"
   Push ""
-  Call StrRep
+  Call un.StrRep
   Pop $3
 
   Push "$3"
   Push "$5"
   Push ""
-  Call StrRep
+  Call un.StrRep
   Pop $3
 
   WriteRegExpandStr HKCU "Environment" "PATH" "$3"

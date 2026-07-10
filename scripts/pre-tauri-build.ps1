@@ -17,7 +17,7 @@
 #>
 
 $ErrorActionPreference = "Stop"
-$script:Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$script:Root = Split-Path -Parent $PSScriptRoot
 
 Write-Host "=== Brainiak Tauri Pre-Build ===" -ForegroundColor Cyan
 
