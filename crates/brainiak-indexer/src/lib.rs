@@ -1,4 +1,5 @@
 pub mod shard;
+pub mod snapshot;
 
 use fxhash::hash64;
 use ignore::WalkBuilder;
