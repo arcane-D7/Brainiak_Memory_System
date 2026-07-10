@@ -151,10 +151,11 @@ pub fn build_registry() -> registry::ToolRegistry {
         |request: Arc<ToolRequest>,
          _index: Arc<IndexOutput>,
          resolved_project_id: Option<String>,
-         _db_path: String| async move {
+         db_path: String| async move {
             crate::tools::memory::search_workspace_memory_tool(
                 &request,
                 resolved_project_id.as_deref(),
+                db_path.as_str(),
             )
             .await
         },

@@ -160,7 +160,14 @@ pub fn configure_subagent_tool(request: &ToolRequest, db_path: &str) -> Result<T
     let profile_json = request
         .args
         .get("profile")
-        .map(|v| v.to_string())
+        .map(|v| {
+            // If profile is a string, use it directly; otherwise serialize the JSON value.
+            if let Some(s) = v.as_str() {
+                s.to_string()
+            } else {
+                v.to_string()
+            }
+        })
         .unwrap_or_else(|| "{}".to_string());
 
     // Validate profile size limit (64KB)
