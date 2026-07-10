@@ -4,7 +4,8 @@
 	"version": "0.3.0",
 	"identifier": "ai.brainiak.desktop",
 	"build": {
-		"frontendDist": "../../dashboard/dist"
+		"frontendDist": "../../dashboard/dist",
+		"beforeBuildCommand": "pwsh -File ../../scripts/pre-tauri-build.ps1"
 	},
 	"bundle": {
 		"active": true,
@@ -14,7 +15,15 @@
 			"icons/icon_32.png",
 			"icons/icon_128.png",
 			"icons/icon_256.png"
-		]
+		],
+		"resources": ["bin/*"],
+		"windows": {
+			"nsis": {
+				"installerHooks": "nsis-installer-hooks.nsh",
+				"installMode": "currentUser",
+				"languages": ["English"]
+			}
+		}
 	},
 	"app": {
 		"withGlobalTauri": true,

@@ -1,0 +1,4 @@
+# This file ensures the bin/ directory exists for Tauri's resources glob pattern.
+# The actual binaries (brainiak.exe, brainiak-terminal.exe) are staged here
+# by scripts/pre-tauri-build.ps1 during `tauri build`.
+# Do not delete this file — tauri-build validates resources at compile time.
