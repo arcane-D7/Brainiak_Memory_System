@@ -118,13 +118,6 @@ FunctionEnd
   StrCmp $0 "" fresh_install 0
 
   ; ── Existing installation detected — this is an update ─────────────────
-  ; Show module selection dialog with version sync info
-  nsDialogs::Create 1018
-  Pop $R0
-
-  ${NSD_CreateLabel} 0 0 100% 40u "Brainiak is already installed.$\r$\n$\r$\nInstalled versions:$\r$\n  Desktop: $0$\r$\n  CLI: $1$\r$\n  Terminal: $2"
-  Pop $R0
-
   ; Check if versions are synchronized
   StrCpy $R3 ""
   StrCmp $0 $1 0 sync_mismatch
@@ -133,53 +126,25 @@ FunctionEnd
   Goto sync_check_done
 
   sync_mismatch:
-  StrCpy $R3 "WARNING: Module versions are NOT synchronized!$\r$\nThis update will sync all selected modules to the same version."
+  StrCpy $R3 "WARNING: Module versions are NOT synchronized!"
 
   sync_check_done:
-  ${NSD_CreateLabel} 0 50u 100% 32u "$R3"
-  Pop $LblSyncWarning
-  ; Set warning color to red if mismatched
-  StrCmp $R3 "All modules are synchronized (v$0)." +4 0
-  CreateFont $R4 "MS Shell Dlg" 8 700
-  SendMessage $LblSyncWarning ${WM_SETFONT} $R4 0
-  SetCtlColors $LblSyncWarning FF0000 transparent
+  ; Show update info and module selection via MessageBox
+  ; (nsDialogs pages don't work inside Tauri hooks — they run in the install
+  ;  section, not the page system, so the Next button never enables)
+  MessageBox MB_YESNO|MB_ICONQUESTION \
+    "Brainiak is already installed.$\r$\n$\r$\nInstalled versions:$\r$\n  Desktop: $0$\r$\n  CLI: $1$\r$\n  Terminal: $2$\r$\n$\r$\n$R3$\r$\n$\r$\nThis update will install ALL modules (Desktop + CLI + Terminal) at the same version.$\r$\n$\r$\nClick Yes to continue with full update.$\r$\nClick No to cancel." \
+    IDNO preinstall_cancel
 
-  ${NSD_CreateLabel} 0 90u 100% 12u "Select modules to install/update:"
-  Pop $R0
-
-  ${NSD_CreateCheckbox} 10u 110u 100% 12u "Desktop (Brainiak Dashboard)"
-  Pop $ChkDesktop
-  ${NSD_SetState} $ChkDesktop ${BST_CHECKED}
-
-  ${NSD_CreateCheckbox} 10u 130u 100% 12u "CLI (brainiak command-line tool)"
-  Pop $ChkCLI
-  ${NSD_SetState} $ChkCLI ${BST_CHECKED}
-
-  ${NSD_CreateCheckbox} 10u 150u 100% 12u "Terminal (brainiak-terminal)"
-  Pop $ChkTerminal
-  ${NSD_SetState} $ChkTerminal ${BST_CHECKED}
-
-  ${NSD_CreateLabel} 0 180u 100% 16u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
-  Pop $R0
-
-  nsDialogs::Show
-
-  ; Read checkbox states after dialog closes
-  ${NSD_GetState} $ChkDesktop $InstallDesktop
-  ${NSD_GetState} $ChkCLI $InstallCLI
-  ${NSD_GetState} $ChkTerminal $InstallTerminal
-
-  ; Determine install type
-  StrCmp $InstallDesktop "1" 0 custom_install
-  StrCmp $InstallCLI "1" 0 custom_install
-  StrCmp $InstallTerminal "1" 0 custom_install
+  ; User chose to continue — full install
   StrCpy $InstallType "full"
+  StrCpy $InstallCLI "1"
+  StrCpy $InstallTerminal "1"
+  StrCpy $InstallDesktop "1"
   Goto preinstall_done
 
-  custom_install:
-  StrCpy $InstallType "custom"
-
-  Goto preinstall_done
+  preinstall_cancel:
+  Abort
 
   fresh_install:
   ; Fresh install — default to full, no dialog needed
