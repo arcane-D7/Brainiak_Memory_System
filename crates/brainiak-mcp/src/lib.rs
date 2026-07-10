@@ -10,8 +10,11 @@ use std::sync::{Arc, OnceLock};
 pub use brainiak_tool_schema as tool_schema;
 
 pub mod cache;
+pub mod distributed_cache;
 pub mod kv_cache;
+pub mod metrics;
 pub mod pipeline;
+pub mod pipeline_engine;
 pub mod registry;
 pub mod tools;
 pub mod utils;

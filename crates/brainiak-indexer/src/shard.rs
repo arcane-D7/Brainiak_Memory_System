@@ -47,6 +47,17 @@ pub struct ShardStats {
     pub total_files: usize,
 }
 
+/// Statistics about a shard rebalancing operation.
+#[derive(Debug, Clone)]
+pub struct RebalanceStats {
+    /// Whether rebalancing was performed.
+    pub rebalanced: bool,
+    /// File count per shard before rebalancing.
+    pub before_distribution: Vec<usize>,
+    /// File count per shard after rebalancing.
+    pub after_distribution: Vec<usize>,
+}
+
 // ---------------------------------------------------------------------------
 // Search hit
 // ---------------------------------------------------------------------------
@@ -255,6 +266,94 @@ impl ShardIndex {
 
         Ok(())
     }
+
+    /// Return the average number of files per shard.
+    ///
+    /// Returns `0.0` if there are no shards.
+    pub fn average_files_per_shard(&self) -> f64 {
+        if self.shards.is_empty() {
+            return 0.0;
+        }
+        let total: usize = self.shards.iter().map(|s| s.files.len()).sum();
+        total as f64 / self.shards.len() as f64
+    }
+
+    /// Check whether rebalancing is needed.
+    ///
+    /// Returns `true` if any shard has more than 2× the average file count,
+    /// indicating an uneven distribution that could benefit from rebalancing.
+    pub fn check_rebalance(&self) -> bool {
+        if self.shards.len() < 2 {
+            return false;
+        }
+        let avg = self.average_files_per_shard();
+        if avg == 0.0 {
+            return false;
+        }
+        let threshold = avg * 2.0;
+        self.shards
+            .iter()
+            .any(|s| (s.files.len() as f64) > threshold)
+    }
+
+    /// Redistribute files across shards to balance file counts.
+    ///
+    /// Collects all file paths from all shards, redistributes them evenly
+    /// across the same number of shards, and rebuilds each shard using
+    /// [`build_index`].
+    ///
+    /// If the shards are already balanced (i.e. [`check_rebalance`] returns
+    /// `false`), no changes are made and `rebalanced` is `false`.
+    ///
+    /// [`check_rebalance`]: ShardIndex::check_rebalance
+    pub fn rebalance(&mut self) -> Result<RebalanceStats> {
+        let before_distribution: Vec<usize> = self.shards.iter().map(|s| s.files.len()).collect();
+
+        if !self.check_rebalance() {
+            return Ok(RebalanceStats {
+                rebalanced: false,
+                before_distribution: before_distribution.clone(),
+                after_distribution: before_distribution,
+            });
+        }
+
+        // Collect all file paths from the actual indexed files in each shard.
+        let mut all_files: Vec<String> = self
+            .shards
+            .iter()
+            .flat_map(|s| s.files.iter().cloned())
+            .collect();
+        all_files.sort();
+
+        let shard_count = self.shards.len();
+        let files_per_shard = all_files.len() / shard_count;
+        let remainder = all_files.len() % shard_count;
+
+        // Redistribute files evenly across shards.
+        let mut new_shard_paths: Vec<Vec<String>> = Vec::with_capacity(shard_count);
+        let mut offset = 0;
+        for i in 0..shard_count {
+            let count = files_per_shard + if i < remainder { 1 } else { 0 };
+            let chunk = all_files[offset..offset + count].to_vec();
+            new_shard_paths.push(chunk);
+            offset += count;
+        }
+
+        // Rebuild each shard with its new file set.
+        for (i, file_group) in new_shard_paths.iter().enumerate() {
+            let index = build_index(file_group)?;
+            self.shards[i] = index;
+        }
+        self.shard_paths = new_shard_paths;
+
+        let after_distribution: Vec<usize> = self.shards.iter().map(|s| s.files.len()).collect();
+
+        Ok(RebalanceStats {
+            rebalanced: true,
+            before_distribution,
+            after_distribution,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +496,116 @@ mod tests {
         assert_eq!(
             index.shard_paths[1], shard1_paths_before,
             "shard 1 paths should not change"
+        );
+    }
+
+    // Test 6: check_rebalance returns false for balanced shards.
+    #[test]
+    fn check_rebalance_false_for_balanced_shards() {
+        let dir1 = tempfile::TempDir::new().unwrap();
+        let dir2 = tempfile::TempDir::new().unwrap();
+
+        write_file(&dir1, "a.rs", "pub fn a() {}");
+        write_file(&dir2, "b.rs", "pub fn b() {}");
+
+        let root1 = dir1.path().to_string_lossy().to_string();
+        let root2 = dir2.path().to_string_lossy().to_string();
+
+        let config = ShardConfig {
+            max_files_per_shard: 1,
+            shard_dir: None,
+        };
+        let index = ShardIndex::build_with_config(&[root1, root2], config).unwrap();
+
+        // Each shard has 1 file — perfectly balanced.
+        assert!(
+            !index.check_rebalance(),
+            "balanced shards should not need rebalancing"
+        );
+    }
+
+    // Test 7: check_rebalance returns true for unbalanced shards.
+    #[test]
+    fn check_rebalance_true_for_unbalanced_shards() {
+        let dir1 = tempfile::TempDir::new().unwrap();
+        let dir2 = tempfile::TempDir::new().unwrap();
+        let dir3 = tempfile::TempDir::new().unwrap();
+
+        // Start with 5 files in each directory → 3 balanced shards of [5, 5, 5].
+        for i in 0..5 {
+            std::fs::write(dir1.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+            std::fs::write(dir2.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+            std::fs::write(dir3.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+        }
+
+        let root1 = dir1.path().to_string_lossy().to_string();
+        let root2 = dir2.path().to_string_lossy().to_string();
+        let root3 = dir3.path().to_string_lossy().to_string();
+
+        let config = ShardConfig {
+            max_files_per_shard: 5,
+            shard_dir: None,
+        };
+        let mut index =
+            ShardIndex::build_with_config(&[root1.clone(), root2, root3], config).unwrap();
+
+        // Add 16 more files to dir1 (total 21) and rebuild shard 0.
+        for i in 5..21 {
+            std::fs::write(dir1.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+        }
+        index.update_shard(0, &[root1.clone()]).unwrap();
+
+        // Shards: [21, 5, 5].
+        // Average ≈ 10.33, threshold ≈ 20.67, 21 > 20.67 → needs rebalancing.
+        assert!(
+            index.check_rebalance(),
+            "unbalanced shards should need rebalancing"
+        );
+    }
+
+    // Test 8: rebalance redistributes files evenly across shards.
+    #[test]
+    fn rebalance_redistributes_files() {
+        let dir1 = tempfile::TempDir::new().unwrap();
+        let dir2 = tempfile::TempDir::new().unwrap();
+        let dir3 = tempfile::TempDir::new().unwrap();
+
+        // Start with 5 files in each directory → 3 balanced shards of [5, 5, 5].
+        for i in 0..5 {
+            std::fs::write(dir1.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+            std::fs::write(dir2.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+            std::fs::write(dir3.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+        }
+
+        let root1 = dir1.path().to_string_lossy().to_string();
+        let root2 = dir2.path().to_string_lossy().to_string();
+        let root3 = dir3.path().to_string_lossy().to_string();
+
+        let config = ShardConfig {
+            max_files_per_shard: 5,
+            shard_dir: None,
+        };
+        let mut index =
+            ShardIndex::build_with_config(&[root1.clone(), root2, root3], config).unwrap();
+
+        // Add 16 more files to dir1 (total 21) and rebuild shard 0.
+        for i in 5..21 {
+            std::fs::write(dir1.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
+        }
+        index.update_shard(0, &[root1.clone()]).unwrap();
+
+        // Before: [21, 5, 5] — unbalanced.
+        let stats = index.rebalance().unwrap();
+        assert!(stats.rebalanced, "rebalance should have been performed");
+        assert_eq!(stats.before_distribution, vec![21, 5, 5]);
+
+        // After: 31 files / 3 shards = 10 remainder 1 → [11, 10, 10].
+        assert_eq!(stats.after_distribution, vec![11, 10, 10]);
+
+        // Shards should no longer need rebalancing.
+        assert!(
+            !index.check_rebalance(),
+            "shards should be balanced after rebalance"
         );
     }
 }

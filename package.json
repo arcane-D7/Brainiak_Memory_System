@@ -10,6 +10,8 @@
 		"check": "cargo check --workspace",
 		"test": "cargo test --workspace",
 		"clippy": "cargo clippy --workspace -- -D warnings",
+		"clean": "pwsh -NoLogo -NonInteractive -File scripts/clean-target.ps1",
+		"clean:full": "pwsh -NoLogo -NonInteractive -File scripts/clean-target.ps1 -Full",
 		"dashboard:tsc": "npm --prefix apps/dashboard run build -- --noEmit 2>nul || cd apps/dashboard && node_modules/.bin/tsc --noEmit",
 		"dashboard:test": "npm --prefix apps/dashboard run test",
 		"dashboard:lint": "npx biome check apps/dashboard/src",
