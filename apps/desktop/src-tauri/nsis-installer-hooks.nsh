@@ -11,11 +11,13 @@
 ;   - ~/.brainiak/bin added to user PATH
 ;   - Start Menu shortcut
 ;
-; Registry keys (HKCU\Software\ai.brainiak.desktop):
-;   "DesktopVersion"  - installed desktop version (set by Tauri)
-;   "CLIVersion"      - installed CLI version
-;   "TerminalVersion" - installed terminal version
-;   "InstallType"     - "full" or "custom"
+; Registry keys:
+;   HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak
+;     "DisplayVersion"  - installed desktop version (set by Tauri)
+;   HKCU\Software\brainiak\Brainiak
+;     "CLIVersion"      - installed CLI version
+;     "TerminalVersion" - installed terminal version
+;     "InstallType"     - "full" or "custom"
 ; ============================================================================
 
 ; ── Variables for module selection ──────────────────────────────────────────
@@ -108,9 +110,10 @@ FunctionEnd
   StrCpy $InstallDesktop "1"
 
   ; ── Check for existing installation ────────────────────────────────────
-  ReadRegStr $0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
-  ReadRegStr $1 HKCU "Software\ai.brainiak.desktop" "CLIVersion"
-  ReadRegStr $2 HKCU "Software\ai.brainiak.desktop" "TerminalVersion"
+  ; Tauri writes DisplayVersion to the Windows uninstall registry key
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak" "DisplayVersion"
+  ReadRegStr $1 HKCU "Software\brainiak\Brainiak" "CLIVersion"
+  ReadRegStr $2 HKCU "Software\brainiak\Brainiak" "TerminalVersion"
 
   StrCmp $0 "" fresh_install 0
 
@@ -202,8 +205,8 @@ FunctionEnd
     DetailPrint "  CLI installed to $1\brainiak.exe"
 
     ; Write CLI version to registry (same as desktop version)
-    ReadRegStr $R0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
-    WriteRegStr HKCU "Software\ai.brainiak.desktop" "CLIVersion" "$R0"
+    ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak" "DisplayVersion"
+    WriteRegStr HKCU "Software\brainiak\Brainiak" "CLIVersion" "$R0"
   skip_cli:
 
   ; ── Install Terminal (if selected) ──────────────────────────────────────
@@ -214,32 +217,33 @@ FunctionEnd
     CopyFiles /SILENT "$INSTDIR\bin\brainiak-terminal.exe" "$2\brainiak-terminal.exe"
     DetailPrint "  Terminal installed to $2\brainiak-terminal.exe"
 
-    ; Add ~/.brainiak/bin to user PATH
+    ; Add ~/.brainiak/bin to user PATH (using StrRep for reliable check)
     ReadRegStr $3 HKCU "Environment" "PATH"
-    StrCpy $4 0
-    StrLen $5 $2
-    path_loop:
-      StrCpy $6 $3 $5 $4
-      StrCmp $6 $2 path_found 0
-      IntOp $4 $4 + 1
-      IntCmp $4 $5 path_not_found path_not_found path_loop
-    path_found:
-      DetailPrint "  ~/.brainiak/bin already in PATH"
-      Goto path_done
-    path_not_found:
+    ; Wrap PATH with semicolons for reliable substring matching
+    StrCpy $4 ";$3;"
+    Push $4
+    Push ";$2;"
+    Push ""
+    Call StrRep
+    Pop $5
+    StrCmp $5 $4 0 path_already_exists
+      ; Path not found in PATH, append it
       StrCpy $3 "$3;$2"
       WriteRegExpandStr HKCU "Environment" "PATH" "$3"
       DetailPrint "  Added $2 to user PATH"
       SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+      Goto path_done
+    path_already_exists:
+      DetailPrint "  ~/.brainiak/bin already in PATH"
     path_done:
 
     ; Write Terminal version to registry (same as desktop version)
-    ReadRegStr $R0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
-    WriteRegStr HKCU "Software\ai.brainiak.desktop" "TerminalVersion" "$R0"
+    ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak" "DisplayVersion"
+    WriteRegStr HKCU "Software\brainiak\Brainiak" "TerminalVersion" "$R0"
   skip_terminal:
 
   ; ── Write install type to registry ──────────────────────────────────────
-  WriteRegStr HKCU "Software\ai.brainiak.desktop" "InstallType" "$InstallType"
+  WriteRegStr HKCU "Software\brainiak\Brainiak" "InstallType" "$InstallType"
 
   ; ── Create Start Menu shortcut (if Desktop selected) ────────────────────
   StrCmp $InstallDesktop "1" 0 skip_shortcut
@@ -249,9 +253,9 @@ FunctionEnd
   skip_shortcut:
 
   ; ── Version sync summary ────────────────────────────────────────────────
-  ReadRegStr $R0 HKCU "Software\ai.brainiak.desktop" "DesktopVersion"
-  ReadRegStr $R1 HKCU "Software\ai.brainiak.desktop" "CLIVersion"
-  ReadRegStr $R2 HKCU "Software\ai.brainiak.desktop" "TerminalVersion"
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brainiak" "DisplayVersion"
+  ReadRegStr $R1 HKCU "Software\brainiak\Brainiak" "CLIVersion"
+  ReadRegStr $R2 HKCU "Software\brainiak\Brainiak" "TerminalVersion"
   DetailPrint ""
   DetailPrint "=== Installation Summary ==="
   DetailPrint "  Install type: $InstallType"
@@ -333,9 +337,9 @@ FunctionEnd
   DetailPrint "  Removed Start Menu shortcut"
 
   ; ── Clean up registry version keys ──────────────────────────────────────
-  DeleteRegValue HKCU "Software\ai.brainiak.desktop" "CLIVersion"
-  DeleteRegValue HKCU "Software\ai.brainiak.desktop" "TerminalVersion"
-  DeleteRegValue HKCU "Software\ai.brainiak.desktop" "InstallType"
+  DeleteRegValue HKCU "Software\brainiak\Brainiak" "CLIVersion"
+  DeleteRegValue HKCU "Software\brainiak\Brainiak" "TerminalVersion"
+  DeleteRegValue HKCU "Software\brainiak\Brainiak" "InstallType"
 
   DetailPrint "Brainiak CLI and Terminal removed."
 !macroend

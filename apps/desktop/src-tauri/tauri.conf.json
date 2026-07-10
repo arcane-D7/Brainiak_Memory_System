@@ -21,7 +21,9 @@
 			"nsis": {
 				"installerHooks": "nsis-installer-hooks.nsh",
 				"installMode": "currentUser",
-				"languages": ["English"]
+				"languages": ["English"],
+				"installerIcon": "icons/icon.ico",
+				"uninstallerIcon": "icons/icon.ico"
 			}
 		}
 	},
