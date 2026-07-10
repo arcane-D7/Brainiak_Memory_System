@@ -451,8 +451,8 @@ Function PageModuleSelect
   Pop $ChkTerminal
   ${NSD_SetState} $ChkTerminal ${BST_CHECKED}
 
-  ; Note label
-  ${NSD_CreateLabel} 0 88u 100% 14u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
+  ; Note label (2 lines, needs ~24u height)
+  ${NSD_CreateLabel} 0 88u 100% 24u "Note: It is recommended to keep all modules$\r$\nat the same version for compatibility."
   Pop $R0
 
   nsDialogs::Show
