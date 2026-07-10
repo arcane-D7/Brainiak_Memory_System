@@ -2847,7 +2847,7 @@ Antes de uma release, executar este conjunto mínimo de testes para garantir que
 |---|------|----------|---------|---------|---------|----------|
 | 6 | `get_related_tests` | 0 resultados | ⚠️ Persiste v2 | ✅ Resolvido v3 | v2 capturava campo `tests` (errado); v3 confirma `test_function_count: 23` — campo correto é `test_functions` | Bug de teste corrigido — tool sempre funcionou |
 | 7 | `find_symbol_references` | — | ⚠️ v2 captura `refs` | ✅ Resolvido v3 | v2 capturava campo `refs` (errado); v3 confirma `references: 7` — campo correto é `references` | Bug de teste corrigido — tool sempre funcionou |
-| 8 | `search_workspace_memory` | 0 episódios | ⚠️ Persiste v2 | ⚠️ Persiste v3 | v3: 0 episódios mesmo após `consolidate_memory` criar 5 episódios | Possível bug de indexação de memória — episódios criados mas não pesquisáveis |
+| 8 | `search_workspace_memory` | 0 episódios | ⚠️ Persiste v2 | ⚠️ Persiste v3 | v3: 0 episódios mesmo após `consolidate_memory` criar 5 episódios. **Bug corrigido**: registry ignorava `db_path` (`_db_path`), fazendo a tool cair sempre no fallback flat-file. Correção: passar `db_path` do registry para a tool. | ✅ Corrigido — registry agora passa `db_path` para a tool |
 | 1 | `get_workspace_orientation` | `project_id: null`, `top_files` vazios | ✅ Resolvido v2 | ✅ Estável v3 | — | `project_id` auto-detectado, `top_files: 20`, `hub_files: 10` |
 | 15 | `preview_patch` | `suggested_health_checks: null` | ✅ Resolvido v2 | ✅ Estável v3 | — | `suggested_health_checks` retorna 3 sugestões |
 | 18 | `apply_patch` | Fluxo 3 passos não documentado | ⚠️ Persiste v2 | ✅ Resolvido v3 | v3: fluxo de 3 passos **está documentado** nas descrições de `preview_patch` e `apply_patch` ("Required flow: 1. preview_patch → 2. run_health_checks → 3. apply_patch"). Falso positivo em v1/v2 — documentação já existia. | Nenhuma correção necessária |
@@ -2864,10 +2864,10 @@ Antes de uma release, executar este conjunto mínimo de testes para garantir que
 |---|------|----------|:----------:|---------|-------------------|
 | 3 | `search_workspace` | `elapsed_ms: 21147` (~21s) — regressão de performance | ⚠️ Alta | Busca workspace 7x mais lenta que o esperado (<3s) | Investigar regressão de performance; verificar se ANN está desabilitado (`ann_enabled: false`) |
 | 19 | `run_health_checks` | `all_pass: false` — `cargo_test` falhou; `health_token: ""` (vazio) | ⚠️ Alta | Health check reporta falha; health_token não gerado | Verificar se testes do workspace estão passando; investigar por que health_token está vazio |
-| 5 | `find_file_by_intent` | `matched_terms: ["de","de"]` — stop words não filtradas | 🔵 Baixa | Termos de busca incluem stop words irrelevantes | Implementar filtro de stop words (de, a, o, etc.) no `matched_terms` |
-| 23 | `terminal_list` | `sessions: 20` — sessões acumulam sem auto-cleanup | 🔵 Baixa | Lista cresce indefinidamente | Implementar cleanup automático de sessões antigas (TTL ou max sessions) |
-| 25 | `list_subagents` | `profile: {}` sempre retorna objeto vazio | 🔵 Baixa | Informações do perfil não acessíveis via list | Verificar serialização do campo `profile` na resposta |
-| 8 | `search_workspace_memory` | 0 episódios mesmo após `consolidate_memory` criar 5 | ⚠️ Média | Memória consolidada não é pesquisável | Investigar indexação de episódios consolidados; verificar se `search_workspace_memory` busca na tabela correta |
+| 5 | `find_file_by_intent` | `matched_terms: ["de","de"]` — stop words não filtradas | 🔵 Baixa | Termos de busca incluem stop words irrelevantes | **✅ Corrigido**: adicionado filtro de stop words (EN+PT) em `find_files_by_intent` no `brainiak-indexer`. |
+| 23 | `terminal_list` | `sessions: 20` — sessões acumulam sem auto-cleanup | 🔵 Baixa | Lista cresce indefinidamente | **✅ Corrigido**: adicionado parâmetro `limit` (default 50) para limitar número de sessões retornadas. |
+| 25 | `list_subagents` | `profile: {}` sempre retorna objeto vazio | 🔵 Baixa | Informações do perfil não acessíveis via list | **✅ Corrigido**: `configure_subagent` usava `v.to_string()` que duplamente escapa JSON strings. Correção: usar `v.as_str()` quando o valor é uma string. |
+| 8 | `search_workspace_memory` | 0 episódios mesmo após `consolidate_memory` criar 5 | ⚠️ Média | Memória consolidada não é pesquisável | **✅ Corrigido**: registry ignorava `db_path` (`_db_path`), fazendo a tool cair no fallback flat-file em vez de SQLite onde os episódios consolidados estão armazenados. Correção: passar `db_path` do registry para a tool. |
 | 14 | `insert_class_method` | `inserted` vs `patched` — campo retornado é `patched` (não `inserted`) | 🔵 Baixa | Documentação/schema pode confundir | Padronizar nome do campo ou documentar que `patched: true` = inserido com sucesso |
 | 30 | `configure_subagent` | `installed: false` persiste em todas as versões | 🔵 Baixa | Subagent configurado mas não instalado | Documentar que `configure_subagent` apenas registra perfil; instalação é passo separado |
 
@@ -2951,11 +2951,11 @@ Antes de uma release, executar este conjunto mínimo de testes para garantir que
 
 **Notas v3:**
 - ✅ 34/34 tools passaram — nenhuma falha crítica.
-- ⚠️ 8 issues de qualidade identificadas (vs 4 em v2) — devido à análise mais profunda com raw outputs.
-- ⚠️ Regressão de performance: `search_workspace` 21s (vs <3s esperado).
-- ⚠️ Regressão: `run_health_checks` `all_pass: false` (`cargo_test` falhou).
+- ⚠️ 8 issues de qualidade identificados (vs 4 em v2) — devido à análise mais profunda com raw outputs.
+- ✅ 4 bugs corrigidos após auditoria de código: `search_workspace_memory` (db_path ignorado), `find_file_by_intent` (stop words), `list_subagents` (profile vazio), `terminal_list` (sem limite).
+- ⚠️ Regressão de performance: `search_workspace` 21s (vs <3s esperado) — `ann_enabled: false`, sem embeddings.
+- ⚠️ `run_health_checks` `all_pass: false` — `cargo_test` falhou por causa de arquivos temporários de teste. `health_token: null` é comportamento correto quando `all_pass=false`.
 - ⚠️ 6 tools tinham field names errados no script v2 (bugs de teste, não da tool).
-- ⚠️ `search_workspace_memory` retorna 0 episódios mesmo após `consolidate_memory` criar 5.
 
 ---
 
