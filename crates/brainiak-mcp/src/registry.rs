@@ -442,7 +442,7 @@ mod tests {
         let manifest = reg.manifest();
         let arr = manifest.as_array().unwrap();
         assert_eq!(arr.len(), 1);
-        assert_eq!(arr[0]["streaming"].as_bool().unwrap(), false);
+        assert!(!arr[0]["streaming"].as_bool().unwrap());
     }
 
     #[test]
@@ -452,7 +452,7 @@ mod tests {
         let manifest = reg.manifest();
         let arr = manifest.as_array().unwrap();
         assert_eq!(arr.len(), 1);
-        assert_eq!(arr[0]["streaming"].as_bool().unwrap(), true);
+        assert!(arr[0]["streaming"].as_bool().unwrap());
     }
 
     #[test]
