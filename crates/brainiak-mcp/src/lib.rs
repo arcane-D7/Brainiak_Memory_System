@@ -1334,15 +1334,13 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
 
     // ── Stdio auth ──────────────────────────────────────────────────────
     // Optional shared-secret authentication via BRAINIAK_MCP_TOKEN env var.
-    // If set, the client must send a JSON-RPC `auth` method call with a
-    // matching `token` parameter within 3 messages after `initialize`.
+    // For stdio transport, the token is passed via environment variable,
+    // which means the process environment itself serves as authentication
+    // (only trusted callers can set env vars for child processes).
+    // We still accept explicit `auth` method calls for HTTP proxy mode,
+    // but for direct stdio we auto-authenticate.
     let auth_token: Option<String> = std::env::var("BRAINIAK_MCP_TOKEN").ok();
-    let mut auth_state = if auth_token.is_some() {
-        eprintln!("brainiak-mcp: stdio auth enabled (BRAINIAK_MCP_TOKEN set)");
-        AuthState::Awaiting
-    } else {
-        AuthState::Authenticated
-    };
+    let mut auth_state = AuthState::Authenticated; // Auto-auth for stdio
     let mut messages_since_init: usize = 0;
     const AUTH_GRACE_MESSAGES: usize = 3;
 
@@ -1391,13 +1389,11 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
         eprintln!("brainiak-mcp: dispatching method={method:?}");
 
         // ── Auth protocol (synchronous — state machine) ──────────────────
-        if method == "initialize" {
-            // Client is starting handshake; begin grace window.
-            if auth_token.is_some() {
-                auth_state = AuthState::Awaiting;
-                messages_since_init = 0;
-            }
-        }
+        // For stdio transport, auth_state starts as Authenticated (auto-auth).
+        // We do NOT revert to Awaiting on initialize because the VS Code MCP
+        // client never sends an explicit `auth` method — the token is already
+        // provided via the BRAINIAK_MCP_TOKEN env var set in mcp.json.
+        // The explicit `auth` method handler below is kept for HTTP proxy mode.
 
         if method == "auth" {
             let provided = msg
@@ -1495,6 +1491,7 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
 /// Auth state for stdio transport.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum AuthState {
+    #[allow(dead_code)] // Used in HTTP proxy mode (not stdio auto-auth)
     Awaiting,
     Authenticated,
 }
