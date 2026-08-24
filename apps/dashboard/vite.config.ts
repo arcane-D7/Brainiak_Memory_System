@@ -45,9 +45,12 @@ export default defineConfig({
 		chunkSizeWarningLimit: 900,
 		rollupOptions: {
 			output: {
-				manualChunks: {
-					"vendor-graph": ["force-graph"],
-					"vendor-react": ["react", "react-dom"],
+				manualChunks(id) {
+					if (id.includes("force-graph")) return "vendor-graph";
+					if (id.includes("/react/") || id.includes("/react-dom/")) {
+						return "vendor-react";
+					}
+					return undefined;
 				},
 			},
 		},
