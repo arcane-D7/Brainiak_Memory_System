@@ -358,11 +358,19 @@
     "compile-check": "tsc --noEmit",
     "package": "vsce package --out byok-copilot-bridge.vsix"
   },
+  "overrides": {
+    "brace-expansion": "^5.0.9",
+    "fast-uri": "^3.1.5",
+    "form-data": "^4.0.6",
+    "js-yaml": "^4.3.1",
+    "linkify-it": "^5.0.2",
+    "undici": "^7.29.0"
+  },
   "devDependencies": {
     "@types/node": "^20.x",
     "@types/vscode": "^1.120.0",
     "@vscode/vsce": "^3.2.0",
-    "esbuild": "^0.21.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.4.0"
   }
 }

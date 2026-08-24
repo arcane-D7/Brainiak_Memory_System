@@ -3,4 +3,4 @@ packages:
   - apps/desktop
 allowBuilds:
   esbuild: false
-  '@tauri-apps/cli': true
+  "@tauri-apps/cli": true

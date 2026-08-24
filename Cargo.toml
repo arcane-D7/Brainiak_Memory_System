@@ -103,3 +103,8 @@ brainiak-telemetry = { path = "crates/brainiak-telemetry" }
 brainiak-search = { path = "crates/brainiak-search" }
 brainiak-conversations = { path = "crates/brainiak-conversations" }
 brainiak-techstack = { path = "crates/brainiak-techstack" }
+
+# Security backport: GTK3/Tauri v2 currently pins glib to the 0.18 line,
+# whose crates.io release does not yet include the upstream VariantStrIter fix.
+[patch.crates-io]
+glib = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
