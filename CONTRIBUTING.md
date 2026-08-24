@@ -18,9 +18,9 @@
 
 ## Code of Conduct
 
-This project follows a **no-assholes policy**. Be respectful, constructive, and assume good faith. We're all here to build something great.
+Contributions should be respectful, constructive, and made in good faith.
 
-If you encounter unacceptable behavior, please open a [GitHub Issue](https://github.com/brainiak/ms/issues) with the label `conduct`.
+If you encounter unacceptable behavior, please open a [GitHub Issue](https://github.com/Freitas-MA/Brainiak_Memory_System/issues) with the label `conduct`.
 
 ---
 
@@ -30,16 +30,16 @@ If you encounter unacceptable behavior, please open a [GitHub Issue](https://git
 
 | Requirement | Minimum Version | Notes |
 |-------------|-----------------|-------|
-| Rust        | 1.85+           | Install via [rustup.rs](https://rustup.rs) |
+| Rust        | stable / edition 2024 | Install via [rustup.rs](https://rustup.rs) |
 | Node.js     | 22+             | Required for the Dashboard |
-| pnpm        | 9+              | Or npm — see `apps/dashboard/package.json` |
+| pnpm        | 10+             | Or npm — see `apps/dashboard/package.json` |
 | PowerShell  | 7+              | Required for the health check script |
 | Git         | any             | For cloning and version control |
 
 Verify your toolchain:
 
 ```bash
-rustc --version    # 1.85.x or higher
+rustc --version    # stable toolchain with edition 2024 support
 node --version     # v22.x.x or higher
 git --version
 pwsh --version    # 7.x or higher
@@ -48,8 +48,8 @@ pwsh --version    # 7.x or higher
 ### Clone & Build
 
 ```bash
-git clone https://github.com/brainiak/ms.git brainiak
-cd brainiak
+git clone https://github.com/Freitas-MA/Brainiak_Memory_System.git
+cd Brainiak_Memory_System
 
 # Build the full workspace
 cargo build --workspace
@@ -58,7 +58,7 @@ cargo build --workspace
 cargo check --workspace
 ```
 
-> Building all 28+ crates from scratch takes ~3–5 minutes on modern hardware. Subsequent builds are incremental.
+> The workspace package list is maintained in `Cargo.toml`; use `cargo metadata --no-deps` for the current count.
 
 ---
 
@@ -110,7 +110,7 @@ brainiak/
 │   ├── cli/                # CLI binary (entry point)
 │   ├── dashboard/          # React 19 SPA (Vite 7, TypeScript)
 │   └── desktop/            # Tauri v2 desktop application
-├── crates/                 # 28 Rust crates
+├── crates/                 # Rust library crates
 │   ├── brainiak-core/      # Core types, traits, and primitives
 │   ├── brainiak-api/       # REST API (Axum)
 │   ├── brainiak-mcp/       # MCP server (tools, prompts, resources)
@@ -138,7 +138,7 @@ brainiak/
 │   ├── brainiak-ast/       # Abstract Syntax Tree parsing
 │   ├── brainiak-bench/     # Benchmarking harness
 │   ├── brainiak-terminal/  # Terminal interaction
-│   └── ...                 # (additional crates added over time)
+│   └── ...                 # See Cargo.toml for the complete list
 ├── scripts/                # Health check, release, and build scripts
 ├── docs/                   # Documentation and architecture guides
 ├── sprint-planning/        # Sprint plans (sprint-N/plan.md)
@@ -159,7 +159,8 @@ brainiak/
 | `.github/copilot-instructions.md` | GitHub Copilot configuration |
 | `commitlint.config.mjs` | Commit linting rules (Conventional Commits) |
 | `.env.example` | Environment variable reference |
-| `docs/architecture/tool-architecture.md` | Detailed MCP tool architecture |
+| `docs/README.md` | Current documentation index |
+| `docs/architecture/tool-architecture.md` | MCP and gateway tool architecture |
 
 ---
 
@@ -453,7 +454,7 @@ cd apps/dashboard
 npm run dev
 ```
 
-Opens at `http://localhost:5173` with hot-reload.
+Opens at `http://localhost:4173` with hot-reload and proxies the API to `127.0.0.1:7747`.
 
 ### Desktop App
 
@@ -471,7 +472,7 @@ Opens at `http://localhost:5173` with hot-reload.
 |---------|--------------|-----------|
 | `cargo check` fails on unrelated crate | Feature flags or workspace dependency mismatch | `cargo clean && cargo check --workspace` |
 | `biome check` fails | Dashboard formatting violation | `npx biome format --write apps/dashboard/src` |
-| MCP server won't start | Token not set | Add `BRAINIAK_MCP_TOKEN` to `.env` |
+| MCP server won't start | Binary, configuration, or stale process issue | Run `brainiak mcp start` directly and inspect stderr |
 | Dashboard build fails | Node.js version < 22 | `nvm use 22` or upgrade Node.js |
 | Health check TAURI gate fails | Tauri SDK not installed | Run without `-WithUI`, or install Tauri CLI |
 
@@ -483,7 +484,7 @@ The Brainiak system has two tool registries — one in the MCP crate (used by AI
 
 ### MCP Tools (`crates/brainiak-mcp/src/tools/`)
 
-Each MCP tool is a Rust module in this directory. Current tools include:
+Each MCP tool is a Rust module in this directory. The current public/internal inventory is documented in [docs/mcp-tools.md](docs/mcp-tools.md) and generated from `build_registry()`.
 
 ```
 audit.rs          # Audit event queries
@@ -580,8 +581,8 @@ Both registries follow the same schema — you register tool metadata once, and 
 
 ## Need Help?
 
-- **Issues:** [github.com/brainiak/ms/issues](https://github.com/brainiak/ms/issues)
-- **Discussions:** [github.com/brainiak/ms/discussions](https://github.com/brainiak/ms/discussions)
+- **Issues:** [github.com/Freitas-MA/Brainiak_Memory_System/issues](https://github.com/Freitas-MA/Brainiak_Memory_System/issues)
+- **Discussions:** [github.com/Freitas-MA/Brainiak_Memory_System/discussions](https://github.com/Freitas-MA/Brainiak_Memory_System/discussions)
 - **Sprint Board:** See `sprint-planning/` for the current sprint's plan and backlog
 
 Happy coding! 🧠

@@ -7,7 +7,7 @@ This is the **Brainiak Memory System** repository — a Rust-based workspace wit
 ## Architecture
 
 ```
-crates/               → 26 Rust crates (brainiak-core, brainiak-api, brainiak-mcp, brainiak-gateway, etc.)
+crates/               → Rust library crates (see Cargo.toml for the authoritative package list)
 apps/cli/             → CLI binary
 apps/dashboard/       → React 19 SPA (Vite 7, TypeScript)
 apps/desktop/         → Tauri v2 desktop app
@@ -18,7 +18,7 @@ audits/               → Audit reports
 memories/             → Persistent memory store
 ```
 
-For detailed tool architecture, see [docs/architecture/tool-architecture.md](docs/architecture/tool-architecture.md).
+For the current documentation index and tool architecture, see [docs/README.md](docs/README.md) and [docs/architecture/tool-architecture.md](docs/architecture/tool-architecture.md).
 
 ## Commands
 
@@ -47,6 +47,12 @@ npx vitest run
 # Lint/format
 npx biome check
 ```
+
+The Vite development server uses port `4173` and proxies the REST API at `127.0.0.1:7747`.
+
+### Documentation
+
+Current product documentation lives in `docs/`. Superseded public guides are preserved in `docs/deprecated/`. Audit reports, internal proposals, changelogs, and sprint plans remain historical records and should not be rewritten to describe later code.
 
 ## Validation — Health Check
 

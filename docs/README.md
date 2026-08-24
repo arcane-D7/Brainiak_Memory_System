@@ -1,0 +1,49 @@
+# Brainiak Documentation
+
+This directory contains the current documentation for the Brainiak Memory System.
+
+## Start here
+
+- [Getting started](getting-started.md) — build, initialize, create a workspace, and connect an MCP client.
+- [CLI reference](cli-reference.md) — current commands and important options.
+- [REST API reference](rest-api-reference.md) — the Axum management API at `127.0.0.1:7747`.
+- [MCP tools](mcp-tools.md) — public tools, transport, authentication, and patch safety.
+
+## Product surfaces
+
+- [Dashboard guide](dashboard-guide.md)
+- [Desktop guide](desktop-guide.md)
+- [Gateway configuration](configuration-reference.md)
+- [Provider templates](provider-templates.md)
+- [Backup and restore](backup-and-restore.md)
+- [Multi-device sync](sync-guide.md)
+- [Subagents](subagent-setup.md)
+- [Security model](security-model.md)
+
+## Concepts and architecture
+
+- [Architecture](architecture.md)
+- [MCP tool architecture](architecture/tool-architecture.md)
+- [Memory engine](memory-engine.md)
+- [Retrieval engine](retrieval-engine.md)
+- [Workspace isolation](workspace-isolation.md)
+
+## Operations
+
+- [Troubleshooting](troubleshooting.md)
+- [Documentation status](documentation-status.md)
+
+## Historical material
+
+The [deprecated](deprecated/README.md) directory preserves superseded public guides. Sprint plans, audits, and internal design notes remain in their original directories because they are historical records rather than normative product documentation.
+
+## Source of truth
+
+Documentation is checked against the implementation in the current checkout. When a contract changes, update the relevant guide and its source code together. The most authoritative implementation surfaces are:
+
+- `Cargo.toml` for workspace members and versions.
+- `apps/cli/src/main.rs` for CLI commands and flags.
+- `crates/brainiak-api/src/lib.rs` for REST routes and middleware.
+- `crates/brainiak-mcp/src/lib.rs` and `crates/brainiak-mcp/src/registry.rs` for MCP registration and schemas.
+- `apps/dashboard/src/constants/navigation.ts` and `apps/dashboard/vite.config.ts` for dashboard pages and ports.
+- `scripts/health-check.ps1` for repository validation gates.

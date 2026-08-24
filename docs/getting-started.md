@@ -1,254 +1,149 @@
-# Brainiak Memory System — Getting Started
+# Getting Started
 
-*Last updated: 2026-06-13*
+This guide matches the current CLI in `apps/cli/src/main.rs`.
 
-A 10-step tutorial to install, configure, and start using Brainiak with your AI coding agent.
+## Requirements
 
----
+- Stable Rust with edition 2024 support.
+- Node.js 22+ for the dashboard.
+- Git for repository-aware indexing.
+- PowerShell 7+ for the repository health script.
+- An MCP-capable client if you want IDE integration.
 
-## 1. Prerequisites
-
-| Requirement | Version | Notes |
-|-------------|---------|-------|
-| Rust | 1.85+ | Install via [rustup.rs](https://rustup.rs) |
-| Node.js | 22+ | Required for the Dashboard |
-| Git | any | For cloning and indexing repositories |
-| IDE with MCP support | latest | VS Code Insiders, Cursor, Claude Code, or Cline |
-| OS | Windows / macOS / Linux | Full native support on all three |
-
-Verify your toolchain:
+## Build from source
 
 ```bash
-rustc --version    # should print 1.85.x or higher
-node --version     # should print v22.x.x or higher
-git --version
+git clone https://github.com/Freitas-MA/Brainiak_Memory_System.git
+cd Brainiak_Memory_System
+cargo install --path apps/cli
+brainiak -v
 ```
 
----
+The repository also contains the React dashboard and Tauri desktop package. See [CONTRIBUTING.md](../CONTRIBUTING.md) for development setup and validation.
 
-## 2. Build from Source
+## Initialize local state
 
 ```bash
-# Clone the repository
-git clone https://github.com/brainiak/ms.git brainiak
-cd brainiak
-
-# Build the release binary (~3–5 min on modern hardware)
-cargo build --release
-
-# The binary is now at:
-# ./target/release/brainiak (Linux/macOS)
-# .\target\release\brainiak.exe (Windows)
+brainiak init --password "your-local-password"
 ```
 
-Add the binary to your `PATH` (optional but recommended):
+The default data directory is `~/.brainiak/`. The CLI creates `auth.db`, `global/`, `workspaces/`, `logs/`, and `secrets/`. The password is optional; it can be configured later through the dashboard.
 
-```bash
-# Linux / macOS
-export PATH="$PWD/target/release:$PATH"
-
-# Windows (PowerShell)
-$env:PATH = "$PWD\target\release;$env:PATH"
-```
-
----
-
-## 3. Initialize Brainiak
-
-Create the global configuration and generate the MCP server manifest:
+To generate a VS Code-compatible MCP configuration in the current directory:
 
 ```bash
 brainiak init --create-mcp
 ```
 
-What this does:
-- Creates `~/.config/brainiak/` (or `%APPDATA%\brainiak\` on Windows)
-- Writes `settings.toml` with sensible defaults
-- Generates the MCP server descriptor for your IDE
+By default, the generated server command uses the current executable's absolute path. Add `--global-linked` to use `brainiak` from `PATH` instead.
 
----
+## Create and index a workspace
 
-## 4. Create a Workspace
-
-A workspace is an isolated project context with its own index, memory store, and policies.
+A workspace must include one or more root paths:
 
 ```bash
-# Create and activate a workspace
-brainiak workspace create my-project
-brainiak workspace use my-project
+brainiak workspace create my-project --path /absolute/path/to/project
+brainiak workspace list
+brainiak workspace status my-project
+brainiak index rebuild --workspace my-project
+brainiak index status --workspace my-project
 ```
 
-Expected output:
-
-```
-Workspace 'my-project' created at ~/.local/share/brainiak/workspaces/my-project
-Activated workspace: my-project
-```
-
----
-
-## 5. Index Your Code
-
-Point Brainiak at a repository and build the searchable index:
+For a multi-project workspace, add more roots or register project metadata:
 
 ```bash
-# Inside the git repo you want to index
-cd /path/to/your/repo
-
-brainiak index rebuild
+brainiak workspace add-path my-project --path /absolute/path/to/another-project
+brainiak project add --workspace my-project --id api --path /absolute/path/to/project
+brainiak project list --workspace my-project
 ```
 
-What happens under the hood:
-- Parses every supported source file
-- Extracts symbols, doc comments, and file structure
-- Builds a BM25 full-text index
-- Computes semantic embeddings for vector search
+Indexing respects Git ignore rules and `.brainiakignore` when present. It records file metadata, symbols, imports, tests, and optional embeddings.
 
-For large repositories, this may take a few minutes. Progress is printed per crate / module.
+## Connect an MCP client
 
----
-
-## 6. Test Memory and Search
-
-Add a memory event and verify retrieval:
-
-```bash
-# Record a decision or learning
-brainiak memory add-event \
-  --type decision \
-  --title "Use SQLite WAL mode" \
-  --content "Switched to WAL for better concurrent read/write performance."
-
-# Search across memory and code index
-brainiak search "SQLite WAL"
-```
-
-You should see results from both the memory store and the code index, ranked by relevance.
-
----
-
-## 7. Connect an AI Coding Agent via MCP
-
-Start the MCP server so your IDE can talk to Brainiak:
+Start the default stdio transport:
 
 ```bash
 brainiak mcp start
 ```
 
-This launches a stdio-based MCP server. Configure your IDE:
+Example `.vscode/mcp.json` entry:
 
-| IDE | Configuration path |
-|-----|-------------------|
-| VS Code Insiders | `.vscode/mcp.json` → add `"brainiak": { "command": "brainiak", "args": ["mcp", "start"] }` |
-| Cursor | Settings → MCP → add command above |
-| Claude Code | `CLAUDE.md` or `claude config add-mcp` |
-| Cline | `.clinerules` → reference the MCP command |
-
-Once connected, the agent can call tools such as:
-- `prepare_context_pack` — fetch relevant code context
-- `search_workspace_memory` — query past decisions
-- `record_memory_event` — persist new learnings
-
----
-
-## 8. Generate a Context Pack
-
-Context packs give your AI agent the right files and symbols for the current task:
-
-```bash
-brainiak context prepare \
-  --task "Refactor auth middleware to use Bearer tokens" \
-  --budget 15000 \
-  --output context.json
+```json
+{
+  "servers": {
+    "brainiak": {
+      "type": "stdio",
+      "command": "brainiak",
+      "args": ["mcp", "start"]
+    }
+  }
+}
 ```
 
-Parameters:
-- `--task`: natural-language description of what you are working on
-- `--budget`: maximum token budget for the pack
-- `--output`: JSON file consumed by the agent
-
-The pack contains file paths, line ranges, and relevance scores (BM25 + cosine + RRF).
-
----
-
-## 9. Start the Dashboard (Optional)
-
-The web dashboard visualizes memory events, index health, and workspace stats:
+For HTTP MCP:
 
 ```bash
-brainiak dashboard
+brainiak mcp start --transport http --port 7007 --api-key env:BRAINIAK_MCP_TOKEN
 ```
 
-Then open http://localhost:3000 in your browser.
+Use `BRAINIAK_MCP_TOKEN` for MCP authentication. See [MCP tools](mcp-tools.md).
 
----
+## Start the API or dashboard
 
-## 10. Tauri Desktop App (Optional)
-
-Run Brainiak as a native desktop application:
+REST API:
 
 ```bash
-# Windows
-.\scripts\BuildAndRun.ps1
-
-# macOS / Linux
-./scripts/build-and-run.sh
+brainiak api --addr 127.0.0.1:7747
+brainiak api-key
 ```
 
-The desktop app bundles the REST API + embedded dashboard UI.
-
----
-
-## 11. Add a Model Provider (Optional)
-
-Brainiak can route LLM calls through multiple providers:
+The dashboard command launches the desktop shell, which embeds the dashboard and API. For a browser development session, run the Vite app directly:
 
 ```bash
-brainiak model add openai --api-key $OPENAI_API_KEY
-brainiak model add anthropic --api-key $ANTHROPIC_API_KEY
-brainiak model add ollama --endpoint http://localhost:11434
+cd apps/dashboard
+npm install
+npm run dev
 ```
 
-List configured providers:
+The Vite server listens on `http://localhost:4173` and proxies `/api` to `http://127.0.0.1:7747`.
+
+## Configure a model provider
+
+Providers stored in SQLite are managed with the CLI:
 
 ```bash
+brainiak model add \
+  --id ollama \
+  --kind ollama_http \
+  --base-url http://localhost:11434/v1 \
+  --default-model qwen2.5-coder:7b
 brainiak model list
+brainiak model test --id ollama
+brainiak model models --id ollama
 ```
 
----
+Supported kinds are `open_ai_compatible`, `nvidia_nim`, `open_router`, `ollama_http`, `tgi`, `vllm`, and `custom_http`.
 
-## 12. Create an Encrypted Backup
-
-Set up automatic backups of your workspace:
+## Memory, context, and backups
 
 ```bash
-# One-time setup (choose provider: local, s3, gdrive)
-brainiak backup setup --provider local --path ~/backups/brainiak
-
-# Run a backup now
-brainiak backup run
+brainiak context prepare --workspace my-project --task "trace the authentication flow"
+brainiak context search-memory --workspace my-project --query "authentication"
+brainiak memory add-event --workspace my-project --event-type decision --payload "use SQLite WAL"
+brainiak memory add-fact --workspace my-project --fact "the API uses Bearer authentication"
+brainiak backup run --workspace my-project
+brainiak backup list
 ```
 
-All backups are encrypted at rest with AES-256-GCM using a key derived from your master password.
+Backup encryption uses the random device key in `~/.brainiak/secrets/backup.key`; see [backup and restore](backup-and-restore.md).
 
----
+## Verify the installation
 
-## 13. Troubleshooting
+```bash
+brainiak doctor
+brainiak smoke-test
+brainiak release-check
+```
 
-> **See the [Troubleshooting Guide](troubleshooting.md) for a comprehensive list of common issues and solutions.**
-
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| `brainiak: command not found` | Binary not in `PATH` | Use absolute path or add to `PATH` |
-| `cargo build` fails | Missing Rust toolchain | Run `rustup update` |
-| MCP connection refused | Server not running | Start with `brainiak mcp start` |
-| Empty search results | Index not built | Run `brainiak index rebuild` |
-| Dashboard 404 | Node.js not installed | Install Node.js 22+ and retry |
-| Slow context packs | Large repository | Reduce `--budget` or narrow `--task` |
-| Backup fails | Missing provider credentials | Re-run `brainiak backup setup` |
-
-For verbose logs, add `-v` or `--trace` to any command.
-
----
-
-Happy coding with Brainiak 🧠
+For repository development, use the unified [health check](../scripts/health-check.ps1) described in [CONTRIBUTING.md](../CONTRIBUTING.md).
