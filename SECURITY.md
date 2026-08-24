@@ -17,18 +17,17 @@ All Brainiak data is stored locally:
 | `~/.brainiak/workspaces/<id>/index.json` | Workspace file index |
 | `~/.brainiak/agents/` | Managed agent profiles |
 
-**No data is sent to any remote server by Brainiak itself.** Data only leaves your machine through model provider HTTP requests (when you configure a remote provider). Cloud backup is implemented in v0.3.0 via 5 sync providers; local AES-GCM backup remains available.
+**No data is sent to a remote service by default.** Data can leave your machine through explicitly configured model providers, the gateway upstream, remote backup destinations, or the five memory sync providers (Supabase, Turso, Neon, PlanetScale, and MongoDB Atlas).
 
 ---
 
-## MCP Stdio Authentication (Sprint 16)
+## MCP Authentication
 
 The MCP stdio transport now supports optional shared-secret authentication via the `BRAINIAK_MCP_TOKEN` environment variable:
 
-- If `BRAINIAK_MCP_TOKEN` is **not set**, the stdio server operates without authentication (backward compatible)
-- If it **is set**, the client must send a JSON-RPC `auth` method call with a matching `token` parameter within 3 messages of the `initialize` handshake
-- If authentication fails or times out, the connection is closed with error `-32001`
-- The HTTP MCP backend also respects `BRAINIAK_MCP_TOKEN` via `Authorization: Bearer <token>` on all requests except `/health`
+- If `BRAINIAK_MCP_TOKEN` is **not set**, stdio remains unauthenticated.
+- HTTP MCP uses `Authorization: Bearer <token>` when an API key is configured.
+- The current JSON-RPC methods are `initialize`, `ping`, `tools/list`, and `tools/call`; there is no separate token-generation CLI command.
 
 Set the token before starting the MCP server in your IDE configuration:
 
@@ -40,7 +39,7 @@ export BRAINIAK_MCP_TOKEN="your-secure-random-token"
 
 ## API Bearer Token
 
-The REST API (`brainiak api`) requires a Bearer token for all endpoints except the health check.
+The REST API (`brainiak api`) requires a Bearer token for all `/api/` routes except `/api/v1/health` and `/api/v1/local-key`.
 
 - The global token is generated on first start using `rand::RngCore` (256 bits, URL-safe base64)
 - The token is stored in SQLite under `app_config.api_key`
@@ -93,7 +92,7 @@ Brainiak excludes sensitive files from context packs by default:
 
 These exclusions are enforced by the policy engine before any content is included in a context pack sent to an external model.
 
-### Content Egress Gateway / PII Scanning (Sprint 16)
+### Content egress and PII scanning
 
 Extracted snippet content is now scanned for PII before inclusion in context packs:
 
@@ -142,12 +141,12 @@ When you configure a remote model provider (OpenAI, OpenRouter, NVIDIA NIM, etc.
 - Retrieved code snippets and file contents included in context packs are sent to the provider
 - The provider's privacy policy and data retention terms apply
 
-### TLS Certificate Pinning Option (Sprint 16)
+### TLS controls
 
 Provider configs now support optional TLS controls:
 
-- `certificate_pins`: A list of expected SHA-256 certificate hashes (hex). Future releases will enforce these at the TLS layer.
-- `verify_tls`: When set to `false`, TLS certificate verification is disabled. **Use only for self-signed development certificates.** Full certificate pinning requires a proxy or custom TLS connector.
+- `certificate_pins`: An optional list retained in provider configuration.
+- `verify_tls`: When set to `false`, TLS certificate verification is disabled. **Use only for self-signed development certificates.** Do not describe this as certificate pinning; enforcement depends on the selected client implementation.
 
 Configure in the provider JSON:
 
@@ -179,19 +178,18 @@ The audit log records: event type, workspace, actor, decision, and timestamp.
 
 ---
 
-## Patch Staging Enforcement (Sprint 16)
+## Patch staging
 
-The `apply_patch` tool now **requires** a `staging_id` from `preview_patch`:
+The recommended `apply_patch` flow uses a `staging_id` from `preview_patch`:
 
-- Direct patch application without staging is rejected with: `staging_id required — use preview_patch first`
-- The `BRAINIAK_ALLOW_DIRECT_PATCH` environment variable bypasses this requirement for backward compatibility
-- When the bypass is used, a warning is logged
+- The staging response includes affected files, diff counts, protected-path detection, and suggested health checks.
+- Workspace policy may require staging or approval for destructive/protected changes.
 
 This prevents accidental destructive patches and enforces the validate-before-apply workflow.
 
 ---
 
-## Sandbox Args Validation (Sprint 16)
+## Sandbox argument validation
 
 Arguments passed to custom sandbox tasks are validated before execution:
 
@@ -215,7 +213,7 @@ Brainiak treats all repository content as untrusted input. However:
 
 ---
 
-## Local AI Gateway — Secret Firewall (Sprint 31)
+## Local AI Gateway secret firewall
 
 The `brainiak-gateway` crate includes a **secret firewall** that prevents secrets, API keys, tokens, and private keys from leaving the local environment when proxying requests to remote model providers.
 
@@ -236,9 +234,9 @@ providers:
   umans:
     base_url: https://api.code.umans.ai/v1
     api_key_env: UMANS_API_KEY
-    kind: umans
+    kind: openai_compatible
     models:
-      - alias: brainiak/home_app/debug
+      debug:
         upstream_model: umans-coder
         reasoning_effort: medium
 ```
@@ -251,7 +249,7 @@ API keys are resolved from environment variables — they are never stored in th
 
 This is an **alpha release**. Known security limitations:
 
-1. ~~No authentication for the MCP stdio server~~ ✅ Resolved via `BRAINIAK_MCP_TOKEN`
+1. MCP stdio authentication is optional and must be enabled with `BRAINIAK_MCP_TOKEN` when required by the deployment.
 2. ~~No per-workspace access control~~ ✅ Resolved via per-workspace API keys
 3. Session tokens are in-memory only — server restart invalidates sensitive sessions
 4. No TLS on the REST API — use a reverse proxy for TLS termination if exposing to LAN

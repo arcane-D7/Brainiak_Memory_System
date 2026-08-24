@@ -1,86 +1,41 @@
 # Security Model
 
-*Last updated: 2026-06-19*
+Brainiak is local-first, but local-first does not mean network-free. Data can leave the machine when a user configures a remote model provider, gateway upstream, backup destination, or sync provider.
 
-Brainiak is a **local-first** application with strong path and policy controls. No data leaves your machine except through explicit remote model provider HTTP calls that you configure yourself.
+## Local storage
 
-## Threat Model Summary
+- Main state: `~/.brainiak/auth.db`.
+- Backup key: `~/.brainiak/secrets/backup.key`.
+- Workspace indexes: `~/.brainiak/workspaces/<id>/`.
+- Gateway telemetry storage: normally `~/.brainiak/gateway.db`.
 
-| Threat | Mitigation | Status |
-|--------|-----------|--------|
-| Credential files in context | Policy engine blocks `.env`, `.ssh/`, `.aws/credentials` by default | ✅ Active |
-| Path traversal in context | `canonicalize_best_effort` + workspace root confinement | ✅ Active |
-| Malicious tool call | Tool allow/deny lists + per-workspace policy | ✅ Active |
-| Prompt injection via indexed files | `sensitivity_filter` flags suspicious patterns | ✅ Implemented (Sprint 20) |
-| Remote provider data leakage | `deny_all_remote_providers` policy flag; local Ollama default | ✅ Configurable |
-| Secrets in gateway requests | Secret firewall: scanner + placeholder vault + redactor + safe rehydrator | ✅ Active (Sprint 31) |
-| API brute force | `governor` rate limiting: 100 req/min per IP | ✅ Active |
-| Timing attack on API key | Constant-time comparison (`subtle::ConstantTimeEq`) | ✅ Active |
-| Backup key loss | No recovery possible; user must keep `~/.brainiak/secrets/backup.key` safe | N/A |
-| Backup decryption without key | AES-256-GCM + Argon2id key derivation; wrong key fails integrity check | ✅ Active |
+## API authentication
 
-## Policy Engine (`brainiak-policy`)
+The REST API generates a random 32-byte URL-safe Bearer key and stores it in SQLite. Constant-time comparison is used. The default server binds to `127.0.0.1:7747`; do not expose it directly to an untrusted network.
 
-Three evaluation layers:
+`/api/v1/health` and `/api/v1/local-key` are middleware exemptions. Other `/api/` routes require the global key or a workspace-specific key. The API also applies a 100 requests/minute per-client rate limit.
 
-### 1. Tool Evaluation
+## MCP authentication
 
-```rust
-evaluate_tool(tool_name, workspace_id, policy)
-```
+Stdio runs without a token unless `BRAINIAK_MCP_TOKEN` is configured. HTTP MCP accepts a Bearer token when started with `--api-key` or when the environment token is used by the HTTP handler. Online mode is intended to require authentication; bind network transports carefully.
 
-Returns `Allow` or `Deny`. Checked on every MCP tool call.
+## Workspace and file boundaries
 
-### 2. File Access Evaluation
+Workspace file tools reject absolute paths, `..` traversal, symlink escapes after canonicalization, and paths outside the workspace root. Workspace policies can deny protected patterns, tools, providers, and remote context. The default protected patterns include `.env`, `.ssh`, `.aws`, private key names, configuration credentials, and `secrets`.
 
-```rust
-evaluate_file_access(path, workspace_root, policy)
-```
+## Gateway secret firewall
 
-- Denies absolute paths outside workspace root (with `canonicalize_best_effort`)
-- Denies known credential / secret file patterns
-- Logs access attempts to the audit trail
+The gateway contains scanning, redaction, placeholder vault, safe rehydration, policy evaluation, and policy audit logging. Audit events store counts and identifiers rather than secret cleartext. Remote providers are not trusted with raw secrets by default.
 
-### 3. Provider Access Evaluation
+## Backups and sync
 
-```rust
-evaluate_provider_access(provider_id, policy)
-```
+Local backups use a random AES-256-GCM key and zstd compression. The key is not Argon2id-derived and cannot be recovered by Brainiak. Sync and remote backup destinations are user-owned services; their access controls and retention policies apply.
 
-Returns `Allow` if the provider ID is in `approved_model_providers` AND `deny_all_remote_providers` is `false`.
+## Known limitations
 
-## Audit Trail
+- The REST API has no built-in TLS; use a trusted local boundary or a properly configured reverse proxy only when network exposure is necessary.
+- The gateway `--profiles` argument is accepted but profile loading is not implemented in the current CLI path.
+- Remote model, backup, and sync providers can receive user-selected data.
+- The project is experimental and schemas may change between releases.
 
-Every policy decision is recorded:
-
-```bash
-brainiak audit list --workspace my-app
-brainiak security audit --workspace my-app     # alias
-```
-
-SQLite table `audit_events`: event type, workspace, actor, decision, timestamp.
-
-## Rate Limiting
-
-The REST API (`127.0.0.1:7747`) enforces per-IP rate limiting via `governor` (token bucket, 100 requests/minute). Returns `429 Too Many Requests` when exceeded.
-
-## Sensitive Path List
-
-Always excluded from context packs regardless of policy:
-
-- `.env`, `.env.*`
-- `~/.ssh/` and files matching `id_rsa*`, `id_ed25519*`, `*.pem`
-- `.aws/credentials`, `credentials.json`
-
-## Alpha Limitations
-
-1. **Session tokens are in-memory only** — server restart invalidates sensitive sessions
-2. **~~No per-workspace API key~~** — ✅ Per-workspace API keys implemented (Sprint 16+); stored via `workspace_api_keys` table
-3. **No TLS on REST API** — use a reverse proxy if exposing to LAN
-4. **~~Prompt injection scanning is stub~~** — PII scanner implemented in Sprint 20; actively scans content for sensitive patterns
-5. **BitNet local model is heuristic stub** — `BRAINIAK_BITNET_ENABLED` triggers a heuristic classifier, not a real local LLM
-6. **~~Cloud backup not implemented~~** — ✅ Cloud sync implemented across 5 providers (Supabase, Turso, Neon, PlanetScale, MongoDB Atlas). See [`docs/sync-guide.md`](sync-guide.md) for details.
-7. **~~Certificate pinning~~** — ✅ Implemented and enforced (Sprint 24+)
-8. **Dashboard quality** — React SPA with 15+ pages, alpha quality
-
-These limitations are acceptable for single-user local development. They are **not acceptable** for multi-user or network-exposed deployments.
+For contributor-facing security requirements, see [SECURITY.md](../SECURITY.md).
