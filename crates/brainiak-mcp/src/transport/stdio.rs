@@ -21,15 +21,17 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     if let Ok(existing) = std::fs::read_to_string(&lock_path) {
         let existing_pid: u32 = existing.trim().parse().unwrap_or(0);
         if existing_pid != 0 {
-            let alive = pid_is_alive(existing_pid);
-            if alive {
+            let primary_ready = pid_is_brainiak(existing_pid) && http_backend_ready();
+            if primary_ready {
                 eprintln!("brainiak-mcp: primary instance already running (PID {existing_pid}).");
                 eprintln!(
                     "brainiak-mcp: entering proxy mode — forwarding to http://127.0.0.1:{MCP_HTTP_PORT}/mcp/rpc"
                 );
                 return crate::transport::serve_stdio_proxy(base_dir, existing_pid);
             }
-            eprintln!("brainiak-mcp: stale lock found (PID {existing_pid} is dead). Taking over.");
+            eprintln!(
+                "brainiak-mcp: stale or mismatched lock found (PID {existing_pid} is not a ready Brainiak primary). Taking over."
+            );
         }
     }
 
@@ -114,6 +116,35 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
 
     #[allow(unreachable_code)]
     Ok(())
+}
+
+/// Confirm the lock PID belongs to a Brainiak process, not merely a reused PID.
+#[cfg(windows)]
+fn pid_is_brainiak(pid: u32) -> bool {
+    let output = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .output();
+    let Ok(output) = output else {
+        return false;
+    };
+    let row = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+    (row.contains("brainiak.exe") || row.contains("brainiak-mcp.exe"))
+        && row.contains(&format!("\"{pid}\""))
+}
+
+#[cfg(not(windows))]
+fn pid_is_brainiak(pid: u32) -> bool {
+    pid_is_alive(pid)
+}
+
+/// Proxy only when the primary's shared HTTP backend is actually reachable.
+fn http_backend_ready() -> bool {
+    reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_millis(500))
+        .build()
+        .ok()
+        .and_then(|client| client.get(format!("http://127.0.0.1:{MCP_HTTP_PORT}/health")).send().ok())
+        .is_some_and(|response| response.status().is_success())
 }
 
 /// RAII guard that removes the lock file on drop.

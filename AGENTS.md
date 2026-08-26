@@ -23,6 +23,7 @@ For the current documentation index and tool architecture, see [docs/README.md](
 ## Commands
 
 ### Rust Workspace
+
 ```bash
 # Check compilation
 cargo check --workspace
@@ -38,6 +39,7 @@ cargo build -p brainiak-desktop
 ```
 
 ### Dashboard (apps/dashboard/)
+
 ```bash
 cd apps/dashboard
 # TypeScript check
@@ -62,15 +64,15 @@ Before finishing implementation tasks, run the project health check:
 pwsh -File scripts/health-check.ps1
 ```
 
-| Gate | Command | Purpose |
-|------|---------|---------|
-| CHECK | `cargo check --workspace` | Rust compilation |
-| RUST-TEST | `cargo test --workspace` | Rust tests |
-| CLIPPY | `cargo clippy --workspace -- -D warnings` | Rust lint |
-| TSC | `tsc --noEmit` | Dashboard TypeScript |
-| DASH-TEST | `vitest run` | React tests |
-| BIOME | `biome check` | Lint + format |
-| TAURI | `cargo build -p brainiak-desktop` | Desktop binary |
+| Gate      | Command                                   | Purpose              |
+| --------- | ----------------------------------------- | -------------------- |
+| CHECK     | `cargo check --workspace`                 | Rust compilation     |
+| RUST-TEST | `cargo test --workspace`                  | Rust tests           |
+| CLIPPY    | `cargo clippy --workspace -- -D warnings` | Rust lint            |
+| TSC       | `tsc --noEmit`                            | Dashboard TypeScript |
+| DASH-TEST | `vitest run`                              | React tests          |
+| BIOME     | `biome check`                             | Lint + format        |
+| TAURI     | `cargo build -p brainiak-desktop`         | Desktop binary       |
 
 - Exit code 0 = all passed, can commit.
 - Exit code 1 = STOP, diagnose and fix before committing.
@@ -78,6 +80,7 @@ pwsh -File scripts/health-check.ps1
 ## Sprint Execution
 
 When the user explicitly requests sprint execution:
+
 - Sprint = main task, each ticket = subtask.
 - Run health check before every commit.
 - Commit per ticket with Conventional Commits.

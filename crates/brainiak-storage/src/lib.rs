@@ -951,6 +951,7 @@ impl Storage {
         self.add_column_if_not_exists("memory_facts", "embedding", "BLOB")?;
         self.add_column_if_not_exists("memory_facts", "embedding_model", "TEXT")?;
         self.add_column_if_not_exists("memory_facts", "project_id", "TEXT")?;
+        self.add_column_if_not_exists("memory_facts", "session_id", "TEXT")?;
         self.add_column_if_not_exists(
             "memory_facts",
             "category",
@@ -1768,6 +1769,20 @@ mod tests {
         let s = in_memory();
         assert!(index_exists(&s.conn, "idx_memory_facts_workspace"));
         assert!(index_exists(&s.conn, "idx_memory_facts_confidence"));
+    }
+
+    #[test]
+    fn test_memory_facts_session_id_column_exists() {
+        let s = in_memory();
+        let has_session_id: bool = s
+            .conn
+            .prepare("PRAGMA table_info(memory_facts)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .flatten()
+            .any(|name| name == "session_id");
+        assert!(has_session_id);
     }
 
     #[test]

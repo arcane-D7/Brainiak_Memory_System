@@ -6,13 +6,13 @@ Sync moves workspace memory between Brainiak instances through a database owned 
 
 The current `SyncProvider` implementations are:
 
-| Provider | Transport/data store |
-|---|---|
-| `supabase` | PostgreSQL REST/PostgREST |
-| `turso` | libSQL/SQLite HTTP |
-| `neon` | PostgreSQL HTTP |
-| `planetscale` | MySQL HTTP |
-| `mongo_atlas` | MongoDB Data API |
+| Provider      | Transport/data store      |
+| ------------- | ------------------------- |
+| `supabase`    | PostgreSQL REST/PostgREST |
+| `turso`       | libSQL/SQLite HTTP        |
+| `neon`        | PostgreSQL HTTP           |
+| `planetscale` | MySQL HTTP                |
+| `mongo_atlas` | MongoDB Data API          |
 
 Sync payloads contain episodes, facts, events, a timestamp, and a schema version. Supported conflict strategies are `last_write_wins`, `local_wins`, and `remote_wins`.
 

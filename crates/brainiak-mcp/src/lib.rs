@@ -1288,17 +1288,17 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     if let Ok(existing) = std::fs::read_to_string(&lock_path) {
         let existing_pid: u32 = existing.trim().parse().unwrap_or(0);
         if existing_pid != 0 {
-            // Check if the process is still alive (platform-specific but works on
-            // Windows and Unix).
-            let alive = pid_is_alive(existing_pid);
-            if alive {
+            let primary_ready = pid_is_brainiak(existing_pid) && http_backend_ready();
+            if primary_ready {
                 eprintln!("brainiak-mcp: primary instance already running (PID {existing_pid}).");
                 eprintln!(
                     "brainiak-mcp: entering proxy mode — forwarding to http://127.0.0.1:{MCP_HTTP_PORT}/mcp/rpc"
                 );
                 return serve_stdio_proxy(base_dir, existing_pid);
             }
-            eprintln!("brainiak-mcp: stale lock found (PID {existing_pid} is dead). Taking over.");
+            eprintln!(
+                "brainiak-mcp: stale or mismatched lock found (PID {existing_pid} is not a ready Brainiak primary). Taking over."
+            );
         }
     }
 
@@ -1488,6 +1488,40 @@ pub fn serve_stdio(base_dir: &str) -> Result<()> {
     }
 }
 
+/// Confirm that a lock PID belongs to a Brainiak process and that its shared
+/// HTTP backend is accepting requests before entering proxy mode.
+#[cfg(windows)]
+fn pid_is_brainiak(pid: u32) -> bool {
+    let output = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .output();
+    let Ok(output) = output else {
+        return false;
+    };
+    let row = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+    (row.contains("brainiak.exe") || row.contains("brainiak-mcp.exe"))
+        && row.contains(&format!("\"{pid}\""))
+}
+
+#[cfg(not(windows))]
+fn pid_is_brainiak(pid: u32) -> bool {
+    pid_is_alive(pid)
+}
+
+fn http_backend_ready() -> bool {
+    reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_millis(500))
+        .build()
+        .ok()
+        .and_then(|client| {
+            client
+                .get(format!("http://127.0.0.1:{MCP_HTTP_PORT}/health"))
+                .send()
+                .ok()
+        })
+        .is_some_and(|response| response.status().is_success())
+}
+
 /// Auth state for stdio transport.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum AuthState {
@@ -1570,8 +1604,8 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
             trimmed.to_string()
         };
 
-        // Include auth header if BRAINIAK_MCP_TOKEN is set so proxy
-        // instances authenticate correctly to the primary.
+        // Include the shared token so proxy instances authenticate correctly
+        // to the primary HTTP backend.
         let auth_token: Option<String> = std::env::var("BRAINIAK_MCP_TOKEN").ok();
         let request_builder = if let Some(ref token) = auth_token {
             client
@@ -1597,36 +1631,17 @@ fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
                 // Primary is down — synthesise an error so the IDE doesn't hang.
                 let msg: serde_json::Value = serde_json::from_str(trimmed).unwrap_or_default();
                 let id = msg.get("id").cloned();
-                let err = jsonrpc_error(
-                    id,
-                    -32603,
-                    &format!("brainiak-mcp proxy: primary unreachable: {e}"),
-                );
+                let detail = if auth_token.is_none() {
+                    "proxy process has no BRAINIAK_MCP_TOKEN; configure the same token for every MCP instance"
+                } else {
+                    "primary HTTP backend is unavailable"
+                };
+                let err = jsonrpc_error(id, -32603, &format!("brainiak-mcp proxy: {detail}: {e}"));
                 let bytes = serde_json::to_vec(&err)?;
                 out.write_all(&bytes)?;
                 out.write_all(b"\n")?;
                 out.flush()?;
             }
-        }
-    }
-}
-
-/// Check whether a process with the given PID is still alive.
-#[cfg(windows)]
-fn pid_is_alive(pid: u32) -> bool {
-    // On Windows we use OpenProcess to check existence.
-    unsafe extern "system" {
-        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
-        fn CloseHandle(hObject: isize) -> i32;
-    }
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h != 0 {
-            CloseHandle(h);
-            true
-        } else {
-            false
         }
     }
 }

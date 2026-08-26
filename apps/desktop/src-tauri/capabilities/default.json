@@ -1,6 +1,6 @@
 {
-	"identifier": "default",
-	"description": "Default capability set for Brainiak desktop",
-	"windows": ["main"],
-	"permissions": ["core:default", "opener:default", "core:tray:default"]
+  "identifier": "default",
+  "description": "Default capability set for Brainiak desktop",
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:default", "core:tray:default", "mcp-bridge:default"]
 }

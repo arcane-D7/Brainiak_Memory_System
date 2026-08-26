@@ -56,7 +56,7 @@ brainiak mcp start
 
 For HTTP MCP, use `GET /health`, `GET /tools`, and `POST /mcp/rpc`. Set `BRAINIAK_MCP_TOKEN` or pass `--api-key` when authentication is required. There is no `brainiak mcp tools` or `brainiak mcp token generate` command in the current CLI.
 
-If the MCP process reports a live primary instance, it may enter proxy mode through the shared local backend. A stale lock is recovered when the recorded PID is no longer alive.
+If the MCP process reports a primary instance, it enters proxy mode only when both conditions are true: the lock PID belongs to a Brainiak process and `127.0.0.1:7748/health` responds. This prevents Windows PID reuse, such as a stale lock pointing to `chrome.exe`, from causing `primary unreachable`. Proxy instances must inherit the same `BRAINIAK_MCP_TOKEN` as the primary. A stale or mismatched lock is recovered automatically. The recovery path was validated with a lock containing a live Chrome PID: the MCP server took over the lock and completed the stdio `initialize` handshake without proxy mode.
 
 ## Gateway problems
 
