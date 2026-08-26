@@ -282,8 +282,20 @@ pub fn run() {
     // hits "Failed to fetch" on first load.
     wait_for_api_ready();
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    // The MCP bridge is development-only and loopback-bound by default.
+    // It exposes the WebView on port 9223 for UI review automation.
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.plugin(
+            tauri_plugin_mcp_bridge::Builder::new()
+                .bind_address("127.0.0.1")
+                .base_port(9223)
+                .build(),
+        );
+    }
+
+    builder
         .setup(|app| {
             // ── System tray ───────────────────────────────────────────────────
             let show_item = MenuItem::with_id(app, "show", "Show Dashboard", true, None::<&str>)?;

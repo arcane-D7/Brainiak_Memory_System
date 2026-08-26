@@ -33,33 +33,33 @@ The manifest entries contain `name`, `description`, `inputSchema`, and `streamin
 
 ## Public tools
 
-| Tool | Required input | Purpose |
-|---|---|---|
-| `get_workspace_orientation` | `workspace_id` | Summarize workspace files, entry points, symbols, projects, and current context |
-| `find_symbol` | `workspace_id`, `symbol` | Find a symbol definition |
-| `find_symbol_references` | `workspace_id`, `symbol` | Find definitions, imports, and references |
-| `find_file_by_intent` | `workspace_id`, `intent` | Find files by natural-language purpose |
-| `search_workspace` | `workspace_id`, `query` | BM25 search over indexed files |
-| `get_related_tests` | `workspace_id`, `target` | Find tests related to a file/module |
-| `prepare_context_pack` | `workspace_id`, `task` | Build a ranked, policy-aware context pack |
-| `search_workspace_memory` | `workspace_id`, `query` | Search workspace episodes and decisions |
-| `search_global_knowledge` | `query` | Search cross-workspace knowledge |
-| `record_memory_event` | `content` | Record an observation, decision, error, or fix |
-| `consolidate_memory` | none | Consolidate raw events into episodes and facts |
-| `outline_module` | `workspace_id`, `file_path` | Extract a structural source-file outline |
-| `replace_ast_node` | `workspace_id`, `file_path`, `node_kind`, `node_name`, `replacement` | Replace one AST node |
-| `insert_class_method` | `workspace_id`, `file_path`, `class_name`, `method_code`, `position` | Insert code into a class or impl block |
-| `preview_patch` | `workspace_id`, `patch` | Stage and inspect a unified diff |
-| `read_file` | `workspace_id`, `file_path` | Read a workspace file with optional offset/limit |
-| `write_file` | `workspace_id`, `file_path`, `content` | Write a workspace file |
-| `apply_patch` | `workspace_id`, `file_path`, `patch` | Apply a staged or direct unified diff according to policy |
-| `run_health_checks` | `workspace_id`, `task_id` | Run checks, optionally against a `staging_id` |
-| `parse_compiler_output` | `workspace_id`, `output` | Parse cargo, tsc, eslint, and related diagnostics |
-| `terminal_run` | `command` | Run a native-shell command with timeout/background options |
-| `terminal_output` | `session_id` | Read terminal output |
-| `terminal_list` | none | List terminal sessions |
-| `terminal_stop` | `session_id` | Stop a terminal session |
-| `list_subagents` | `workspace_id` | List configured subagent profiles |
+| Tool                        | Required input                                                       | Purpose                                                                         |
+| --------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `get_workspace_orientation` | `workspace_id`                                                       | Summarize workspace files, entry points, symbols, projects, and current context |
+| `find_symbol`               | `workspace_id`, `symbol`                                             | Find a symbol definition                                                        |
+| `find_symbol_references`    | `workspace_id`, `symbol`                                             | Find definitions, imports, and references                                       |
+| `find_file_by_intent`       | `workspace_id`, `intent`                                             | Find files by natural-language purpose                                          |
+| `search_workspace`          | `workspace_id`, `query`                                              | BM25 search over indexed files                                                  |
+| `get_related_tests`         | `workspace_id`, `target`                                             | Find tests related to a file/module                                             |
+| `prepare_context_pack`      | `workspace_id`, `task`                                               | Build a ranked, policy-aware context pack                                       |
+| `search_workspace_memory`   | `workspace_id`, `query`                                              | Search workspace episodes and decisions                                         |
+| `search_global_knowledge`   | `query`                                                              | Search cross-workspace knowledge                                                |
+| `record_memory_event`       | `content`                                                            | Record an observation, decision, error, or fix                                  |
+| `consolidate_memory`        | none                                                                 | Consolidate raw events into episodes and facts                                  |
+| `outline_module`            | `workspace_id`, `file_path`                                          | Extract a structural source-file outline                                        |
+| `replace_ast_node`          | `workspace_id`, `file_path`, `node_kind`, `node_name`, `replacement` | Replace one AST node                                                            |
+| `insert_class_method`       | `workspace_id`, `file_path`, `class_name`, `method_code`, `position` | Insert code into a class or impl block                                          |
+| `preview_patch`             | `workspace_id`, `patch`                                              | Stage and inspect a unified diff                                                |
+| `read_file`                 | `workspace_id`, `file_path`                                          | Read a workspace file with optional offset/limit                                |
+| `write_file`                | `workspace_id`, `file_path`, `content`                               | Write a workspace file                                                          |
+| `apply_patch`               | `workspace_id`, `file_path`, `patch`                                 | Apply a staged or direct unified diff according to policy                       |
+| `run_health_checks`         | `workspace_id`, `task_id`                                            | Run checks, optionally against a `staging_id`                                   |
+| `parse_compiler_output`     | `workspace_id`, `output`                                             | Parse cargo, tsc, eslint, and related diagnostics                               |
+| `terminal_run`              | `command`                                                            | Run a native-shell command with timeout/background options                      |
+| `terminal_output`           | `session_id`                                                         | Read terminal output                                                            |
+| `terminal_list`             | none                                                                 | List terminal sessions                                                          |
+| `terminal_stop`             | `session_id`                                                         | Stop a terminal session                                                         |
+| `list_subagents`            | `workspace_id`                                                       | List configured subagent profiles                                               |
 
 The exact field descriptions and required arrays are emitted by the Rust registry. Use `tools/list` rather than copying a schema from an older release.
 

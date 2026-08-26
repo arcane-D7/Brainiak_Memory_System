@@ -28,13 +28,13 @@ If you encounter unacceptable behavior, please open a [GitHub Issue](https://git
 
 ### Prerequisites
 
-| Requirement | Minimum Version | Notes |
-|-------------|-----------------|-------|
+| Requirement | Minimum Version       | Notes                                      |
+| ----------- | --------------------- | ------------------------------------------ |
 | Rust        | stable / edition 2024 | Install via [rustup.rs](https://rustup.rs) |
-| Node.js     | 22+             | Required for the Dashboard |
-| pnpm        | 10+             | Or npm — see `apps/dashboard/package.json` |
-| PowerShell  | 7+              | Required for the health check script |
-| Git         | any             | For cloning and version control |
+| Node.js     | 22+                   | Required for the Dashboard                 |
+| pnpm        | 10+                   | Or npm — see `apps/dashboard/package.json` |
+| PowerShell  | 7+                    | Required for the health check script       |
+| Git         | any                   | For cloning and version control            |
 
 Verify your toolchain:
 
@@ -74,12 +74,12 @@ cp .env.example .env
 
 Key variables in `.env`:
 
-| Variable | Purpose |
-|----------|---------|
-| `RUST_LOG` | Logging level (`trace`, `debug`, `info`, `warn`, `error`) |
-| `BRAINIAK_MCP_TOKEN` | Token for MCP server authentication |
-| `BRAINIAK_GATEWAY_TOKEN` | Token for Gateway API authentication |
-| `BRAINIAK_MODE` | Auth mode — `local` (default) or `online` |
+| Variable                 | Purpose                                                   |
+| ------------------------ | --------------------------------------------------------- |
+| `RUST_LOG`               | Logging level (`trace`, `debug`, `info`, `warn`, `error`) |
+| `BRAINIAK_MCP_TOKEN`     | Token for MCP server authentication                       |
+| `BRAINIAK_GATEWAY_TOKEN` | Token for Gateway API authentication                      |
+| `BRAINIAK_MODE`          | Auth mode — `local` (default) or `online`                 |
 
 See `.env.example` for the full list with documentation.
 
@@ -95,6 +95,7 @@ See `.env.example` for the full list with documentation.
 - **CodeLLDB** — Debugger for Rust code
 
 Other supported IDEs:
+
 - **Cursor** — works with the MCP stdio configuration
 - **Claude Code** — CLI-based agent with MCP support
 - **Cline** — VS Code extension with MCP integration
@@ -153,14 +154,14 @@ brainiak/
 
 ### Key Architectural Files
 
-| File | Purpose |
-|------|---------|
-| `AGENTS.md` | Repository agent rules for AI coding assistants |
-| `.github/copilot-instructions.md` | GitHub Copilot configuration |
-| `commitlint.config.mjs` | Commit linting rules (Conventional Commits) |
-| `.env.example` | Environment variable reference |
-| `docs/README.md` | Current documentation index |
-| `docs/architecture/tool-architecture.md` | MCP and gateway tool architecture |
+| File                                     | Purpose                                         |
+| ---------------------------------------- | ----------------------------------------------- |
+| `AGENTS.md`                              | Repository agent rules for AI coding assistants |
+| `.github/copilot-instructions.md`        | GitHub Copilot configuration                    |
+| `commitlint.config.mjs`                  | Commit linting rules (Conventional Commits)     |
+| `.env.example`                           | Environment variable reference                  |
+| `docs/README.md`                         | Current documentation index                     |
+| `docs/architecture/tool-architecture.md` | MCP and gateway tool architecture               |
 
 ---
 
@@ -226,15 +227,15 @@ The `scripts/health-check.ps1` script is the **gatekeeper** for all commits. It 
 
 ### The 7 Gates
 
-| # | Gate | Command | What It Checks |
-|---|------|---------|----------------|
-| 1 | `CHECK` | `cargo check --workspace` | Rust compilation (all crates) |
-| 2 | `RUST-TEST` | `cargo test --workspace` | Rust unit + integration tests |
-| 3 | `CLIPPY` | `cargo clippy --workspace -- -D warnings` | Rust lint (deny all warnings) |
-| 4 | `TSC` | `tsc --noEmit` | Dashboard TypeScript type safety |
-| 5 | `DASH-TEST` | `vitest run` | Dashboard React component tests |
-| 6 | `BIOME` | `biome check` | Dashboard lint + format (JS/TS/CSS) |
-| 7 | `TAURI` | `cargo build -p brainiak-desktop` | Desktop UI build (only with `-WithUI`) |
+| #   | Gate        | Command                                   | What It Checks                         |
+| --- | ----------- | ----------------------------------------- | -------------------------------------- |
+| 1   | `CHECK`     | `cargo check --workspace`                 | Rust compilation (all crates)          |
+| 2   | `RUST-TEST` | `cargo test --workspace`                  | Rust unit + integration tests          |
+| 3   | `CLIPPY`    | `cargo clippy --workspace -- -D warnings` | Rust lint (deny all warnings)          |
+| 4   | `TSC`       | `tsc --noEmit`                            | Dashboard TypeScript type safety       |
+| 5   | `DASH-TEST` | `vitest run`                              | Dashboard React component tests        |
+| 6   | `BIOME`     | `biome check`                             | Dashboard lint + format (JS/TS/CSS)    |
+| 7   | `TAURI`     | `cargo build -p brainiak-desktop`         | Desktop UI build (only with `-WithUI`) |
 
 ### Rules
 
@@ -327,19 +328,19 @@ This repository enforces **Conventional Commits** via `commitlint.config.mjs`.
 
 ### Allowed Types
 
-| Type | Usage |
-|------|-------|
-| `feat` | A new feature |
-| `fix` | A bug fix |
-| `docs` | Documentation-only changes |
-| `style` | Code style changes (formatting, whitespace) — no behaviour change |
-| `refactor` | Code restructuring — no behaviour change |
-| `perf` | Performance improvements |
-| `test` | Adding or updating tests |
-| `build` | Build system or dependency changes |
-| `ci` | CI/CD configuration changes |
-| `chore` | Maintenance tasks, tooling |
-| `revert` | Reverting a previous commit |
+| Type       | Usage                                                             |
+| ---------- | ----------------------------------------------------------------- |
+| `feat`     | A new feature                                                     |
+| `fix`      | A bug fix                                                         |
+| `docs`     | Documentation-only changes                                        |
+| `style`    | Code style changes (formatting, whitespace) — no behaviour change |
+| `refactor` | Code restructuring — no behaviour change                          |
+| `perf`     | Performance improvements                                          |
+| `test`     | Adding or updating tests                                          |
+| `build`    | Build system or dependency changes                                |
+| `ci`       | CI/CD configuration changes                                       |
+| `chore`    | Maintenance tasks, tooling                                        |
+| `revert`   | Reverting a previous commit                                       |
 
 ### Scope
 
@@ -468,13 +469,13 @@ Opens at `http://localhost:4173` with hot-reload and proxies the API to `127.0.0
 
 ### Common Issues
 
-| Symptom | Likely Cause | Quick Fix |
-|---------|--------------|-----------|
-| `cargo check` fails on unrelated crate | Feature flags or workspace dependency mismatch | `cargo clean && cargo check --workspace` |
-| `biome check` fails | Dashboard formatting violation | `npx biome format --write apps/dashboard/src` |
-| MCP server won't start | Binary, configuration, or stale process issue | Run `brainiak mcp start` directly and inspect stderr |
-| Dashboard build fails | Node.js version < 22 | `nvm use 22` or upgrade Node.js |
-| Health check TAURI gate fails | Tauri SDK not installed | Run without `-WithUI`, or install Tauri CLI |
+| Symptom                                | Likely Cause                                   | Quick Fix                                            |
+| -------------------------------------- | ---------------------------------------------- | ---------------------------------------------------- |
+| `cargo check` fails on unrelated crate | Feature flags or workspace dependency mismatch | `cargo clean && cargo check --workspace`             |
+| `biome check` fails                    | Dashboard formatting violation                 | `npx biome format --write apps/dashboard/src`        |
+| MCP server won't start                 | Binary, configuration, or stale process issue  | Run `brainiak mcp start` directly and inspect stderr |
+| Dashboard build fails                  | Node.js version < 22                           | `nvm use 22` or upgrade Node.js                      |
+| Health check TAURI gate fails          | Tauri SDK not installed                        | Run without `-WithUI`, or install Tauri CLI          |
 
 ---
 

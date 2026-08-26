@@ -119,14 +119,9 @@ pub fn search_audit_log_tool(request: &ToolRequest, db_path: &str) -> Result<Too
 }
 
 /// `list_subagents` – List configured subagent profiles for the workspace.
-///
-/// Lists ALL subagent profiles regardless of workspace_id, matching the behavior
-/// of the REST API (`list_all_subagent_profiles`). The workspace_id is returned
-/// per-profile in the output so callers can distinguish which profiles belong
-/// to which workspace.
-pub fn list_subagents_tool(_request: &ToolRequest, db_path: &str) -> Result<ToolResponse> {
+pub fn list_subagents_tool(request: &ToolRequest, db_path: &str) -> Result<ToolResponse> {
     let storage = brainiak_storage::Storage::open(db_path)?;
-    let profiles = storage.list_all_subagent_profiles()?;
+    let profiles = storage.list_subagent_profiles(&request.workspace_id)?;
     let results: Vec<_> = profiles
         .into_iter()
         .map(|p| {
@@ -368,6 +363,73 @@ mod tests {
         assert_eq!(list_res3.output["count"], 2);
 
         // Cleanup
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_list_subagents_isolated_by_workspace() {
+        let tmp = std::env::temp_dir().join(format!(
+            "brainiak_test_subagent_workspace_isolation_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let db_path = tmp.join("test.db");
+        let db_str = db_path.to_string_lossy().to_string();
+
+        let configure = |workspace_id: &str, profile_id: &str| {
+            configure_subagent_tool(
+                &ToolRequest {
+                    workspace_id: workspace_id.to_string(),
+                    project_id: None,
+                    tool: "configure_subagent".to_string(),
+                    args: serde_json::json!({
+                        "profile_id": profile_id,
+                        "provider_kind": "copilot",
+                        "profile": {"tools": []}
+                    }),
+                    request_id: "isolation-test".to_string(),
+                },
+                &db_str,
+            )
+            .unwrap();
+        };
+
+        configure("workspace-a", "profile-a");
+        configure("workspace-b", "profile-b");
+
+        let list_a = list_subagents_tool(
+            &ToolRequest {
+                workspace_id: "workspace-a".to_string(),
+                project_id: None,
+                tool: "list_subagents".to_string(),
+                args: serde_json::json!({}),
+                request_id: "isolation-list-a".to_string(),
+            },
+            &db_str,
+        )
+        .unwrap();
+        let profiles_a = list_a.output["subagents"].as_array().unwrap();
+        assert_eq!(profiles_a.len(), 1);
+        assert_eq!(profiles_a[0]["id"], "profile-a");
+        assert_eq!(profiles_a[0]["workspace_id"], "workspace-a");
+
+        let list_b = list_subagents_tool(
+            &ToolRequest {
+                workspace_id: "workspace-b".to_string(),
+                project_id: None,
+                tool: "list_subagents".to_string(),
+                args: serde_json::json!({}),
+                request_id: "isolation-list-b".to_string(),
+            },
+            &db_str,
+        )
+        .unwrap();
+        let profiles_b = list_b.output["subagents"].as_array().unwrap();
+        assert_eq!(profiles_b.len(), 1);
+        assert_eq!(profiles_b[0]["id"], "profile-b");
+        assert_eq!(profiles_b[0]["workspace_id"], "workspace-b");
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

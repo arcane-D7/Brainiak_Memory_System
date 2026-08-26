@@ -36,108 +36,107 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const GatewayMetricsPage = lazy(() => import("./pages/GatewayMetricsPage"));
 
 const PageFallback = memo(function PageFallback() {
-	return (
-		<div style={{ padding: 40, textAlign: "center", color: "var(--t3)" }}>
-			<span style={{ fontSize: "0.85rem" }}>Loading…</span>
-		</div>
-	);
+  return (
+    <div style={{ padding: 40, textAlign: "center", color: "var(--t3)" }}>
+      <span style={{ fontSize: "0.85rem" }}>Loading…</span>
+    </div>
+  );
 });
 
 function AppLayout() {
-	const current = useDashboardStore((s) => s.currentWorkspace);
-	const setHasKey = useDashboardStore((s) => s.setHasKey);
+  const current = useDashboardStore((s) => s.currentWorkspace);
+  const setHasKey = useDashboardStore((s) => s.setHasKey);
+  const dataRevision = useDashboardStore((s) => s.dataRevision);
 
-	// Keep zustand page in sync with the persisted setting (used by sidebar active state)
-	const [page] = usePersistedState<NavPage>("brainiak:page", "Overview");
-	React.useEffect(() => {
-		useDashboardStore.getState().setPage(page);
-	}, [page]);
+  // Keep zustand page in sync with the persisted setting (used by sidebar active state)
+  const [page] = usePersistedState<NavPage>("brainiak:page", "Overview");
+  React.useEffect(() => {
+    useDashboardStore.getState().setPage(page);
+  }, [page]);
 
-	// Workspace sync hook
-	useWorkspaceSync();
+  // Workspace sync hook
+  const workspaceSync = useWorkspaceSync();
 
-	// Sync API key status
-	React.useEffect(() => {
-		_keyInit.then(() => setHasKey(!!_apiKey));
-	}, [setHasKey]);
+  // Sync API key status
+  React.useEffect(() => {
+    _keyInit.then(() => setHasKey(!!_apiKey));
+  }, [setHasKey]);
 
-	return (
-		<div style={s.root}>
-			<AuthWarningBanner />
-			<Sidebar />
-			<main style={s.main}>
-				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "space-between",
-						padding: "6px 20px 6px 0",
-						borderBottom: "1px solid var(--border)",
-						marginBottom: 4,
-					}}
-				>
-					<GlobalSearch />
-					<ThemeToggle />
-					<div
-						style={{
-							fontSize: "0.68rem",
-							color: "var(--t3)",
-							fontFamily: "'JetBrains Mono', monospace",
-						}}
-					>
-						{current ? `ws: ${current}` : "no workspace"}
-					</div>
-				</div>
-				<Suspense fallback={<PageFallback />}>
-					<Routes>
-						<Route path="/" element={<OverviewPage />} />
-						<Route path="/workspaces" element={<WorkspacesPage />} />
-						<Route path="/providers" element={<ProvidersPage />} />
-						<Route path="/subagents" element={<SubagentsPage />} />
-						<Route path="/context-pack" element={<ContextPackPage />} />
-						<Route path="/memory" element={<MemoryBrowserPage />} />
-						<Route path="/graph" element={<GraphPage />} />
-						<Route path="/projects" element={<ProjectsPage />} />
-						<Route path="/conversations" element={<ConversationsPage />} />
-						<Route path="/skills" element={<SkillsPage />} />
-						<Route path="/event-memory" element={<EventMemoryPage />} />
-						<Route path="/knowledge" element={<KnowledgePage />} />
-						<Route path="/tech-stack" element={<TechStackPage />} />
-						<Route path="/approval-queue" element={<ApprovalQueuePage />} />
-						<Route path="/backup" element={<BackupPage />} />
-						<Route path="/audit" element={<AuditPage />} />
-						<Route path="/security" element={<SecurityPage />} />
-						<Route path="/policy" element={<PolicyPage />} />
-						<Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
-						<Route
-							path="/settings"
-							element={
-								<SettingsPage
-									onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)}
-								/>
-							}
-						/>
-						<Route path="*" element={<OverviewPage />} />
-					</Routes>
-				</Suspense>
-			</main>
-			<TerminalPanel />
-			<div
-				aria-live="polite"
-				aria-atomic="true"
-				className="sr-only"
-				id="announcements"
-			/>
-		</div>
-	);
+  return (
+    <div style={s.root}>
+      <AuthWarningBanner />
+      <Sidebar />
+      <main key={dataRevision} style={s.main}>
+        {workspaceSync.error && (
+          <div className="msg-err" role="alert">
+            Unable to load workspaces: {workspaceSync.error}
+          </div>
+        )}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "6px 20px 6px 0",
+            borderBottom: "1px solid var(--border)",
+            marginBottom: 4,
+          }}
+        >
+          <GlobalSearch />
+          <ThemeToggle />
+          <div
+            style={{
+              fontSize: "0.68rem",
+              color: "var(--t3)",
+              fontFamily: "'JetBrains Mono', monospace",
+            }}
+          >
+            {current ? `ws: ${current}` : "no workspace"}
+          </div>
+        </div>
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/workspaces" element={<WorkspacesPage />} />
+            <Route path="/providers" element={<ProvidersPage />} />
+            <Route path="/subagents" element={<SubagentsPage />} />
+            <Route path="/context-pack" element={<ContextPackPage />} />
+            <Route path="/memory" element={<MemoryBrowserPage />} />
+            <Route path="/graph" element={<GraphPage />} />
+            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path="/conversations" element={<ConversationsPage />} />
+            <Route path="/skills" element={<SkillsPage />} />
+            <Route path="/event-memory" element={<EventMemoryPage />} />
+            <Route path="/knowledge" element={<KnowledgePage />} />
+            <Route path="/tech-stack" element={<TechStackPage />} />
+            <Route path="/approval-queue" element={<ApprovalQueuePage />} />
+            <Route path="/backup" element={<BackupPage />} />
+            <Route path="/audit" element={<AuditPage />} />
+            <Route path="/security" element={<SecurityPage />} />
+            <Route path="/policy" element={<PolicyPage />} />
+            <Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
+            <Route
+              path="/settings"
+              element={
+                <SettingsPage onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)} />
+              }
+            />
+            <Route path="*" element={<OverviewPage />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <TerminalPanel />
+      <div aria-live="polite" aria-atomic="true" className="sr-only" id="announcements" />
+    </div>
+  );
 }
 
 export default function App() {
-	return (
-		<ErrorBoundary>
-			<BrowserRouter>
-				<AppLayout />
-			</BrowserRouter>
-		</ErrorBoundary>
-	);
+  return (
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AppLayout />
+      </BrowserRouter>
+    </ErrorBoundary>
+  );
 }

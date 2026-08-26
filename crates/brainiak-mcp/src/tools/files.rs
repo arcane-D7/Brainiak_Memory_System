@@ -96,34 +96,45 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
     let mut is_destructive = false;
     let mut protected_paths_affected = false;
 
-    // Extract files from patch and count additions/deletions
+    // Extract files from patch and count additions/deletions. Accept both
+    // git-style headers and the shorter ---/+++ unified-diff form.
     for line in patch.lines() {
-        if let Some(rest) = line.strip_prefix("+++ b/") {
-            let fname = rest.to_string();
-            files_in_patch.push(fname);
-        } else if line.starts_with("+++ /dev/null")
+        if line.starts_with("+++ /dev/null")
             || line.starts_with("deleted file mode")
             || line.starts_with("rename from ")
             || line.starts_with("rename to ")
         {
             is_destructive = true;
-        } else if line.starts_with("diff --git a/") || line.starts_with("--- a/") {
-            let lower = line.to_lowercase();
-            if lower.contains(".env")
-                || lower.contains("/.ssh/")
-                || lower.contains(".key")
-                || lower.contains(".pem")
-                || lower.contains("cargo.lock")
-                || lower.contains("package-lock")
-                || lower.contains("pnpm-lock")
-            {
-                protected_paths_affected = true;
+        } else if let Some(rest) = line.strip_prefix("diff --git a/") {
+            if let Some((_, new_path)) = rest.split_once(" b/") {
+                push_patch_file(&mut files_in_patch, new_path);
+                protected_paths_affected |= is_protected_patch_path(new_path);
             }
+        } else if let Some(rest) = line.strip_prefix("+++ ") {
+            if rest != "/dev/null" {
+                push_patch_file(&mut files_in_patch, rest);
+                protected_paths_affected |= is_protected_patch_path(rest);
+            }
+        } else if let Some(rest) = line.strip_prefix("--- ") {
+            protected_paths_affected |= is_protected_patch_path(rest);
         } else if line.starts_with('+') && !line.starts_with("+++") {
             additions += 1;
         } else if line.starts_with('-') && !line.starts_with("---") {
             deletions += 1;
         }
+    }
+
+    files_in_patch.sort();
+    files_in_patch.dedup();
+
+    if !patch.trim().is_empty() && files_in_patch.is_empty() {
+        return Ok(ToolResponse {
+            ok: false,
+            output: serde_json::json!({
+                "error": "invalid_patch",
+                "message": "patch must be a unified diff with file headers",
+            }),
+        });
     }
 
     // --- Path traversal prevention ---
@@ -279,6 +290,33 @@ fn suggest_health_checks(files: &[String]) -> Vec<serde_json::Value> {
     }
 
     suggestions
+}
+
+fn push_patch_file(files: &mut Vec<String>, raw_path: &str) {
+    let path = raw_path
+        .split_once('\t')
+        .map(|(path, _)| path)
+        .unwrap_or(raw_path)
+        .trim();
+    let path = path.strip_prefix("b/").unwrap_or(path);
+    if !path.is_empty() && path != "/dev/null" {
+        files.push(path.to_string());
+    }
+}
+
+fn is_protected_patch_path(raw_path: &str) -> bool {
+    let path = raw_path
+        .split_once('\t')
+        .map(|(path, _)| path)
+        .unwrap_or(raw_path)
+        .to_lowercase();
+    path.contains(".env")
+        || path.contains("/.ssh/")
+        || path.contains(".key")
+        || path.contains(".pem")
+        || path.contains("cargo.lock")
+        || path.contains("package-lock")
+        || path.contains("pnpm-lock")
 }
 
 /// `read_file` – Read the contents of a workspace file with optional offset and limit.
@@ -655,7 +693,8 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     }
 
-    let all_pass = results.iter().all(|r| r["status"].as_str() == Some("pass"));
+    let all_pass =
+        !results.is_empty() && results.iter().all(|r| r["status"].as_str() == Some("pass"));
     let health_token = if all_pass {
         Some(crate::utils::tokens::generate_health_token())
     } else {
@@ -668,6 +707,8 @@ pub fn run_health_checks_tool(request: &ToolRequest) -> Result<ToolResponse> {
             "task_id": task_id,
             "checks": results,
             "all_pass": all_pass,
+            "checks_run": results.len(),
+            "status": if results.is_empty() { "skipped" } else if all_pass { "pass" } else { "fail" },
             "health_token": health_token,
             "cwd": cwd,
             "staging_id": staging_id,
@@ -890,12 +931,7 @@ pub fn insert_class_method_tool(request: &ToolRequest) -> Result<ToolResponse> {
         name: &str,
     ) -> Option<&'a brainiak_ast::AstNode> {
         let first_line = node.text.lines().next().unwrap_or("");
-        if (node.kind == "class"
-            || node.kind == "impl"
-            || node.kind == "struct"
-            || node.kind == "trait")
-            && first_line.contains(name)
-        {
+        if (node.kind == "class" || node.kind == "impl") && first_line.contains(name) {
             return Some(node);
         }
         for child in &node.children {
@@ -1087,6 +1123,90 @@ pub(crate) mod tests {
         assert!(result.ok);
         assert_eq!(result.output["additions"], 2);
         assert_eq!(result.output["deletions"], 1);
+    }
+
+    #[test]
+    fn test_preview_patch_extracts_git_style_file_and_checks() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-preview-git-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("main.rs"), "fn main() {}\n").unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let patch = "diff --git a/main.rs b/main.rs\n--- a/main.rs\n+++ b/main.rs\n@@ -1 +1 @@\n-fn main() {}\n+fn main() { println!(\"ok\"); }\n";
+        let result = preview_patch_tool(&make_request(patch)).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(result.ok);
+        assert_eq!(
+            result.output["files_affected"],
+            serde_json::json!(["main.rs"])
+        );
+        assert!(
+            !result.output["suggested_health_checks"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn test_preview_patch_extracts_added_file() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-preview-add-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let patch = "diff --git a/new.rs b/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/new.rs\n@@ -0,0 +1 @@\n+fn main() {}\n";
+        let result = preview_patch_tool(&make_request(patch)).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(result.ok);
+        assert_eq!(
+            result.output["files_affected"],
+            serde_json::json!(["new.rs"])
+        );
+        assert_eq!(result.output["additions"], 1);
+        assert!(!result.output["is_destructive"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn test_preview_patch_rejects_editor_patch_format() {
+        let request = make_request("*** Begin Patch\n*** Update File: file.rs\n");
+        let result = preview_patch_tool(&request).unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.output["error"], "invalid_patch");
+    }
+
+    #[test]
+    fn test_preview_patch_marks_delete_and_protected_paths() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-preview-delete-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join(".env"), "SECRET=value\n").unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let patch = "diff --git a/.env b/.env\ndeleted file mode 100644\n--- a/.env\n+++ /dev/null\n@@ -1 +0,0 @@\n-SECRET=value\n";
+        let result = preview_patch_tool(&make_request(patch)).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(result.ok);
+        assert_eq!(result.output["files_affected"], serde_json::json!([".env"]));
+        assert!(result.output["is_destructive"].as_bool().unwrap());
+        assert!(result.output["protected_paths_affected"].as_bool().unwrap());
+        assert!(result.output["requires_approval"].as_bool().unwrap());
     }
 
     // ── resolve_file_path tests ────────────────────────────────────────────
@@ -1570,13 +1690,78 @@ pub(crate) mod tests {
         );
         let result = run_health_checks_tool(&request).unwrap();
         assert!(result.ok);
-        // With no project files, no checks run, all_pass is true
-        assert!(result.output["all_pass"].as_bool().unwrap());
-        let health_token = result.output["health_token"].as_str();
-        assert!(health_token.is_some());
-        assert!(health_token.unwrap().starts_with("health-"));
+        assert!(!result.output["all_pass"].as_bool().unwrap());
+        assert_eq!(result.output["checks_run"], 0);
+        assert_eq!(result.output["status"], "skipped");
+        assert!(result.output["health_token"].is_null());
 
         std::env::set_current_dir(&original_cwd).unwrap();
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_insert_class_method_rejects_struct_as_method_target() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-insert-struct-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(
+            tmp.join("fixture.rs"),
+            "struct Fixture {\n    value: i32,\n}\n\nimpl Fixture {\n    fn existing(&self) -> i32 { self.value }\n}\n",
+        )
+        .unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "insert_class_method",
+            serde_json::json!({
+                "file_path": "fixture.rs",
+                "class_name": "Fixture",
+                "method_code": "    fn added(&self) -> i32 { self.value + 1 }",
+                "position": "end_of_class"
+            }),
+        );
+        let result = insert_class_method_tool(&request).unwrap();
+        let content = fs::read_to_string(tmp.join("fixture.rs")).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(result.ok);
+        assert!(content.contains("impl Fixture {\n    fn existing"));
+        assert!(content.contains("fn added(&self)"));
+        assert!(!content.contains("value: i32,\n    fn added"));
+    }
+
+    #[test]
+    fn test_insert_class_method_rejects_struct_without_impl() {
+        let _guard = CWD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_cwd = std::env::current_dir().unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("brainiak-insert-no-impl-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(
+            tmp.join("fixture.rs"),
+            "struct Fixture {\n    value: i32,\n}\n",
+        )
+        .unwrap();
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let request = make_request_with_args(
+            "insert_class_method",
+            serde_json::json!({
+                "file_path": "fixture.rs",
+                "class_name": "Fixture",
+                "method_code": "    fn added(&self) -> i32 { self.value + 1 }",
+            }),
+        );
+        let result = insert_class_method_tool(&request).unwrap();
+
+        std::env::set_current_dir(&original_cwd).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(!result.ok);
+        assert_eq!(result.output["error"], "class_not_found");
     }
 }

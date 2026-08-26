@@ -107,12 +107,12 @@ Create a `.brainiakignore` in a workspace root to add ignore patterns. The index
 
 ## Environment variables
 
-| Variable | Surface | Effect |
-|---|---|---|
-| `BRAINIAK_MODE` | API/MCP | Default auth mode when no explicit `--mode` is supplied |
-| `BRAINIAK_MCP_TOKEN` | MCP | Optional HTTP/stdio shared token |
-| `BRAINIAK_GATEWAY_TOKEN` | Gateway | Enables gateway Bearer auth |
-| `BRAINIAK_TRUSTED_PROXIES` | REST API | Enables trusted `X-Forwarded-For` parsing |
-| `BRAINIAK_STORAGE_PATH` | Gateway | Overrides gateway SQLite path |
-| `BRAINIAK_PROFILES_PATH` | CLI profiles | Overrides the saved CLI profile path |
+| Variable                    | Surface        | Effect                                                  |
+| --------------------------- | -------------- | ------------------------------------------------------- |
+| `BRAINIAK_MODE`             | API/MCP        | Default auth mode when no explicit `--mode` is supplied |
+| `BRAINIAK_MCP_TOKEN`        | MCP            | Optional HTTP/stdio shared token                        |
+| `BRAINIAK_GATEWAY_TOKEN`    | Gateway        | Enables gateway Bearer auth                             |
+| `BRAINIAK_TRUSTED_PROXIES`  | REST API       | Enables trusted `X-Forwarded-For` parsing               |
+| `BRAINIAK_STORAGE_PATH`     | Gateway        | Overrides gateway SQLite path                           |
+| `BRAINIAK_PROFILES_PATH`    | CLI profiles   | Overrides the saved CLI profile path                    |
 | Provider-specific variables | Models/gateway | Supply values referenced by `api_key_env` or `env:NAME` |

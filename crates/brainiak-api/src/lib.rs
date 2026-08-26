@@ -6,7 +6,7 @@ use axum::{
     Router,
     body::Body,
     extract::{Path, Query, State},
-    http::{HeaderValue, Method, Request, StatusCode},
+    http::{Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Json, Response},
     routing::{delete, get, post, put},
@@ -491,6 +491,14 @@ async fn create_workspace(
     State(state): State<SharedState>,
     Json(workspace): Json<Workspace>,
 ) -> ApiResult<Workspace> {
+    if workspace.id.trim().is_empty()
+        || workspace.name.trim().is_empty()
+        || workspace.roots.iter().all(|root| root.trim().is_empty())
+    {
+        return Err(ApiError(anyhow::anyhow!(
+            "workspace id, name, and at least one root path are required"
+        )));
+    }
     let storage = state.get_storage()?;
     storage.create_workspace(&workspace)?;
     Ok(Json(workspace))
@@ -1506,6 +1514,69 @@ async fn get_orientation(
     };
     let resp = brainiak_mcp::handle_tool(&tool_req, Arc::new(index)).await?;
     Ok(Json(resp.data))
+}
+
+// ---------------------------------------------------------------------------
+// Workspace index search
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct IndexSearchQuery {
+    workspace: String,
+    q: String,
+    #[serde(default = "default_index_search_limit")]
+    limit: usize,
+}
+
+fn default_index_search_limit() -> usize {
+    20
+}
+
+fn load_workspace_index(
+    state: &SharedState,
+    workspace_id: &str,
+) -> Result<brainiak_indexer::IndexOutput> {
+    let index_path = state
+        .base_dir
+        .join("workspaces")
+        .join(workspace_id)
+        .join("index.json");
+    brainiak_indexer::load_index_with_delta(&index_path)
+        .ok_or_else(|| anyhow::anyhow!("workspace index not found: {workspace_id}"))
+}
+
+async fn search_workspace_symbols(
+    State(state): State<SharedState>,
+    Query(q): Query<IndexSearchQuery>,
+) -> ApiResult<Value> {
+    let index = load_workspace_index(&state, &q.workspace)?;
+    let matches: Vec<Value> = brainiak_indexer::find_symbol(&index, &q.q)
+        .into_iter()
+        .take(q.limit)
+        .map(|symbol| {
+            json!({
+                "kind": "symbol",
+                "name": symbol.name,
+                "file": symbol.file,
+                "line": symbol.line,
+                "symbol_kind": symbol.kind,
+                "exported": symbol.exported,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "matches": matches, "count": matches.len() })))
+}
+
+async fn search_workspace_files(
+    State(state): State<SharedState>,
+    Query(q): Query<IndexSearchQuery>,
+) -> ApiResult<Value> {
+    let index = load_workspace_index(&state, &q.workspace)?;
+    let files: Vec<String> = brainiak_indexer::find_files_by_intent(&index, &q.q, q.limit)
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
+    Ok(Json(json!({ "files": files, "count": files.len() })))
 }
 
 // ---------------------------------------------------------------------------
@@ -2827,18 +2898,22 @@ async fn save_settings(
 /// Build the Axum router with CORS and Bearer-token auth middleware.
 pub fn build_router(state: SharedState) -> Router {
     let cors = CorsLayer::new()
-        .allow_origin([
-            "http://localhost:5173".parse::<HeaderValue>().unwrap(),
-            "http://localhost:4173".parse::<HeaderValue>().unwrap(),
-            "http://localhost:3000".parse::<HeaderValue>().unwrap(),
-            "http://127.0.0.1:5173".parse::<HeaderValue>().unwrap(),
-            "http://127.0.0.1:4173".parse::<HeaderValue>().unwrap(),
-            "http://127.0.0.1:3000".parse::<HeaderValue>().unwrap(),
-            // Tauri v2 WebView origins (Windows uses http://tauri.localhost, macOS/Linux tauri://localhost)
-            "tauri://localhost".parse::<HeaderValue>().unwrap(),
-            "https://tauri.localhost".parse::<HeaderValue>().unwrap(),
-            "http://tauri.localhost".parse::<HeaderValue>().unwrap(),
-        ])
+        .allow_origin(tower_http::cors::AllowOrigin::predicate(|origin, _| {
+            let Ok(origin) = origin.to_str() else {
+                return false;
+            };
+            let is_loopback_http = ["http://localhost:", "http://127.0.0.1:"]
+                .iter()
+                .any(|prefix| origin.starts_with(prefix))
+                && origin.rsplit(':').next().is_some_and(|port| {
+                    !port.is_empty() && port.chars().all(|c| c.is_ascii_digit())
+                });
+            is_loopback_http
+                || matches!(
+                    origin,
+                    "tauri://localhost" | "https://tauri.localhost" | "http://tauri.localhost"
+                )
+        }))
         .allow_methods([
             Method::GET,
             Method::POST,
@@ -2899,6 +2974,8 @@ pub fn build_router(state: SharedState) -> Router {
         // Context
         .route("/api/v1/context/prepare", post(prepare_context))
         .route("/api/v1/context/orientation/{id}", get(get_orientation))
+        .route("/api/v1/search/symbol", get(search_workspace_symbols))
+        .route("/api/v1/search/files", get(search_workspace_files))
         // Graph
         .route("/api/v1/graph/{id}", get(get_graph))
         // Backup
@@ -3118,6 +3195,29 @@ mod tests {
         let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
         let val: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!(val.as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn create_workspace_rejects_empty_identity() {
+        let (state, key, _dir) = test_state().await;
+        let app = build_router(state);
+        let workspace = serde_json::json!({
+            "id": "",
+            "name": "",
+            "roots": [""],
+            "storage_mode": "local_only",
+            "runtime_mode": "external_ide_subagent",
+            "created_at": Utc::now().to_rfc3339()
+        });
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/workspaces")
+            .header("authorization", bearer(&key))
+            .header("content-type", "application/json")
+            .body(Body::from(workspace.to_string()))
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[tokio::test]

@@ -13,6 +13,7 @@ pub fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
     let mut reader = BufReader::new(stdin.lock());
     let mut out = stdout.lock();
     let url = format!("http://127.0.0.1:{MCP_HTTP_PORT}/mcp/rpc");
+    let auth_token = std::env::var("BRAINIAK_MCP_TOKEN").ok();
 
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
@@ -60,8 +61,14 @@ pub fn serve_stdio_proxy(_base_dir: &str, primary_pid: u32) -> Result<()> {
             trimmed.to_string()
         };
 
-        match client
-            .post(&url)
+        let request = if let Some(ref token) = auth_token {
+            client
+                .post(&url)
+                .header("Authorization", format!("Bearer {token}"))
+        } else {
+            client.post(&url)
+        };
+        match request
             .header("Content-Type", "application/json")
             .body(body)
             .send()

@@ -10,12 +10,12 @@ Brainiak Memory System is a local-first application. Understanding its security 
 
 All Brainiak data is stored locally:
 
-| Path | Contents |
-|------|----------|
-| `~/.brainiak/auth.db` | SQLite database — workspaces, memory episodes, providers, audit log, graph, backup manifests |
-| `~/.brainiak/secrets/backup.key` | AES-256 device key used for backup encryption |
-| `~/.brainiak/workspaces/<id>/index.json` | Workspace file index |
-| `~/.brainiak/agents/` | Managed agent profiles |
+| Path                                     | Contents                                                                                     |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `~/.brainiak/auth.db`                    | SQLite database — workspaces, memory episodes, providers, audit log, graph, backup manifests |
+| `~/.brainiak/secrets/backup.key`         | AES-256 device key used for backup encryption                                                |
+| `~/.brainiak/workspaces/<id>/index.json` | Workspace file index                                                                         |
+| `~/.brainiak/agents/`                    | Managed agent profiles                                                                       |
 
 **No data is sent to a remote service by default.** Data can leave your machine through explicitly configured model providers, the gateway upstream, remote backup destinations, or the five memory sync providers (Supabase, Turso, Neon, PlanetScale, and MongoDB Atlas).
 
@@ -96,16 +96,16 @@ These exclusions are enforced by the policy engine before any content is include
 
 Extracted snippet content is now scanned for PII before inclusion in context packs:
 
-| Pattern | Example |
-|---------|---------|
-| Email addresses | `user@example.com` |
-| Phone numbers | `(555) 123-4567` |
-| SSN patterns | `123-45-6789` |
-| Credit card numbers | `4111 1111 1111 1111` |
-| OpenAI API keys | `sk-...` |
-| GitHub tokens | `ghp_...` |
-| GitLab tokens | `glpat-...` |
-| Slack tokens | `xoxb-...`, `xoxp-...` |
+| Pattern             | Example                |
+| ------------------- | ---------------------- |
+| Email addresses     | `user@example.com`     |
+| Phone numbers       | `(555) 123-4567`       |
+| SSN patterns        | `123-45-6789`          |
+| Credit card numbers | `4111 1111 1111 1111`  |
+| OpenAI API keys     | `sk-...`               |
+| GitHub tokens       | `ghp_...`              |
+| GitLab tokens       | `glpat-...`            |
+| Slack tokens        | `xoxb-...`, `xoxp-...` |
 
 When PII is found, it is redacted as `[REDACTED_PII]` in the snippet. The `ContextPack` includes a `pii_scan_results` field documenting what was found.
 

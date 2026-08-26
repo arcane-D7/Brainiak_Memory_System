@@ -6,17 +6,17 @@ Brainiak indexes local workspaces, records workspace-scoped memory, prepares ran
 
 ## Current surface
 
-| Surface | Current implementation |
-|---|---|
-| Rust workspace | 31 Cargo packages, including the CLI and Tauri desktop package |
-| Storage | SQLite at `~/.brainiak/auth.db`, with workspace index and memory data |
-| MCP | JSON-RPC over stdio by default, or HTTP; 25 public tools and 9 internal handlers |
-| REST API | Axum at `127.0.0.1:7747` by default; 62 registered route patterns; Bearer auth except `/health` and `/local-key` |
-| Dashboard | React 19 + Vite; 20 navigation pages; dev server on `4173` |
-| Desktop | Tauri v2; embeds the API on `127.0.0.1:7747`, tray behavior, single-instance guard |
-| Gateway | OpenAI-compatible proxy at `127.0.0.1:7748` by default, with provider routing and secret filtering |
-| Backups | Local AES-256-GCM + zstd; device key in `~/.brainiak/secrets/backup.key` |
-| Sync | User-owned providers: Supabase, Turso, Neon, PlanetScale, and MongoDB Atlas |
+| Surface        | Current implementation                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Rust workspace | 31 Cargo packages, including the CLI and Tauri desktop package                                                   |
+| Storage        | SQLite at `~/.brainiak/auth.db`, with workspace index and memory data                                            |
+| MCP            | JSON-RPC over stdio by default, or HTTP; 25 public tools and 9 internal handlers                                 |
+| REST API       | Axum at `127.0.0.1:7747` by default; 62 registered route patterns; Bearer auth except `/health` and `/local-key` |
+| Dashboard      | React 19 + Vite; 20 navigation pages; dev server on `4173`                                                       |
+| Desktop        | Tauri v2; embeds the API on `127.0.0.1:7747`, tray behavior, single-instance guard                               |
+| Gateway        | OpenAI-compatible proxy at `127.0.0.1:7748` by default, with provider routing and secret filtering               |
+| Backups        | Local AES-256-GCM + zstd; device key in `~/.brainiak/secrets/backup.key`                                         |
+| Sync           | User-owned providers: Supabase, Turso, Neon, PlanetScale, and MongoDB Atlas                                      |
 
 The counts above are a snapshot of the current checkout. The implementation files listed in [docs](docs/README.md) are authoritative when the project changes.
 
