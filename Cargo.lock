@@ -1026,6 +1026,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "brainiak-core",
+ "brainiak-models",
  "brainiak-sandbox",
  "chrono",
  "rusqlite",
