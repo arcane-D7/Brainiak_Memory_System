@@ -77,6 +77,7 @@ pub mod provider_metrics;
 pub mod requests;
 pub mod responses;
 pub mod retention;
+pub mod role_bindings;
 pub mod subagent_profiles;
 pub mod telemetry;
 pub mod tool_events;
@@ -543,6 +544,18 @@ impl Storage {
                         );
                         CREATE INDEX IF NOT EXISTS idx_installed_models_status
                             ON installed_models(enabled, installed, failed);
+                        CREATE TABLE IF NOT EXISTS model_role_bindings (
+                            workspace_id TEXT NOT NULL,
+                            role TEXT NOT NULL,
+                            model_id TEXT NOT NULL,
+                            binding_json TEXT NOT NULL,
+                            enabled INTEGER NOT NULL DEFAULT 1,
+                            updated_at TEXT NOT NULL,
+                            PRIMARY KEY(workspace_id, role),
+                            FOREIGN KEY(model_id) REFERENCES model_descriptors(model_id)
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_model_role_bindings_workspace
+                            ON model_role_bindings(workspace_id, enabled, role);
                         CREATE TABLE IF NOT EXISTS vector_space_manifests (
                             vector_space_id TEXT PRIMARY KEY,
                             workspace_id TEXT NOT NULL,
