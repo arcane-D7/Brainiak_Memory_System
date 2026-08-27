@@ -5,7 +5,7 @@
 > **Theme:** Resolver todas as issues de qualidade (PARTIAL) do MCP Tools Test Plan — serialização, indexação, persistência e documentação
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 58 (MCP Tools Critical Fixes)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d79b789`
 > **Audit Reference:** `audits/mcp-tools-test-plan.md` (Apêndice C — Issues de Qualidade)
 
 ---
@@ -23,6 +23,7 @@ O Sprint 58 resolve os 7 FAIL críticos. Este sprint resolve as **10 issues de q
 7. **Classificação de testes** — `get_related_tests` retorna 0 resultados para arquivos `*_test.rs`
 
 **Pesquisa científica base:**
+
 - SQLite FTS5: triggers síncronos, `rebuild` command, tokenizers (sqlite.org/fts5.html)
 - git2 crate: `Status::intersects()` para derivar `is_dirty`/`is_staged` (docs.rs/git2)
 - MCP spec 2025-06-18: `structuredContent` + `outputSchema` para validação de respostas
@@ -32,15 +33,15 @@ O Sprint 58 resolve os 7 FAIL críticos. Este sprint resolve as **10 issues de q
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|----------------------|
-| 1 | Corrigir serialização booleana do `git_status` | `is_dirty` retorna `true`/`false` | Tool #33 PARTIAL |
-| 2 | Corrigir indexação FTS5 de eventos e audit log | `search_event_memory` e `search_audit_log` retornam resultados | Tools #26, #29 PARTIAL |
-| 3 | Corrigir persistência de subagent profiles | `list_subagents` lista perfis após `configure_subagent` | Tool #25 PARTIAL |
-| 4 | Implementar detecção de project_id e hub files | `get_workspace_orientation` retorna dados completos | Tool #1 PARTIAL |
-| 5 | Implementar suggested_health_checks no `preview_patch` | Sugestões baseadas em linguagem do arquivo | Tool #15 PARTIAL |
-| 6 | Documentar fluxo `apply_patch` e valores de `node_kind` | Schema docs com exemplos | Tools #18, #13 PARTIAL |
-| 7 | Corrigir classificação de arquivos de teste | `get_related_tests` encontra `*_test.rs` | Tool #6 PARTIAL |
+| #   | Goal                                                    | KPI                                                            | Audit Gap Addressed    |
+| --- | ------------------------------------------------------- | -------------------------------------------------------------- | ---------------------- |
+| 1   | Corrigir serialização booleana do `git_status`          | `is_dirty` retorna `true`/`false`                              | Tool #33 PARTIAL       |
+| 2   | Corrigir indexação FTS5 de eventos e audit log          | `search_event_memory` e `search_audit_log` retornam resultados | Tools #26, #29 PARTIAL |
+| 3   | Corrigir persistência de subagent profiles              | `list_subagents` lista perfis após `configure_subagent`        | Tool #25 PARTIAL       |
+| 4   | Implementar detecção de project_id e hub files          | `get_workspace_orientation` retorna dados completos            | Tool #1 PARTIAL        |
+| 5   | Implementar suggested_health_checks no `preview_patch`  | Sugestões baseadas em linguagem do arquivo                     | Tool #15 PARTIAL       |
+| 6   | Documentar fluxo `apply_patch` e valores de `node_kind` | Schema docs com exemplos                                       | Tools #18, #13 PARTIAL |
+| 7   | Corrigir classificação de arquivos de teste             | `get_related_tests` encontra `*_test.rs`                       | Tool #6 PARTIAL        |
 
 ---
 
@@ -54,6 +55,7 @@ O Sprint 58 resolve os 7 FAIL críticos. Este sprint resolve as **10 issues de q
 **Type:** Bug fix
 **Effort:** S (2h)
 **Files:**
+
 - `crates/brainiak-git/src/lib.rs` — corrigir struct de status
 - `crates/brainiak-mcp/src/tools/git.rs` — verificar serialização da resposta
 
@@ -63,6 +65,7 @@ O Sprint 58 resolve os 7 FAIL críticos. Este sprint resolve as **10 issues de q
 **Solution:**
 
 #### Pesquisa base
+
 - **git2 crate** (`docs.rs/git2`): `Status` é um bitflags type (backed by `u32`) com convenience methods `is_wt_modified()`, `is_index_new()`, etc.
 - **Serde**: `bool` serializa corretamente como `true`/`false`. O bug é causado por construção manual de JSON ou serialização através de string intermediária.
 - **MCP `structuredContent`**: usar `outputSchema` para validar tipos na resposta.
@@ -86,33 +89,34 @@ fn build_status_summary(repo: &git2::Repository) -> anyhow::Result<GitStatusSumm
     opts.recurse_untracked_dirs(true);
     opts.renames_head_to_index(true);
     opts.renames_index_to_workdir(true);
-    
+
     let statuses = repo.statuses(Some(&mut opts))?;
-    
+
     let is_dirty = statuses.iter().any(|s| {
         s.status().intersects(
-            git2::Status::WT_MODIFIED 
-                | git2::Status::WT_DELETED 
-                | git2::Status::WT_RENAMED 
+            git2::Status::WT_MODIFIED
+                | git2::Status::WT_DELETED
+                | git2::Status::WT_RENAMED
                 | git2::Status::WT_TYPECHANGE
         )
     });
-    
+
     let is_staged = statuses.iter().any(|s| {
         s.status().intersects(
-            git2::Status::INDEX_NEW 
-                | git2::Status::INDEX_MODIFIED 
-                | git2::Status::INDEX_DELETED 
-                | git2::Status::INDEX_RENAMED 
+            git2::Status::INDEX_NEW
+                | git2::Status::INDEX_MODIFIED
+                | git2::Status::INDEX_DELETED
+                | git2::Status::INDEX_RENAMED
                 | git2::Status::INDEX_TYPECHANGE
         )
     });
-    
+
     // ... build rest
 }
 ```
 
 **Acceptance:**
+
 - [ ] `is_dirty` retorna `true` ou `false` (JSON boolean, não string)
 - [ ] `is_staged` retorna `true` ou `false`
 - [ ] `has_untracked` retorna `true` ou `false`
@@ -127,6 +131,7 @@ fn build_status_summary(repo: &git2::Repository) -> anyhow::Result<GitStatusSumm
 **Type:** Bug fix
 **Effort:** M (4h)
 **Files:**
+
 - `crates/brainiak-memory/src/store.rs` — verificar triggers FTS5
 - `crates/brainiak-audit/src/lib.rs` — verificar triggers FTS5
 - `crates/brainiak-memory/src/migrations.rs` — **NOVO** — migration para criar triggers + rebuild
@@ -137,11 +142,13 @@ fn build_status_summary(repo: &git2::Repository) -> anyhow::Result<GitStatusSumm
 **Solution:**
 
 #### Pesquisa base
+
 - **SQLite FTS5** (`sqlite.org/fts5.html`): External content tables requerem triggers para sincronizar o índice FTS com a tabela fonte. Se triggers forem criados APÓS dados existirem, as rows existentes NÃO são indexadas. É necessário rodar `INSERT INTO ft(ft) VALUES('rebuild')` para indexar dados existentes.
 - **Tokenizers**: `unicode61` (default), `ascii`, `porter`, `trigram`. Para código, `unicode61` com `remove_diacritics 1` é adequado.
 - **Integrity check**: `INSERT INTO ft(ft) VALUES('integrity-check')` verifica consistência.
 
 #### Diagnóstico
+
 1. Verificar se as tabelas FTS5 existem no schema
 2. Verificar se triggers INSERT/UPDATE/DELETE existem
 3. Se triggers foram criados após dados, rodar `rebuild`
@@ -199,6 +206,7 @@ CREATE VIRTUAL TABLE events_fts USING fts5(
 ```
 
 **Acceptance:**
+
 - [ ] `search_event_memory` retorna eventos criados via `record_memory_event`
 - [ ] `search_audit_log` retorna operações executadas
 - [ ] Eventos são imediatamente buscáveis após criação (não requer restart)
@@ -215,6 +223,7 @@ CREATE VIRTUAL TABLE events_fts USING fts5(
 **Type:** Bug fix
 **Effort:** M (3h)
 **Files:**
+
 - `crates/brainiak-subagents/src/lib.rs` — verificar persistência
 - `crates/brainiak-subagents/src/store.rs` — verificar query de listagem
 - `crates/brainiak-mcp/src/tools/subagents.rs` — verificar fluxo configure → list
@@ -225,10 +234,12 @@ CREATE VIRTUAL TABLE events_fts USING fts5(
 **Solution:**
 
 #### Pesquisa base
+
 - **Profile persistence patterns**: YAML para config estática + SQLite para runtime state. Atomic writes (write to temp, rename). Cache in-memory com `RwLock<HashMap>`.
 - **MCP spec**: não define agent/subagent profile persistence — é concern de implementação.
 
 #### Diagnóstico
+
 1. Verificar se `configure_subagent` realmente persiste o perfil (file write ou DB insert)
 2. Verificar se `list_subagents` lê da mesma fonte que `configure_subagent` escreve
 3. Possível causa: `configure_subagent` escreve em arquivo YAML mas `list_subagents` lê de SQLite (ou vice-versa)
@@ -249,6 +260,7 @@ pub fn list_subagents(store: &SubagentStore) -> Result<Vec<SubagentProfile>> {
 ```
 
 SQLite table:
+
 ```sql
 CREATE TABLE IF NOT EXISTS subagent_profiles (
     id TEXT PRIMARY KEY,
@@ -260,6 +272,7 @@ CREATE TABLE IF NOT EXISTS subagent_profiles (
 ```
 
 **Acceptance:**
+
 - [ ] `list_subagents` retorna perfis criados via `configure_subagent`
 - [ ] Perfis persistem após restart do servidor MCP
 - [ ] `cargo test -p brainiak-subagents` passa
@@ -273,6 +286,7 @@ CREATE TABLE IF NOT EXISTS subagent_profiles (
 **Type:** Feature
 **Effort:** M (4h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/orientation.rs` — implementar detecção
 - `crates/brainiak-indexer/src/lib.rs` — calcular hub files
 
@@ -282,6 +296,7 @@ CREATE TABLE IF NOT EXISTS subagent_profiles (
 **Solution:**
 
 #### Pesquisa base
+
 - **Aider repo map**: graph ranking (PageRank-like) para identificar arquivos mais referenciados — estes são os "hub files"
 - **Import graph**: `IndexOutput.import_graph` já tem os dados de dependência entre arquivos
 - **Project detection**: procurar por `Cargo.toml`, `package.json`, `pyproject.toml` no root do workspace
@@ -315,7 +330,7 @@ fn calculate_hub_files(index: &IndexOutput, top_n: usize) -> Vec<HubFile> {
             *import_counts.entry(imported.as_str()).or_default() += 1;
         }
     }
-    
+
     // Ordenar por número de importações (desc)
     import_counts
         .into_iter()
@@ -346,6 +361,7 @@ fn calculate_top_files(index: &IndexOutput, top_n: usize) -> Vec<TopFile> {
 ```
 
 **Acceptance:**
+
 - [ ] `project_id` retorna o nome do projeto (ex: "brainiak-memory-system")
 - [ ] `top_files` retorna os 5 arquivos com mais símbolos
 - [ ] `hub_files` retorna os 5 arquivos mais importados
@@ -360,6 +376,7 @@ fn calculate_top_files(index: &IndexOutput, top_n: usize) -> Vec<TopFile> {
 **Type:** Feature
 **Effort:** S (2h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/patch.rs` — implementar sugestões
 
 **Problem:**
@@ -370,7 +387,7 @@ fn calculate_top_files(index: &IndexOutput, top_n: usize) -> Vec<TopFile> {
 ```rust
 fn suggest_health_checks(patch_diff: &str) -> Vec<HealthCheckSuggestion> {
     let mut suggestions = Vec::new();
-    
+
     // Detectar linguagem pelos caminhos de arquivo no diff
     if patch_diff.contains(".rs") {
         suggestions.push(HealthCheckSuggestion {
@@ -389,7 +406,7 @@ fn suggest_health_checks(patch_diff: &str) -> Vec<HealthCheckSuggestion> {
             reason: "Rust file modified".into(),
         });
     }
-    
+
     if patch_diff.contains(".ts") || patch_diff.contains(".tsx") {
         suggestions.push(HealthCheckSuggestion {
             check: "tsc".into(),
@@ -397,7 +414,7 @@ fn suggest_health_checks(patch_diff: &str) -> Vec<HealthCheckSuggestion> {
             reason: "TypeScript file modified".into(),
         });
     }
-    
+
     if patch_diff.contains(".tsx") || patch_diff.contains(".jsx") {
         suggestions.push(HealthCheckSuggestion {
             check: "vitest".into(),
@@ -405,12 +422,13 @@ fn suggest_health_checks(patch_diff: &str) -> Vec<HealthCheckSuggestion> {
             reason: "React component modified".into(),
         });
     }
-    
+
     suggestions
 }
 ```
 
 **Acceptance:**
+
 - [ ] `suggested_health_checks` retorna lista não-vazia para patches em `.rs`
 - [ ] Sugestões incluem `cargo_check`, `cargo_test`, `cargo_clippy` para Rust
 - [ ] Sugestões incluem `tsc`, `vitest` para TypeScript/React
@@ -425,11 +443,13 @@ fn suggest_health_checks(patch_diff: &str) -> Vec<HealthCheckSuggestion> {
 **Type:** Documentation
 **Effort:** S (2h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/patch.rs` — adicionar docs no schema
 - `crates/brainiak-mcp/src/tools/files.rs` — documentar valores de `node_kind`
 - `crates/brainiak-mcp/src/schema.rs` — atualizar descrições das tools
 
 **Problem:**
+
 1. O fluxo obrigatório `preview_patch → run_health_checks → apply_patch` (com `staging_id` + `health_token`) não está documentado
 2. `node_kind` deve ser keyword do Rust (`fn`, `struct`), não nome semântico (`function`, `class`) — mas isso não está documentado
 
@@ -487,6 +507,7 @@ fn normalize_node_kind(kind: &str) -> &str {
 ```
 
 **Acceptance:**
+
 - [ ] Descrição do `apply_patch` documenta o fluxo de 3 passos
 - [ ] Descrição do `node_kind` lista valores aceitos
 - [ ] `replace_ast_node` aceita tanto `function` quanto `fn`
@@ -500,6 +521,7 @@ fn normalize_node_kind(kind: &str) -> &str {
 **Type:** Bug fix
 **Effort:** S (2h)
 **Files:**
+
 - `crates/brainiak-indexer/src/lib.rs` — melhorar classificação de testes
 - `crates/brainiak-mcp/src/tools/files.rs` — verificar query de testes
 
@@ -509,6 +531,7 @@ fn normalize_node_kind(kind: &str) -> &str {
 **Solution:**
 
 #### Diagnóstico
+
 1. Verificar se o indexador classifica arquivos `*_test.rs` como test files
 2. Verificar se a query de `get_related_tests` busca pela classificação correta
 3. Possível causa: indexador não marca arquivos como "test" ou a query busca por um campo diferente
@@ -518,8 +541,8 @@ fn normalize_node_kind(kind: &str) -> &str {
 ```rust
 // No indexador: classificar arquivos de teste
 fn is_test_file(path: &str) -> bool {
-    path.ends_with("_test.rs") 
-        || path.ends_with(".test.ts") 
+    path.ends_with("_test.rs")
+        || path.ends_with(".test.ts")
         || path.ends_with(".test.tsx")
         || path.ends_with(".spec.ts")
         || path.ends_with(".spec.tsx")
@@ -545,7 +568,7 @@ fn find_related_tests(target: &str, index: &IndexOutput) -> Vec<TestFile> {
         .filter(|f| f.is_test)
         .filter(|f| {
             // Arquivo de teste relacionado ao target
-            f.path.contains(target) 
+            f.path.contains(target)
                 || f.path.contains(&target.replace('-', "_"))
         })
         .map(|f| TestFile {
@@ -557,6 +580,7 @@ fn find_related_tests(target: &str, index: &IndexOutput) -> Vec<TestFile> {
 ```
 
 **Acceptance:**
+
 - [ ] `get_related_tests` retorna arquivos `*_test.rs` para targets válidos
 - [ ] Indexador marca arquivos de teste com `is_test: true`
 - [ ] `cargo test -p brainiak-indexer` passa
@@ -567,16 +591,16 @@ fn find_related_tests(target: &str, index: &IndexOutput) -> Vec<TestFile> {
 
 ## 4. Story Points
 
-| Ticket | Points | Owner | Wave |
-|--------|--------|-------|------|
-| MCP-5901 | 2 | — | 1 (independente) |
-| MCP-5902 | 4 | — | 1 (independente) |
-| MCP-5903 | 3 | — | 1 (independente) |
-| MCP-5904 | 4 | — | 1 (independente) |
-| MCP-5905 | 2 | — | 1 (independente) |
-| MCP-5906 | 2 | — | 1 (independente) |
-| MCP-5907 | 2 | — | 1 (independente) |
-| **Total** | **19** | | |
+| Ticket    | Points | Owner | Wave             |
+| --------- | ------ | ----- | ---------------- |
+| MCP-5901  | 2      | —     | 1 (independente) |
+| MCP-5902  | 4      | —     | 1 (independente) |
+| MCP-5903  | 3      | —     | 1 (independente) |
+| MCP-5904  | 4      | —     | 1 (independente) |
+| MCP-5905  | 2      | —     | 1 (independente) |
+| MCP-5906  | 2      | —     | 1 (independente) |
+| MCP-5907  | 2      | —     | 1 (independente) |
+| **Total** | **19** |       |                  |
 
 ---
 
@@ -602,24 +626,24 @@ Wave 2 (parallel): MCP-5905, MCP-5906, MCP-5907
 
 ## 6. What Was Deferred
 
-| Item | Reason | Next Sprint |
-|------|--------|-------------|
-| `outputSchema` MCP para todas as tools | Requer mudança no schema de todas as tools | Backlog |
-| Command allowlist para terminal tools | Requer design de segurança | Sprint 60+ |
-| Rate limiting para terminal tools | Requer infraestrutura de rate limiting | Sprint 60+ |
-| LSP integration para symbol resolution | Complexidade alta | Backlog |
-| Incremental parsing para file watcher | Otimização | Sprint 60+ |
+| Item                                   | Reason                                     | Next Sprint |
+| -------------------------------------- | ------------------------------------------ | ----------- |
+| `outputSchema` MCP para todas as tools | Requer mudança no schema de todas as tools | Backlog     |
+| Command allowlist para terminal tools  | Requer design de segurança                 | Sprint 60+  |
+| Rate limiting para terminal tools      | Requer infraestrutura de rate limiting     | Sprint 60+  |
+| LSP integration para symbol resolution | Complexidade alta                          | Backlog     |
+| Incremental parsing para file watcher  | Otimização                                 | Sprint 60+  |
 
 ---
 
 ## 7. Research References
 
-| Topic | Source | Key Finding |
-|-------|--------|-------------|
-| SQLite FTS5 | sqlite.org/fts5.html | Triggers before data, `rebuild` for late triggers, `integrity-check` |
-| git2 crate | docs.rs/git2 | `Status::intersects()` for is_dirty/is_staged, `StatusOptions` |
-| Serde bool | serde.rs/custom-serialization.html | `bool` serializes as `true`/`false`; never manual JSON |
-| MCP structuredContent | MCP spec 2025-06-18 | `outputSchema` for machine-parseable results |
-| Profile persistence | General best practices | YAML for config + SQLite for runtime; atomic writes |
-| Aider repo map | aider.chat/2023/10/22/repomap.html | Graph ranking (PageRank-like) for hub files |
-| MCP audit logging | MCP spec 2025-06-18 | Log tool usage, sanitize sensitive args, session correlation |
+| Topic                 | Source                             | Key Finding                                                          |
+| --------------------- | ---------------------------------- | -------------------------------------------------------------------- |
+| SQLite FTS5           | sqlite.org/fts5.html               | Triggers before data, `rebuild` for late triggers, `integrity-check` |
+| git2 crate            | docs.rs/git2                       | `Status::intersects()` for is_dirty/is_staged, `StatusOptions`       |
+| Serde bool            | serde.rs/custom-serialization.html | `bool` serializes as `true`/`false`; never manual JSON               |
+| MCP structuredContent | MCP spec 2025-06-18                | `outputSchema` for machine-parseable results                         |
+| Profile persistence   | General best practices             | YAML for config + SQLite for runtime; atomic writes                  |
+| Aider repo map        | aider.chat/2023/10/22/repomap.html | Graph ranking (PageRank-like) for hub files                          |
+| MCP audit logging     | MCP spec 2025-06-18                | Log tool usage, sanitize sensitive args, session correlation         |

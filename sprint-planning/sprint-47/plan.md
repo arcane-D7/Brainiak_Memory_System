@@ -5,7 +5,7 @@
 > **Theme:** Harden path traversal, add command allowlist, bridge gateway to MCP tools, wire YAML profiles
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 46 (Performance Critical Fixes)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d4cf51b`
 > **Audit Reference:** Tool Audit Report — H-2, H-4, H-5, M-3, M-5, A-2, A-4
 
 ---
@@ -18,15 +18,15 @@ After fixing critical bugs and performance bottlenecks, this sprint addresses th
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Add command allowlist to gateway `run_command` | Only allowlisted executables run | H-2 |
-| G2 | Harden path traversal protection | Symlinks, UNC, case-insensitive handled | H-5 |
-| G3 | Add workspace root enforcement to MCP file tools | All file ops constrained to workspace | H-4 |
-| G4 | Expand secret policy patterns | 15+ credential file patterns blocked | M-3 |
-| G5 | Add HMAC signing for health tokens | Tokens are cryptographically signed | M-5 |
-| G6 | Bridge gateway tool loop to MCP tools | LLM can call search_workspace, find_symbol, etc. | A-2 |
-| G7 | Wire YAML profiles into pipeline | --profiles flag has runtime effect | A-4 |
+| #   | Goal                                             | KPI                                              | Audit Gap Addressed |
+| --- | ------------------------------------------------ | ------------------------------------------------ | ------------------- |
+| G1  | Add command allowlist to gateway `run_command`   | Only allowlisted executables run                 | H-2                 |
+| G2  | Harden path traversal protection                 | Symlinks, UNC, case-insensitive handled          | H-5                 |
+| G3  | Add workspace root enforcement to MCP file tools | All file ops constrained to workspace            | H-4                 |
+| G4  | Expand secret policy patterns                    | 15+ credential file patterns blocked             | M-3                 |
+| G5  | Add HMAC signing for health tokens               | Tokens are cryptographically signed              | M-5                 |
+| G6  | Bridge gateway tool loop to MCP tools            | LLM can call search_workspace, find_symbol, etc. | A-2                 |
+| G7  | Wire YAML profiles into pipeline                 | --profiles flag has runtime effect               | A-4                 |
 
 ---
 
@@ -37,6 +37,7 @@ After fixing critical bugs and performance bottlenecks, this sprint addresses th
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/registry.rs`
 - `crates/brainiak-gateway/src/config.rs`
@@ -67,6 +68,7 @@ impl Default for ExecutionPolicy {
 ```
 
 In `exec_run_command`:
+
 ```rust
 let executable = parts[0];
 if !self.policy.allowed_commands.contains(&executable.to_string()) {
@@ -78,6 +80,7 @@ if !self.policy.allowed_commands.contains(&executable.to_string()) {
 ```
 
 Also make the allowlist configurable via YAML:
+
 ```yaml
 tools:
   run_command:
@@ -85,6 +88,7 @@ tools:
 ```
 
 **Acceptance Criteria:**
+
 - Only allowlisted commands can be executed
 - Non-allowlisted commands return a clear error
 - Allowlist is configurable via YAML
@@ -101,12 +105,14 @@ tools:
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/validation.rs`
 
 **Description:**
 
 `resolve_workspace_path()` rejects `..` but doesn't handle:
+
 - Symlinks/junctions pointing outside the workspace
 - Windows case-insensitive path comparisons
 - UNC paths (`\\server\share\...`)
@@ -172,6 +178,7 @@ fn resolve_workspace_path(&self, path_str: &str, workspace_root: &Path) -> Resul
 ```
 
 **Acceptance Criteria:**
+
 - UNC paths are rejected
 - Device paths are rejected
 - NTFS alternate data streams are rejected
@@ -187,6 +194,7 @@ fn resolve_workspace_path(&self, path_str: &str, workspace_root: &Path) -> Resul
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs`
 - `crates/brainiak-mcp/src/tools/skeletonize.rs`
 - `crates/brainiak-mcp/src/lib.rs`
@@ -230,6 +238,7 @@ fn resolve_file_path(file_path: &str, workspace_root: &Path) -> Result<PathBuf> 
 Update all file tool handlers to use `resolve_file_path()`.
 
 **Acceptance Criteria:**
+
 - All MCP file tools resolve paths against the workspace root
 - Paths escaping the workspace are rejected
 - CWD changes don't affect file tool behavior
@@ -244,6 +253,7 @@ Update all file tool handlers to use `resolve_file_path()`.
 **Priority:** P2
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/validation.rs`
 
 **Description:**
@@ -282,6 +292,7 @@ fn check_secret_policy(path: &Path) -> Result<(), ValidationError> {
 ```
 
 **Acceptance Criteria:**
+
 - 20+ credential file patterns are blocked
 - `.env.local`, `.gitconfig`, `.netrc`, `.npmrc` are blocked
 - Cloud credential directories are blocked
@@ -295,6 +306,7 @@ fn check_secret_policy(path: &Path) -> Result<(), ValidationError> {
 **Priority:** P2
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs`
 - `crates/brainiak-mcp/src/utils/tokens.rs` (new)
 
@@ -346,6 +358,7 @@ pub fn validate_health_token(token: &str, secret: &[u8]) -> Result<()> {
 The secret is derived from the workspace encryption key or a dedicated token secret.
 
 **Acceptance Criteria:**
+
 - Health tokens are HMAC-signed
 - Forged tokens (wrong signature) are rejected
 - Expired tokens (>1 hour) are rejected
@@ -362,6 +375,7 @@ The secret is derived from the workspace encryption key or a dedicated token sec
 **Priority:** P1
 **Type:** Architecture
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/production_registry.rs`
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/pipeline/mod.rs`
@@ -409,6 +423,7 @@ fn exec_search_workspace(&self, args: &Value, workspace_root: &Path) -> Result<T
 ```
 
 **Acceptance Criteria:**
+
 - Gateway exposes 12 tools (5 existing + 7 bridged)
 - Bridged tools delegate to MCP handlers
 - LLM can call `search_workspace`, `find_symbol`, `write_file`, etc. through the gateway
@@ -423,6 +438,7 @@ fn exec_search_workspace(&self, args: &Value, workspace_root: &Path) -> Result<T
 **Priority:** P2
 **Type:** Architecture
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/registry.rs`
 - `crates/brainiak-gateway/src/tools/profiles.rs`
 - `crates/brainiak-gateway/src/pipeline/mod.rs`
@@ -435,6 +451,7 @@ fn exec_search_workspace(&self, args: &Value, workspace_root: &Path) -> Result<T
 Wire YAML profiles:
 
 1. Load profile config at startup:
+
 ```rust
 // In GatewayPipeline::new()
 let profile_config = if let Some(path) = &config.profiles_path {
@@ -445,6 +462,7 @@ let profile_config = if let Some(path) = &config.profiles_path {
 ```
 
 2. Replace hardcoded `allowed_tools()` with YAML-driven lookup:
+
 ```rust
 impl ToolProfile {
     pub fn allowed_tools(&self, config: &ToolProfileConfig) -> Vec<String> {
@@ -461,6 +479,7 @@ impl ToolProfile {
 ```
 
 3. Update pipeline to use YAML profiles:
+
 ```rust
 fn select_tool_profile(&self, ...) -> ToolProfile {
     let profile = ...;
@@ -470,6 +489,7 @@ fn select_tool_profile(&self, ...) -> ToolProfile {
 ```
 
 4. Provide default YAML:
+
 ```yaml
 # brainiak.profiles.yaml
 profiles:
@@ -502,6 +522,7 @@ profiles:
 ```
 
 **Acceptance Criteria:**
+
 - `--profiles` flag loads YAML profile config
 - Tool filtering uses YAML-defined profiles
 - Default profiles are provided when no YAML is loaded

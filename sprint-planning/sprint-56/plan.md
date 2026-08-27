@@ -5,7 +5,7 @@
 > **Theme:** Remove deprecated code, consolidate tool registries, and pass final beta gate
 > **Duration:** 1 week
 > **Dependencies:** Sprint 55 (Documentation Completeness)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `676012a` (follow-up `5005a13`)
 > **Audit Reference:** Pre-Beta Audit 2026-07-03 — Architecture &amp; Cleanup Findings
 
 ---
@@ -18,13 +18,13 @@ The final sprint before beta removes all deprecated code (`brainiak-tools-deprec
 
 ## 2. Goals &amp; Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Zero deprecated code | All deprecated items removed | Dead code cleanup |
-| G2 | Single tool definition source | Shared `ToolSchema` crate | DRY violation |
-| G3 | L3 application layer | `brainiak-app-service` crate | Layering violation |
-| G4 | Dashboard production-ready | Error boundary + routing | Dashboard gaps |
-| G5 | Beta gate passed | All acceptance criteria green | Beta readiness |
+| #   | Goal                          | KPI                           | Audit Gap Addressed |
+| --- | ----------------------------- | ----------------------------- | ------------------- |
+| G1  | Zero deprecated code          | All deprecated items removed  | Dead code cleanup   |
+| G2  | Single tool definition source | Shared `ToolSchema` crate     | DRY violation       |
+| G3  | L3 application layer          | `brainiak-app-service` crate  | Layering violation  |
+| G4  | Dashboard production-ready    | Error boundary + routing      | Dashboard gaps      |
+| G5  | Beta gate passed              | All acceptance criteria green | Beta readiness      |
 
 ---
 
@@ -35,6 +35,7 @@ The final sprint before beta removes all deprecated code (`brainiak-tools-deprec
 **Priority:** P0
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-tools-deprecated/` (delete entire directory)
 - `Cargo.toml` (workspace root — remove from members)
 - Any `Cargo.toml` that references it as a dependency
@@ -44,12 +45,14 @@ The final sprint before beta removes all deprecated code (`brainiak-tools-deprec
 The `crates/brainiak-tools-deprecated/` directory is a placeholder with an empty `lib.rs` and a `Cargo.toml` that says "directory can be safely deleted." Remove it.
 
 Steps:
+
 1. Remove `crates/brainiak-tools-deprecated/` directory entirely
 2. Remove from workspace `Cargo.toml` `members` list
 3. Search for any references to `brainiak-tools-deprecated` in other crates and remove them
 4. Verify `cargo check --workspace` still passes
 
 **Acceptance Criteria:**
+
 - `crates/brainiak-tools-deprecated/` directory deleted
 - No references to `brainiak-tools-deprecated` in any `Cargo.toml` or source file
 - `cargo check --workspace` passes
@@ -62,6 +65,7 @@ Steps:
 **Priority:** P0
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 - `crates/brainiak-mcp/src/tools/` (remove any task-related tool files)
 - `crates/brainiak-subagents/src/lib.rs` (update prompts)
@@ -72,6 +76,7 @@ Steps:
 `run_task` and `list_allowed_tasks` were marked deprecated in Sprint 50 (UX-5006) but are still registered and referenced in subagent prompts. Remove them entirely.
 
 Steps:
+
 1. Remove `register_sync("run_task", ...)` and `meta("run_task", ...)` from `build_registry()`
 2. Remove `register_sync("list_allowed_tasks", ...)` and `meta("list_allowed_tasks", ...)` from `build_registry()`
 3. Remove any handler functions for these tools
@@ -81,6 +86,7 @@ Steps:
 7. Update `docs/mcp-tools.md` to remove deprecated tools
 
 **Acceptance Criteria:**
+
 - `run_task` and `list_allowed_tasks` no longer registered
 - No references to `run_task` or `list_allowed_tasks` in source code
 - Subagent prompts reference `terminal_run` / `terminal_list`
@@ -95,6 +101,7 @@ Steps:
 **Priority:** P1
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-policy/src/lib.rs`
 - `crates/brainiak-policy/tests/` (update tests)
 
@@ -103,6 +110,7 @@ Steps:
 The `denied_commands` field in `WorkspacePolicy` is marked `#[deprecated]` and tests use `#[allow(deprecated)]`. Remove it.
 
 Steps:
+
 1. Remove `denied_commands` field from `WorkspacePolicy` struct
 2. Remove any code that reads or writes `denied_commands`
 3. Remove `#[allow(deprecated)]` from tests
@@ -110,6 +118,7 @@ Steps:
 5. Update `docs/` if `denied_commands` is documented
 
 **Acceptance Criteria:**
+
 - `denied_commands` field removed from `WorkspacePolicy`
 - No `#[allow(deprecated)]` in policy tests
 - No references to `denied_commands` in source or config
@@ -122,6 +131,7 @@ Steps:
 **Priority:** P1
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-tool-schema/` (new crate)
 - `crates/brainiak-tool-schema/Cargo.toml` (new)
 - `crates/brainiak-tool-schema/src/lib.rs` (new)
@@ -178,6 +188,7 @@ pub const TOOL_DEFINITIONS: &amp;[ToolSchema] = &amp;[
 Both MCP `build_registry()` and Gateway `production_registry.rs` reference `TOOL_DEFINITIONS` for schema consistency.
 
 **Acceptance Criteria:**
+
 - `brainiak-tool-schema` crate created
 - All shared tool schemas defined in one place
 - MCP and Gateway reference the shared schemas
@@ -191,6 +202,7 @@ Both MCP `build_registry()` and Gateway `production_registry.rs` reference `TOOL
 **Priority:** P1
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-app-service/` (new crate)
 - `crates/brainiak-app-service/Cargo.toml` (new)
 - `crates/brainiak-app-service/src/lib.rs` (new)
@@ -202,6 +214,7 @@ Both MCP `build_registry()` and Gateway `production_registry.rs` reference `TOOL
 The `brainiak-api` crate is a "god crate" depending on 14 internal crates. Introduce an L3 application service layer.
 
 Move these operations from `brainiak-api` to `brainiak-app-service`:
+
 1. Workspace management (create, list, delete, switch)
 2. Project management
 3. Indexing orchestration (start, stop, status)
@@ -236,6 +249,7 @@ impl AppService {
 `brainiak-api` handlers become thin: parse request → call `AppService` → format response.
 
 **Acceptance Criteria:**
+
 - `brainiak-app-service` crate created
 - Workspace, project, indexing, memory, context pack, backup operations moved
 - `brainiak-api` depends on `brainiak-app-service` (not directly on 14 crates)
@@ -249,6 +263,7 @@ impl AppService {
 **Priority:** P1
 **Type:** Feature
 **Files:**
+
 - `apps/dashboard/src/App.tsx` (update)
 - `apps/dashboard/src/ErrorBoundary.tsx` (new)
 - `apps/dashboard/package.json` (add `react-router-dom`)
@@ -258,6 +273,7 @@ impl AppService {
 The dashboard lacks a root error boundary and uses a simple switch statement for navigation instead of proper routing.
 
 1. Add `react-error-boundary` usage:
+
    ```tsx
    // App.tsx
    import { ErrorBoundary } from 'react-error-boundary';
@@ -285,6 +301,7 @@ The dashboard lacks a root error boundary and uses a simple switch statement for
 3. Remove unused `_setPage` variable
 
 **Acceptance Criteria:**
+
 - `react-router-dom` added to dependencies
 - Root `ErrorBoundary` wraps the app
 - All pages have routes (`/`, `/workspaces`, `/providers`, `/memory`, etc.)
@@ -300,6 +317,7 @@ The dashboard lacks a root error boundary and uses a simple switch statement for
 **Priority:** P1
 **Type:** Bug Fix
 **Files:**
+
 - `apps/desktop/src-tauri/src/main.rs`
 
 **Description:**
@@ -312,7 +330,7 @@ fn ensure_single_instance() -&gt; Result&lt;()&gt; {
     {
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::System::Threading::CreateMutexW;
-        
+
         let mutex_name = "Global\\BrainiakDesktopSingleInstance";
         let mutex = unsafe { CreateMutexW(None, false, windows::core::w!(mutex_name)) };
         if mutex.is_err() {
@@ -333,6 +351,7 @@ fn ensure_single_instance() -&gt; Result&lt;()&gt; {
 ```
 
 **Acceptance Criteria:**
+
 - Named mutex used on Windows (not port probing)
 - Unix socket used on Linux/macOS
 - No conflict with CLI API server on port 7747
@@ -346,6 +365,7 @@ fn ensure_single_instance() -&gt; Result&lt;()&gt; {
 **Priority:** P0
 **Type:** Test
 **Files:**
+
 - `scripts/beta-gate.ps1` (new)
 
 **Description:**
@@ -394,6 +414,7 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 ```
 
 **Acceptance Criteria:**
+
 - `scripts/beta-gate.ps1` created
 - Script runs all 7 validation categories
 - Exit code 0 = beta ready
@@ -404,16 +425,16 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 
 ## 4. Cleanup Scorecard
 
-| Metric | Before | Target |
-|--------|--------|--------|
-| Deprecated crates | 1 | 0 |
-| Deprecated tools | 2 | 0 |
-| Deprecated fields | 1 | 0 |
-| Tool schema sources | 2 (divergent) | 1 (shared) |
-| API direct dependencies | 14 | 3 (via app-service) |
-| Dashboard routing | Switch statement | react-router-dom |
-| Error boundary | None | Root level |
-| Single-instance guard | Port probe | Named mutex |
+| Metric                  | Before           | Target              |
+| ----------------------- | ---------------- | ------------------- |
+| Deprecated crates       | 1                | 0                   |
+| Deprecated tools        | 2                | 0                   |
+| Deprecated fields       | 1                | 0                   |
+| Tool schema sources     | 2 (divergent)    | 1 (shared)          |
+| API direct dependencies | 14               | 3 (via app-service) |
+| Dashboard routing       | Switch statement | react-router-dom    |
+| Error boundary          | None             | Root level          |
+| Single-instance guard   | Port probe       | Named mutex         |
 
 ---
 

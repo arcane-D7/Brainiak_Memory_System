@@ -5,7 +5,7 @@
 > **Theme:** Resolver bugs persistentes identificados nos testes v5 que não foram corrigidos pelos Sprints 58/59, além de novas melhorias de performance e documentação
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 58 (MCP Tools Critical Fixes), Sprint 59 (MCP Tools Quality Improvements)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `9a01096`
 > **Audit Reference:** `audits/mcp-tools-test-plan.md` (Apêndice C — Issues persistentes pós-v5)
 
 ---
@@ -35,6 +35,7 @@ Os Sprints 58 e 59 resolveram os 7 FAIL críticos e 10 issues de qualidade ident
 10. **`insert_class_method` retorna `patched` em vez de `inserted`** — Inconsistência entre nome da tool e campo de retorno.
 
 **Pesquisa científica base:**
+
 - SQLite FTS5: `external content tables` para search em episódios sem duplicação de dados (sqlite.org/fts5.html)
 - HNSW (Hierarchical Navigable Small World): Malkov & Yashunin (2018) — ANN com O(log N) lookup
 - tree-sitter: Brunsfeld (2018) — incremental parsing com error recovery (Sprint 58 planejou mas não completou)
@@ -45,17 +46,17 @@ Os Sprints 58 e 59 resolveram os 7 FAIL críticos e 10 issues de qualidade ident
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Corrigir mismatch de `db_path` em `search_workspace_memory` | `episodes: [N>0]` após `consolidate_memory` | Issue persistente v1→v5 |
-| G2 | Ativar ANN (HNSW) no índice vetorial | `ann_enabled: true`, `elapsed_ms < 500` | `search_workspace` performance |
-| G3 | Implementar auto-cleanup de sessões de terminal | 0 sessões expiradas após 24h | `terminal_list` acumulação |
-| G4 | Migration de subagents legados com `profile: {}` | 0 subagents com `profile: {}` | `list_subagents` persistente |
-| G5 | Completar migração tree-sitter (se Sprint 58 não completou) | `impl` blocks detectados, nós aninhados, nomes corretos | AST parser regex |
-| G6 | Implementar fallback de model providers | `delegation.status: "partial"` sem provider interno | `prepare_context_pack` sem embeddings |
-| G7 | Documentar schema de output de todas as tools | `output_schema` preenchido para 25+ tools | Padronização de field names |
-| G8 | Mensagens de erro amigáveis no terminal | Mensagem com instrução de instalação | `brainiak-terminal` errors |
-| G9 | Documentar `configure_subagent` e padronizar `insert_class_method` | `installed: false` documentado, `inserted: true` como alias | Issues de documentação |
+| #   | Goal                                                               | KPI                                                         | Audit Gap Addressed                   |
+| --- | ------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------- |
+| G1  | Corrigir mismatch de `db_path` em `search_workspace_memory`        | `episodes: [N>0]` após `consolidate_memory`                 | Issue persistente v1→v5               |
+| G2  | Ativar ANN (HNSW) no índice vetorial                               | `ann_enabled: true`, `elapsed_ms < 500`                     | `search_workspace` performance        |
+| G3  | Implementar auto-cleanup de sessões de terminal                    | 0 sessões expiradas após 24h                                | `terminal_list` acumulação            |
+| G4  | Migration de subagents legados com `profile: {}`                   | 0 subagents com `profile: {}`                               | `list_subagents` persistente          |
+| G5  | Completar migração tree-sitter (se Sprint 58 não completou)        | `impl` blocks detectados, nós aninhados, nomes corretos     | AST parser regex                      |
+| G6  | Implementar fallback de model providers                            | `delegation.status: "partial"` sem provider interno         | `prepare_context_pack` sem embeddings |
+| G7  | Documentar schema de output de todas as tools                      | `output_schema` preenchido para 25+ tools                   | Padronização de field names           |
+| G8  | Mensagens de erro amigáveis no terminal                            | Mensagem com instrução de instalação                        | `brainiak-terminal` errors            |
+| G9  | Documentar `configure_subagent` e padronizar `insert_class_method` | `installed: false` documentado, `inserted: true` como alias | Issues de documentação                |
 
 ---
 
@@ -69,6 +70,7 @@ Os Sprints 58 e 59 resolveram os 7 FAIL críticos e 10 issues de qualidade ident
 **Type:** Bug fix
 **Effort:** M (4-8h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/memory.rs` — `consolidate_memory_tool()` e `search_workspace_memory_tool()`
 - `crates/brainiak-mcp/src/lib.rs` — verificar `db_path` passado pelo registry
 - `crates/brainiak-mcp/src/utils/mod.rs` — `default_db_path()`
@@ -80,6 +82,7 @@ Os Sprints 58 e 59 resolveram os 7 FAIL críticos e 10 issues de qualidade ident
 A correção do Sprint 59 (passar `db_path` do registry para a tool) não resolveu o problema porque:
 
 1. `consolidate_memory_tool()` (linha 297 de `memory.rs`) usa `utils::default_db_path()` quando `db_path` não é passado nos args:
+
    ```rust
    let db_path = request
        .args
@@ -88,9 +91,11 @@ A correção do Sprint 59 (passar `db_path` do registry para a tool) não resolv
        .map(|s| s.to_string())
        .unwrap_or_else(utils::default_db_path);
    ```
+
    Isso resolve para `~/.brainiak/auth.db`.
 
 2. `search_workspace_memory_tool()` (linha 17 de `memory.rs`) usa o `db_path` passado pelo registry:
+
    ```rust
    let dp = request
        .args
@@ -99,6 +104,7 @@ A correção do Sprint 59 (passar `db_path` do registry para a tool) não resolv
        .map(|s| s.to_string())
        .unwrap_or_else(|| db_path.to_string());
    ```
+
    O `db_path` do registry pode ser diferente de `utils::default_db_path()`.
 
 3. Resultado: episódios são salvos em `~/.brainiak/auth.db` mas a busca procura em outro DB.
@@ -106,6 +112,7 @@ A correção do Sprint 59 (passar `db_path` do registry para a tool) não resolv
 **Solution:**
 
 #### Pesquisa base
+
 - **SQLite FTS5**: `external content tables` permitem buscar em dados armazenados em outra tabela sem duplicação (sqlite.org/fts5.html)
 - **MCP `structuredContent`**: `outputSchema` para validar tipos na resposta (MCP spec 2025-06-18)
 - **Serde**: `#[derive(Serialize)]` garante serialização correta de tipos
@@ -187,6 +194,7 @@ async fn test_consolidate_then_search_returns_episodes() {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] `consolidate_memory_tool` recebe `db_path` como parâmetro (não usa `default_db_path()`)
 - [ ] `search_workspace_memory` retorna `episodes: [N>0]` após `consolidate_memory` criar episódios
 - [ ] Log de debug mostra o mesmo `db_path` em ambas as tools
@@ -204,6 +212,7 @@ async fn test_consolidate_then_search_returns_episodes() {
 **Type:** Performance
 **Effort:** M (4-8h)
 **Files:**
+
 - `crates/brainiak-search/src/lib.rs` — implementar HNSW index
 - `crates/brainiak-indexer/src/lib.rs` — ativar ANN no indexer
 - `crates/brainiak-mcp/src/tools/search.rs` — retornar `ann_enabled: true`
@@ -215,6 +224,7 @@ async fn test_consolidate_then_search_returns_episodes() {
 **Solution:**
 
 #### Pesquisa base
+
 - **HNSW (Hierarchical Navigable Small World)**: Malkov & Yashunin (2018) — ANN com O(log N) lookup, ideal para N < 1M
 - **`hnsw_rs` crate**: implementação Rust pura de HNSW com suporte a cosine distance
 - **`usearch` crate**: alternativa com bindings C++ (mais rápido mas requer build nativo)
@@ -279,11 +289,11 @@ pub fn build_vector_index(symbols: &[SymbolEntry]) -> Option<VectorIndex> {
     let embeddings: Vec<_> = symbols.iter()
         .filter_map(|s| s.embedding.as_ref().map(|e| (s.id, e)))
         .collect();
-    
+
     if embeddings.is_empty() {
         return None;
     }
-    
+
     let dim = embeddings[0].1.len();
     let mut index = VectorIndex::new(dim, symbols.len());
     for (id, emb) in &embeddings {
@@ -318,6 +328,7 @@ pub fn save_vector_index(index: &VectorIndex, path: &Path) -> Result<()> {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] `search_workspace` retorna `ann_enabled: true` quando embeddings estão disponíveis
 - [ ] `search_method` retorna `"hybrid_ann"` quando ANN é usado
 - [ ] `elapsed_ms < 500` para workspace com 1467 arquivos
@@ -335,6 +346,7 @@ pub fn save_vector_index(index: &VectorIndex, path: &Path) -> Result<()> {
 **Type:** Improvement
 **Effort:** S (2-4h)
 **Files:**
+
 - `crates/brainiak-terminal/src/manager.rs` — implementar TTL e cleanup
 - `crates/brainiak-terminal/src/main.rs` — adicionar subcomando `cleanup`
 
@@ -345,6 +357,7 @@ pub fn save_vector_index(index: &VectorIndex, path: &Path) -> Result<()> {
 **Solution:**
 
 #### Pesquisa base
+
 - **TTL (Time To Live)**: padrão comum em session managers (tmux, screen)
 - **Lazy cleanup**: remover sessões expiradas na chamada `list` em vez de background thread
 - **Mirror logs**: sessões expiradas também devem ter seus logs removidos
@@ -378,7 +391,7 @@ impl SessionManager {
         let mut sessions = self.sessions.lock().unwrap();
         let now = Utc::now();
         let mut removed = 0;
-        
+
         sessions.retain(|id, session| {
             // Remove sessions that exited more than TTL ago
             if let Some(exited) = session.exited_at {
@@ -397,7 +410,7 @@ impl SessionManager {
             }
             true
         });
-        
+
         // Enforce max_sessions: remove oldest if over limit
         if sessions.len() > self.max_sessions {
             let mut sorted: Vec<_> = sessions.iter().collect();
@@ -409,7 +422,7 @@ impl SessionManager {
                 removed += 1;
             }
         }
-        
+
         removed
     }
 }
@@ -437,6 +450,7 @@ Commands::Cleanup => {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] Sessões que excederam 24h de TTL são removidas automaticamente
 - [ ] Sessões `exited` há mais de 24h têm seus logs removidos
 - [ ] Máximo de 20 sessões ativas (configurável); as mais antigas são removidas
@@ -453,6 +467,7 @@ Commands::Cleanup => {
 **Type:** Bug fix
 **Effort:** S (1-2h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/audit.rs` — `list_subagents_tool()`
 - `crates/brainiak-storage/src/lib.rs` — adicionar migration
 
@@ -463,6 +478,7 @@ Subagents criados antes da correção do Sprint 59 (que mudou `v.to_string()` pa
 **Solution:**
 
 #### Pesquisa base
+
 - **SQLite migrations**: padrão de migration com `schema_migrations` table (já usado no projeto)
 - **Lazy unescape**: alternativa à migration — fazer unescape na leitura se detectar string duplamente escapada
 
@@ -475,30 +491,30 @@ fn migrate_subagent_profiles(conn: &Connection) -> Result<()> {
     // Check if migration is needed
     let needs_migration: bool = {
         let mut stmt = conn.prepare(
-            "SELECT profile FROM subagent_profiles 
+            "SELECT profile FROM subagent_profiles
              WHERE profile LIKE '%\\\\\"%' LIMIT 1"
         )?;
         stmt.exists([])?
     };
-    
+
     if !needs_migration {
         return Ok(());
     }
-    
+
     // Fix doubly-escaped JSON strings
     conn.execute(
-        "UPDATE subagent_profiles 
+        "UPDATE subagent_profiles
          SET profile = REPLACE(REPLACE(profile, '\\\\\"', '\"'), '\\\\\"', '\"')
          WHERE profile LIKE '%\\\\\"%'",
         [],
     )?;
-    
+
     // Record migration
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES ('subagent_profile_unescape')",
         [],
     )?;
-    
+
     Ok(())
 }
 ```
@@ -523,6 +539,7 @@ fn parse_profile(raw: &str) -> serde_json::Value {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] Subagents legados com `profile: {}` retornam perfil correto após migration
 - [ ] Migration é idempotente (pode rodar múltiplas vezes sem erro)
 - [ ] Novos subagents não são afetados
@@ -538,6 +555,7 @@ fn parse_profile(raw: &str) -> serde_json::Value {
 **Type:** Improvement
 **Effort:** L (2-3 days) — apenas se Sprint 58 não completou
 **Files:**
+
 - `crates/brainiak-ast/src/lib.rs` — verificar status da migração tree-sitter
 - `crates/brainiak-ast/src/tree_sitter_backend.rs` — completar se incompleto
 
@@ -565,6 +583,7 @@ cargo test -p brainiak-ast
 #### Passo 2: Se incompleto, completar a migração
 
 Seguir o plano do Sprint 58 (MCP-5801) para:
+
 1. Integrar `tree-sitter` com grammars para Rust, TypeScript, JavaScript
 2. Migrar `outline_module`, `replace_ast_node`, `insert_class_method` para usar tree-sitter
 3. Garantir que `impl` blocks, nós aninhados, e nomes de símbolos sejam corretamente extraídos
@@ -574,6 +593,7 @@ Seguir o plano do Sprint 58 (MCP-5801) para:
 Se o Sprint 58 já completou, apenas verificar que os bugs estão resolvidos e documentar.
 
 **Acceptance Criteria:**
+
 - [ ] `impl` blocks são detectados corretamente por `outline_module`
 - [ ] Nós aninhados aparecem como filhos na hierarquia
 - [ ] `name` contém o nome do símbolo (não a primeira linha do nó)
@@ -589,6 +609,7 @@ Se o Sprint 58 já completou, apenas verificar que os bugs estão resolvidos e d
 **Type:** Feature
 **Effort:** M (1 day)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/context.rs` — `prepare_context_pack_tool()`
 - `crates/brainiak-mcp/src/utils/mod.rs` — `try_embed_query()`
 
@@ -599,6 +620,7 @@ Tools que dependem de embeddings (`prepare_context_pack`, busca semântica) falh
 **Solution:**
 
 #### Pesquisa base
+
 - **MCP `sampling/createMessage`**: MCP spec 2025-06-18 — server→client LLM delegation
 - **Delegation pattern**: retornar `delegation.status: "partial"` com instruções para o agente chamador
 - **VS Code Copilot**: suporta MCP sampling desde 2025
@@ -673,6 +695,7 @@ match try_embed_query_or_delegate(&db_path, &task).await {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] `prepare_context_pack` retorna `delegation.status: "partial"` quando não há provider
 - [ ] BM25 fallback é retornado junto com o delegation hint
 - [ ] `delegation.hint` contém instruções claras para o agente chamador
@@ -688,6 +711,7 @@ match try_embed_query_or_delegate(&db_path, &task).await {
 **Type:** Documentation
 **Effort:** M (4-8h)
 **Files:**
+
 - `crates/brainiak-mcp/src/registry.rs` — preencher `output_schema` em `ToolMeta`
 - `docs/mcp-tools.md` — documentar schema de output com exemplos
 - `crates/brainiak-mcp/src/lib.rs` — adicionar `output_schema` em cada `meta()` call
@@ -699,6 +723,7 @@ v3 revelou 6 tools com field names errados no script de teste: `tests` vs `test_
 **Solution:**
 
 #### Pesquisa base
+
 - **MCP `structuredContent` + `outputSchema`**: MCP spec 2025-06-18 — schema JSON para validação de respostas
 - **JSON Schema**: draft 2020-12 para descrição de tipos
 
@@ -769,6 +794,7 @@ registry.meta_with_output(
 3. **Criar `docs/mcp-tools.md`** com schema completo e exemplos de output para cada uma das 34 tools.
 
 **Acceptance Criteria:**
+
 - [ ] `output_schema` preenchido para pelo menos 10 tools prioritárias
 - [ ] `docs/mcp-tools.md` criado com schema de output e exemplos JSON
 - [ ] Field names documentados: `results` (não `events`), `test_functions` (não `tests`), `references` (não `refs`), `outline` (não `outline_nodes`)
@@ -784,6 +810,7 @@ registry.meta_with_output(
 **Type:** UX improvement
 **Effort:** S (30min)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/terminal.rs` — melhorar mensagens de erro
 
 **Problem:**
@@ -798,7 +825,7 @@ fn run_terminal_binary(args: &[&str]) -> Result<String, String> {
     let output = std::process::Command::new("brainiak-terminal")
         .args(args)
         .output();
-    
+
     match output {
         Ok(o) => Ok(String::from_utf8_lossy(&o.stdout).to_string()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -814,6 +841,7 @@ fn run_terminal_binary(args: &[&str]) -> Result<String, String> {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] Erro de "program not found" retorna mensagem com instrução de instalação
 - [ ] Mensagem inclui caminho do script de instalação
 - [ ] `cargo test -p brainiak-mcp` passa
@@ -827,6 +855,7 @@ fn run_terminal_binary(args: &[&str]) -> Result<String, String> {
 **Type:** Documentation + Bug fix
 **Effort:** S (1h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs` — adicionar campo `inserted` como alias
 - `crates/brainiak-mcp/src/tools/audit.rs` — documentar `installed: false` na descrição
 - `crates/brainiak-mcp/src/lib.rs` — atualizar descrição de `configure_subagent`
@@ -870,6 +899,7 @@ registry.meta_internal(
 ```
 
 **Acceptance Criteria:**
+
 - [ ] `insert_class_method` retorna `inserted: true` (além de `patched: true`)
 - [ ] `configure_subagent` descrição documenta que `installed: false` é esperado
 - [ ] `cargo test -p brainiak-mcp` passa
@@ -879,18 +909,18 @@ registry.meta_internal(
 
 ## 4. Story Points
 
-| Ticket | Points | Owner | Wave |
-|--------|--------|-------|------|
-| MCP-6001 | 5 | — | 1 (crítico, independente) |
-| MCP-6002 | 5 | — | 1 (independente) |
-| MCP-6003 | 2 | — | 1 (independente) |
-| MCP-6004 | 2 | — | 1 (independente) |
-| MCP-6005 | 8 | — | 2 (depende de verificação do Sprint 58) |
-| MCP-6006 | 4 | — | 2 (independente) |
-| MCP-6007 | 4 | — | 2 (independente) |
-| MCP-6008 | 1 | — | 1 (independente) |
-| MCP-6009 | 1 | — | 1 (independente) |
-| **Total** | **32** | | |
+| Ticket    | Points | Owner | Wave                                    |
+| --------- | ------ | ----- | --------------------------------------- |
+| MCP-6001  | 5      | —     | 1 (crítico, independente)               |
+| MCP-6002  | 5      | —     | 1 (independente)                        |
+| MCP-6003  | 2      | —     | 1 (independente)                        |
+| MCP-6004  | 2      | —     | 1 (independente)                        |
+| MCP-6005  | 8      | —     | 2 (depende de verificação do Sprint 58) |
+| MCP-6006  | 4      | —     | 2 (independente)                        |
+| MCP-6007  | 4      | —     | 2 (independente)                        |
+| MCP-6008  | 1      | —     | 1 (independente)                        |
+| MCP-6009  | 1      | —     | 1 (independente)                        |
+| **Total** | **32** |       |                                         |
 
 ---
 
@@ -919,34 +949,34 @@ Wave 2 (parallel): MCP-6005, MCP-6006, MCP-6007
 
 ## 6. What Was Deferred
 
-| Item | Reason | Next Sprint |
-|------|--------|-------------|
-| `outputSchema` MCP para todas as 34 tools | Esforço alto, priorizar 10 tools críticas primeiro | Sprint 61+ |
-| Command allowlist para terminal tools | Requer design de segurança | Sprint 61+ |
-| Rate limiting para terminal tools | Requer infraestrutura de rate limiting | Sprint 61+ |
-| LSP integration para symbol resolution | Complexidade alta | Backlog |
-| Incremental parsing para file watcher | Otimização | Sprint 61+ |
-| `syn` backend para transformações Rust semânticas | Complexidade adicional | Backlog |
-| Wasm grammar loading (`.wasm`) | Requer wasmtime dependency | Backlog |
-| YAML config para linguagens customizadas | Requer design de schema | Backlog |
-| `inventory` crate para auto-registro compile-time | Adiciona complexidade de build | Backlog |
+| Item                                              | Reason                                             | Next Sprint |
+| ------------------------------------------------- | -------------------------------------------------- | ----------- |
+| `outputSchema` MCP para todas as 34 tools         | Esforço alto, priorizar 10 tools críticas primeiro | Sprint 61+  |
+| Command allowlist para terminal tools             | Requer design de segurança                         | Sprint 61+  |
+| Rate limiting para terminal tools                 | Requer infraestrutura de rate limiting             | Sprint 61+  |
+| LSP integration para symbol resolution            | Complexidade alta                                  | Backlog     |
+| Incremental parsing para file watcher             | Otimização                                         | Sprint 61+  |
+| `syn` backend para transformações Rust semânticas | Complexidade adicional                             | Backlog     |
+| Wasm grammar loading (`.wasm`)                    | Requer wasmtime dependency                         | Backlog     |
+| YAML config para linguagens customizadas          | Requer design de schema                            | Backlog     |
+| `inventory` crate para auto-registro compile-time | Adiciona complexidade de build                     | Backlog     |
 
 ---
 
 ## 7. Research References
 
-| Topic | Source | Key Finding |
-|-------|--------|-------------|
-| SQLite FTS5 | sqlite.org/fts5.html | External content tables, triggers, `rebuild` command |
-| HNSW | Malkov & Yashunin (2018), arXiv:1603.09320 | O(log N) ANN, ideal for N < 1M |
-| `hnsw_rs` crate | docs.rs/hnsw_rs | Pure Rust HNSW with cosine distance |
-| tree-sitter | Brunsfeld (2018), tree-sitter.github.io | Incremental parsing, error recovery, 100+ grammars |
-| MCP sampling | MCP spec 2025-06-18 | `sampling/createMessage` for server→client LLM delegation |
-| MCP structuredContent | MCP spec 2025-06-18 | `outputSchema` for machine-parseable results |
-| git2 crate | docs.rs/git2 | `Status::intersects()` for is_dirty/is_staged |
-| Serde best practices | serde.rs | Never construct JSON manually, use derive `Serialize` |
-| Session TTL | tmux source code | Lazy cleanup on list, configurable TTL |
-| JSON Schema | json-schema.org/draft/2020-12 | Draft 2020-12 for type description |
+| Topic                 | Source                                     | Key Finding                                               |
+| --------------------- | ------------------------------------------ | --------------------------------------------------------- |
+| SQLite FTS5           | sqlite.org/fts5.html                       | External content tables, triggers, `rebuild` command      |
+| HNSW                  | Malkov & Yashunin (2018), arXiv:1603.09320 | O(log N) ANN, ideal for N < 1M                            |
+| `hnsw_rs` crate       | docs.rs/hnsw_rs                            | Pure Rust HNSW with cosine distance                       |
+| tree-sitter           | Brunsfeld (2018), tree-sitter.github.io    | Incremental parsing, error recovery, 100+ grammars        |
+| MCP sampling          | MCP spec 2025-06-18                        | `sampling/createMessage` for server→client LLM delegation |
+| MCP structuredContent | MCP spec 2025-06-18                        | `outputSchema` for machine-parseable results              |
+| git2 crate            | docs.rs/git2                               | `Status::intersects()` for is_dirty/is_staged             |
+| Serde best practices  | serde.rs                                   | Never construct JSON manually, use derive `Serialize`     |
+| Session TTL           | tmux source code                           | Lazy cleanup on list, configurable TTL                    |
+| JSON Schema           | json-schema.org/draft/2020-12              | Draft 2020-12 for type description                        |
 
 ---
 

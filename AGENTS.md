@@ -12,7 +12,7 @@ apps/cli/             → CLI binary
 apps/dashboard/       → React 19 SPA (Vite 7, TypeScript)
 apps/desktop/         → Tauri v2 desktop app
 scripts/              → Health check, release, install
-sprint-planning/      → Sprint plans (sprint-N/plan.md)
+sprint-planning/      → Canonical sprint overview and sprint plans (sprint.md; legacy plan.md retained)
 docs/                 → Documentation
 audits/               → Audit reports
 memories/             → Persistent memory store

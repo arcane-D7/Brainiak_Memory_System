@@ -5,7 +5,7 @@
 > **Theme:** Fill all documentation gaps and fix inconsistencies for beta readiness
 > **Duration:** 1 week
 > **Dependencies:** Sprint 54 (DevOps & Distribution)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `f4d4e9b`
 > **Audit Reference:** Pre-Beta Audit 2026-07-03 — Documentation Findings
 
 ---
@@ -18,12 +18,12 @@ The documentation audit found **7 critical missing docs** (REST API reference, d
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | REST API reference | All 35+ endpoints documented | Missing API docs |
-| G2 | Dashboard & desktop guides | Complete user guides | Missing user docs |
-| G3 | Contributing guide | CONTRIBUTING.md with dev setup | Missing dev docs |
-| G4 | Fix all inconsistencies | 0 doc-code mismatches | Accuracy issues |
+| #   | Goal                       | KPI                            | Audit Gap Addressed |
+| --- | -------------------------- | ------------------------------ | ------------------- |
+| G1  | REST API reference         | All 35+ endpoints documented   | Missing API docs    |
+| G2  | Dashboard & desktop guides | Complete user guides           | Missing user docs   |
+| G3  | Contributing guide         | CONTRIBUTING.md with dev setup | Missing dev docs    |
+| G4  | Fix all inconsistencies    | 0 doc-code mismatches          | Accuracy issues     |
 
 ---
 
@@ -34,6 +34,7 @@ The documentation audit found **7 critical missing docs** (REST API reference, d
 **Priority:** P0
 **Type:** Documentation
 **Files:**
+
 - `docs/rest-api-reference.md` (new)
 
 **Description:**
@@ -41,6 +42,7 @@ The documentation audit found **7 critical missing docs** (REST API reference, d
 Document all REST API endpoints with methods, paths, request/response examples, and auth requirements.
 
 Structure:
+
 1. **Authentication** — How to get and use API tokens
 2. **Workspaces** — CRUD operations
 3. **Projects** — CRUD operations
@@ -55,7 +57,8 @@ Structure:
 12. **Audit** — Search events
 
 Each endpoint:
-```markdown
+
+````markdown
 ### POST /api/v1/workspaces
 
 Create a new workspace.
@@ -63,14 +66,17 @@ Create a new workspace.
 **Auth:** Bearer token required
 
 **Request:**
+
 ```json
 {
   "name": "my-project",
   "root_path": "/path/to/project"
 }
 ```
+````
 
 **Response (201):**
+
 ```json
 {
   "id": "ws-abc123",
@@ -81,9 +87,11 @@ Create a new workspace.
 ```
 
 **Errors:**
+
 - 400 — Invalid input
 - 401 — Unauthorized
 - 409 — Workspace already exists
+
 ```
 
 **Acceptance Criteria:**
@@ -353,3 +361,4 @@ Document all configuration files and options:
 - [ ] UX-5506: Troubleshooting guide
 - [ ] UX-5507: Fix inconsistencies
 - [ ] UX-5508: Configuration reference
+```

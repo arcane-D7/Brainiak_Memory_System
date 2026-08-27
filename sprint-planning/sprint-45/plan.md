@@ -5,7 +5,7 @@
 > **Theme:** Fix 3 critical security vulnerabilities and 5 confirmed bugs from tool audit
 > **Duration:** 1 week
 > **Dependencies:** Sprint 44 (Storage Hardening)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d4cf51b`
 > **Audit Reference:** Tool Audit Report — C-1, C-2, C-3, BUG-1 through BUG-12
 
 ---
@@ -18,16 +18,16 @@ The comprehensive tool audit identified 3 critical security vulnerabilities and 
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Add timeout enforcement to gateway `run_command` | Process killed after timeout_ms | C-1, BUG-2 |
-| G2 | Fix gateway `apply_patch` to parse unified diffs | Real diff parsing, not file overwrite | C-2, BUG-1 |
-| G3 | Wire `ToolMeta.public` field for MCP visibility | 9 internal tools hidden from manifest | C-3 |
-| G4 | Fix `search_conversations` orphan | Handler exists or meta removed | BUG-3, A-5 |
-| G5 | Fix `preview_patch` traversal check | Check runs on populated list | BUG-4 |
-| G6 | Fix `list_backups` stub | Returns real backup data | BUG-9 |
-| G7 | Add `list_subagents` meta entry | Tool visible in manifest | BUG-12 |
-| G8 | Remove gateway stubs | 5 dead stubs removed | A-3 |
+| #   | Goal                                             | KPI                                   | Audit Gap Addressed |
+| --- | ------------------------------------------------ | ------------------------------------- | ------------------- |
+| G1  | Add timeout enforcement to gateway `run_command` | Process killed after timeout_ms       | C-1, BUG-2          |
+| G2  | Fix gateway `apply_patch` to parse unified diffs | Real diff parsing, not file overwrite | C-2, BUG-1          |
+| G3  | Wire `ToolMeta.public` field for MCP visibility  | 9 internal tools hidden from manifest | C-3                 |
+| G4  | Fix `search_conversations` orphan                | Handler exists or meta removed        | BUG-3, A-5          |
+| G5  | Fix `preview_patch` traversal check              | Check runs on populated list          | BUG-4               |
+| G6  | Fix `list_backups` stub                          | Returns real backup data              | BUG-9               |
+| G7  | Add `list_subagents` meta entry                  | Tool visible in manifest              | BUG-12              |
+| G8  | Remove gateway stubs                             | 5 dead stubs removed                  | A-3                 |
 
 ---
 
@@ -38,6 +38,7 @@ The comprehensive tool audit identified 3 critical security vulnerabilities and 
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 
 **Description:**
@@ -85,6 +86,7 @@ fn exec_run_command(&self, args: &Value) -> Result<ToolResult, ExecutionError> {
 Use the `wait-timeout` crate or `tokio::process::Command` with `.timeout()`.
 
 **Acceptance Criteria:**
+
 - `run_command` kills the process after `timeout_ms`
 - `ExecutionError::Timeout` is returned on timeout
 - Existing tests still pass
@@ -98,6 +100,7 @@ Use the `wait-timeout` crate or `tokio::process::Command` with `.timeout()`.
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/diff_parser.rs` (new)
 
@@ -135,6 +138,7 @@ fn exec_apply_patch(&self, args: &Value, workspace_root: &Path) -> Result<ToolRe
 ```
 
 **Acceptance Criteria:**
+
 - Gateway `apply_patch` parses unified diff format (not file overwrite)
 - Shared diff parser module extracted
 - Existing MCP diff tests pass against the shared parser
@@ -149,6 +153,7 @@ fn exec_apply_patch(&self, args: &Value, workspace_root: &Path) -> Result<ToolRe
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/registry.rs`
 - `crates/brainiak-mcp/src/lib.rs`
 
@@ -159,6 +164,7 @@ fn exec_apply_patch(&self, args: &Value, workspace_root: &Path) -> Result<ToolRe
 Changes:
 
 1. Add `public: bool` parameter to `meta()` method:
+
 ```rust
 pub fn meta(&mut self, name: &str, description: &str, input_schema: Value) {
     self.meta_internal(name, description, input_schema, true);
@@ -179,6 +185,7 @@ pub fn meta_with_visibility(&mut self, name: &str, description: &str, input_sche
 ```
 
 2. Filter `manifest()` by `public == true`:
+
 ```rust
 pub fn manifest(&self) -> Value {
     let mut arr = vec![];
@@ -201,6 +208,7 @@ pub fn manifest(&self) -> Value {
 4. Also fix `ToolMeta.name` field (BUG-11) — initialize with `name.to_string()` instead of `String::new()`.
 
 **Acceptance Criteria:**
+
 - `manifest()` returns only 22 public tools (not 32)
 - 9 internal tools are NOT in the manifest
 - Internal tools are still callable via JSON-RPC (dispatch works)
@@ -216,6 +224,7 @@ pub fn manifest(&self) -> Value {
 **Priority:** P0
 **Type:** Bug
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 - `crates/brainiak-mcp/src/tools/conversations.rs` (new)
 
@@ -246,6 +255,7 @@ pub fn search_conversations_tool(
 ```
 
 Register the handler in `build_registry()`:
+
 ```rust
 registry.register_sync(
     "search_conversations",
@@ -258,6 +268,7 @@ registry.register_sync(
 Add `search_conversation_messages()` to `brainiak-storage` if it doesn't exist.
 
 **Acceptance Criteria:**
+
 - `search_conversations` has a registered handler
 - Calling it returns conversation search results (not `UnknownTool`)
 - Storage method `search_conversation_messages()` exists
@@ -271,6 +282,7 @@ Add `search_conversation_messages()` to `brainiak-storage` if it doesn't exist.
 **Priority:** P0
 **Type:** Bug
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs`
 
 **Description:**
@@ -308,6 +320,7 @@ pub fn preview_patch_tool(request: &ToolRequest) -> ToolResponse {
 ```
 
 **Acceptance Criteria:**
+
 - Path traversal check runs on populated list
 - Patch with `../` in file path is rejected
 - Patch with valid paths works normally
@@ -322,6 +335,7 @@ pub fn preview_patch_tool(request: &ToolRequest) -> ToolResponse {
 **Priority:** P1
 **Type:** Bug
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/backup.rs`
 
 **Description:**
@@ -356,6 +370,7 @@ pub fn list_backups_tool(request: &ToolRequest, db_path: &str) -> ToolResponse {
 Add `list_backup_manifests()` to `brainiak-storage` if it doesn't exist. Backups are stored in a `backups` table or scanned from the backup directory.
 
 **Acceptance Criteria:**
+
 - `list_backups` returns real backup data (not empty array)
 - Backups created by `run_backup` are listed
 - New test: create backup, then list_backups returns it
@@ -369,6 +384,7 @@ Add `list_backup_manifests()` to `brainiak-storage` if it doesn't exist. Backups
 **Priority:** P1
 **Type:** Bug
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 
 **Description:**
@@ -392,6 +408,7 @@ registry.meta(
 ```
 
 **Acceptance Criteria:**
+
 - `list_subagents` appears in `tools/list` manifest
 - Description is clear and accurate
 - Parameter schema is correct
@@ -405,12 +422,14 @@ registry.meta(
 **Priority:** P1
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/registry.rs`
 
 **Description:**
 
 The gateway executor has 5 stub implementations that are unreachable (not in production registry) and return hardcoded fake data:
+
 - `get_logs` — returns hardcoded log lines
 - `browser_open` — returns `"Browser opened at about:blank"`
 - `browser_click` — returns `"Clicked element #submit"`
@@ -420,6 +439,7 @@ The gateway executor has 5 stub implementations that are unreachable (not in pro
 Also remove the `WebDebug` profile that references `browser_*` tools, and the `Troubleshooter` profile's reference to `get_logs`.
 
 Remove:
+
 1. All 5 stub match arms from `run_tool()`
 2. `WebDebug` variant from `ToolProfile` enum
 3. `get_logs` from `Troubleshooter::allowed_tools()`
@@ -427,6 +447,7 @@ Remove:
 If browser automation is needed in the future, it should be a separate crate with real implementation.
 
 **Acceptance Criteria:**
+
 - 5 stub match arms removed from `run_tool()`
 - `WebDebug` profile removed
 - `get_logs` removed from `Troubleshooter` profile

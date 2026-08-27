@@ -5,7 +5,7 @@
 > **Theme:** Build `brainiak-terminal` binary and replace MCP/gateway terminal tools with shell-based architecture
 > **Duration:** 3 weeks
 > **Dependencies:** Sprint 49 (Documentation, Polish & Final Hardening)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d4cf51b`
 > **Audit Reference:** Tool Audit Report — C-1, H-2, P-14, §10 Missing Tools
 
 ---
@@ -22,17 +22,17 @@ The MCP layer replaces `run_task` and `list_allowed_tasks` with four new tools (
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Build `brainiak-terminal` binary | `brainiak-terminal --version` works | New architecture |
-| G2 | Implement `run` subcommand with mirror logs | Mirror log written in real-time | C-1, P-14 |
-| G3 | Implement `output` subcommand with structured search | Filter by text, stream, lines, since | §10 |
-| G4 | Implement `list` and `stop` subcommands | Background processes manageable | §10 |
-| G5 | Implement `shell` interactive mode | Interactive shell with built-in commands | New feature |
-| G6 | Register 4 MCP tools replacing `run_task` | LLM can run arbitrary commands via MCP | C-1, H-2 |
-| G7 | Replace gateway `run_command` with `terminal_run` | Gateway delegates to brainiak-terminal | C-1, H-2 |
-| G8 | Install script and PATH registration | `brainiak-terminal` in PATH after install | Deployment |
-| G9 | Mark BYOK Bridge as blocked | BYOK Bridge README has warning | Safety |
+| #   | Goal                                                 | KPI                                       | Audit Gap Addressed |
+| --- | ---------------------------------------------------- | ----------------------------------------- | ------------------- |
+| G1  | Build `brainiak-terminal` binary                     | `brainiak-terminal --version` works       | New architecture    |
+| G2  | Implement `run` subcommand with mirror logs          | Mirror log written in real-time           | C-1, P-14           |
+| G3  | Implement `output` subcommand with structured search | Filter by text, stream, lines, since      | §10                 |
+| G4  | Implement `list` and `stop` subcommands              | Background processes manageable           | §10                 |
+| G5  | Implement `shell` interactive mode                   | Interactive shell with built-in commands  | New feature         |
+| G6  | Register 4 MCP tools replacing `run_task`            | LLM can run arbitrary commands via MCP    | C-1, H-2            |
+| G7  | Replace gateway `run_command` with `terminal_run`    | Gateway delegates to brainiak-terminal    | C-1, H-2            |
+| G8  | Install script and PATH registration                 | `brainiak-terminal` in PATH after install | Deployment          |
+| G9  | Mark BYOK Bridge as blocked                          | BYOK Bridge README has warning            | Safety              |
 
 ---
 
@@ -43,6 +43,7 @@ The MCP layer replaces `run_task` and `list_allowed_tasks` with four new tools (
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-terminal/Cargo.toml` (new)
 - `crates/brainiak-terminal/src/main.rs` (new)
 - `crates/brainiak-terminal/src/cli.rs` (new)
@@ -205,6 +206,7 @@ pub fn build_shell_args(shell: &str, command: &str) -> Vec<String> {
 ```
 
 **Acceptance Criteria:**
+
 - `brainiak-terminal --version` prints version
 - `brainiak-terminal --help` shows all subcommands
 - `brainiak-terminal run "echo hello"` executes and prints output
@@ -219,6 +221,7 @@ pub fn build_shell_args(shell: &str, command: &str) -> Vec<String> {
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-terminal/src/runner.rs` (new)
 - `crates/brainiak-terminal/src/log.rs` (new)
 
@@ -446,6 +449,7 @@ fn format_output(log_content: &str) -> String {
 ```
 
 **Acceptance Criteria:**
+
 - `brainiak-terminal run "echo hello"` prints "hello" and exits
 - Mirror log file is created at `%TEMP%/brainiak-terminals/{id}.log`
 - Mirror log has format: `[timestamp] STDOUT | content`
@@ -465,6 +469,7 @@ fn format_output(log_content: &str) -> String {
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-terminal/src/output.rs` (new)
 
 **Description:**
@@ -567,6 +572,7 @@ fn mirror_dir() -> std::path::PathBuf {
 ```
 
 **Acceptance Criteria:**
+
 - `brainiak-terminal output <id>` returns last 100 lines from mirror log
 - `--lines 50` returns only last 50 lines
 - `--filter "error"` returns only lines containing "error" (case-sensitive)
@@ -586,6 +592,7 @@ fn mirror_dir() -> std::path::PathBuf {
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-terminal/src/manager.rs` (new)
 
 **Description:**
@@ -744,6 +751,7 @@ fn mirror_dir() -> std::path::PathBuf {
 ```
 
 **Acceptance Criteria:**
+
 - `brainiak-terminal list` shows all sessions with id, status, line count
 - `--running-only` filters out completed sessions
 - `--format json` returns structured JSON array
@@ -763,6 +771,7 @@ fn mirror_dir() -> std::path::PathBuf {
 **Priority:** P1
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-terminal/src/shell.rs` (new)
 
 **Description:**
@@ -890,6 +899,7 @@ fn handle_builtin(line: &str, cwd: &str) -> BuiltinResult {
 ```
 
 **Acceptance Criteria:**
+
 - `brainiak-terminal shell` starts interactive shell
 - Shell prompt shows current directory
 - Commands are executed via native shell
@@ -907,6 +917,7 @@ fn handle_builtin(line: &str, cwd: &str) -> BuiltinResult {
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/terminal.rs` (new)
 - `crates/brainiak-mcp/src/lib.rs` (register new tools, deprecate old ones)
 - `crates/brainiak-mcp/src/tools/mod.rs` (add terminal module)
@@ -1144,6 +1155,7 @@ registry.meta(
 ```
 
 **Acceptance Criteria:**
+
 - 4 new MCP tools registered: `terminal_run`, `terminal_output`, `terminal_list`, `terminal_stop`
 - `terminal_run` executes commands via `brainiak-terminal` binary
 - `terminal_output` reads mirror logs with filters
@@ -1163,6 +1175,7 @@ registry.meta(
 **Priority:** P1
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/production_registry.rs`
 
@@ -1248,6 +1261,7 @@ registry.register(ToolDefinition {
 ```
 
 **Acceptance Criteria:**
+
 - Gateway `run_command` delegates to `brainiak-terminal`
 - Timeout is enforced (via `brainiak-terminal --timeout`)
 - Mirror log is created for gateway commands
@@ -1262,6 +1276,7 @@ registry.register(ToolDefinition {
 **Priority:** P1
 **Type:** Build
 **Files:**
+
 - `scripts/install-terminal.ps1` (new)
 - `scripts/install-terminal.sh` (new)
 
@@ -1335,6 +1350,7 @@ echo "Verify: brainiak-terminal --version"
 ```
 
 **Acceptance Criteria:**
+
 - `scripts/install-terminal.ps1` builds and installs on Windows
 - `scripts/install-terminal.sh` builds and installs on Linux/macOS
 - Binary is copied to `~/.brainiak/bin/`
@@ -1349,6 +1365,7 @@ echo "Verify: brainiak-terminal --version"
 **Priority:** P1
 **Type:** Documentation
 **Files:**
+
 - `vscode-byok-bridge/README.md` (update)
 - `sprint-planning/README.md` (update)
 
@@ -1365,15 +1382,18 @@ This extension uses unstable VS Code proposed APIs that break the editor.
 **Do not install or activate this extension.**
 
 The terminal functionality has been moved to:
+
 - **MCP tools**: `terminal_run`, `terminal_output`, `terminal_list`, `terminal_stop`
 - **Binary**: `brainiak-terminal` (see `crates/brainiak-terminal/`)
 
 ## Why it's blocked
+
 - Uses 5 proposed APIs (`chatProvider`, `languageModelSystem`, etc.)
 - Breaks VS Code stability when activated
 - Terminal tools are replaced by `brainiak-terminal` binary
 
 ## What to use instead
+
 - Install: `pwsh -File scripts/install-terminal.ps1`
 - MCP tools: `terminal_run`, `terminal_output`, `terminal_list`, `terminal_stop`
 ```
@@ -1393,15 +1413,16 @@ Builds `brainiak-terminal` — a standalone Rust binary that wraps the native OS
 (pwsh, bash, zsh) with real-time mirror logging, background process management, and
 structured output search. Replaces `run_task` and `run_command` with 4 new MCP tools.
 
-| Tool | Replaces | Description |
-|------|----------|-------------|
-| `terminal_run` | `run_task`, `run_command` | Run command via brainiak-terminal |
-| `terminal_output` | — | Read mirror log with filters |
-| `terminal_list` | `list_allowed_tasks` | List terminal sessions |
-| `terminal_stop` | — | Stop running process |
+| Tool              | Replaces                  | Description                       |
+| ----------------- | ------------------------- | --------------------------------- |
+| `terminal_run`    | `run_task`, `run_command` | Run command via brainiak-terminal |
+| `terminal_output` | —                         | Read mirror log with filters      |
+| `terminal_list`   | `list_allowed_tasks`      | List terminal sessions            |
+| `terminal_stop`   | —                         | Stop running process              |
 ```
 
 **Acceptance Criteria:**
+
 - BYOK Bridge README has prominent "DO NOT USE" warning
 - Sprint planning README includes sprint 50
 - Sprint 50 section explains the terminal shell architecture
@@ -1483,6 +1504,7 @@ structured output search. Replaces `run_task` and `run_command` with 4 new MCP t
 ```
 
 Each line: `[ISO timestamp] STREAM | content`
+
 - STREAM: `STDOUT`, `STDERR`, `SYSTEM`, or `EXIT`
 - EXIT line contains the exit code as the last field
 
@@ -1490,19 +1512,19 @@ Each line: `[ISO timestamp] STREAM | content`
 
 ## 6. Tool Comparison: Before vs After
 
-| Aspect | Before (run_task / run_command) | After (terminal_run) |
-|--------|-------------------------------|---------------------|
-| **Command input** | Task ID (`"test"`) or raw command | Raw command (`"npm run dev"`) |
-| **Shell** | Direct spawn (no shell) | Native shell (pwsh/bash/zsh) |
-| **Timeout** | 60s (doesn't kill process) | Configurable (default 120s) |
-| **Background** | ❌ Not supported | ✅ `--background` returns immediately |
-| **Mirror log** | ❌ None | ✅ Real-time with timestamps |
-| **Output search** | ❌ None | ✅ `--filter`, `--stream`, `--since`, `--lines` |
-| **Process list** | ❌ None | ✅ `brainiak-terminal list` |
-| **Process stop** | ❌ None | ✅ `brainiak-terminal stop <id>` |
-| **Interactive shell** | ❌ None | ✅ `brainiak-terminal shell` |
-| **Platform** | Same | Windows, Linux, macOS |
-| **MCP integration** | Direct handler | Thin wrapper around binary |
+| Aspect                | Before (run_task / run_command)   | After (terminal_run)                            |
+| --------------------- | --------------------------------- | ----------------------------------------------- |
+| **Command input**     | Task ID (`"test"`) or raw command | Raw command (`"npm run dev"`)                   |
+| **Shell**             | Direct spawn (no shell)           | Native shell (pwsh/bash/zsh)                    |
+| **Timeout**           | 60s (doesn't kill process)        | Configurable (default 120s)                     |
+| **Background**        | ❌ Not supported                  | ✅ `--background` returns immediately           |
+| **Mirror log**        | ❌ None                           | ✅ Real-time with timestamps                    |
+| **Output search**     | ❌ None                           | ✅ `--filter`, `--stream`, `--since`, `--lines` |
+| **Process list**      | ❌ None                           | ✅ `brainiak-terminal list`                     |
+| **Process stop**      | ❌ None                           | ✅ `brainiak-terminal stop <id>`                |
+| **Interactive shell** | ❌ None                           | ✅ `brainiak-terminal shell`                    |
+| **Platform**          | Same                              | Windows, Linux, macOS                           |
+| **MCP integration**   | Direct handler                    | Thin wrapper around binary                      |
 
 ---
 

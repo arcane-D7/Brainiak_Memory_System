@@ -5,7 +5,7 @@
 > **Theme:** Add tests for all 31 MCP tools, fix remaining bugs, clean up dead code
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 47 (Security Hardening & Architecture)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d4cf51b`
 > **Audit Reference:** Tool Audit Report — §8 Test Coverage, BUG-5, BUG-6, BUG-7, BUG-8, BUG-10, P-6, P-12, P-16
 
 ---
@@ -18,16 +18,16 @@ The audit found that 9 of 11 MCP tool modules have zero test coverage, and the `
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Add tests for MCP search tools | 5 search tools tested | §8 |
-| G2 | Add tests for MCP memory tools | 6 memory tools tested | §8 |
-| G3 | Add tests for MCP file tools | 7 file tools tested | §8 |
-| G4 | Add tests for MCP audit/backup/git tools | 7 tools tested | §8 |
-| G5 | Create MCP integration test directory | E2E tests exist | §8 |
-| G6 | Fix remaining bugs (BUG-5 through BUG-10) | All bugs resolved | BUG-5..10 |
-| G7 | Clean up dead code | No unused code | §3 Code Quality |
-| G8 | Add BM25 cache and symbol hash index | O(1) symbol lookup | P-6, P-12 |
+| #   | Goal                                      | KPI                   | Audit Gap Addressed |
+| --- | ----------------------------------------- | --------------------- | ------------------- |
+| G1  | Add tests for MCP search tools            | 5 search tools tested | §8                  |
+| G2  | Add tests for MCP memory tools            | 6 memory tools tested | §8                  |
+| G3  | Add tests for MCP file tools              | 7 file tools tested   | §8                  |
+| G4  | Add tests for MCP audit/backup/git tools  | 7 tools tested        | §8                  |
+| G5  | Create MCP integration test directory     | E2E tests exist       | §8                  |
+| G6  | Fix remaining bugs (BUG-5 through BUG-10) | All bugs resolved     | BUG-5..10           |
+| G7  | Clean up dead code                        | No unused code        | §3 Code Quality     |
+| G8  | Add BM25 cache and symbol hash index      | O(1) symbol lookup    | P-6, P-12           |
 
 ---
 
@@ -38,11 +38,13 @@ The audit found that 9 of 11 MCP tool modules have zero test coverage, and the `
 **Priority:** P1
 **Type:** Test
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/search.rs` (add `#[cfg(test)] mod tests`)
 
 **Description:**
 
 All 5 search tool handlers have zero test coverage:
+
 - `search_workspace` — BM25-ranked cross-file search
 - `find_symbol` — symbol definition lookup
 - `find_file_by_intent` — natural language file discovery
@@ -101,6 +103,7 @@ mod tests {
 ```
 
 **Acceptance Criteria:**
+
 - Each of the 5 search tools has at least 2 tests (happy path + edge case)
 - Tests use a minimal test index fixture
 - Tests cover: valid query, no results, missing parameters
@@ -114,11 +117,13 @@ mod tests {
 **Priority:** P1
 **Type:** Test
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/memory.rs` (add `#[cfg(test)] mod tests`)
 
 **Description:**
 
 All 6 memory tool handlers have zero test coverage:
+
 - `search_workspace_memory` — hybrid search with embedding fallback
 - `search_global_knowledge` — cross-workspace search
 - `record_memory_event` — event recording with dedup
@@ -185,6 +190,7 @@ mod tests {
 ```
 
 **Acceptance Criteria:**
+
 - Each of the 6 memory tools has at least 2 tests
 - Tests use a temporary test database
 - Tests cover: create, search, consolidate, dedup, no results
@@ -197,11 +203,13 @@ mod tests {
 **Priority:** P1
 **Type:** Test
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs` (add `#[cfg(test)] mod tests`)
 
 **Description:**
 
 All 7 file tool handlers have zero test coverage:
+
 - `read_file` — file reading with offset/limit
 - `write_file` — file writing with protected path checks
 - `apply_patch` — unified diff application
@@ -275,6 +283,7 @@ mod tests {
 ```
 
 **Acceptance Criteria:**
+
 - Each of the 7 file tools has at least 2 tests
 - Tests use temporary files and directories
 - Tests cover: valid input, invalid input, edge cases
@@ -287,6 +296,7 @@ mod tests {
 **Priority:** P1
 **Type:** Test
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/audit.rs` (add tests)
 - `crates/brainiak-mcp/src/tools/backup.rs` (add tests)
 - `crates/brainiak-mcp/src/tools/git.rs` (add tests)
@@ -342,6 +352,7 @@ fn test_outline_module_with_max_depth() { ... }
 ```
 
 **Acceptance Criteria:**
+
 - Each tool has at least 1 test
 - Tests use temporary databases and files
 - All new tests pass
@@ -353,6 +364,7 @@ fn test_outline_module_with_max_depth() { ... }
 **Priority:** P1
 **Type:** Test
 **Files:**
+
 - `crates/brainiak-mcp/tests/integration_test.rs` (new)
 - `crates/brainiak-mcp/tests/common/mod.rs` (new)
 
@@ -416,6 +428,7 @@ pub fn setup_test_db() -> String { ... }
 ```
 
 **Acceptance Criteria:**
+
 - `crates/brainiak-mcp/tests/` directory exists
 - At least 5 integration tests pass
 - Tests cover: registry size, manifest filtering, known/unknown dispatch, internal tool dispatch
@@ -428,6 +441,7 @@ pub fn setup_test_db() -> String { ... }
 **Priority:** P2
 **Type:** Bug
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs` (BUG-5, BUG-10)
 - `crates/brainiak-gateway/src/tools/executor.rs` (BUG-6, BUG-7, BUG-8)
 
@@ -436,30 +450,36 @@ pub fn setup_test_db() -> String { ... }
 Fix remaining low-severity bugs:
 
 **BUG-5: Proxy mode sends every request twice**
+
 - File: `crates/brainiak-mcp/src/lib.rs` (~line 1080)
 - The proxy sends the request body once (discarding response to check if primary is alive), then constructs a second request with auth headers.
 - Fix: Send the request once with full auth headers. Use a HEAD request or connection check instead of a full POST probe.
 
 **BUG-6: `grep_search` searches single file, not "files"**
+
 - File: `crates/brainiak-gateway/src/tools/executor.rs:323-347`
 - Description says "Search for a pattern in files" (plural) but only searches one file.
 - Fix: Update description to "Search for a pattern in a file" OR add directory search support.
 
 **BUG-7: `grep_search` fails silently on binary files**
+
 - File: `crates/brainiak-gateway/src/tools/executor.rs:323-347`
 - `read_to_string` fails on binary content with opaque error.
 - Fix: Detect binary content and return a clear "binary file, skipping" message.
 
 **BUG-8: `list_dir` has no sorting or hidden-file control**
+
 - File: `crates/brainiak-gateway/src/tools/executor.rs:380-401`
 - Entries are unsorted, hidden files shown, no symlink handling.
 - Fix: Sort alphabetically, add `show_hidden` parameter, mark symlinks.
 
 **BUG-10: `_dead_code_eliminated()` is empty leftover**
+
 - File: `crates/brainiak-mcp/src/lib.rs:920`
 - Fix: Remove the function entirely.
 
 **Acceptance Criteria:**
+
 - BUG-5: Proxy sends request once, not twice
 - BUG-6: `grep_search` description is accurate (or supports multi-file)
 - BUG-7: Binary files return clear message, not opaque error
@@ -475,6 +495,7 @@ Fix remaining low-severity bugs:
 **Priority:** P2
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-mcp/src/lib.rs`
 - `crates/brainiak-mcp/src/registry.rs`
@@ -502,6 +523,7 @@ Clean up all dead code identified in the audit:
    - Remove unused dependencies from Cargo.toml
 
 **Acceptance Criteria:**
+
 - No `#[allow(dead_code)]` attributes remain (unless justified with comment)
 - `cargo clippy --workspace -- -D warnings` passes
 - No unused imports
@@ -515,12 +537,14 @@ Clean up all dead code identified in the audit:
 **Priority:** P2
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/search.rs`
 - `crates/brainiak-indexer/src/lib.rs`
 
 **Description:**
 
 Two performance issues remain:
+
 - P-6: BM25 document vectors are rebuilt on every `search_workspace` call
 - P-12: `find_symbol` does O(n) linear scan, no hash index
 
@@ -555,6 +579,7 @@ pub struct IndexOutput {
 Build the hash index during indexing, not during search.
 
 **Acceptance Criteria:**
+
 - BM25 tokenized corpus is cached, not rebuilt per search
 - `find_symbol` uses O(1) hash lookup instead of O(n) scan
 - Search performance is measurably improved (benchmark before/after)
