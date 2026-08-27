@@ -8,11 +8,13 @@ pub mod catalog;
 pub mod hardware;
 pub mod installer;
 pub mod model_contracts;
+pub mod progress;
 pub mod recommendations;
 pub use catalog::*;
 pub use hardware::*;
 pub use installer::*;
 pub use model_contracts::*;
+pub use progress::*;
 pub use recommendations::*;
 
 // ---------------------------------------------------------------------------
