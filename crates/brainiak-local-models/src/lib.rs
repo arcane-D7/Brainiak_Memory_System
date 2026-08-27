@@ -356,6 +356,7 @@ pub mod onnx {
 
 pub mod embedding;
 pub mod fallback;
+pub mod stack;
 
 #[cfg(feature = "openvino")]
 pub mod openvino {
