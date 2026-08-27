@@ -46,7 +46,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture                             |
 | **Estimated Effort** | L                                        |
 | **Source Finding**   | Improvement Plan §5.6 `HardwareProfiler` |
-| **Status**           | 🔄 Planned                               |
+| **Status**           | ✅ Complete — commits `67a2aa3`, `0d5d974`, `bc39f34`, `853b102`, `5d79991` |
 
 #### Context
 
@@ -54,13 +54,13 @@ Model recommendations need real hardware facts instead of assumptions. The profi
 
 #### Acceptance Criteria
 
-- [ ] Add a platform-neutral hardware profile contract in `brainiak-models`.
-- [ ] Implement Windows CPU/RAM/GPU/NPU and OS/driver discovery behind a platform adapter.
-- [ ] Return unknown values explicitly instead of inventing support.
-- [ ] Detect available execution providers without downloading providers or model artifacts.
-- [ ] Redact hardware identifiers from logs unless diagnostic mode explicitly requests them.
-- [ ] Add fixture-based tests for no-NPU, NPU-present, and partial-detection profiles.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Add a platform-neutral hardware profile contract in `brainiak-models`.
+- [x] Implement Windows CPU/RAM/GPU/NPU and OS/driver discovery behind a platform adapter.
+- [x] Return unknown values explicitly instead of inventing support.
+- [x] Detect available execution providers without downloading providers or model artifacts.
+- [x] Redact hardware identifiers from logs unless diagnostic mode explicitly requests them.
+- [x] Add fixture-based tests for no-NPU, NPU-present, and partial-detection profiles.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S68-002 — Implement explainable model recommendations
 
@@ -72,7 +72,7 @@ Model recommendations need real hardware facts instead of assumptions. The profi
 | **Type**             | Feature                                                       |
 | **Estimated Effort** | M                                                             |
 | **Source Finding**   | Improvement Plan §5.4 presets and §5.6 `RecommendationEngine` |
-| **Status**           | 🔄 Planned                                                    |
+| **Status**           | ✅ Complete — commit `0d5d974`                                |
 
 #### Context
 
@@ -80,13 +80,13 @@ The catalog must recommend models without hiding trade-offs. Hard constraints su
 
 #### Acceptance Criteria
 
-- [ ] Filter out recipes that violate hardware, role, license, disk, or RAM constraints.
-- [ ] Score compatible recipes using quality, privacy, resource, power, and tested-status inputs.
-- [ ] Return human-readable reasons for inclusion and exclusion.
-- [ ] Return the exact preset members and aggregate download/disk/RAM estimates.
-- [ ] Support `Remote only`, `Minimal local`, `Balanced local`, `NPU balanced`, and `Custom` previews.
-- [ ] Add deterministic recommendation tests with fixed hardware fixtures.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Filter out recipes that violate hardware, role, license, disk, or RAM constraints.
+- [x] Score compatible recipes using quality, privacy, resource, power, and tested-status inputs.
+- [x] Return human-readable reasons for inclusion and exclusion.
+- [x] Return the exact preset members and aggregate download/disk/RAM estimates.
+- [x] Support `Remote only`, `Minimal local`, `Balanced local`, `NPU balanced`, and `Custom` previews.
+- [x] Add deterministic recommendation tests with fixed hardware fixtures.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S68-003 — Persist model registry and lifecycle states
 
@@ -98,7 +98,7 @@ The catalog must recommend models without hiding trade-offs. Hard constraints su
 | **Type**             | Architecture                                |
 | **Estimated Effort** | L                                           |
 | **Source Finding**   | Improvement Plan §5.11 persistence schema   |
-| **Status**           | 🔄 Planned                                  |
+| **Status**           | ✅ Complete — commit `bc39f34`              |
 
 #### Context
 
@@ -106,13 +106,13 @@ Installed, verified, enabled, loaded, active, and failed are separate states. Th
 
 #### Acceptance Criteria
 
-- [ ] Add migrations for catalog revisions, descriptors, recipes, artifacts, installed models, role bindings, stacks, sessions, and benchmarks.
-- [ ] Add foreign keys and uniqueness for model, revision, recipe, and artifact identity.
-- [ ] Persist lifecycle transitions atomically with actionable failure codes.
-- [ ] Reconstruct registry state correctly after process restart.
-- [ ] Keep raw API keys and repository content out of registry rows.
-- [ ] Add migration rollback/recovery tests for interrupted state transitions.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Add migrations for catalog revisions, descriptors, recipes, artifacts, installed models, role bindings, stacks, sessions, and benchmarks.
+- [x] Add foreign keys and uniqueness for model, revision, recipe, and artifact identity.
+- [x] Persist lifecycle transitions atomically with actionable failure codes.
+- [x] Reconstruct registry state correctly after process restart.
+- [x] Keep raw API keys and repository content out of registry rows.
+- [x] Add migration rollback/recovery tests for interrupted state transitions.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S68-004 — Install artifacts with explicit consent and verification
 
@@ -124,7 +124,7 @@ Installed, verified, enabled, loaded, active, and failed are separate states. Th
 | **Type**             | Security                                                 |
 | **Estimated Effort** | L                                                        |
 | **Source Finding**   | Improvement Plan §5.5 lifecycle and §5.9 security        |
-| **Status**           | 🔄 Planned                                               |
+| **Status**           | ✅ Complete — commit `853b102`                           |
 
 #### Context
 
@@ -132,13 +132,13 @@ No model or runtime provider may be downloaded implicitly. The installer must ha
 
 #### Acceptance Criteria
 
-- [ ] Require explicit license and download consent before every new artifact download.
-- [ ] Download to a temporary path and atomically rename only after all hashes pass.
-- [ ] Support resume, cancellation, retry, disk-full, and hash-mismatch paths.
-- [ ] Verify pinned revision, expected size, and SHA-256 for every artifact.
-- [ ] Reject archives containing unsafe path traversal or executable post-install hooks.
-- [ ] Store accepted license revision and installer result in the registry.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Require explicit license and download consent before every new artifact download.
+- [x] Download to a temporary path and atomically rename only after all hashes pass.
+- [x] Support resume, cancellation, retry, disk-full, and hash-mismatch paths.
+- [x] Verify pinned revision, expected size, and SHA-256 for every artifact.
+- [x] Reject archives containing unsafe path traversal or executable post-install hooks.
+- [x] Store accepted license revision and installer result in the registry.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S68-005 — Publish installation progress events
 
@@ -150,7 +150,7 @@ No model or runtime provider may be downloaded implicitly. The installer must ha
 | **Type**             | UX                                     |
 | **Estimated Effort** | M                                      |
 | **Source Finding**   | Improvement Plan §5.11 progress events |
-| **Status**           | 🔄 Planned                             |
+| **Status**           | ✅ Complete — commit `5d79991`         |
 
 #### Context
 
@@ -158,12 +158,21 @@ The dashboard and Tauri shell need durable progress for downloads and verificati
 
 #### Acceptance Criteria
 
-- [ ] Emit `model.install.started`, `model.install.progress`, `model.install.verified`, and `model.install.failed`.
-- [ ] Include request ID, recipe ID, bytes, percentage when known, status, and error code.
-- [ ] Make repeated requests idempotent by request ID.
-- [ ] Persist the final state even when the event transport disconnects.
-- [ ] Add tests for cancellation, reconnect, and failed-install event ordering.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Emit `model.install.started`, `model.install.progress`, `model.install.verified`, and `model.install.failed`.
+- [x] Include request ID, recipe ID, bytes, percentage when known, status, and error code.
+- [x] Make repeated requests idempotent by request ID.
+- [x] Persist the final state even when the event transport disconnects.
+- [x] Add tests for cancellation, reconnect, and failed-install event ordering.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
+
+## Execution Summary
+
+- Added conservative CPU/RAM/accelerator hardware profiling with explicit unknown states.
+- Added deterministic preset recommendations with resource limits and human-readable exclusion reasons.
+- Added restart-safe model descriptors, recipes, artifacts, and lifecycle state persistence in SQLite.
+- Added consent-gated, SHA-256-verified, atomic artifact installation with failure cleanup.
+- Added idempotent progress events with monotonic sequence numbers and sensitive-detail redaction.
+- Focused tests reached 55 model tests and 90 storage tests; the final full health check passed with 1,492 Rust tests and 62 dashboard tests.
 
 ## Sprint Commit
 
