@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub mod catalog;
+pub mod hardware;
 pub mod model_contracts;
 pub use catalog::*;
+pub use hardware::*;
 pub use model_contracts::*;
 
 // ---------------------------------------------------------------------------
