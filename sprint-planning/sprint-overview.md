@@ -77,7 +77,7 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  66 |    P1    | Tool schemas, rate limiting, and prefetch                    |       5 | L      | ✅ Complete — `fff1109`                                             | [sprint](sprint-66/sprint.md)                         |
 | 67 | P1 | Capability-aware model contracts and catalog | 5 | L | ✅ Complete — commits `8654f5c`, `1acb093`, `3a2a023`, `8db28f4`, `c059d6e` | [sprint](sprint-67-p1-model-catalog/sprint.md) |
 | 68 | P1 | Hardware profiling and secure model installation | 5 | XL | ✅ Complete — commits `67a2aa3`, `0d5d974`, `bc39f34`, `853b102`, `5d79991` | [sprint](sprint-68-p1-model-installation/sprint.md) |
-|  69 |    P1    | Native ONNX embedding runtime                                |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-69-p1-native-onnx/sprint.md)          |
+|  69 |    P1    | Native ONNX embedding runtime                                |       5 | XL     | ✅ Complete — `04205bc`                                             | [sprint](sprint-69-p1-native-onnx/sprint.md)          |
 |  70 |    P1    | Independent resident model stacks                            |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-70-p1-resident-stacks/sprint.md)      |
 |  71 |    P1    | Optional accelerated backends                                |       5 | XXL    | 🔄 Planned                                                          | [sprint](sprint-71-p1-accelerated-backends/sprint.md) |
 |  72 |    P1    | Index manager and vector-space integration                   |       5 | XXL    | 🔄 Planned                                                          | [sprint](sprint-72-p1-index-manager/sprint.md)        |
@@ -168,4 +168,4 @@ A model recipe or preset may be marked `production_recommended` only when all of
 - `sprint-planning/sprint-58` through `sprint-66` contain normalized `sprint.md` records plus their original `plan.md` files.
 - `sprint-planning/sprint-67-p1-model-catalog` through `sprint-75-p1-model-hardening` contain the new implementation plans.
 - The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
-- No implementation ticket from S67–S75 is marked complete in this overview; the plans are ready for execution.
+- S67–S69 implementation tickets are complete; S70–S75 remain ordered release work.
