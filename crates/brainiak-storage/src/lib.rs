@@ -79,6 +79,7 @@ pub mod retention;
 pub mod subagent_profiles;
 pub mod telemetry;
 pub mod tool_events;
+pub mod vector_spaces;
 pub mod workflow_skills;
 pub mod workspaces;
 
@@ -493,6 +494,33 @@ impl Storage {
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
+                        CREATE TABLE IF NOT EXISTS vector_space_manifests (
+                            vector_space_id TEXT PRIMARY KEY,
+                            workspace_id TEXT NOT NULL,
+                            project_id TEXT,
+                            provider_id TEXT NOT NULL,
+                            provider_kind TEXT NOT NULL,
+                            model_id TEXT NOT NULL,
+                            model_revision TEXT NOT NULL,
+                            quantization TEXT,
+                            dimension INTEGER NOT NULL,
+                            data_type TEXT NOT NULL,
+                            pooling TEXT NOT NULL,
+                            normalization TEXT NOT NULL,
+                            distance_metric TEXT NOT NULL,
+                            instruction_template TEXT,
+                            chunking_revision TEXT NOT NULL,
+                            parser_revision TEXT NOT NULL,
+                            index_generation INTEGER NOT NULL,
+                            schema_version INTEGER NOT NULL,
+                            manifest_json TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            updated_at TEXT NOT NULL
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_vector_spaces_workspace
+                            ON vector_space_manifests(workspace_id, updated_at DESC);
+                        CREATE INDEX IF NOT EXISTS idx_vector_spaces_model
+                            ON vector_space_manifests(model_id, model_revision, dimension);
             CREATE TABLE IF NOT EXISTS subagent_profiles (
               id TEXT PRIMARY KEY,
               provider_kind TEXT NOT NULL,
