@@ -164,7 +164,7 @@ Recommended remote configuration flow:
 **[BUG] The local pipeline is not a production-quality long-lived worker**
 
 - Symptom: local embedding fallback uses a Python subprocess and may initialize the model for a batch/request lifecycle.
-- Cause: `LocalEmbeddingPipeline` is a compatibility stopgap while native ONNX support remains unresolved.
+- Cause: `LocalEmbeddingPipeline` remains an explicit compatibility path for environments that cannot use the native ONNX runtime; native ONNX embedding is now available behind the optional `brainiak-local-models` feature pack.
 - Fix: prefer Ollama/TEI for local serving, or implement a long-lived Rust worker with model preload, bounded batching, cancellation, and a concurrency limit. Keep Python behind an explicit development mode.
 
 ### 4.5 Required embedding manifest

@@ -83,7 +83,25 @@ pub async fn prepare_context_pack(
         .unwrap_or_default();
 
     // --- Try embedding query early (used for both file ranking and memory search) ---
-    let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(db_path, task).await;
+    let embedding_policy = request
+        .args
+        .get("embedding_fallback_policy")
+        .and_then(|value| value.as_str());
+    let allow_model_download = request
+        .args
+        .get("allow_model_download")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let embedding_attempt = crate::utils::try_embed_query_with_policy(
+        db_path,
+        task,
+        embedding_policy,
+        allow_model_download,
+    )
+    .await;
+    let query_emb: Option<Vec<f32>> = embedding_attempt
+        .as_ref()
+        .and_then(|attempt| attempt.embedding.clone());
     let embeddings_available = query_emb.is_some();
 
     // --- BM25 + symbol + git ranking (always works) ---
@@ -419,10 +437,14 @@ pub async fn prepare_context_pack(
         delegation,
     };
 
-    Ok(ToolResponse {
-        ok: true,
-        output: serde_json::to_value(pack)?,
-    })
+    let mut output = serde_json::to_value(pack)?;
+    if let Some(object) = output.as_object_mut() {
+        object.insert(
+            "embedding".to_string(),
+            serde_json::to_value(embedding_attempt)?,
+        );
+    }
+    Ok(ToolResponse { ok: true, output })
 }
 
 // ---------------------------------------------------------------------------
