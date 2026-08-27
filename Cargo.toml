@@ -27,7 +27,7 @@ members = [
 , "crates/brainiak-conversations"
 , "crates/brainiak-techstack", "crates/brainiak-ast"
 , "crates/brainiak-bench"
-, "crates/brainiak-gateway", "crates/brainiak-terminal", "crates/brainiak-tool-schema", "crates/brainiak-app-service"]
+, "crates/brainiak-gateway", "crates/brainiak-terminal", "crates/brainiak-tool-schema", "crates/brainiak-app-service", "crates/brainiak-local-models"]
 
 [workspace.package]
 edition = "2024"
@@ -105,6 +105,7 @@ brainiak-telemetry = { path = "crates/brainiak-telemetry" }
 brainiak-search = { path = "crates/brainiak-search" }
 brainiak-conversations = { path = "crates/brainiak-conversations" }
 brainiak-techstack = { path = "crates/brainiak-techstack" }
+brainiak-local-models = { path = "crates/brainiak-local-models" }
 
 # Security backport: GTK3/Tauri v2 currently pins glib to the 0.18 line,
 # whose crates.io release does not yet include the upstream VariantStrIter fix.
