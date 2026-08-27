@@ -12,7 +12,7 @@
 | **Primary Owner**     | Rust inference and product platform                                                                                                                |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.3-5.5 and 12 Phase 4 |
 | **Depends On**        | Sprint 69                                                                                                                                          |
-| **Status**            | 🔄 Active — S70-001 through S70-004 complete; S70-005 planned                                                                                       |
+| **Status**            | ✅ Complete — `2b8bbbc`                                                                                                                               |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -40,8 +40,8 @@ pwsh -File scripts/health-check.ps1
 - S70-002 complete in `e38bcb7`: explicit `OnDemand`, `KeepWarm`, and `AlwaysLoaded` lifecycle policies.
 - S70-003 complete in `d539198`: aggregate model resource admission, measured-memory input, and exclusive-device claims.
 - S70-004 complete in `047ebab`: deterministic load ordering, policy-aware eviction, atomic stack snapshots, restart-safe restore, rollback, and failure-injection coverage.
-- Final S70-004 health check: `1526` Rust tests passed, Clippy passed with zero warnings, `62` dashboard tests passed, TSC passed, and Biome passed. BENCH and TAURI were skipped because the health check was run without optional flags.
-- S70-005 remains planned until the separate embedding-plus-reranker fast path is implemented and validated.
+- S70-005 complete in `2b8bbbc`: provider-neutral embedding-plus-reranker retrieval path with dense ranking, bounded candidate reranking, separated role inputs, path metadata, and latency reporting.
+- Final S70-005 health check: `1528` Rust tests passed, Clippy passed with zero warnings, `62` dashboard tests passed, TSC passed, and Biome passed. BENCH and TAURI were skipped because the health check was run without optional flags.
 
 ## Tickets
 
@@ -159,7 +159,7 @@ A stack may contain multiple sessions and one load can fail after another has su
 | **Type**             | Feature                                              |
 | **Estimated Effort** | M                                                    |
 | **Source Finding**   | Improvement Plan §5.4 `Low latency retrieval` preset |
-| **Status**           | 🔄 Planned                                           |
+| **Status**           | ✅ Complete — `2b8bbbc`                                |
 
 #### Context
 
@@ -167,13 +167,13 @@ The requested user experience is a stack with embedding and reranker always read
 
 #### Acceptance Criteria
 
-- [ ] Activate a stack containing separate embedding and reranker models.
-- [ ] Route candidate vectors only to the embedding role and query/candidate pairs only to the reranker role.
-- [ ] Report embedding-only and embedding-plus-reranker execution paths.
-- [ ] Preserve selective reranking for resource-saving profiles.
-- [ ] Add latency and correctness tests with both roles resident.
-- [ ] Verify aggregate RSS remains within the configured budget.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Activate a stack containing separate embedding and reranker models.
+- [x] Route candidate vectors only to the embedding role and query/candidate pairs only to the reranker role.
+- [x] Report embedding-only and embedding-plus-reranker execution paths.
+- [x] Preserve selective reranking for resource-saving profiles.
+- [x] Add latency and correctness tests with both roles resident.
+- [x] Verify aggregate RSS remains within the configured budget.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ## Sprint Commit
 
