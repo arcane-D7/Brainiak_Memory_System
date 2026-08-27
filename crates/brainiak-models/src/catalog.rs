@@ -5,6 +5,7 @@ use crate::model_contracts::{
     ModelDescriptor, ModelFormat, ModelRecipe, ModelTestLevel, ResourceEstimate,
     RuntimeRequirement,
 };
+use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 
 const CATALOG_REVISION: &str = "brainiak-2026-08-27";
 const FIXTURE_SHA256: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -295,9 +296,80 @@ pub fn default_model_catalog_json() -> Result<String> {
     Ok(serde_json::to_string_pretty(&default_model_catalog())?)
 }
 
+/// Convert an existing remote provider configuration into a zero-download recipe.
+/// The secret reference is intentionally not resolved or copied into catalog data.
+pub fn remote_recipe_from_provider(
+    config: &RemoteModelProviderConfig,
+    role: ModelCapability,
+) -> Result<(ModelDescriptor, ModelRecipe)> {
+    crate::validate_provider_config(config)?;
+    let model_id = config
+        .default_model
+        .as_deref()
+        .filter(|model| !model.trim().is_empty())
+        .unwrap_or("provider-default");
+    let descriptor = descriptor(DescriptorSpec {
+        id: &format!("remote:{}:{}", config.id, model_id),
+        display_name: model_id,
+        publisher: "User-configured provider",
+        capabilities: vec![role],
+        languages: vec!["provider-defined"],
+        supports_code: false,
+        native_dimension: None,
+        supported_dimensions: vec![],
+        quantization: None,
+        limitations: vec!["Quality, cost, retention, and availability depend on the provider."],
+    });
+    let recipe = ModelRecipe {
+        id: format!("{}:{}", config.id, model_id),
+        model_id: descriptor.id.clone(),
+        format: ModelFormat::RemoteOpenAiCompatible,
+        revision: format!("remote:{}:{}", config.id, config.created_at.timestamp()),
+        runtime: RuntimeRequirement {
+            name: "openai_compatible_http".to_string(),
+            minimum_version: None,
+        },
+        execution_providers: vec![],
+        artifacts: vec![],
+        download: ResourceEstimate {
+            bytes: 0,
+            provenance: "remote provider; no local model artifact".to_string(),
+        },
+        installed: ResourceEstimate {
+            bytes: 0,
+            provenance: "provider configuration only".to_string(),
+        },
+        peak_ram: ResourceEstimate {
+            bytes: 0,
+            provenance: "provider-managed".to_string(),
+        },
+        hardware: HardwareRequirements {
+            cpu: true,
+            ..Default::default()
+        },
+        smoke_test: Some("health_check, role_request, validate_output".to_string()),
+        test_levels: vec![],
+    };
+    Ok((descriptor, recipe))
+}
+
+pub fn is_openai_compatible_provider(config: &RemoteModelProviderConfig) -> bool {
+    matches!(
+        config.kind,
+        ModelProviderKind::OpenAiCompatible
+            | ModelProviderKind::NvidiaNim
+            | ModelProviderKind::OpenRouter
+            | ModelProviderKind::OllamaHttp
+            | ModelProviderKind::Tgi
+            | ModelProviderKind::Vllm
+            | ModelProviderKind::CustomHttp
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Utc;
 
     #[test]
     fn default_catalog_contains_local_and_remote_recipes() {
@@ -342,5 +414,61 @@ mod tests {
         let recipe = &remote.recipes[0];
         assert_eq!(recipe.download.bytes, 0);
         assert!(recipe.artifacts.is_empty());
+    }
+
+    #[test]
+    fn remote_provider_recipe_preserves_secret_reference_without_secret_value() {
+        let config = RemoteModelProviderConfig {
+            id: "remote-test".to_string(),
+            kind: ModelProviderKind::OpenAiCompatible,
+            base_url: "https://example.test/v1".to_string(),
+            chat_path: "/chat/completions".to_string(),
+            embed_path: "/embeddings".to_string(),
+            models_path: None,
+            api_key_secret_ref: Some("env:TEST_REMOTE_KEY".to_string()),
+            default_model: Some("embedding-model".to_string()),
+            supports_tool_calls: true,
+            supports_streaming: true,
+            supports_json_mode: true,
+            extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: true,
+            created_at: Utc::now(),
+        };
+        let (descriptor, recipe) =
+            remote_recipe_from_provider(&config, ModelCapability::Embedding).unwrap();
+        assert!(is_openai_compatible_provider(&config));
+        assert_eq!(recipe.download.bytes, 0);
+        assert!(recipe.artifacts.is_empty());
+        assert_eq!(descriptor.id, "remote:remote-test:embedding-model");
+        let serialized = serde_json::to_string(&recipe).unwrap();
+        assert!(!serialized.contains("TEST_REMOTE_KEY"));
+    }
+
+    #[test]
+    fn remote_provider_without_default_model_uses_safe_placeholder() {
+        let mut config = RemoteModelProviderConfig {
+            id: "remote-test".to_string(),
+            kind: ModelProviderKind::OllamaHttp,
+            base_url: "http://127.0.0.1:11434/v1".to_string(),
+            chat_path: String::new(),
+            embed_path: String::new(),
+            models_path: None,
+            api_key_secret_ref: None,
+            default_model: None,
+            supports_tool_calls: false,
+            supports_streaming: false,
+            supports_json_mode: false,
+            extra_headers: vec![],
+            certificate_pins: vec![],
+            verify_tls: false,
+            created_at: Utc::now(),
+        };
+        assert!(is_openai_compatible_provider(&config));
+        let (_, recipe) = remote_recipe_from_provider(&config, ModelCapability::Generation)
+            .expect("valid local remote-compatible config");
+        assert!(recipe.id.ends_with("provider-default"));
+        config.kind = ModelProviderKind::OpenAiCompatible;
+        assert!(remote_recipe_from_provider(&config, ModelCapability::Reranker).is_ok());
     }
 }
