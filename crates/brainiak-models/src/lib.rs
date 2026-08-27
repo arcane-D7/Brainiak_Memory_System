@@ -6,10 +6,12 @@ use serde_json::Value;
 
 pub mod catalog;
 pub mod hardware;
+pub mod installer;
 pub mod model_contracts;
 pub mod recommendations;
 pub use catalog::*;
 pub use hardware::*;
+pub use installer::*;
 pub use model_contracts::*;
 pub use recommendations::*;
 
