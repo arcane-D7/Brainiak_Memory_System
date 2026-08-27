@@ -12,7 +12,7 @@
 | **Primary Owner**     | Rust platform                                                                                                                                                                   |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.5 and 5.1-5.3                                     |
 | **Depends On**        | Sprint 66                                                                                                                                                                       |
-| **Status**            | 🔄 Planned                                                                                                                                                                      |
+| **Status**           | ✅ Complete — commits `8654f5c`, `1acb093`, `3a2a023`, `8db28f4`, `c059d6e`                                           |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -46,7 +46,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture                              |
 | **Estimated Effort** | M                                         |
 | **Source Finding**   | Improvement Plan §5.1 capability taxonomy |
-| **Status**           | 🔄 Planned                                |
+| **Status**           | ✅ Complete — commit `8654f5c`            |
 
 #### Context
 
@@ -54,13 +54,13 @@ pwsh -File scripts/health-check.ps1
 
 #### Acceptance Criteria
 
-- [ ] Add a serializable `ModelCapability` enum covering embedding, reranker, generation, summarization, classifier, and router.
-- [ ] Add a `BrainiakRole` enum with independent role bindings for those capabilities.
-- [ ] Add role-specific provider traits without importing HTTP, SQLite, Tauri, or runtime-specific types into the core contract module.
-- [ ] Reject a role binding when the selected descriptor does not declare that capability.
-- [ ] Preserve `ModelClient::embed` compatibility for existing remote providers.
-- [ ] Add unit tests for valid multi-capability models and invalid role assignments.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Add a serializable `ModelCapability` enum covering embedding, reranker, generation, summarization, classifier, and router.
+- [x] Add a `BrainiakRole` enum with independent role bindings for those capabilities.
+- [x] Add role-specific provider traits without importing HTTP, SQLite, Tauri, or runtime-specific types into the core contract module.
+- [x] Reject a role binding when the selected descriptor does not declare that capability.
+- [x] Preserve `ModelClient::embed` compatibility for existing remote providers.
+- [x] Add unit tests for valid multi-capability models and invalid role assignments.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S67-002 — Define model descriptors and installation recipes
 
@@ -72,7 +72,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture                                      |
 | **Estimated Effort** | L                                                 |
 | **Source Finding**   | Improvement Plan §5.2 model descriptor and recipe |
-| **Status**           | 🔄 Planned                                        |
+| **Status**           | ✅ Complete — commit `1acb093`                    |
 
 #### Context
 
@@ -80,13 +80,13 @@ The catalog must expose capability, language, code support, parameters, context,
 
 #### Acceptance Criteria
 
-- [ ] Add `ModelDescriptor` with the documented capability, language, quality, limitation, and license fields.
-- [ ] Add `ModelRecipe` with format, revision, artifact hashes, runtime, execution providers, sizes, and hardware requirements.
-- [ ] Represent RAM and disk values as estimates with units and provenance.
-- [ ] Represent upstream, Brainiak smoke, Brainiak benchmark, device-certified, and production-recommended statuses separately.
-- [ ] Serialize and deserialize descriptors and recipes with backward-compatible schema versioning.
-- [ ] Add fixtures for Qwen3 OpenVINO INT8, Qwen3 ONNX INT8, Qwen3 GGUF, Model2Vec, and OpenAI-compatible recipes.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Add `ModelDescriptor` with the documented capability, language, quality, limitation, and license fields.
+- [x] Add `ModelRecipe` with format, revision, artifact hashes, runtime, execution providers, sizes, and hardware requirements.
+- [x] Represent RAM and disk values as estimates with units and provenance.
+- [x] Represent upstream, Brainiak smoke, Brainiak benchmark, device-certified, and production-recommended statuses separately.
+- [x] Serialize and deserialize descriptors and recipes with backward-compatible schema versioning.
+- [x] Add fixtures for Qwen3 OpenVINO INT8, Qwen3 ONNX INT8, Qwen3 GGUF, Model2Vec, and OpenAI-compatible recipes.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S67-003 — Add vector-space manifest identity
 
@@ -98,7 +98,7 @@ The catalog must expose capability, language, code support, parameters, context,
 | **Type**             | Architecture                                      |
 | **Estimated Effort** | M                                                 |
 | **Source Finding**   | Improvement Plan §4.5 required embedding manifest |
-| **Status**           | 🔄 Planned                                        |
+| **Status**           | ✅ Complete — commit `3a2a023`                    |
 
 #### Context
 
@@ -106,13 +106,13 @@ The current vector metadata is insufficient for multiple models and dimensions. 
 
 #### Acceptance Criteria
 
-- [ ] Add a versioned `VectorSpaceManifest` containing provider, model, revision, quantization, dimension, pooling, normalization, and vector-space ID.
-- [ ] Include chunking/parser revision, distance metric, instruction template, workspace, and index generation in the manifest.
-- [ ] Persist the manifest with every vector index generation and embedding cache key.
-- [ ] Reject writes and queries with incompatible manifests before vector arithmetic occurs.
-- [ ] Add migration and compatibility tests for existing vectors that lack the new fields.
-- [ ] Preserve an explicit migration path for the current 384-dimensional feature-hashing fallback.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Add a versioned `VectorSpaceManifest` containing provider, model, revision, quantization, dimension, pooling, normalization, and vector-space ID.
+- [x] Include chunking/parser revision, distance metric, instruction template, workspace, and index generation in the manifest.
+- [x] Persist the manifest with every vector index generation and embedding cache key.
+- [x] Reject writes and queries with incompatible manifests before vector arithmetic occurs.
+- [x] Add migration and compatibility tests for existing vectors that lack the new fields.
+- [x] Preserve an explicit migration path for the current 384-dimensional feature-hashing fallback.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S67-004 — Validate and pin catalog revisions
 
@@ -124,7 +124,7 @@ The current vector metadata is insufficient for multiple models and dimensions. 
 | **Type**             | Security                                |
 | **Estimated Effort** | M                                       |
 | **Source Finding**   | Improvement Plan §5.2 catalog integrity |
-| **Status**           | 🔄 Planned                              |
+| **Status**           | ✅ Complete — commit `8db28f4`          |
 
 #### Context
 
@@ -132,13 +132,13 @@ A remote model card must not become executable runtime configuration. Catalog da
 
 #### Acceptance Criteria
 
-- [ ] Add catalog schema validation with explicit supported versions.
-- [ ] Pin catalog loading to an application-approved revision or signature.
-- [ ] Reject missing hashes, unsupported formats, duplicate IDs, and malformed capability declarations.
-- [ ] Keep untrusted catalog text out of runtime command, path, and environment construction.
-- [ ] Add tests for tampered, stale, duplicate, and unsupported catalog entries.
-- [ ] Return actionable validation errors without exposing secrets.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Add catalog schema validation with explicit supported versions.
+- [x] Pin catalog loading to an application-approved revision or signature.
+- [x] Reject missing hashes, unsupported formats, duplicate IDs, and malformed capability declarations.
+- [x] Keep untrusted catalog text out of runtime command, path, and environment construction.
+- [x] Add tests for tampered, stale, duplicate, and unsupported catalog entries.
+- [x] Return actionable validation errors without exposing secrets.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S67-005 — Preserve remote provider role configuration
 
@@ -158,12 +158,21 @@ OpenAI-compatible embedding providers already work through `ModelClient::embed`.
 
 #### Acceptance Criteria
 
-- [ ] Represent OpenAI-compatible providers as catalog-compatible remote recipes without local artifacts.
-- [ ] Bind remote embedding, reranking, or generation roles only when the provider contract declares support.
-- [ ] Preserve secret references such as `env:EMBEDDING_API_KEY` without persisting raw keys.
-- [ ] Keep remote-only operation functional when no local runtime is installed.
-- [ ] Add regression tests for provider registration, embedding configuration, and role selection.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Represent OpenAI-compatible providers as catalog-compatible remote recipes without local artifacts.
+- [x] Bind remote embedding, reranking, or generation roles only when the provider contract declares support.
+- [x] Preserve secret references such as `env:EMBEDDING_API_KEY` without persisting raw keys.
+- [x] Keep remote-only operation functional when no local runtime is installed.
+- [x] Add regression tests for provider registration, embedding configuration, and role selection.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
+
+## Execution Summary
+
+- Added framework-free capability and role contracts for embedding, reranking, generation, summarization, classification, and routing.
+- Added model descriptors, platform-specific recipes, recommended Qwen3/Model2Vec/GGUF/OpenAI-compatible fixtures, and JSON round-trip validation.
+- Added vector-space manifests persisted in SQLite with workspace/model/revision/dimension/pooling/normalization isolation.
+- Added approved revision/signature policy, artifact hash/path validation, and trusted catalog JSON loading.
+- Preserved OpenAI-compatible providers as zero-download recipes without resolving secret references.
+- Focused tests reached 39 model tests and 87 storage tests; the final full health check passed with 1,473 Rust tests and 62 dashboard tests.
 
 ## Sprint Commit
 
