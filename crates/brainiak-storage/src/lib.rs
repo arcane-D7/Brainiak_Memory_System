@@ -69,6 +69,7 @@ pub mod mcp_clients;
 pub mod memory;
 pub mod model_benchmarks;
 pub mod model_providers;
+pub mod model_registry;
 pub mod policy_audit;
 pub mod pool;
 pub mod projects;
@@ -494,6 +495,54 @@ impl Storage {
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
+                        CREATE TABLE IF NOT EXISTS model_descriptors (
+                            model_id TEXT PRIMARY KEY,
+                            descriptor_revision TEXT NOT NULL,
+                            descriptor_json TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            updated_at TEXT NOT NULL
+                        );
+                        CREATE TABLE IF NOT EXISTS model_recipes (
+                            recipe_id TEXT PRIMARY KEY,
+                            model_id TEXT NOT NULL,
+                            revision TEXT NOT NULL,
+                            recipe_json TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            updated_at TEXT NOT NULL,
+                            FOREIGN KEY(model_id) REFERENCES model_descriptors(model_id)
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_model_recipes_model
+                            ON model_recipes(model_id, revision);
+                        CREATE TABLE IF NOT EXISTS model_artifacts (
+                            recipe_id TEXT NOT NULL,
+                            path TEXT NOT NULL,
+                            sha256 TEXT NOT NULL,
+                            size_bytes INTEGER NOT NULL,
+                            verification_status TEXT NOT NULL,
+                            PRIMARY KEY(recipe_id, path),
+                            FOREIGN KEY(recipe_id) REFERENCES model_recipes(recipe_id)
+                        );
+                        CREATE TABLE IF NOT EXISTS installed_models (
+                            model_id TEXT NOT NULL,
+                            recipe_id TEXT NOT NULL,
+                            revision TEXT NOT NULL,
+                            install_path TEXT,
+                            downloaded INTEGER NOT NULL DEFAULT 0,
+                            verified INTEGER NOT NULL DEFAULT 0,
+                            installed INTEGER NOT NULL DEFAULT 0,
+                            enabled INTEGER NOT NULL DEFAULT 0,
+                            failed INTEGER NOT NULL DEFAULT 0,
+                            failure_code TEXT,
+                            failure_detail TEXT,
+                            accepted_license TEXT,
+                            state_json TEXT NOT NULL,
+                            updated_at TEXT NOT NULL,
+                            PRIMARY KEY(model_id, recipe_id),
+                            FOREIGN KEY(model_id) REFERENCES model_descriptors(model_id),
+                            FOREIGN KEY(recipe_id) REFERENCES model_recipes(recipe_id)
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_installed_models_status
+                            ON installed_models(enabled, installed, failed);
                         CREATE TABLE IF NOT EXISTS vector_space_manifests (
                             vector_space_id TEXT PRIMARY KEY,
                             workspace_id TEXT NOT NULL,
