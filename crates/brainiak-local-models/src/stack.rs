@@ -136,6 +136,20 @@ pub struct StackActivationReport {
     pub admission: Option<AdmissionDecision>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StackStateSnapshot {
+    pub stack_id: String,
+    pub active: bool,
+    pub roles: Vec<StackRoleSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StackRoleSnapshot {
+    pub binding: RoleBinding,
+    pub request: RuntimeLoadRequest,
+    pub runtime: RoleRuntimeState,
+}
+
 struct RoleEntry {
     binding: RoleBinding,
     request: RuntimeLoadRequest,
@@ -150,6 +164,7 @@ pub struct ModelStackManager<R> {
     active: bool,
     progress: ModelProgressBus,
     device_claims: DeviceClaims,
+    claimed_device: Option<String>,
 }
 
 impl<R: LocalModelRuntime> ModelStackManager<R> {
@@ -171,6 +186,7 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
             active: false,
             progress,
             device_claims: DeviceClaims::default(),
+            claimed_device: None,
         })
     }
 
@@ -245,6 +261,131 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
             .collect()
     }
 
+    pub fn snapshot(&self) -> StackStateSnapshot {
+        StackStateSnapshot {
+            stack_id: self.stack_id.clone(),
+            active: self.active,
+            roles: ordered_roles()
+                .into_iter()
+                .filter_map(|role| {
+                    let entry = self.entries.get(&role)?;
+                    Some(StackRoleSnapshot {
+                        binding: entry.binding.clone(),
+                        request: entry.request.clone(),
+                        runtime: self.state(role)?,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    pub fn save_state(
+        &self,
+        storage: &brainiak_storage::Storage,
+        workspace_id: &str,
+    ) -> Result<brainiak_storage::StoredStackState, RuntimeError> {
+        storage
+            .save_stack_state(workspace_id, &self.stack_id, self.active, &self.snapshot())
+            .map_err(|error| RuntimeError::LoadFailed(error.to_string()))
+    }
+
+    pub fn load_state(
+        storage: &brainiak_storage::Storage,
+        workspace_id: &str,
+        stack_id: &str,
+    ) -> Result<Option<StackStateSnapshot>, RuntimeError> {
+        let Some(state) = storage
+            .get_stack_state(workspace_id, stack_id)
+            .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?
+        else {
+            return Ok(None);
+        };
+        serde_json::from_str(&state.state_json)
+            .map(Some)
+            .map_err(|error| RuntimeError::LoadFailed(error.to_string()))
+    }
+
+    pub fn restore_snapshot(&mut self, snapshot: StackStateSnapshot) -> Result<(), RuntimeError> {
+        if snapshot.stack_id != self.stack_id {
+            return Err(RuntimeError::InvalidRequest(
+                "stack snapshot ID does not match manager".to_string(),
+            ));
+        }
+        let mut restored = HashMap::new();
+        for role_snapshot in snapshot.roles {
+            if role_snapshot.binding.role != role_snapshot.request.role
+                || role_snapshot.binding.model_id != role_snapshot.request.recipe.model_id
+            {
+                return Err(RuntimeError::InvalidRequest(
+                    "stack snapshot binding and runtime request do not match".to_string(),
+                ));
+            }
+            let failure_reason = role_snapshot.runtime.failure_reason;
+            restored.insert(
+                role_snapshot.binding.role,
+                RoleEntry {
+                    binding: role_snapshot.binding,
+                    request: role_snapshot.request,
+                    metadata: None,
+                    failure_reason,
+                },
+            );
+        }
+        self.entries = restored;
+        self.active = false;
+        self.release_device_claim()?;
+        Ok(())
+    }
+
+    pub fn restore_state(
+        &mut self,
+        storage: &brainiak_storage::Storage,
+        workspace_id: &str,
+    ) -> Result<bool, RuntimeError> {
+        let Some(snapshot) = Self::load_state(storage, workspace_id, &self.stack_id)? else {
+            return Ok(false);
+        };
+        self.restore_snapshot(snapshot)?;
+        Ok(true)
+    }
+
+    pub async fn evict_for_capacity(&mut self, request_id: &str, needed: usize) -> usize {
+        self.evict_for_capacity_with_policy(request_id, needed, false)
+            .await
+    }
+
+    pub async fn evict_for_capacity_with_policy(
+        &mut self,
+        request_id: &str,
+        needed: usize,
+        allow_always_loaded: bool,
+    ) -> usize {
+        let mut evicted = 0;
+        let policies = if allow_always_loaded {
+            vec![
+                LoadPolicy::OnDemand,
+                LoadPolicy::KeepWarm,
+                LoadPolicy::AlwaysLoaded,
+            ]
+        } else {
+            vec![LoadPolicy::OnDemand, LoadPolicy::KeepWarm]
+        };
+        for policy in policies {
+            for role in ordered_roles() {
+                if evicted >= needed {
+                    return evicted;
+                }
+                let should_evict = self.entries.get(&role).is_some_and(|entry| {
+                    entry.binding.load_policy == policy && entry.metadata.is_some()
+                });
+                if should_evict && self.unload_role(role, request_id).await.is_ok() {
+                    evicted += 1;
+                }
+            }
+        }
+        evicted
+    }
+
     pub async fn activate(
         &mut self,
         request_id: &str,
@@ -282,8 +423,12 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
                 admission: Some(admission),
             });
         }
+        let claimed_for_activation = budget
+            .exclusive_device
+            .as_deref()
+            .is_some_and(|device| self.claimed_device.as_deref() != Some(device));
         if let Some(device) = budget.exclusive_device.as_deref()
-            && let Err(error) = self.device_claims.claim(device, &self.stack_id)
+            && let Err(error) = self.claim_device(device)
         {
             let mut rejected = admission;
             rejected.admitted = false;
@@ -308,7 +453,10 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
             },
         );
         let mut loaded_roles = Vec::new();
+        let mut newly_loaded_roles = Vec::new();
         let mut skipped_roles = Vec::new();
+        let mut failed_role = None;
+        let mut failure_reason = None;
         for role in ordered_roles() {
             let Some(entry) = self.entries.get(&role) else {
                 continue;
@@ -317,44 +465,81 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
                 skipped_roles.push(role);
                 continue;
             }
+            let was_loaded = self
+                .entries
+                .get(&role)
+                .is_some_and(|entry| entry.metadata.is_some());
             match self.load_role_inner(role).await {
-                Ok(()) => loaded_roles.push(role),
+                Ok(()) => {
+                    loaded_roles.push(role);
+                    if !was_loaded {
+                        newly_loaded_roles.push(role);
+                    }
+                }
                 Err(error) => {
-                    let failure_reason = error.to_string();
-                    self.rollback(&loaded_roles, request_id).await;
-                    self.active = false;
+                    let reason = error.to_string();
+                    if self
+                        .entries
+                        .get(&role)
+                        .is_some_and(|entry| entry.binding.required)
+                    {
+                        self.rollback(&newly_loaded_roles, request_id).await;
+                        if claimed_for_activation {
+                            self.release_device_claim()?;
+                        }
+                        self.active = false;
+                        self.publish(
+                            ModelProgressKind::StackActivationFailed,
+                            request_id,
+                            ProgressDetails {
+                                stack_id: Some(self.stack_id.clone()),
+                                role: Some(role_name(role)),
+                                status: "activation_failed".to_string(),
+                                error_code: Some("runtime_load_failed".to_string()),
+                                ..Default::default()
+                            },
+                        );
+                        return Ok(StackActivationReport {
+                            stack_id: self.stack_id.clone(),
+                            activated: false,
+                            loaded_roles: Vec::new(),
+                            skipped_roles,
+                            failed_role: Some(role),
+                            failure_reason: Some(reason),
+                            admission: Some(admission),
+                        });
+                    }
+                    failed_role.get_or_insert(role);
+                    failure_reason.get_or_insert(reason);
                     self.publish(
-                        ModelProgressKind::StackActivationFailed,
+                        ModelProgressKind::StackActivationProgress,
                         request_id,
                         ProgressDetails {
                             stack_id: Some(self.stack_id.clone()),
                             role: Some(role_name(role)),
-                            status: "activation_failed".to_string(),
+                            status: "optional_role_failed".to_string(),
                             error_code: Some("runtime_load_failed".to_string()),
                             ..Default::default()
                         },
                     );
-                    return Ok(StackActivationReport {
-                        stack_id: self.stack_id.clone(),
-                        activated: false,
-                        loaded_roles: Vec::new(),
-                        skipped_roles,
-                        failed_role: Some(role),
-                        failure_reason: Some(failure_reason),
-                        admission: Some(admission),
-                    });
                 }
             }
-            self.publish(
-                ModelProgressKind::StackActivationProgress,
-                request_id,
-                ProgressDetails {
-                    stack_id: Some(self.stack_id.clone()),
-                    role: Some(role_name(role)),
-                    status: "role_loaded".to_string(),
-                    ..Default::default()
-                },
-            );
+            if self
+                .entries
+                .get(&role)
+                .is_some_and(|entry| entry.metadata.is_some())
+            {
+                self.publish(
+                    ModelProgressKind::StackActivationProgress,
+                    request_id,
+                    ProgressDetails {
+                        stack_id: Some(self.stack_id.clone()),
+                        role: Some(role_name(role)),
+                        status: "role_loaded".to_string(),
+                        ..Default::default()
+                    },
+                );
+            }
         }
         self.active = true;
         self.publish(
@@ -362,7 +547,11 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
             request_id,
             ProgressDetails {
                 stack_id: Some(self.stack_id.clone()),
-                status: "activated".to_string(),
+                status: if failed_role.is_some() {
+                    "activated_with_optional_failures".to_string()
+                } else {
+                    "activated".to_string()
+                },
                 ..Default::default()
             },
         );
@@ -371,8 +560,8 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
             activated: true,
             loaded_roles,
             skipped_roles,
-            failed_role: None,
-            failure_reason: None,
+            failed_role,
+            failure_reason,
             admission: Some(admission),
         })
     }
@@ -409,10 +598,16 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
         if !admission.admitted {
             return Err(RuntimeError::InvalidRequest(admission.reasons.join("; ")));
         }
+        let claimed_before_load = self.claimed_device.is_some();
         if let Some(device) = budget.exclusive_device.as_deref() {
-            self.device_claims.claim(device, &self.stack_id)?;
+            self.claim_device(device)?;
         }
-        self.load_role_inner(role).await?;
+        if let Err(error) = self.load_role_inner(role).await {
+            if !claimed_before_load {
+                self.release_device_claim()?;
+            }
+            return Err(error);
+        }
         self.active = true;
         self.publish(
             ModelProgressKind::RuntimeLoaded,
@@ -432,22 +627,27 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
         role: BrainiakRole,
         request_id: &str,
     ) -> Result<(), RuntimeError> {
-        let Some(entry) = self.entries.get_mut(&role) else {
+        let Some(metadata) = self
+            .entries
+            .get(&role)
+            .and_then(|entry| entry.metadata.clone())
+        else {
             return Ok(());
         };
-        if let Some(metadata) = entry.metadata.take() {
-            self.runtime.unload(&metadata).await?;
-            self.publish(
-                ModelProgressKind::RuntimeUnloaded,
-                request_id,
-                ProgressDetails {
-                    stack_id: Some(self.stack_id.clone()),
-                    role: Some(role_name(role)),
-                    status: "unloaded".to_string(),
-                    ..Default::default()
-                },
-            );
+        self.runtime.unload(&metadata).await?;
+        if let Some(entry) = self.entries.get_mut(&role) {
+            entry.metadata = None;
         }
+        self.publish(
+            ModelProgressKind::RuntimeUnloaded,
+            request_id,
+            ProgressDetails {
+                stack_id: Some(self.stack_id.clone()),
+                role: Some(role_name(role)),
+                status: "unloaded".to_string(),
+                ..Default::default()
+            },
+        );
         Ok(())
     }
 
@@ -455,14 +655,29 @@ impl<R: LocalModelRuntime> ModelStackManager<R> {
         for role in ordered_roles() {
             self.unload_role(role, request_id).await?;
         }
-        if let Some(device) = self
-            .entries
-            .values()
-            .find_map(|entry| entry.binding.execution_policy.preferred_provider.as_deref())
-        {
-            let _ = self.device_claims.release(device, &self.stack_id);
-        }
+        self.release_device_claim()?;
         self.active = false;
+        Ok(())
+    }
+
+    fn claim_device(&mut self, device: &str) -> Result<(), RuntimeError> {
+        if self.claimed_device.as_deref() == Some(device) {
+            return Ok(());
+        }
+        if let Some(current) = self.claimed_device.as_deref() {
+            return Err(RuntimeError::InvalidRequest(format!(
+                "stack already claims exclusive device '{current}'"
+            )));
+        }
+        self.device_claims.claim(device, &self.stack_id)?;
+        self.claimed_device = Some(device.to_string());
+        Ok(())
+    }
+
+    fn release_device_claim(&mut self) -> Result<(), RuntimeError> {
+        if let Some(device) = self.claimed_device.take() {
+            self.device_claims.release(&device, &self.stack_id)?;
+        }
         Ok(())
     }
 
@@ -635,6 +850,7 @@ mod tests {
     struct FakeRuntime {
         loaded: Arc<Mutex<Vec<BrainiakRole>>>,
         fail_role: Option<BrainiakRole>,
+        fail_unload: Option<BrainiakRole>,
     }
 
     #[async_trait::async_trait]
@@ -658,6 +874,11 @@ mod tests {
         }
 
         async fn unload(&self, session: &RuntimeSessionMetadata) -> Result<(), RuntimeError> {
+            if self.fail_unload == Some(session.role) {
+                return Err(RuntimeError::LoadFailed(
+                    "injected unload failure".to_string(),
+                ));
+            }
             self.loaded
                 .lock()
                 .unwrap()
@@ -717,6 +938,7 @@ mod tests {
             role,
             model_id: model_id.to_string(),
             enabled: true,
+            required: true,
             load_policy,
             execution_policy: ExecutionPolicy {
                 preferred_provider: Some("cpu".to_string()),
@@ -821,6 +1043,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn optional_role_failure_keeps_healthy_roles_available() {
+        let runtime = FakeRuntime {
+            fail_role: Some(BrainiakRole::Reranker),
+            ..Default::default()
+        };
+        let loaded = runtime.loaded.clone();
+        let mut manager =
+            ModelStackManager::new(runtime, "stack", ModelProgressBus::default()).unwrap();
+        manager
+            .bind(
+                binding(
+                    BrainiakRole::Embedding,
+                    "embedding",
+                    LoadPolicy::AlwaysLoaded,
+                ),
+                request(BrainiakRole::Embedding, "embedding"),
+            )
+            .unwrap();
+        let mut optional = binding(BrainiakRole::Reranker, "reranker", LoadPolicy::KeepWarm);
+        optional.required = false;
+        manager
+            .bind(optional, request(BrainiakRole::Reranker, "reranker"))
+            .unwrap();
+
+        let report = manager.activate("activate-optional").await.unwrap();
+        assert!(report.activated);
+        assert_eq!(report.failed_role, Some(BrainiakRole::Reranker));
+        assert_eq!(report.loaded_roles, vec![BrainiakRole::Embedding]);
+        assert!(manager.is_active());
+        assert!(manager.state(BrainiakRole::Embedding).unwrap().loaded);
+        assert!(!manager.state(BrainiakRole::Reranker).unwrap().loaded);
+        assert_eq!(*loaded.lock().unwrap(), vec![BrainiakRole::Embedding]);
+    }
+
+    #[tokio::test]
     async fn deactivation_unloads_without_removing_role_configuration() {
         let mut manager =
             ModelStackManager::new(FakeRuntime::default(), "stack", ModelProgressBus::default())
@@ -837,6 +1094,160 @@ mod tests {
         assert!(!state.loaded);
         assert_eq!(state.model_id, "embedding");
         assert_eq!(state.load_policy, LoadPolicy::KeepWarm);
+    }
+
+    #[tokio::test]
+    async fn unload_failure_preserves_loaded_session_state() {
+        let runtime = FakeRuntime {
+            fail_unload: Some(BrainiakRole::Embedding),
+            ..Default::default()
+        };
+        let mut manager =
+            ModelStackManager::new(runtime, "stack", ModelProgressBus::default()).unwrap();
+        manager
+            .bind(
+                binding(BrainiakRole::Embedding, "embedding", LoadPolicy::KeepWarm),
+                request(BrainiakRole::Embedding, "embedding"),
+            )
+            .unwrap();
+        manager
+            .load_role(BrainiakRole::Embedding, "load")
+            .await
+            .unwrap();
+
+        assert!(
+            manager
+                .unload_role(BrainiakRole::Embedding, "unload")
+                .await
+                .is_err()
+        );
+        assert!(manager.state(BrainiakRole::Embedding).unwrap().loaded);
+    }
+
+    #[tokio::test]
+    async fn eviction_prefers_on_demand_and_preserves_always_loaded() {
+        let runtime = FakeRuntime::default();
+        let loaded = runtime.loaded.clone();
+        let mut manager =
+            ModelStackManager::new(runtime, "stack", ModelProgressBus::default()).unwrap();
+        manager
+            .bind(
+                binding(
+                    BrainiakRole::Embedding,
+                    "embedding",
+                    LoadPolicy::AlwaysLoaded,
+                ),
+                request(BrainiakRole::Embedding, "embedding"),
+            )
+            .unwrap();
+        manager
+            .bind(
+                binding(BrainiakRole::Reranker, "reranker", LoadPolicy::KeepWarm),
+                request(BrainiakRole::Reranker, "reranker"),
+            )
+            .unwrap();
+        manager
+            .bind(
+                binding(BrainiakRole::Classifier, "classifier", LoadPolicy::OnDemand),
+                request(BrainiakRole::Classifier, "classifier"),
+            )
+            .unwrap();
+        for role in [
+            BrainiakRole::Embedding,
+            BrainiakRole::Reranker,
+            BrainiakRole::Classifier,
+        ] {
+            manager
+                .entries
+                .get_mut(&role)
+                .unwrap()
+                .binding
+                .resource_budget
+                .max_loaded_models = 3;
+        }
+        manager
+            .load_role(BrainiakRole::Embedding, "load-embedding")
+            .await
+            .unwrap();
+        manager
+            .load_role(BrainiakRole::Reranker, "load-reranker")
+            .await
+            .unwrap();
+        manager
+            .load_role(BrainiakRole::Classifier, "load-classifier")
+            .await
+            .unwrap();
+        assert_eq!(manager.evict_for_capacity("evict", 2).await, 2);
+        assert!(!manager.state(BrainiakRole::Classifier).unwrap().loaded);
+        assert!(!manager.state(BrainiakRole::Reranker).unwrap().loaded);
+        assert!(manager.state(BrainiakRole::Embedding).unwrap().loaded);
+        assert_eq!(*loaded.lock().unwrap(), vec![BrainiakRole::Embedding]);
+    }
+
+    #[tokio::test]
+    async fn failed_required_activation_releases_exclusive_device_claim() {
+        let runtime = FakeRuntime {
+            fail_role: Some(BrainiakRole::Embedding),
+            ..Default::default()
+        };
+        let mut manager =
+            ModelStackManager::new(runtime, "stack", ModelProgressBus::default()).unwrap();
+        manager
+            .bind(
+                binding(
+                    BrainiakRole::Embedding,
+                    "embedding",
+                    LoadPolicy::AlwaysLoaded,
+                ),
+                request(BrainiakRole::Embedding, "embedding"),
+            )
+            .unwrap();
+        let budget = StackResourceBudget {
+            exclusive_device: Some("npu0".to_string()),
+            ..Default::default()
+        };
+        let report = manager
+            .activate_with_budget("activate-device", &budget, None)
+            .await
+            .unwrap();
+        assert!(!report.activated);
+        manager
+            .device_claims()
+            .claim("npu0", "other-stack")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn snapshot_round_trips_through_storage() {
+        let storage = brainiak_storage::Storage::open(":memory:").unwrap();
+        let mut manager =
+            ModelStackManager::new(FakeRuntime::default(), "stack", ModelProgressBus::default())
+                .unwrap();
+        manager
+            .bind(
+                binding(BrainiakRole::Embedding, "embedding", LoadPolicy::KeepWarm),
+                request(BrainiakRole::Embedding, "embedding"),
+            )
+            .unwrap();
+        manager
+            .load_role(BrainiakRole::Embedding, "load")
+            .await
+            .unwrap();
+        manager.save_state(&storage, "workspace").unwrap();
+        let mut restored =
+            ModelStackManager::new(FakeRuntime::default(), "stack", ModelProgressBus::default())
+                .unwrap();
+        assert!(restored.restore_state(&storage, "workspace").unwrap());
+        let snapshot = restored.snapshot();
+        assert_eq!(snapshot.stack_id, "stack");
+        assert!(!restored.is_active());
+        assert_eq!(snapshot.roles.len(), 1);
+        assert!(!snapshot.roles[0].runtime.loaded);
+        assert!(!restored.state(BrainiakRole::Embedding).unwrap().loaded);
+        assert_eq!(
+            restored.state(BrainiakRole::Embedding).unwrap().model_id,
+            "embedding"
+        );
     }
 
     #[test]

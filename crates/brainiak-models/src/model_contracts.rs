@@ -375,6 +375,8 @@ pub struct RoleBinding {
     pub model_id: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub required: bool,
     pub load_policy: LoadPolicy,
     pub execution_policy: ExecutionPolicy,
     pub resource_budget: ResourceBudget,
@@ -847,6 +849,7 @@ mod tests {
             role: BrainiakRole::Embedding,
             model_id: model.id.clone(),
             enabled: true,
+            required: true,
             load_policy: LoadPolicy::AlwaysLoaded,
             execution_policy: ExecutionPolicy {
                 preferred_provider: Some("npu".to_string()),
@@ -865,6 +868,7 @@ mod tests {
             role: BrainiakRole::Reranker,
             model_id: model.id.clone(),
             enabled: true,
+            required: true,
             load_policy: LoadPolicy::OnDemand,
             execution_policy: ExecutionPolicy {
                 preferred_provider: None,
