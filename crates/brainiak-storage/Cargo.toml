@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 brainiak-core = { path = "../brainiak-core" }
+brainiak-models = { path = "../brainiak-models" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
 rusqlite.workspace = true
 serde.workspace = true
