@@ -924,6 +924,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "brainiak-models",
+ "brainiak-storage",
  "ort",
  "serde",
  "serde_json",

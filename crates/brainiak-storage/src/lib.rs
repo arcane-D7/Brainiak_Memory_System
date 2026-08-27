@@ -78,6 +78,7 @@ pub mod requests;
 pub mod responses;
 pub mod retention;
 pub mod role_bindings;
+pub mod stack_state;
 pub mod subagent_profiles;
 pub mod telemetry;
 pub mod tool_events;
@@ -87,6 +88,7 @@ pub mod workspaces;
 
 pub use conversation_graph::{StoredConversationEdge, StoredConversationNode};
 pub use pool::{StoragePool, get_storage, global_pool};
+pub use stack_state::StoredStackState;
 pub use telemetry::StoredTelemetry;
 
 #[derive(Debug, Clone)]
@@ -556,6 +558,16 @@ impl Storage {
                         );
                         CREATE INDEX IF NOT EXISTS idx_model_role_bindings_workspace
                             ON model_role_bindings(workspace_id, enabled, role);
+                        CREATE TABLE IF NOT EXISTS model_stack_state (
+                            workspace_id TEXT NOT NULL,
+                            stack_id TEXT NOT NULL,
+                            active INTEGER NOT NULL DEFAULT 0,
+                            state_json TEXT NOT NULL,
+                            updated_at TEXT NOT NULL,
+                            PRIMARY KEY(workspace_id, stack_id)
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_model_stack_state_workspace
+                            ON model_stack_state(workspace_id, active, updated_at DESC);
                         CREATE TABLE IF NOT EXISTS vector_space_manifests (
                             vector_space_id TEXT PRIMARY KEY,
                             workspace_id TEXT NOT NULL,

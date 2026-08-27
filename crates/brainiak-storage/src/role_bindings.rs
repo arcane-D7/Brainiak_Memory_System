@@ -11,6 +11,7 @@ pub struct RoleBindingView {
     pub model_id: String,
     pub capability: ModelCapability,
     pub enabled: bool,
+    pub required: bool,
     pub load_policy: brainiak_models::LoadPolicy,
     pub execution_policy: brainiak_models::ExecutionPolicy,
     pub status: String,
@@ -29,6 +30,7 @@ impl RoleBindingView {
             model_id: binding.model_id,
             capability: binding.role.capability(),
             enabled: binding.enabled,
+            required: binding.required,
             load_policy: binding.load_policy,
             execution_policy: binding.execution_policy,
             status: status.to_string(),
@@ -162,6 +164,7 @@ mod tests {
             role,
             model_id: model_id.to_string(),
             enabled,
+            required: true,
             load_policy: LoadPolicy::OnDemand,
             execution_policy: ExecutionPolicy {
                 preferred_provider: Some("cpu".to_string()),
