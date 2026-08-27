@@ -111,6 +111,14 @@ pub struct EmbeddingResponse {
     pub embeddings: Vec<Vec<f32>>,
     pub model: String,
     pub usage: Option<TokenUsage>,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    #[serde(default)]
+    pub provider_kind: Option<String>,
+    #[serde(default)]
+    pub model_revision: Option<String>,
+    #[serde(default)]
+    pub vector_space_id: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -670,6 +678,10 @@ impl ModelClient for OpenAiCompatibleClient {
             embeddings,
             model,
             usage,
+            provider_id: Some(self.config.id.clone()),
+            provider_kind: Some("openai_compatible".to_string()),
+            model_revision: None,
+            vector_space_id: None,
         })
     }
 
@@ -786,7 +798,7 @@ pub fn create_client(config: RemoteModelProviderConfig) -> Result<Box<dyn ModelC
 }
 
 // ---------------------------------------------------------------------------
-// Local embedding pipeline (Python subprocess fallback — ready for ONNX)
+// Local embedding pipeline (explicit Python compatibility fallback)
 // ---------------------------------------------------------------------------
 
 /// Path to the local embedding model directory (~/.brainiak/models).
@@ -807,16 +819,40 @@ pub fn mini_lm_model_path() -> std::path::PathBuf {
     local_model_dir().join("all-MiniLM-L6-v2")
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalEmbeddingMode {
+    Disabled,
+    PythonCompatibility,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalEmbeddingStatus {
+    pub mode: LocalEmbeddingMode,
+    pub available: bool,
+    pub download_allowed: bool,
+    pub startup_latency_ms: Option<u64>,
+    pub failure_reason: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LocalEmbeddingAttempt {
+    pub embeddings: Option<Vec<Vec<f32>>>,
+    pub status: LocalEmbeddingStatus,
+}
+
 /// A local embedding pipeline using a Python subprocess with sentence-transformers.
 ///
-/// TODO(Sprint 17): Replace with tract-onnx once model/tokenizer alignment is verified.
-/// The Python subprocess is a pragmatic stopgap for offline embedding without
-/// adding heavy ONNX build dependencies.
+/// This adapter is compatibility/development-only. It is disabled by default,
+/// never downloads a model unless explicitly enabled, and reports its runtime
+/// state so callers can expose the fallback decision to users.
 #[derive(Debug, Clone)]
 pub struct LocalEmbeddingPipeline {
     pub model_name: String,
     pub model_dir: std::path::PathBuf,
     pub dimension: usize,
+    pub mode: LocalEmbeddingMode,
+    pub allow_download: bool,
 }
 
 impl Default for LocalEmbeddingPipeline {
@@ -825,6 +861,8 @@ impl Default for LocalEmbeddingPipeline {
             model_name: "all-MiniLM-L6-v2".to_string(),
             model_dir: mini_lm_model_path(),
             dimension: 384,
+            mode: LocalEmbeddingMode::Disabled,
+            allow_download: false,
         }
     }
 }
@@ -834,34 +872,155 @@ impl LocalEmbeddingPipeline {
         Self::default()
     }
 
-    /// Check whether the Python sentence-transformers fallback is available.
-    pub fn is_available(&self) -> bool {
+    /// Construct the compatibility adapter with an explicit download policy.
+    pub fn python_compatibility(allow_download: bool) -> Self {
+        Self {
+            mode: LocalEmbeddingMode::PythonCompatibility,
+            allow_download,
+            ..Self::default()
+        }
+    }
+
+    pub fn mode(&self) -> LocalEmbeddingMode {
+        self.mode
+    }
+
+    fn python_runtime_available(&self) -> bool {
         std::process::Command::new("python")
             .args(["-c", "import sentence_transformers; print('ok')"])
             .output()
-            .map(|o| o.status.success())
+            .map(|output| output.status.success())
             .unwrap_or(false)
     }
 
-    /// Compute embeddings for a batch of texts via Python subprocess.
-    ///
-    /// Model: all-MiniLM-L6-v2 (384-dim).
-    /// The model will be auto-downloaded to `self.model_dir` on first run.
-    pub fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
-        if texts.is_empty() {
-            return Ok(vec![]);
-        }
-        std::fs::create_dir_all(&self.model_dir)?;
+    /// Return compatibility-provider availability without loading model weights.
+    pub fn is_available(&self) -> bool {
+        self.mode == LocalEmbeddingMode::PythonCompatibility && self.python_runtime_available()
+    }
 
-        let input_json = serde_json::to_string(&texts)?;
+    pub fn status(&self) -> LocalEmbeddingStatus {
+        if self.mode == LocalEmbeddingMode::Disabled {
+            return LocalEmbeddingStatus {
+                mode: self.mode,
+                available: false,
+                download_allowed: false,
+                startup_latency_ms: None,
+                failure_reason: Some(
+                    "Python compatibility fallback is disabled by policy".to_string(),
+                ),
+            };
+        }
+        let started = std::time::Instant::now();
+        let available = self.python_runtime_available();
+        LocalEmbeddingStatus {
+            mode: self.mode,
+            available,
+            download_allowed: self.allow_download,
+            startup_latency_ms: Some(started.elapsed().as_millis() as u64),
+            failure_reason: (!available)
+                .then(|| "Python or sentence-transformers is unavailable".to_string()),
+        }
+    }
+
+    /// Attempt compatibility embeddings and return the observable provider status.
+    pub fn try_embed(&self, texts: &[&str]) -> LocalEmbeddingAttempt {
+        let started = std::time::Instant::now();
+        let mut status = self.status();
+        if texts.is_empty() {
+            status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+            return LocalEmbeddingAttempt {
+                embeddings: Some(vec![]),
+                status,
+            };
+        }
+        if self.mode == LocalEmbeddingMode::Disabled {
+            return LocalEmbeddingAttempt {
+                embeddings: None,
+                status,
+            };
+        }
+        if !status.available {
+            return LocalEmbeddingAttempt {
+                embeddings: None,
+                status,
+            };
+        }
+        if !self.allow_download && !self.model_dir.is_dir() {
+            status.available = false;
+            status.failure_reason = Some(format!(
+                "Python model is not installed at '{}' and model download is not allowed",
+                self.model_dir.display()
+            ));
+            status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+            return LocalEmbeddingAttempt {
+                embeddings: None,
+                status,
+            };
+        }
+        if self.allow_download
+            && let Err(error) = std::fs::create_dir_all(&self.model_dir)
+        {
+            status.available = false;
+            status.failure_reason =
+                Some(format!("failed to prepare Python model directory: {error}"));
+            status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+            return LocalEmbeddingAttempt {
+                embeddings: None,
+                status,
+            };
+        }
+
+        let input_json = match serde_json::to_string(&texts) {
+            Ok(input_json) => input_json,
+            Err(error) => {
+                status.available = false;
+                status.failure_reason = Some(format!("failed to serialize Python input: {error}"));
+                status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+                return LocalEmbeddingAttempt {
+                    embeddings: None,
+                    status,
+                };
+            }
+        };
+        let model_source = if self.allow_download {
+            self.model_name.clone()
+        } else {
+            self.model_dir.to_string_lossy().into_owned()
+        };
+        let model_source = match serde_json::to_string(&model_source) {
+            Ok(source) => source,
+            Err(error) => {
+                status.available = false;
+                status.failure_reason =
+                    Some(format!("failed to serialize Python model path: {error}"));
+                status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+                return LocalEmbeddingAttempt {
+                    embeddings: None,
+                    status,
+                };
+            }
+        };
+        let model_dir = match serde_json::to_string(&self.model_dir.to_string_lossy()) {
+            Ok(path) => path,
+            Err(error) => {
+                status.available = false;
+                status.failure_reason =
+                    Some(format!("failed to serialize Python cache path: {error}"));
+                status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+                return LocalEmbeddingAttempt {
+                    embeddings: None,
+                    status,
+                };
+            }
+        };
+        let local_files_only = if self.allow_download { "False" } else { "True" };
         let script = format!(
             r#"import json, sys
 from sentence_transformers import SentenceTransformer
-model = SentenceTransformer('{}')
+model = SentenceTransformer({model_source}, cache_folder={model_dir}, local_files_only={local_files_only})
 texts = json.loads(sys.stdin.read())
 embeddings = model.encode(texts, convert_to_numpy=True)
 print(json.dumps([[float(v) for v in emb] for emb in embeddings]))"#,
-            self.model_name
         );
 
         let output = std::process::Command::new("python")
@@ -879,36 +1038,115 @@ print(json.dumps([[float(v) for v in emb] for emb in embeddings]))"#,
                 child.wait_with_output()
             });
 
-        match output {
+        let result = match output {
             Ok(o) if o.status.success() => {
-                let embeddings: Vec<Vec<f32>> = serde_json::from_slice(&o.stdout)?;
-                if embeddings.len() != texts.len() {
-                    bail!(
-                        "embedding count mismatch: got {} expected {}",
-                        embeddings.len(),
-                        texts.len()
-                    );
+                match serde_json::from_slice::<Vec<Vec<f32>>>(&o.stdout) {
+                    Ok(embeddings) if embeddings.len() == texts.len() => Some(embeddings),
+                    Ok(embeddings) => {
+                        status.failure_reason = Some(format!(
+                            "embedding count mismatch: got {} expected {}",
+                            embeddings.len(),
+                            texts.len()
+                        ));
+                        None
+                    }
+                    Err(error) => {
+                        status.failure_reason =
+                            Some(format!("failed to parse Python embedding output: {error}"));
+                        None
+                    }
                 }
-                Ok(embeddings)
             }
             Ok(o) => {
                 let stderr = String::from_utf8_lossy(&o.stderr);
-                bail!(
+                status.failure_reason = Some(format!(
                     "python embedding subprocess failed: {} — stderr: {}",
-                    o.status,
-                    stderr
-                )
+                    o.status, stderr
+                ));
+                None
             }
-            Err(e) => Err(anyhow!("failed to spawn python embedding subprocess: {e}")),
+            Err(error) => {
+                status.failure_reason = Some(format!(
+                    "failed to spawn Python embedding subprocess: {error}"
+                ));
+                None
+            }
+        };
+        status.available = result.is_some();
+        status.startup_latency_ms = Some(started.elapsed().as_millis() as u64);
+        LocalEmbeddingAttempt {
+            embeddings: result,
+            status,
         }
+    }
+
+    /// Compute embeddings through the explicitly enabled Python compatibility adapter.
+    pub fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
+        let attempt = self.try_embed(texts);
+        attempt.embeddings.ok_or_else(|| {
+            anyhow!(
+                "{}",
+                attempt
+                    .status
+                    .failure_reason
+                    .unwrap_or_else(|| "Python embedding failed".to_string())
+            )
+        })
     }
 }
 
-/// OnnxEmbeddingPipeline — async wrapper around LocalEmbeddingPipeline.
+/// Provider implementation for the explicitly selected Python compatibility path.
+#[derive(Debug, Clone)]
+pub struct PythonCompatibilityEmbeddingProvider {
+    pipeline: LocalEmbeddingPipeline,
+}
+
+impl PythonCompatibilityEmbeddingProvider {
+    pub fn new(allow_download: bool) -> Self {
+        Self {
+            pipeline: LocalEmbeddingPipeline::python_compatibility(allow_download),
+        }
+    }
+
+    pub fn status(&self) -> LocalEmbeddingStatus {
+        self.pipeline.status()
+    }
+}
+
+#[async_trait]
+impl EmbeddingProvider for PythonCompatibilityEmbeddingProvider {
+    async fn embed(&self, request: EmbeddingRequest) -> Result<EmbeddingResponse> {
+        if request.model != self.pipeline.model_name {
+            bail!(
+                "Python compatibility provider received model '{}' but serves '{}'",
+                request.model,
+                self.pipeline.model_name
+            );
+        }
+        let pipeline = self.pipeline.clone();
+        let texts = request.input.clone();
+        let embeddings = tokio::task::spawn_blocking(move || {
+            let refs = texts.iter().map(String::as_str).collect::<Vec<_>>();
+            pipeline.embed(&refs)
+        })
+        .await
+        .map_err(|error| anyhow!("Python embedding task panicked: {error}"))??;
+        Ok(EmbeddingResponse {
+            embeddings,
+            model: request.model,
+            usage: None,
+            provider_id: None,
+            provider_kind: None,
+            model_revision: None,
+            vector_space_id: None,
+        })
+    }
+}
+
+/// Compatibility wrapper retained for older embedding call sites.
 ///
-/// Provides the async interface expected by the embedding pre-computation
-/// pipeline. Internally delegates to the Python subprocess fallback (same
-/// as LocalEmbeddingPipeline) wrapped in tokio::task::spawn_blocking.
+/// The default is disabled. Use `python_compatibility` only after the caller
+/// has received explicit permission to use the compatibility provider.
 #[derive(Debug, Clone, Default)]
 pub struct OnnxEmbeddingPipeline {
     inner: LocalEmbeddingPipeline,
@@ -919,7 +1157,21 @@ impl OnnxEmbeddingPipeline {
         Self::default()
     }
 
-    /// Check whether the underlying Python pipeline is available.
+    pub fn python_compatibility(allow_download: bool) -> Self {
+        Self {
+            inner: LocalEmbeddingPipeline::python_compatibility(allow_download),
+        }
+    }
+
+    pub fn status(&self) -> LocalEmbeddingStatus {
+        self.inner.status()
+    }
+
+    pub fn try_embed_sync(&self, texts: &[String]) -> LocalEmbeddingAttempt {
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        self.inner.try_embed(&refs)
+    }
+
     pub fn is_available(&self) -> bool {
         self.inner.is_available()
     }
@@ -1005,6 +1257,53 @@ mod tests {
     fn validate_valid_config_succeeds() {
         let p = test_provider();
         assert!(validate_provider_config(&p).is_ok());
+    }
+
+    #[test]
+    fn python_embedding_compatibility_is_disabled_by_default() {
+        let pipeline = LocalEmbeddingPipeline::default();
+        let status = pipeline.status();
+        assert_eq!(status.mode, LocalEmbeddingMode::Disabled);
+        assert!(!status.available);
+        assert!(!status.download_allowed);
+        assert!(
+            status
+                .failure_reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("disabled")
+        );
+        assert!(pipeline.try_embed(&["text"]).embeddings.is_none());
+    }
+
+    #[test]
+    fn python_compatibility_without_consent_never_creates_or_downloads_model() {
+        let directory = std::env::temp_dir().join(format!(
+            "brainiak-python-fallback-test-{}",
+            std::process::id()
+        ));
+        let pipeline = LocalEmbeddingPipeline {
+            model_dir: directory.clone(),
+            ..LocalEmbeddingPipeline::python_compatibility(false)
+        };
+        let attempt = pipeline.try_embed(&["text"]);
+        assert!(attempt.embeddings.is_none());
+        assert!(!directory.exists());
+        assert!(!attempt.status.download_allowed);
+        assert!(
+            attempt
+                .status
+                .failure_reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("download is not allowed")
+                || attempt
+                    .status
+                    .failure_reason
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("unavailable")
+        );
     }
 
     #[test]

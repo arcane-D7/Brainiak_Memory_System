@@ -655,16 +655,34 @@ pub fn record_event(
 // ---------------------------------------------------------------------------
 
 /// Queue an async task to compute and store an embedding for a memory event.
-/// Uses the OnnxEmbeddingPipeline from brainiak-models.
+///
+/// The compatibility pipeline is disabled for this legacy entrypoint. Call
+/// `queue_embedding_computation_with_policy` when the request explicitly
+/// allows a compatibility provider.
 pub fn queue_embedding_computation(db_path: &str, event_id: String, content: String) {
+    queue_embedding_computation_with_policy(db_path, event_id, content, None, false);
+}
+
+/// Queue an embedding computation under an explicit compatibility policy.
+pub fn queue_embedding_computation_with_policy(
+    db_path: &str,
+    event_id: String,
+    content: String,
+    policy: Option<&str>,
+    allow_model_download: bool,
+) {
+    if !matches!(policy, Some("native_then_python" | "python_only")) {
+        return;
+    }
     let db_path = db_path.to_string();
+    let pipeline =
+        brainiak_models::OnnxEmbeddingPipeline::python_compatibility(allow_model_download);
     tokio::spawn(async move {
-        let pipeline = brainiak_models::OnnxEmbeddingPipeline::default();
-        if !pipeline.is_available() {
-            return;
-        }
-        match pipeline.embed(&[content]).await {
-            Ok(embeddings) => {
+        match pipeline
+            .try_embed_sync(std::slice::from_ref(&content))
+            .embeddings
+        {
+            Some(embeddings) => {
                 if let Some(embedding) = embeddings.first() {
                     let serialized = bincode::serialize(embedding).unwrap_or_default();
                     let Ok(conn) = rusqlite::Connection::open(&db_path) else {
@@ -676,9 +694,13 @@ pub fn queue_embedding_computation(db_path: &str, event_id: String, content: Str
                     );
                 }
             }
-            Err(e) => {
-                eprintln!("embedding pre-computation failed for {event_id}: {e}");
-            }
+            None => eprintln!(
+                "explicit Python embedding pre-computation failed for {event_id}: {}",
+                pipeline
+                    .status()
+                    .failure_reason
+                    .unwrap_or_else(|| "unknown compatibility-provider failure".to_string())
+            ),
         }
     });
 }
@@ -686,9 +708,22 @@ pub fn queue_embedding_computation(db_path: &str, event_id: String, content: Str
 /// Fill all NULL embedding columns in event_memory in batches.
 /// Returns the number of rows updated.
 pub fn fill_null_embeddings(db_path: &str) -> Result<usize> {
+    fill_null_embeddings_with_policy(db_path, None, false)
+}
+
+/// Fill NULL embeddings only when an explicit compatibility policy is supplied.
+pub fn fill_null_embeddings_with_policy(
+    db_path: &str,
+    policy: Option<&str>,
+    allow_model_download: bool,
+) -> Result<usize> {
+    if !matches!(policy, Some("native_then_python" | "python_only")) {
+        return Ok(0);
+    }
     let conn = open_db(db_path)?;
     let mut count = 0;
-    let pipeline = brainiak_models::OnnxEmbeddingPipeline::default();
+    let pipeline =
+        brainiak_models::OnnxEmbeddingPipeline::python_compatibility(allow_model_download);
 
     if !pipeline.is_available() {
         return Ok(0);

@@ -10,6 +10,8 @@ use brainiak_models::{
     BrainiakRole, EmbeddingProvider, GenerationProvider, ModelRecipe, RerankerProvider,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeSessionMetadata {
@@ -19,6 +21,24 @@ pub struct RuntimeSessionMetadata {
     pub runtime: String,
     pub provider: Option<String>,
     pub device: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+
+impl CancellationToken {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    #[cfg(feature = "onnx")]
+    fn reset(&self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,14 +126,28 @@ pub fn verify_install(request: &RuntimeLoadRequest) -> Result<VerifiedInstall, R
 
 #[cfg(feature = "onnx")]
 pub struct OnnxSession {
-    pub session: ort::session::Session,
+    pub session: std::sync::Mutex<ort::session::Session>,
     pub tokenizer: tokenizers::Tokenizer,
     pub metadata: RuntimeSessionMetadata,
+    pub metrics: std::sync::Mutex<SessionMetrics>,
+}
+
+#[cfg(feature = "onnx")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SessionMetrics {
+    pub cold_load_ms: Option<u64>,
+    pub warm_inference_ms: Option<u64>,
+    pub inference_count: u64,
+    pub cancelled_inference_count: u64,
+    pub timed_out_inference_count: u64,
+    pub health_checks: u64,
+    pub unloaded: bool,
 }
 
 #[cfg(feature = "onnx")]
 impl OnnxSession {
     pub fn load(request: &RuntimeLoadRequest) -> Result<Self, RuntimeError> {
+        let started = std::time::Instant::now();
         let install = verify_install(request)?;
         let tokenizer = tokenizers::Tokenizer::from_file(&install.tokenizer_path)
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
@@ -122,7 +156,7 @@ impl OnnxSession {
             .commit_from_file(&install.model_path)
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
         Ok(Self {
-            session,
+            session: std::sync::Mutex::new(session),
             tokenizer,
             metadata: RuntimeSessionMetadata {
                 model_id: request.recipe.model_id.clone(),
@@ -132,7 +166,57 @@ impl OnnxSession {
                 provider: None,
                 device: None,
             },
+            metrics: std::sync::Mutex::new(SessionMetrics {
+                cold_load_ms: Some(started.elapsed().as_millis() as u64),
+                ..Default::default()
+            }),
         })
+    }
+
+    pub fn metrics(&self) -> Result<SessionMetrics, RuntimeError> {
+        self.metrics
+            .lock()
+            .map(|metrics| metrics.clone())
+            .map_err(|_| RuntimeError::LoadFailed("ONNX metrics lock is poisoned".to_string()))
+    }
+
+    pub fn health_check(&self) -> Result<bool, RuntimeError> {
+        let mut metrics = self
+            .metrics
+            .lock()
+            .map_err(|_| RuntimeError::LoadFailed("ONNX metrics lock is poisoned".to_string()))?;
+        metrics.health_checks = metrics.health_checks.saturating_add(1);
+        Ok(!metrics.unloaded)
+    }
+
+    pub fn mark_unloaded(&self) -> Result<(), RuntimeError> {
+        let mut metrics = self
+            .metrics
+            .lock()
+            .map_err(|_| RuntimeError::LoadFailed("ONNX metrics lock is poisoned".to_string()))?;
+        metrics.unloaded = true;
+        Ok(())
+    }
+
+    pub fn record_inference(
+        &self,
+        elapsed: std::time::Duration,
+        cancelled: bool,
+        timed_out: bool,
+    ) -> Result<(), RuntimeError> {
+        let mut metrics = self
+            .metrics
+            .lock()
+            .map_err(|_| RuntimeError::LoadFailed("ONNX metrics lock is poisoned".to_string()))?;
+        metrics.warm_inference_ms = Some(elapsed.as_millis() as u64);
+        metrics.inference_count = metrics.inference_count.saturating_add(1);
+        if cancelled {
+            metrics.cancelled_inference_count = metrics.cancelled_inference_count.saturating_add(1);
+        }
+        if timed_out {
+            metrics.timed_out_inference_count = metrics.timed_out_inference_count.saturating_add(1);
+        }
+        Ok(())
     }
 }
 

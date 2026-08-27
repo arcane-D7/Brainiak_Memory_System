@@ -1140,6 +1140,47 @@ pub fn compute_embeddings(output: &mut IndexOutput) {
     output.symbol_embeddings = symbol_embeddings;
 }
 
+/// Compute file and symbol embeddings through one provider-neutral engine.
+///
+/// The synchronous `compute_embeddings` function remains the explicit
+/// feature-hashing compatibility path. New callers should pass the active
+/// engine so query, memory, file, and symbol vectors share one identity.
+pub async fn compute_embeddings_with_engine(
+    output: &mut IndexOutput,
+    engine: &brainiak_models::EmbeddingEngine,
+    batch_size: usize,
+) -> anyhow::Result<()> {
+    if batch_size == 0 {
+        anyhow::bail!("embedding batch size must be greater than zero");
+    }
+    let mut file_embeddings = HashMap::new();
+    for batch in output.file_infos.chunks(batch_size) {
+        let texts = batch
+            .iter()
+            .map(|file| std::fs::read_to_string(&file.path).unwrap_or_default())
+            .collect::<Vec<_>>();
+        let response = engine.embed(texts).await?;
+        for (file, embedding) in batch.iter().zip(response.embeddings) {
+            file_embeddings.insert(file.path.clone(), embedding);
+        }
+    }
+
+    let mut symbol_embeddings = HashMap::new();
+    for batch in output.symbols.chunks(batch_size) {
+        let texts = batch
+            .iter()
+            .map(|symbol| format!("{} {}", symbol.name, symbol.kind))
+            .collect::<Vec<_>>();
+        let response = engine.embed(texts).await?;
+        for (symbol, embedding) in batch.iter().zip(response.embeddings) {
+            symbol_embeddings.insert(format!("{}::{}", symbol.file, symbol.name), embedding);
+        }
+    }
+    output.file_embeddings = file_embeddings;
+    output.symbol_embeddings = symbol_embeddings;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Sprint 18.5 — File-Watcher Watchdog (IDX-6016 + IDX-6017)
 // ---------------------------------------------------------------------------

@@ -899,6 +899,7 @@ dependencies = [
  "anyhow",
  "bincode",
  "brainiak-ast",
+ "brainiak-models",
  "fxhash",
  "ignore",
  "notify",
@@ -919,6 +920,7 @@ dependencies = [
 name = "brainiak-local-models"
 version = "0.3.0"
 dependencies = [
+ "ahash",
  "anyhow",
  "async-trait",
  "brainiak-models",

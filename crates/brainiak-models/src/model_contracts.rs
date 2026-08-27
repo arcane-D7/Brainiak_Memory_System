@@ -533,10 +533,114 @@ impl VectorSpaceManifest {
     }
 }
 
+/// Provider identity carried through embedding results and telemetry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmbeddingIdentity {
+    pub provider_id: String,
+    pub provider_kind: String,
+    pub model_id: String,
+    pub model_revision: String,
+    pub vector_space_id: String,
+}
+
 /// Provider port for the embedding role.
 #[async_trait]
 pub trait EmbeddingProvider: Send + Sync {
     async fn embed(&self, request: EmbeddingRequest) -> Result<EmbeddingResponse>;
+}
+
+/// Adapts the existing remote model-client contract to the embedding port.
+pub struct ModelClientEmbeddingProvider {
+    client: std::sync::Arc<dyn crate::ModelClient>,
+}
+
+impl ModelClientEmbeddingProvider {
+    pub fn new(client: std::sync::Arc<dyn crate::ModelClient>) -> Self {
+        Self { client }
+    }
+}
+
+#[async_trait]
+impl EmbeddingProvider for ModelClientEmbeddingProvider {
+    async fn embed(&self, request: EmbeddingRequest) -> Result<EmbeddingResponse> {
+        self.client.embed(request).await
+    }
+}
+
+/// The single provider-neutral embedding execution boundary used by indexing,
+/// memory, and query paths. The provider owns model execution; this engine owns
+/// request identity and concurrency admission.
+pub struct EmbeddingEngine {
+    provider: std::sync::Arc<dyn EmbeddingProvider>,
+    identity: EmbeddingIdentity,
+    concurrency: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+impl EmbeddingEngine {
+    pub fn new(
+        provider: std::sync::Arc<dyn EmbeddingProvider>,
+        identity: EmbeddingIdentity,
+        max_concurrency: usize,
+    ) -> Result<Self> {
+        if identity.provider_id.trim().is_empty()
+            || identity.provider_kind.trim().is_empty()
+            || identity.model_id.trim().is_empty()
+            || identity.model_revision.trim().is_empty()
+            || identity.vector_space_id.trim().is_empty()
+        {
+            bail!("embedding identity fields must not be empty");
+        }
+        if max_concurrency == 0 {
+            bail!("embedding concurrency must be greater than zero");
+        }
+        Ok(Self {
+            provider,
+            identity,
+            concurrency: std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrency)),
+        })
+    }
+
+    pub fn identity(&self) -> &EmbeddingIdentity {
+        &self.identity
+    }
+
+    pub async fn embed(&self, input: Vec<String>) -> Result<EmbeddingResponse> {
+        let permit = self
+            .concurrency
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| anyhow::anyhow!("embedding concurrency gate is closed"))?;
+        let expected = input.len();
+        let response = self
+            .provider
+            .embed(EmbeddingRequest {
+                model: self.identity.model_id.clone(),
+                input,
+            })
+            .await?;
+        drop(permit);
+        if response.embeddings.len() != expected {
+            bail!(
+                "embedding count mismatch for vector space '{}': got {} expected {}",
+                self.identity.vector_space_id,
+                response.embeddings.len(),
+                expected
+            );
+        }
+        if response.embeddings.iter().any(|embedding| {
+            embedding.is_empty() || embedding.iter().any(|value| !value.is_finite())
+        }) {
+            bail!("embedding provider returned an empty or non-finite vector");
+        }
+        Ok(EmbeddingResponse {
+            provider_id: Some(self.identity.provider_id.clone()),
+            provider_kind: Some(self.identity.provider_kind.clone()),
+            model_revision: Some(self.identity.model_revision.clone()),
+            vector_space_id: Some(self.identity.vector_space_id.clone()),
+            ..response
+        })
+    }
 }
 
 /// Provider port for query/candidate reranking.
@@ -566,6 +670,17 @@ pub trait GenerationProvider: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TestEmbeddingProvider {
+        response: std::sync::Mutex<EmbeddingResponse>,
+    }
+
+    #[async_trait]
+    impl EmbeddingProvider for TestEmbeddingProvider {
+        async fn embed(&self, _request: EmbeddingRequest) -> Result<EmbeddingResponse> {
+            Ok(self.response.lock().unwrap().clone())
+        }
+    }
 
     fn descriptor(capabilities: Vec<ModelCapability>) -> ModelDescriptor {
         ModelDescriptor {
@@ -630,6 +745,99 @@ mod tests {
             BrainiakRole::Embedding.capability(),
             ModelCapability::Embedding
         );
+    }
+
+    #[tokio::test]
+    async fn embedding_engine_attaches_identity_and_rejects_invalid_results() {
+        let provider = std::sync::Arc::new(TestEmbeddingProvider {
+            response: std::sync::Mutex::new(EmbeddingResponse {
+                embeddings: vec![vec![3.0, 4.0]],
+                model: "model".to_string(),
+                usage: None,
+                provider_id: None,
+                provider_kind: None,
+                model_revision: None,
+                vector_space_id: None,
+            }),
+        });
+        let engine = EmbeddingEngine::new(
+            provider.clone(),
+            EmbeddingIdentity {
+                provider_id: "provider".to_string(),
+                provider_kind: "test".to_string(),
+                model_id: "model".to_string(),
+                model_revision: "revision".to_string(),
+                vector_space_id: "space".to_string(),
+            },
+            1,
+        )
+        .unwrap();
+        let response = engine.embed(vec!["text".to_string()]).await.unwrap();
+        assert_eq!(response.provider_id.as_deref(), Some("provider"));
+        assert_eq!(response.provider_kind.as_deref(), Some("test"));
+        assert_eq!(response.model_revision.as_deref(), Some("revision"));
+        assert_eq!(response.vector_space_id.as_deref(), Some("space"));
+
+        provider.response.lock().unwrap().embeddings.clear();
+        let error = engine.embed(vec!["text".to_string()]).await.unwrap_err();
+        assert!(error.to_string().contains("count mismatch"));
+    }
+
+    #[test]
+    fn embedding_engine_rejects_empty_identity_and_zero_concurrency() {
+        let provider = std::sync::Arc::new(TestEmbeddingProvider {
+            response: std::sync::Mutex::new(EmbeddingResponse::default()),
+        });
+        let identity = EmbeddingIdentity {
+            provider_id: String::new(),
+            provider_kind: "test".to_string(),
+            model_id: "model".to_string(),
+            model_revision: "revision".to_string(),
+            vector_space_id: "space".to_string(),
+        };
+        assert!(EmbeddingEngine::new(provider.clone(), identity, 1).is_err());
+        assert!(
+            EmbeddingEngine::new(
+                provider,
+                EmbeddingIdentity {
+                    provider_id: "provider".to_string(),
+                    provider_kind: "test".to_string(),
+                    model_id: "model".to_string(),
+                    model_revision: "revision".to_string(),
+                    vector_space_id: "space".to_string(),
+                },
+                0,
+            )
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn embedding_engine_rejects_non_finite_vectors() {
+        let provider = std::sync::Arc::new(TestEmbeddingProvider {
+            response: std::sync::Mutex::new(EmbeddingResponse {
+                embeddings: vec![vec![f32::NAN]],
+                model: "model".to_string(),
+                usage: None,
+                provider_id: None,
+                provider_kind: None,
+                model_revision: None,
+                vector_space_id: None,
+            }),
+        });
+        let engine = EmbeddingEngine::new(
+            provider,
+            EmbeddingIdentity {
+                provider_id: "provider".to_string(),
+                provider_kind: "test".to_string(),
+                model_id: "model".to_string(),
+                model_revision: "revision".to_string(),
+                vector_space_id: "space".to_string(),
+            },
+            1,
+        )
+        .unwrap();
+        assert!(engine.embed(vec!["text".to_string()]).await.is_err());
     }
 
     #[test]

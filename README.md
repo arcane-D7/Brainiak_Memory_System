@@ -76,6 +76,7 @@ See [docs/cli-reference.md](docs/cli-reference.md) for the current flags and sub
 - File operations reject absolute paths, traversal, and paths outside the workspace root. Sensitive paths are protected by workspace policy.
 - Backups use a randomly generated 32-byte device key and AES-256-GCM. The key is not derived with Argon2id; losing `backup.key` makes encrypted backups unrecoverable.
 - Remote model providers receive the task content and context selected for a request. Review provider and workspace policy settings before enabling them.
+- Native ONNX embedding is an optional feature pack. Its `ort` dependency is distributed under MIT OR Apache-2.0, and `tokenizers` under Apache-2.0; model files retain their own licenses and must be installed only after explicit consent and verification. The default build does not load or download model weights.
 
 Read [SECURITY.md](SECURITY.md) and [docs/security-model.md](docs/security-model.md) before exposing any service beyond localhost.
 

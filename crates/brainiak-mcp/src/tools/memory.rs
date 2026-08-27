@@ -41,7 +41,25 @@ pub async fn search_workspace_memory_tool(
         .map(|s| s.to_string())
         .unwrap_or_else(|| db_path.to_string());
     if !dp.is_empty() {
-        let query_emb: Option<Vec<f32>> = crate::utils::try_embed_query(&dp, query).await;
+        let embedding_policy = request
+            .args
+            .get("embedding_fallback_policy")
+            .and_then(|value| value.as_str());
+        let allow_model_download = request
+            .args
+            .get("allow_model_download")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        let embedding_attempt = crate::utils::try_embed_query_with_policy(
+            &dp,
+            query,
+            embedding_policy,
+            allow_model_download,
+        )
+        .await;
+        let query_emb: Option<Vec<f32>> = embedding_attempt
+            .as_ref()
+            .and_then(|attempt| attempt.embedding.clone());
         let limit = request
             .args
             .get("limit")
@@ -73,7 +91,11 @@ pub async fn search_workspace_memory_tool(
             .collect();
         Ok(ToolResponse {
             ok: true,
-            output: serde_json::json!({"episodes": episodes, "count": episodes.len()}),
+            output: serde_json::json!({
+                "episodes": episodes,
+                "count": episodes.len(),
+                "embedding": embedding_attempt,
+            }),
         })
     } else {
         let memory_path = request
@@ -277,8 +299,22 @@ pub fn record_memory_event_tool(
     ) {
         eprintln!("audit WARN: failed to record raw event: {}", e);
     }
-    // Trigger async embedding pre-computation for the newly recorded event.
-    brainiak_memory::queue_embedding_computation(&db_path, id.clone(), scrubbed_content.clone());
+    let embedding_policy = request
+        .args
+        .get("embedding_fallback_policy")
+        .and_then(|value| value.as_str());
+    let allow_model_download = request
+        .args
+        .get("allow_model_download")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    brainiak_memory::queue_embedding_computation_with_policy(
+        &db_path,
+        id.clone(),
+        scrubbed_content.clone(),
+        embedding_policy,
+        allow_model_download,
+    );
     Ok(ToolResponse {
         ok: true,
         output: serde_json::json!({
@@ -286,6 +322,14 @@ pub fn record_memory_event_tool(
             "workspace_id": request.workspace_id,
             "project_id": resolved_project_id,
             "created": true,
+            "embedding": {
+                "policy": embedding_policy.unwrap_or("native_only"),
+                "python_fallback_requested": matches!(
+                    embedding_policy,
+                    Some("native_then_python" | "python_only")
+                ),
+                "model_download_allowed": allow_model_download,
+            },
         }),
     })
 }
@@ -354,15 +398,31 @@ pub fn consolidate_memory_tool(
             break;
         }
 
-        // Build consolidation params from request or use defaults
+        // Python compatibility is only used when explicitly requested.
         let pipeline = if request
             .args
             .get("use_semantic")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true)
-        {
-            let p = brainiak_models::OnnxEmbeddingPipeline::default();
-            if p.is_available() { Some(p) } else { None }
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+            && matches!(
+                request
+                    .args
+                    .get("embedding_fallback_policy")
+                    .and_then(|value| value.as_str()),
+                Some("native_then_python" | "python_only")
+            ) {
+            let allow_model_download = request
+                .args
+                .get("allow_model_download")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let pipeline =
+                brainiak_models::OnnxEmbeddingPipeline::python_compatibility(allow_model_download);
+            if pipeline.is_available() {
+                Some(pipeline)
+            } else {
+                None
+            }
         } else {
             None
         };
