@@ -5,7 +5,7 @@
 > **Theme:** Fix 3 critical performance bottlenecks and unify tool schemas
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 45 (Critical Security & Bug Fixes)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d4cf51b`
 > **Audit Reference:** Tool Audit Report — P-1, P-2, P-3, P-4, P-10, P-18, A-1
 
 ---
@@ -18,15 +18,15 @@ The performance audit found that the MCP registry is rebuilt on every tool call,
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Cache MCP registry globally | Registry built once, not per call | P-1 |
-| G2 | Pool Storage connections | No new connection per tool call | P-2 |
-| G3 | Stop cloning IndexOutput | Arc passed without deep clone | P-3 |
-| G4 | Consolidate Storage opens in prepare_context_pack | 1 connection instead of 4 | P-4 |
-| G5 | Pool/cache Redactor in gateway pipeline | 1 Redactor per pipeline run | P-10 |
-| G6 | Move sync DB I/O to spawn_blocking | No async runtime blocking | P-18 |
-| G7 | Unify read_file schema across registries | Consistent `file_path` parameter | A-1 |
+| #   | Goal                                              | KPI                               | Audit Gap Addressed |
+| --- | ------------------------------------------------- | --------------------------------- | ------------------- |
+| G1  | Cache MCP registry globally                       | Registry built once, not per call | P-1                 |
+| G2  | Pool Storage connections                          | No new connection per tool call   | P-2                 |
+| G3  | Stop cloning IndexOutput                          | Arc passed without deep clone     | P-3                 |
+| G4  | Consolidate Storage opens in prepare_context_pack | 1 connection instead of 4         | P-4                 |
+| G5  | Pool/cache Redactor in gateway pipeline           | 1 Redactor per pipeline run       | P-10                |
+| G6  | Move sync DB I/O to spawn_blocking                | No async runtime blocking         | P-18                |
+| G7  | Unify read_file schema across registries          | Consistent `file_path` parameter  | A-1                 |
 
 ---
 
@@ -37,6 +37,7 @@ The performance audit found that the MCP registry is rebuilt on every tool call,
 **Priority:** P0
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 - `crates/brainiak-mcp/src/registry.rs`
 
@@ -59,6 +60,7 @@ fn get_or_build_registry() -> &'static registry::ToolRegistry {
 Update `handle_tool()` to use `get_or_build_registry()` instead of calling `build_registry()` each time.
 
 **Acceptance Criteria:**
+
 - Registry is built once on first call, reused thereafter
 - `build_registry()` is only called once per process lifetime
 - No behavioral change in tool dispatch
@@ -72,6 +74,7 @@ Update `handle_tool()` to use `get_or_build_registry()` instead of calling `buil
 **Priority:** P0
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-storage/src/lib.rs`
 - `crates/brainiak-storage/src/pool.rs` (new)
 - All callers of `Storage::open()`
@@ -111,6 +114,7 @@ impl StoragePool {
 Use a global `StoragePool` (via `OnceLock`) so all tool calls share connections.
 
 **Acceptance Criteria:**
+
 - `Storage::open()` is called once per `db_path`, not per tool call
 - Migration runs once per `db_path`, not per connection
 - All tools that use Storage get connections from the pool
@@ -124,6 +128,7 @@ Use a global `StoragePool` (via `OnceLock`) so all tool calls share connections.
 **Priority:** P0
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 
 **Description:**
@@ -143,6 +148,7 @@ let index_arc = index;  // Already Arc<IndexOutput>, just move it
 If the handler signature requires `Arc<IndexOutput>`, ensure the caller passes the existing `Arc` without cloning. The `IndexOutput` should be wrapped in `Arc` at construction time and never cloned.
 
 **Acceptance Criteria:**
+
 - `IndexOutput` is never deep-cloned during tool dispatch
 - `Arc<IndexOutput>` is passed by reference/move, not cloned
 - No behavioral change in tool results
@@ -156,11 +162,13 @@ If the handler signature requires `Arc<IndexOutput>`, ensure the caller passes t
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/context.rs`
 
 **Description:**
 
 `prepare_context_pack` opens 4 separate Storage connections in one function call:
+
 1. Graph nodes (line 187)
 2. Themes (line 213)
 3. Projects list (line 336)
@@ -188,6 +196,7 @@ pub async fn prepare_context_pack(
 ```
 
 **Acceptance Criteria:**
+
 - `prepare_context_pack` opens Storage exactly once (not 4 times)
 - All sub-operations receive a `&Storage` reference
 - No behavioral change in context pack output
@@ -200,6 +209,7 @@ pub async fn prepare_context_pack(
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-gateway/src/pipeline/mod.rs`
 - `crates/brainiak-gateway/src/security/redactor.rs`
 
@@ -226,6 +236,7 @@ impl GatewayPipeline {
 Replace all `Redactor::new()` calls in the pipeline with `self.redactor.clone()` or `&self.redactor`.
 
 **Acceptance Criteria:**
+
 - `Redactor::new()` is called once per pipeline, not per stage
 - All stages use the shared Redactor instance
 - No behavioral change in redaction output
@@ -238,6 +249,7 @@ Replace all `Redactor::new()` calls in the pipeline with `self.redactor.clone()`
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/registry.rs`
 
 **Description:**
@@ -275,6 +287,7 @@ where
 ```
 
 **Acceptance Criteria:**
+
 - All sync tool handlers run on `spawn_blocking`, not the async runtime
 - Async runtime is not blocked by DB/file I/O
 - No behavioral change in tool results
@@ -287,6 +300,7 @@ where
 **Priority:** P1
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/production_registry.rs`
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/validation.rs`
@@ -294,12 +308,14 @@ where
 **Description:**
 
 `read_file` exists in both registries with different parameter names:
+
 - Gateway: `{"path": "string"}`
 - MCP: `{"file_path": "string", "offset": int, "limit": int}`
 
 Standardize on the MCP schema (`file_path` with optional `offset`/`limit`):
 
 1. Update gateway `production_registry.rs` tool definition:
+
 ```rust
 ToolDefinition {
     name: "read_file".into(),
@@ -318,6 +334,7 @@ ToolDefinition {
 ```
 
 2. Update gateway `exec_read_file` to accept `file_path` (with backward-compatible fallback to `path`):
+
 ```rust
 let path_str = args.get("file_path")
     .or_else(|| args.get("path"))  // Backward compat
@@ -329,6 +346,7 @@ let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize;
 ```
 
 3. Add offset/limit support to gateway `exec_read_file`:
+
 ```rust
 let content = std::fs::read_to_string(&resolved)?;
 let lines: Vec<&str> = content.lines().collect();
@@ -341,6 +359,7 @@ let result = selected.join("\n");
 ```
 
 **Acceptance Criteria:**
+
 - Gateway `read_file` uses `file_path` parameter (with `path` fallback)
 - Gateway `read_file` supports `offset` and `limit` parameters
 - Both registries use the same parameter names

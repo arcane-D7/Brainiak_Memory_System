@@ -5,7 +5,7 @@
 > **Theme:** Eliminate all critical and high-severity security vulnerabilities identified in the pre-beta audit
 > **Duration:** 1 week
 > **Dependencies:** Sprint 50 (Brainiak Terminal Shell)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `e7306e9`
 > **Audit Reference:** Pre-Beta Audit 2026-07-03 — Security Findings #1–#9
 
 ---
@@ -18,12 +18,12 @@ The pre-beta security audit identified **4 critical** and **5 high-severity** vu
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Eliminate command injection in gateway | Zero shell-metacharacter bypasses | Finding #1 |
-| G2 | Add allowlist to MCP terminal tools | terminal_run rejects non-allowlisted commands | Finding #2 |
-| G3 | Authenticate internal MCP HTTP backend | No unauthenticated tool calls possible | Finding #3 |
-| G4 | Fix all high-severity findings | 0 critical, 0 high vulnerabilities | Findings #5–#9 |
+| #   | Goal                                   | KPI                                           | Audit Gap Addressed |
+| --- | -------------------------------------- | --------------------------------------------- | ------------------- |
+| G1  | Eliminate command injection in gateway | Zero shell-metacharacter bypasses             | Finding #1          |
+| G2  | Add allowlist to MCP terminal tools    | terminal_run rejects non-allowlisted commands | Finding #2          |
+| G3  | Authenticate internal MCP HTTP backend | No unauthenticated tool calls possible        | Finding #3          |
+| G4  | Fix all high-severity findings         | 0 critical, 0 high vulnerabilities            | Findings #5–#9      |
 
 ---
 
@@ -34,6 +34,7 @@ The pre-beta security audit identified **4 critical** and **5 high-severity** vu
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 
 **Description:**
@@ -56,7 +57,7 @@ fn exec_run_command(&self, call: &ToolCall, workspace_root: &Path) -> Result<Str
     // Parse into argv — never pass to shell
     let argv = shlex::split(cmd_str)
         .ok_or_else(|| ExecutionError::ValidationFailed("failed to parse command".into()))?;
-    
+
     if argv.is_empty() {
         return Err(ExecutionError::ValidationFailed("empty command".into()));
     }
@@ -67,7 +68,7 @@ fn exec_run_command(&self, call: &ToolCall, workspace_root: &Path) -> Result<Str
     // Resolve and validate against allowlist
     let resolved = which::which(program)
         .map_err(|_| ExecutionError::ValidationFailed(format!("command '{}' not found in PATH", program)))?;
-    
+
     let program_name = resolved.file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(program);
@@ -93,6 +94,7 @@ fn exec_run_command(&self, call: &ToolCall, workspace_root: &Path) -> Result<Str
 ```
 
 **Acceptance Criteria:**
+
 - `shlex` added to `brainiak-gateway/Cargo.toml`
 - `which` crate added to dependencies
 - Commands are parsed into argv and executed directly — no shell invocation
@@ -108,6 +110,7 @@ fn exec_run_command(&self, call: &ToolCall, workspace_root: &Path) -> Result<Str
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/terminal.rs`
 
 **Description:**
@@ -137,7 +140,7 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
     // Parse and validate command
     let argv = shlex::split(command)
         .ok_or_else(|| ToolError::InvalidArgs("failed to parse command".into()))?;
-    
+
     if argv.is_empty() {
         return Err(ToolError::InvalidArgs("empty command".into()));
     }
@@ -168,6 +171,7 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
 ```
 
 **Acceptance Criteria:**
+
 - `shlex` added to `brainiak-mcp/Cargo.toml`
 - Commands are parsed and validated against allowlist before delegation
 - Timeout > 600 seconds is rejected
@@ -185,6 +189,7 @@ pub fn terminal_run_tool(request: &ToolRequest) -> Result<ToolResponse, ToolErro
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/transport/stdio.rs`
 - `crates/brainiak-mcp/src/transport/http.rs`
 
@@ -214,6 +219,7 @@ std::thread::spawn(move || {
 ```
 
 **Acceptance Criteria:**
+
 - `BRAINIAK_MCP_TOKEN` is required to start the MCP server
 - If token is missing, server refuses to start with a clear error message
 - HTTP backend rejects requests without valid `Authorization: Bearer <token>` header
@@ -228,6 +234,7 @@ std::thread::spawn(move || {
 **Priority:** P0
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/transport/http.rs`
 
 **Description:**
@@ -258,6 +265,7 @@ if !constant_time_eq(&bearer, &expected_key) {
 ```
 
 **Acceptance Criteria:**
+
 - `constant_time_eq` function added to `http.rs`
 - All bearer token comparisons use `constant_time_eq`
 - Test: correct token returns 200
@@ -271,6 +279,7 @@ if !constant_time_eq(&bearer, &expected_key) {
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 
 **Description:**
@@ -301,6 +310,7 @@ fn staging_dir(workspace_id: &str, staging_id: &str) -> Result<PathBuf, ToolErro
 ```
 
 **Acceptance Criteria:**
+
 - `validate_identifier` function added
 - `staging_dir` validates both `workspace_id` and `staging_id`
 - Test: `workspace_id = "../../etc"` is rejected
@@ -315,6 +325,7 @@ fn staging_dir(workspace_id: &str, staging_id: &str) -> Result<PathBuf, ToolErro
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-terminal/src/log.rs`
 
 **Description:**
@@ -359,6 +370,7 @@ fn create_log_file(session_id: &str) -> Result<File, std::io::Error> {
 ```
 
 **Acceptance Criteria:**
+
 - On Unix, `log_dir` is created with mode `0o700`
 - On Unix, log files are created with mode `0o600`
 - On Windows, ACLs inherit from parent (default behavior is acceptable)
@@ -372,6 +384,7 @@ fn create_log_file(session_id: &str) -> Result<File, std::io::Error> {
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs`
 
 **Description:**
@@ -402,10 +415,10 @@ pub fn resolve_file_path(file_path: &str) -> Result<PathBuf, ToolError> {
     // For non-existent files, canonicalize the parent and join
     let parent = full_path.parent()
         .ok_or_else(|| ToolError::InvalidArgs("invalid path".into()))?;
-    
+
     let canonical_parent = parent.canonicalize()
         .map_err(|_| ToolError::InvalidArgs("parent directory does not exist".into()))?;
-    
+
     let final_path = canonical_parent.join(full_path.file_name()
         .ok_or_else(|| ToolError::InvalidArgs("invalid file name".into()))?);
 
@@ -418,6 +431,7 @@ pub fn resolve_file_path(file_path: &str) -> Result<PathBuf, ToolError> {
 ```
 
 **Acceptance Criteria:**
+
 - Non-existent files are resolved via parent canonicalization
 - Symlink escape is prevented for new file creation
 - Test: creating a file through a symlink outside workspace is rejected
@@ -431,6 +445,7 @@ pub fn resolve_file_path(file_path: &str) -> Result<PathBuf, ToolError> {
 **Priority:** P1
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/transport/http.rs`
 - `crates/brainiak-mcp/src/transport/proxy.rs`
 
@@ -456,7 +471,7 @@ fn resolve_workspace_id(args: &serde_json::Value) -> Result<String, ToolError> {
         let cwd_path = Path::new(proxy_cwd);
         let canonical = cwd_path.canonicalize()
             .map_err(|_| ToolError::InvalidArgs("invalid _proxy_cwd".into()))?;
-        
+
         // Check against registered workspace roots
         let storage = StoragePool::global(&db_path)?;
         let workspaces = storage.list_workspaces()?;
@@ -479,6 +494,7 @@ fn resolve_workspace_id(args: &serde_json::Value) -> Result<String, ToolError> {
 ```
 
 **Acceptance Criteria:**
+
 - `_proxy_cwd` is validated against registered workspace roots
 - Requests with unregistered `_proxy_cwd` are rejected
 - Explicit `workspace_id` takes precedence and bypasses `_proxy_cwd` validation
@@ -490,13 +506,13 @@ fn resolve_workspace_id(args: &serde_json::Value) -> Result<String, ToolError> {
 
 ## 4. Security Scorecard
 
-| Metric | Before | Target |
-|--------|--------|--------|
-| Critical vulnerabilities | 4 | 0 |
-| High vulnerabilities | 5 | 0 |
-| Allowlist bypass possible | Yes | No |
-| Unauthenticated endpoints | 1 | 0 |
-| Path traversal vectors | 3 | 0 |
+| Metric                    | Before | Target |
+| ------------------------- | ------ | ------ |
+| Critical vulnerabilities  | 4      | 0      |
+| High vulnerabilities      | 5      | 0      |
+| Allowlist bypass possible | Yes    | No     |
+| Unauthenticated endpoints | 1      | 0      |
+| Path traversal vectors    | 3      | 0      |
 
 ---
 
@@ -509,7 +525,7 @@ fn resolve_workspace_id(args: &serde_json::Value) -> Result<String, ToolError> {
 - [ ] UX-5105: Path traversal in staging_dir prevented
 - [ ] UX-5106: Terminal logs have restrictive permissions
 - [ ] UX-5107: Symlink escape in resolve_file_path fixed
-- [ ] UX-5108: _proxy_cwd validated against workspace roots
+- [ ] UX-5108: \_proxy_cwd validated against workspace roots
 - [ ] All 1178+ existing tests pass
 - [ ] `cargo clippy --workspace -- -D warnings` passes
 - [ ] `pwsh -File scripts/health-check.ps1` exits 0
@@ -525,4 +541,4 @@ fn resolve_workspace_id(args: &serde_json::Value) -> Result<String, ToolError> {
 - [ ] UX-5105: Sanitize workspace_id/staging_id
 - [ ] UX-5106: Restrictive permissions on terminal logs
 - [ ] UX-5107: Fix symlink escape in resolve_file_path
-- [ ] UX-5108: Validate _proxy_cwd against workspace roots
+- [ ] UX-5108: Validate \_proxy_cwd against workspace roots

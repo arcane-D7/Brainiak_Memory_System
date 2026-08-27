@@ -1,0 +1,171 @@
+# Sprint Overview — Brainiak Memory System
+
+**Last updated:** 2026-08-26
+**Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
+
+Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, and Sprints 67–75 use the current sprint-planning format.
+
+## Sprint Summary Table
+
+|   # | Priority | Focus                                                        | Tickets | Effort | Status                                                              | Plan                                                  |
+| --: | :------: | ------------------------------------------------------------ | ------: | ------ | ------------------------------------------------------------------- | ----------------------------------------------------- |
+|   1 |    P0    | Staging tree and validate-before-apply                       |  legacy | legacy | ✅ Complete — `847e4f4`                                             | [plan](sprint-1/plan.md)                              |
+|   2 |    P1    | ToolRegistry, errors, BM25 symbol fix                        |  legacy | legacy | ✅ Complete — `5e0ca43`                                             | [plan](sprint-2/plan.md)                              |
+|   3 |    P1    | Search tool modularization                                   |  legacy | legacy | ✅ Complete — `51e161e`                                             | [plan](sprint-3/plan.md)                              |
+|   4 |    P1    | Task, backup, and Git tool extraction                        |  legacy | legacy | ✅ Complete — `09eeeb1`                                             | [plan](sprint-4/plan.md)                              |
+|   5 |    P1    | HTTP, stdio, proxy, and JSON-RPC transport                   |  legacy | legacy | ✅ Complete — `79738e6`                                             | [plan](sprint-5/plan.md)                              |
+|   6 |    P1    | Utility and context tool extraction                          |  legacy | legacy | ✅ Complete — `0c8263e`                                             | [plan](sprint-6/plan.md)                              |
+|   7 |    P1    | Core resolution and index loading                            |  legacy | legacy | ✅ Complete — `795e785`                                             | [plan](sprint-7/plan.md)                              |
+|   8 |    P1    | ToolRegistry dispatch and generated manifest                 |  legacy | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-8/plan.md)                              |
+|   9 |    P2    | Patch and parameter helper extraction                        |  legacy | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-9/plan.md)                              |
+|  10 |    P2    | Async MCP test migration                                     |  legacy | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-10/plan.md)                             |
+|  11 |    P1    | Storage modularization                                       |  legacy | legacy | ✅ Complete — `80f7def`                                             | [plan](sprint-11/plan.md)                             |
+|  12 |    P1    | Unified error types                                          |  legacy | legacy | ✅ Complete — `ca7a0ed`                                             | [plan](sprint-12/plan.md)                             |
+|  13 |    P1    | AST, skeletonization, and LSIF foundation                    |       7 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-13/plan.md)                             |
+|  14 |    P1    | MCP modularization and branch-aware indexing                 |  legacy | legacy | 🔄 Planned — legacy status                                          | [plan](sprint-14/plan.md)                             |
+|  15 |    P2    | Documentation quality and version synchronization            |  legacy | legacy | 🔄 Planned — legacy status                                          | [plan](sprint-15/plan.md)                             |
+|  16 |    P1    | Authentication, egress, and platform security                |  legacy | legacy | 🔄 Planned — legacy status                                          | [plan](sprint-16/plan.md)                             |
+|  17 |    P1    | Data governance and AI infrastructure                        |  legacy | legacy | 🔄 Planned — legacy status                                          | [plan](sprint-17/plan.md)                             |
+|  18 |    P1    | Agentic control plane and semantic navigation                |  legacy | legacy | 🔄 Planned — legacy status                                          | [plan](sprint-18/plan.md)                             |
+|  19 |    P0    | Security foundations and auth modes                          |  legacy | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-19/plan.md)                             |
+|  20 |    P0    | Security hardening phase 2                                   |       5 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-20/plan.md)                             |
+|  21 |    P1    | AI pipeline optimization                                     |       5 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-21/plan.md)                             |
+|  22 |    P1    | Dashboard UX and accessibility                               |       9 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-22/plan.md)                             |
+|  23 |    P0    | Critical security and performance fixes                      |      12 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-23/plan.md)                             |
+|  24 |    P1    | AI pipeline production readiness                             |       9 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-24/plan.md)                             |
+|  25 |    P1    | Human oversight, privacy, and polish                         |      10 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-25/plan.md)                             |
+|  26 |    P1    | UX gap closure and security hardening                        |       7 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-26/plan.md)                             |
+|  27 |    P0    | Agent control and data persistence blockers                  |       2 | legacy | 🔄 Planned                                                          | [plan](sprint-27/plan.md)                             |
+|  28 |    P0    | PII override critical fix                                    |       1 | legacy | 🔄 Planned                                                          | [plan](sprint-28/plan.md)                             |
+|  29 |    P1    | Local AI gateway minimum compatibility                       |       4 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-29/plan.md)                             |
+|  30 |    P1    | Gateway provider adapters and capabilities                   |       4 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-30/plan.md)                             |
+|  31 |    P0    | Gateway secret firewall                                      |       5 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-31/plan.md)                             |
+|  32 |    P1    | Gateway context compiler                                     |       5 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-32/plan.md)                             |
+|  33 |    P1    | Conversation graph                                           |       4 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-33/plan.md)                             |
+|  34 |    P1    | Tool runtime                                                 |       3 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-34/plan.md)                             |
+|  35 |    P1    | Observability and dashboard                                  |       4 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-35/plan.md)                             |
+|  36 |    P1    | Smart routing and fallback                                   |       3 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-36/plan.md)                             |
+|  37 |    P0    | Compatibility hardening and security                         |       6 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-37/plan.md)                             |
+|  38 |    P1    | GatewayPipeline vertical integration                         |       7 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-38/plan.md)                             |
+|  39 |    P1    | Context and graph runtime                                    |       8 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-39/plan.md)                             |
+|  40 |    P0    | Policy engine and secret firewall integration                |       8 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-40/plan.md)                             |
+|  41 |    P1    | Tool runtime and multi-turn loop                             |       6 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-41/plan.md)                             |
+|  42 |    P1    | Smart routing and error normalization                        |       7 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-42/plan.md)                             |
+|  43 |    P1    | Security tests and Copilot compatibility                     |       7 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-43/plan.md)                             |
+|  44 |    P1    | Storage, dashboard, and production safety                    |       8 | legacy | ✅ Complete — verified in Git                                       | [plan](sprint-44/plan.md)                             |
+|  45 |    P0    | Critical security and bug fixes                              |       8 | legacy | ✅ Complete — `d4cf51b` + implementation commits                    | [plan](sprint-45/plan.md)                             |
+|  46 |    P1    | Performance critical fixes                                   |       7 | legacy | ✅ Complete — `d4cf51b` + implementation commits                    | [plan](sprint-46/plan.md)                             |
+|  47 |    P0    | Security hardening and architecture                          |       7 | legacy | ✅ Complete — `d4cf51b` + implementation commits                    | [plan](sprint-47/plan.md)                             |
+|  48 |    P1    | Test coverage and code quality                               |       8 | legacy | ✅ Complete — `d4cf51b` + implementation commits                    | [plan](sprint-48/plan.md)                             |
+|  49 |    P1    | Documentation, polish, and final hardening                   |      12 | legacy | ✅ Complete — `d4cf51b` + implementation commits                    | [plan](sprint-49/plan.md)                             |
+|  50 |    P1    | Brainiak terminal shell                                      |       9 | legacy | ✅ Complete — `d4cf51b` + implementation commits                    | [plan](sprint-50/plan.md)                             |
+|  51 |    P0    | Terminal and MCP security                                    |       8 | legacy | ✅ Complete — `e7306e9`                                             | [plan](sprint-51/plan.md)                             |
+|  52 |    P1    | Stub elimination and real implementations                    |       6 | legacy | ✅ Complete — `643e266`                                             | [plan](sprint-52/plan.md)                             |
+|  53 |    P1    | Performance and scalability                                  |       8 | legacy | ✅ Complete — `2ee9b2a`                                             | [plan](sprint-53/plan.md)                             |
+|  54 |    P1    | DevOps and distribution                                      |       7 | legacy | ✅ Complete — `487f354`                                             | [plan](sprint-54/plan.md)                             |
+|  55 |    P2    | Documentation completeness                                   |       9 | legacy | ✅ Complete — `f4d4e9b`                                             | [plan](sprint-55/plan.md)                             |
+|  56 |    P0    | Architecture cleanup and beta gate                           |       8 | legacy | ✅ Complete — `676012a` + `5005a13`                                 | [plan](sprint-56/plan.md)                             |
+|  57 |    P1    | Dashboard UX polish                                          |      19 | legacy | ✅ Complete — `83f8c11`, `435caca`, `9ffafd8`, `d4bd51a`, `786091b` | [plan](sprint-57/plan.md)                             |
+|  58 |    P0    | MCP critical fixes: AST, context, terminal                   |       4 | XL     | ✅ Complete — `7af7de5`                                             | [sprint](sprint-58/sprint.md)                         |
+|  59 |    P1    | MCP quality: FTS5, persistence, schemas                      |       5 | L      | ✅ Complete — `d79b789`                                             | [sprint](sprint-59/sprint.md)                         |
+|  60 |    P1    | MCP reliability and incremental indexing                     |       4 | XL     | ✅ Complete — `9a01096`                                             | [sprint](sprint-60/sprint.md)                         |
+|  61 |    P1    | Indexing foundations, themes, parsers, pagination, and cache |       4 | L      | ✅ Complete — `b7d4318`; legacy dead-code plan pending              | [sprint](sprint-61/sprint.md)                         |
+|  62 |    P1    | Semantic search and cross-crate graph                        |       5 | L      | ✅ Complete — `3a4d402`                                             | [sprint](sprint-62/sprint.md)                         |
+|  63 |    P1    | Tool pipeline and ANN integration                            |       5 | XL     | ✅ Complete — `0a461b9`                                             | [sprint](sprint-63/sprint.md)                         |
+|  64 |    P1    | Composition DSL and index scale                              |       5 | XL     | ✅ Complete — `137e30b`                                             | [sprint](sprint-64/sprint.md)                         |
+|  65 |    P1    | Distributed cache and index snapshots                        |       5 | XL     | ✅ Complete — `437e280`                                             | [sprint](sprint-65/sprint.md)                         |
+|  66 |    P1    | Tool schemas, rate limiting, and prefetch                    |       5 | L      | ✅ Complete — `fff1109`                                             | [sprint](sprint-66/sprint.md)                         |
+|  67 |    P1    | Capability-aware model contracts and catalog                 |       5 | L      | 🔄 Planned                                                          | [sprint](sprint-67-p1-model-catalog/sprint.md)        |
+|  68 |    P1    | Hardware profiling and secure model installation             |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-68-p1-model-installation/sprint.md)   |
+|  69 |    P1    | Native ONNX embedding runtime                                |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-69-p1-native-onnx/sprint.md)          |
+|  70 |    P1    | Independent resident model stacks                            |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-70-p1-resident-stacks/sprint.md)      |
+|  71 |    P1    | Optional accelerated backends                                |       5 | XXL    | 🔄 Planned                                                          | [sprint](sprint-71-p1-accelerated-backends/sprint.md) |
+|  72 |    P1    | Index manager and vector-space integration                   |       5 | XXL    | 🔄 Planned                                                          | [sprint](sprint-72-p1-index-manager/sprint.md)        |
+|  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
+|  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-74-p1-model-certification/sprint.md)  |
+|  75 |    P1    | Model platform production hardening                          |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-75-p1-model-hardening/sprint.md)      |
+
+## Finding Coverage Matrix
+
+| Finding or requirement                                               |         Sprint | Tickets                            | Coverage                                                        |
+| -------------------------------------------------------------------- | -------------: | ---------------------------------- | --------------------------------------------------------------- |
+| Model area of operation must be visible                              |         67, 73 | S67-001, S67-002, S73-004          | Capabilities are explicit and shown in the catalog/UI           |
+| Independent embedding, reranker, generation, and summarization roles |         67, 70 | S67-001, S70-001, S70-005          | Role contracts and isolated bindings                            |
+| Embedding plus reranker can remain resident                          |         70, 74 | S70-002–S70-005, S74-003           | Always-loaded policy, admission, latency and RSS benchmark      |
+| Presets with pros and cons                                           |         68, 73 | S68-002, S73-003, S73-004          | Explainable preview and configurable overrides                  |
+| Installed/enabled/loaded/active distinction                          |     68, 70, 73 | S68-003, S70-002, S73-002–S73-005  | Persisted state machine and dashboard states                    |
+| No implicit download or load                                         | 68, 70, 73, 75 | S68-004, S70-002, S73-003, S75-005 | Consent, activation, and release gates                          |
+| Native Rust ONNX path                                                |             69 | S69-001–S69-005                    | `tokenizers` plus `ort`, reusable session, validation           |
+| OpenAI-compatible remote option                                      |     67, 69, 73 | S67-005, S69-004, S73-001          | Remote recipe remains first-class                               |
+| Intel NPU without installing every provider                          |     68, 71, 74 | S68-001, S71-001–S71-003, S74-004  | Provider discovery, selected registration, device certification |
+| GGUF/llama.cpp fallback                                              |             71 | S71-004                            | Loopback sidecar, pooling, idle sleep, unload                   |
+| Phi Silica/Aion uncertainty and Windows packaging                    |         71, 75 | S71-005, S75-004                   | Readiness test and package-identity decision                    |
+| Persistent vector-space isolation                                    |         67, 72 | S67-003, S72-002–S72-004           | Manifest identity and generation-safe ANN                       |
+| Persistent ANN off query path                                        |             72 | S72-001, S72-003                   | IndexManager and atomic ANN generations                         |
+| Quality/resource evidence before recommendation                      |         74, 75 | S74-001–S74-005, S75-005           | Corpus benchmark, device matrix, release gate                   |
+| Secure update, removal, rollback, and crash recovery                 |         68, 75 | S68-003–S68-005, S75-001–S75-003   | Registry state machine and failure injection                    |
+| Dead-code cleanup plan in legacy S61                                 |             61 | `sprint-61/plan.md`                | Remains pending; not conflated with commit `b7d4318`            |
+
+## Execution Order
+
+```mermaid
+graph TD
+    S66[Sprint 66 complete] --> S67[Sprint 67 contracts and catalog]
+    S67 --> S68[Sprint 68 installer and hardware]
+    S68 --> S69[Sprint 69 native ONNX]
+    S69 --> S70[Sprint 70 resident stacks]
+    S70 --> S71[Sprint 71 NPU, GGUF, Windows AI]
+    S69 --> S72[Sprint 72 IndexManager and ANN]
+    S70 --> S72
+    S68 --> S73[Sprint 73 API and dashboard]
+    S70 --> S73
+    S71 --> S74[Sprint 74 benchmarks and certification]
+    S72 --> S74
+    S73 --> S75[Sprint 75 production hardening]
+    S74 --> S75
+```
+
+### Parallelization Policy
+
+- S67 must complete before any model recipe is installable.
+- S68 and the catalog work are sequential because installer state depends on descriptor and recipe contracts.
+- S69 and S70 are sequential: the stack manager must bind real runtime sessions.
+- S71 may begin after S70 and can run in parallel with the early S72 work.
+- S73 may begin after the persisted registry and stack contracts exist, but activation UI must remain feature-gated until runtime tests pass.
+- S74 and S75 are release gates; no model preset may be marked `production_recommended` before they pass.
+
+## Expected Outcomes
+
+| Outcome                           | Baseline                                  | Target after Sprint 75                                          | Evidence                          |
+| --------------------------------- | ----------------------------------------- | --------------------------------------------------------------- | --------------------------------- |
+| Model capability visibility       | No capability catalog                     | Every model declares one or more concrete roles                 | Catalog schema and UI tests       |
+| User control over residency       | No independent stack policy               | Per-role `OnDemand`, `KeepWarm`, or `AlwaysLoaded`              | Stack lifecycle tests             |
+| Loaded local models by default    | Unspecified                               | Zero at startup; explicit activation required                   | No-consent/no-load tests          |
+| Resident retrieval stack          | No embedding/reranker stack               | Optional embedding plus reranker within measured budget         | S70/S74 benchmark                 |
+| Vector compatibility              | Partial model/dimension metadata          | Zero incompatible vector generations accepted                   | Manifest and adversarial tests    |
+| NPU truthfulness                  | Availability only                         | Actual provider/device recorded; hidden fallback rate 0         | Device certification              |
+| Remote provider support           | Existing OpenAI-compatible embedding path | Preserved for every supported remote role                       | Regression tests                  |
+| Installation integrity            | No model installer                        | Pinned revision, SHA-256, atomic install, resumable download    | Installer failure-injection tests |
+| Production recommendation quality | Model-card assumptions                    | Recommendation status backed by Brainiak corpus/device evidence | Benchmark and release report      |
+| Full workspace validation         | Existing health script                    | Every implementation sprint passes `scripts/health-check.ps1`   | CI/health-check output            |
+
+## Model Platform Release Gate
+
+A model recipe or preset may be marked `production_recommended` only when all of the following are true:
+
+- Its declared capabilities match the role contracts used by Brainiak.
+- Its artifact revision, files, license, and SHA-256 hashes are pinned and verified.
+- Its smoke test, unload path, failure handling, and rollback path pass.
+- Its quality and resource benchmarks exist for the target corpus and device.
+- Its actual execution provider is recorded, including any allowed fallback.
+- Its aggregate resident budget has passed preflight and measured peak RSS checks.
+- Its privacy/data-flow policy and secret handling pass adversarial tests.
+- `pwsh -File scripts/health-check.ps1` passes, with `-WithUI` when desktop packaging is affected.
+
+## Documentation State
+
+- `sprint-planning/README.md` is retained as a historical navigation document and now points to this overview.
+- `sprint-planning/sprint-58` through `sprint-66` contain normalized `sprint.md` records plus their original `plan.md` files.
+- `sprint-planning/sprint-67-p1-model-catalog` through `sprint-75-p1-model-hardening` contain the new implementation plans.
+- The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
+- No implementation ticket from S67–S75 is marked complete in this overview; the plans are ready for execution.

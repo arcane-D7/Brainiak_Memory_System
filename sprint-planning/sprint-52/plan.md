@@ -5,7 +5,7 @@
 > **Theme:** Replace all critical stubs and placeholders with real implementations
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 51 (Security Critical Fixes)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `643e266`
 > **Audit Reference:** Pre-Beta Audit 2026-07-03 — Stubs #1–#6
 
 ---
@@ -18,14 +18,14 @@ The pre-beta audit identified **6 critical stubs/placeholders** that prevent the
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Real AST parsing via tree-sitter | Tree-sitter parses Rust, TS, Python | Stub #1 |
-| G2 | Functional vector search via HNSW | O(log N) search, <100ms for 10k vectors | Stub #2 |
-| G3 | Real ONNX embeddings | Non-zero vectors, cosine similarity meaningful | Stub #3 |
-| G4 | DistilBERT-ONNX intent classifier | Replaces keyword heuristics | Stub #4 |
-| G5 | YAML profile loading in CLI | `brainiak gateway --profile` works | Stub #5 |
-| G6 | Complete provider templates doc | Real examples for 5+ providers | Stub #6 |
+| #   | Goal                              | KPI                                            | Audit Gap Addressed |
+| --- | --------------------------------- | ---------------------------------------------- | ------------------- |
+| G1  | Real AST parsing via tree-sitter  | Tree-sitter parses Rust, TS, Python            | Stub #1             |
+| G2  | Functional vector search via HNSW | O(log N) search, <100ms for 10k vectors        | Stub #2             |
+| G3  | Real ONNX embeddings              | Non-zero vectors, cosine similarity meaningful | Stub #3             |
+| G4  | DistilBERT-ONNX intent classifier | Replaces keyword heuristics                    | Stub #4             |
+| G5  | YAML profile loading in CLI       | `brainiak gateway --profile` works             | Stub #5             |
+| G6  | Complete provider templates doc   | Real examples for 5+ providers                 | Stub #6             |
 
 ---
 
@@ -36,6 +36,7 @@ The pre-beta audit identified **6 critical stubs/placeholders** that prevent the
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-ast/src/lib.rs`
 - `crates/brainiak-ast/Cargo.toml`
 
@@ -46,6 +47,7 @@ Replace the regex-based AST stub with tree-sitter for accurate code parsing. The
 Implementation:
 
 1. Add `tree-sitter` and language grammars to `Cargo.toml`:
+
    ```toml
    [dependencies]
    tree-sitter = "0.22"
@@ -74,6 +76,7 @@ pub fn parse_skeleton(source: &str, file_path: &Path) -> Result<Skeleton, AstErr
 ```
 
 **Acceptance Criteria:**
+
 - `tree-sitter`, `tree-sitter-rust`, `tree-sitter-typescript`, `tree-sitter-python` added to Cargo.toml
 - `parse_skeleton()` uses tree-sitter for `.rs`, `.ts`, `.tsx`, `.py` files
 - Regex fallback preserved for other languages
@@ -89,6 +92,7 @@ pub fn parse_skeleton(source: &str, file_path: &Path) -> Result<Skeleton, AstErr
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-memory/src/lib.rs`
 - `crates/brainiak-memory/Cargo.toml`
 
@@ -101,6 +105,7 @@ Implementation:
 1. Pin `rand` to `0.8` in `brainiak-memory/Cargo.toml` (or use `hnsw` v0.12+ if compatible with `rand` 0.9)
 2. Alternatively, use `usearch` or `instant-distance` as HNSW alternatives if `hnsw` remains incompatible
 3. Replace `VectorIndex::search_linear()` with `VectorIndex::search_hnsw()`:
+
    ```rust
    pub struct VectorIndex {
        index: Option<hnsw::Hnsw<'static, f32, DistCosine>>,
@@ -121,10 +126,12 @@ Implementation:
        }
    }
    ```
+
 4. Build HNSW index when vectors are added (threshold: use HNSW for >50 vectors, linear for smaller)
 5. Persist and load HNSW index to/from disk
 
 **Acceptance Criteria:**
+
 - HNSW crate compiles successfully with the workspace
 - Vector search uses HNSW for datasets >50 vectors
 - Linear scan fallback for ≤50 vectors
@@ -140,6 +147,7 @@ Implementation:
 **Priority:** P0
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-indexer/src/lib.rs`
 - `crates/brainiak-indexer/Cargo.toml`
 
@@ -157,6 +165,7 @@ Implementation:
    ```
 2. Download `all-MiniLM-L6-v2` ONNX model (23MB) on first run, cache in `~/.brainiak/models/`
 3. Implement `EmbeddingModel`:
+
    ```rust
    pub struct OnnxEmbeddingModel {
        session: ort::session::Session,
@@ -173,11 +182,13 @@ Implementation:
        }
    }
    ```
+
 4. Replace `embed_placeholder()` with real embedding generation
 5. Batch embedding requests for efficiency (process multiple texts in one ONNX call)
 6. Fall back to zero vectors only if ONNX model is unavailable (with a warning log)
 
 **Acceptance Criteria:**
+
 - `ort` and `tokenizers` added to Cargo.toml
 - `all-MiniLM-L6-v2` model downloaded and cached on first run
 - `embed()` produces 384-dimensional non-zero vectors
@@ -194,6 +205,7 @@ Implementation:
 **Priority:** P1
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-bitnet/src/lib.rs`
 - `crates/brainiak-bitnet/src/utils.rs`
 - `crates/brainiak-bitnet/Cargo.toml`
@@ -207,6 +219,7 @@ Implementation:
 1. Add `ort` dependency (shared with UX-5203 if possible)
 2. Download `distilbert-base-uncased` ONNX model (66MB) on first run
 3. Implement `IntentClassifier`:
+
    ```rust
    pub struct OnnxIntentClassifier {
        session: ort::session::Session,
@@ -223,10 +236,12 @@ Implementation:
        }
    }
    ```
+
 4. Define intent labels: `code_question`, `code_edit`, `explanation`, `debugging`, `architecture`, `general`
 5. Fall back to keyword heuristics if model unavailable
 
 **Acceptance Criteria:**
+
 - DistilBERT-ONNX model downloaded and cached
 - `classify()` returns intent with confidence score
 - Accuracy > 80% on a test set of 50 labeled examples
@@ -240,6 +255,7 @@ Implementation:
 **Priority:** P1
 **Type:** Feature
 **Files:**
+
 - `apps/cli/src/main.rs`
 
 **Description:**
@@ -263,6 +279,7 @@ Implementation:
 6. Add `brainiak profiles show <name>` to display a profile's configuration
 
 **Acceptance Criteria:**
+
 - `brainiak gateway --profile dev` loads the `dev` profile from `brainiak.profiles.yaml`
 - Unknown profile name returns a clear error
 - `brainiak profiles list` shows all available profiles
@@ -278,6 +295,7 @@ Implementation:
 **Priority:** P2
 **Type:** Documentation
 **Files:**
+
 - `docs/provider-templates.md`
 
 **Description:**
@@ -285,6 +303,7 @@ Implementation:
 The file currently contains only "Documento inicial." Replace with real provider template examples.
 
 Content to add:
+
 1. OpenAI-compatible template (API key, base URL, model aliases)
 2. Anthropic Claude template
 3. Google Gemini template
@@ -293,12 +312,14 @@ Content to add:
 6. Custom OpenAI-compatible template (for self-hosted gateways)
 
 Each template should include:
+
 - YAML configuration example
 - Required environment variables
 - Model alias mapping
 - Notes on rate limits and pricing
 
 **Acceptance Criteria:**
+
 - `docs/provider-templates.md` contains 6+ provider templates
 - Each template has a complete YAML example
 - Each template lists required environment variables
@@ -309,13 +330,13 @@ Each template should include:
 
 ## 4. Stub Elimination Scorecard
 
-| Stub | Before | After |
-|------|--------|-------|
-| AST parser | Regex stub | tree-sitter |
-| Vector search | O(N) linear | HNSW O(log N) |
-| Embeddings | Zero vectors | ONNX 384-dim |
-| Intent classifier | Keyword heuristics | DistilBERT-ONNX |
-| CLI profiles | "not implemented" | Full YAML loading |
+| Stub               | Before              | After                |
+| ------------------ | ------------------- | -------------------- |
+| AST parser         | Regex stub          | tree-sitter          |
+| Vector search      | O(N) linear         | HNSW O(log N)        |
+| Embeddings         | Zero vectors        | ONNX 384-dim         |
+| Intent classifier  | Keyword heuristics  | DistilBERT-ONNX      |
+| CLI profiles       | "not implemented"   | Full YAML loading    |
 | Provider templates | "Documento inicial" | 6 complete templates |
 
 ---

@@ -6,6 +6,8 @@
 > **Duration:** 1 week
 > **Dependencies:** Sprint 60 (MCP Tools Post-v5 Fixes)
 > **Status:** ⏳ Planned
+
+> **Historical note:** Commit `b7d4318` implemented TF-IDF themes, multi-language parsers, pagination, tiered cache, and output schemas. It does not match this dead-code cleanup plan; the cleanup scope remains pending until a matching implementation commit is identified.
 > **Audit Reference:** `cargo clippy --workspace` scan de `#[allow(dead_code)]` / `#[allow(unused)]`
 
 ---
@@ -20,30 +22,30 @@ Um scan do workspace encontrou **17 ocorrências** de `#[allow(dead_code)]` ou `
 
 **Categorias identificadas:**
 
-| Categoria | Ocorrências | Ação |
-|-----------|:-----------:|------|
-| Código morto — função nunca chamada | 4 | Remover |
-| Campo de struct nunca lido | 4 | Remover ou usar |
-| Função de detecção duplicada | 3 | Consolidar ou remover |
-| Guard fields mantidos por lifetime | 2 | Documentar (intencional) |
-| Import hack para suprimir warning | 1 | Remover |
-| `#![allow(dead_code)]` module-level | 1 | Remover e corrigir individualmente |
-| `#[allow(unused_variables)]` feature-gated | 1 | Manter (necessário para feature gates) |
-| Campo de enum nunca construído | 1 | Já corrigido no Sprint 60 (documentado) |
+| Categoria                                  | Ocorrências | Ação                                    |
+| ------------------------------------------ | :---------: | --------------------------------------- |
+| Código morto — função nunca chamada        |      4      | Remover                                 |
+| Campo de struct nunca lido                 |      4      | Remover ou usar                         |
+| Função de detecção duplicada               |      3      | Consolidar ou remover                   |
+| Guard fields mantidos por lifetime         |      2      | Documentar (intencional)                |
+| Import hack para suprimir warning          |      1      | Remover                                 |
+| `#![allow(dead_code)]` module-level        |      1      | Remover e corrigir individualmente      |
+| `#[allow(unused_variables)]` feature-gated |      1      | Manter (necessário para feature gates)  |
+| Campo de enum nunca construído             |      1      | Já corrigido no Sprint 60 (documentado) |
 
 ---
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Remover funções mortas nunca chamadas | 0 funções com `#[allow(dead_code)]` removíveis | 4 ocorrências |
-| G2 | Remover campos de struct nunca lidos | 0 campos com `#[allow(dead_code)]` removíveis | 4 ocorrências |
-| G3 | Consolidar funções de detecção duplicadas | 0 duplicatas em `detect.rs` | 3 ocorrências |
-| G4 | Remover hack de import em `conversation_graph.rs` | 0 hacks de import | 1 ocorrência |
-| G5 | Remover `#![allow(dead_code)]` module-level em `native.rs` | 0 supressões module-level | 1 ocorrência |
-| G6 | Documentar supressões intencionais (lifetime guards) | 2 supressões com comentário justificativo | 2 ocorrências |
-| G7 | Manter `#[allow(unused_variables)]` em feature gates | 1 supressão documentada | 1 ocorrência |
+| #   | Goal                                                       | KPI                                            | Audit Gap Addressed |
+| --- | ---------------------------------------------------------- | ---------------------------------------------- | ------------------- |
+| G1  | Remover funções mortas nunca chamadas                      | 0 funções com `#[allow(dead_code)]` removíveis | 4 ocorrências       |
+| G2  | Remover campos de struct nunca lidos                       | 0 campos com `#[allow(dead_code)]` removíveis  | 4 ocorrências       |
+| G3  | Consolidar funções de detecção duplicadas                  | 0 duplicatas em `detect.rs`                    | 3 ocorrências       |
+| G4  | Remover hack de import em `conversation_graph.rs`          | 0 hacks de import                              | 1 ocorrência        |
+| G5  | Remover `#![allow(dead_code)]` module-level em `native.rs` | 0 supressões module-level                      | 1 ocorrência        |
+| G6  | Documentar supressões intencionais (lifetime guards)       | 2 supressões com comentário justificativo      | 2 ocorrências       |
+| G7  | Manter `#[allow(unused_variables)]` em feature gates       | 1 supressão documentada                        | 1 ocorrência        |
 
 ---
 
@@ -57,6 +59,7 @@ Um scan do workspace encontrou **17 ocorrências** de `#[allow(dead_code)]` ou `
 **Type:** Cleanup
 **Effort:** S (2h)
 **Files:**
+
 - `crates/brainiak-api/src/lib.rs` — linha 227: `is_trusted()` método
 - `crates/brainiak-conversations/src/lib.rs` — linha 304: `import_single_vscode_chat_session()`
 - `crates/brainiak-mcp/src/tools/context.rs` — linha 16: `storage_small_search()`
@@ -79,6 +82,7 @@ Quatro funções marcadas com `#[allow(dead_code)]` nunca são chamadas em nenhu
 Para cada função:
 
 1. **Verificar se a função é realmente não utilizada** (pode ser chamada via reflection, macro, ou test):
+
    ```bash
    # Buscar referências
    grep -rn "is_trusted" crates/
@@ -92,6 +96,7 @@ Para cada função:
 3. **Para `consolidate_intelligent()`**: Verificar se `consolidate_memory_tool()` deveria estar chamando esta função. Se sim, este é um bug de wiring (não apenas dead code) e deve ser corrigido no Sprint 60 (MCP-6001).
 
 **Acceptance Criteria:**
+
 - [ ] `is_trusted()` removida (ou restaurada se houver caller)
 - [ ] `import_single_vscode_chat_session()` removida (ou restaurada se houver caller)
 - [ ] `storage_small_search()` removida (ou restaurada se houver caller)
@@ -108,6 +113,7 @@ Para cada função:
 **Type:** Cleanup
 **Effort:** S (1h)
 **Files:**
+
 - `crates/brainiak-api/src/lib.rs` — linha 2780: `theme` em `SaveSettingsRequest`
 - `crates/brainiak-gateway/src/pipeline/mod.rs` — linha 138: `provider_router`
 - `crates/brainiak-models/src/lib.rs` — linha 361: `pinning_verifier` em `OpenAiCompatibleClient`
@@ -136,6 +142,7 @@ Quatro campos de struct marcados com `#[allow(dead_code)]` nunca são lidos:
 4. **`ToolMeta.output_schema`**: **NÃO remover** — o Sprint 60 (MCP-6007) vai preencher este campo. Apenas remover o `#[allow(dead_code)]` quando o campo começar a ser usado.
 
 **Acceptance Criteria:**
+
 - [ ] `SaveSettingsRequest.theme` removido (ou usado se houver necessidade)
 - [ ] `GatewayPipeline.provider_router` removido (ou restaurado se houver uso)
 - [ ] `OpenAiCompatibleClient.pinning_verifier` removido (ou restaurado se houver uso)
@@ -152,6 +159,7 @@ Quatro campos de struct marcados com `#[allow(dead_code)]` nunca são lidos:
 **Type:** Refactor
 **Effort:** S (1-2h)
 **Files:**
+
 - `crates/brainiak-mcp/src/utils/detect.rs` — linhas 4, 35, 40
 
 **Problem:**
@@ -167,6 +175,7 @@ Estas funções existem em `detect.rs` mas **as versões em `lib.rs`** (`detect_
 **Solution:**
 
 1. **Verificar se as funções em `detect.rs` são duplicatas das em `lib.rs`**:
+
    ```bash
    grep -rn "detect_workspace_from_cwd" crates/brainiak-mcp/src/
    grep -rn "detect_project_from_cwd" crates/brainiak-mcp/src/
@@ -177,6 +186,7 @@ Estas funções existem em `detect.rs` mas **as versões em `lib.rs`** (`detect_
 3. **Se não duplicatas**: Consolidar as versões, mantendo a mais completa e removendo a outra.
 
 **Acceptance Criteria:**
+
 - [ ] Duplicatas identificadas e removidas
 - [ ] Funções em `lib.rs` continuam funcionando
 - [ ] `detect.rs` não tem `#[allow(dead_code)]`
@@ -192,6 +202,7 @@ Estas funções existem em `detect.rs` mas **as versões em `lib.rs`** (`detect_
 **Type:** Cleanup
 **Effort:** XS (15min)
 **Files:**
+
 - `crates/brainiak-storage/src/conversation_graph.rs` — linha 244
 
 **Problem:**
@@ -210,6 +221,7 @@ Isso é um anti-pattern. Se `StorageError` não é usado, o import deve ser remo
 **Solution:**
 
 1. Verificar se `StorageError` é usado no arquivo:
+
    ```bash
    grep -n "StorageError" crates/brainiak-storage/src/conversation_graph.rs
    ```
@@ -218,6 +230,7 @@ Isso é um anti-pattern. Se `StorageError` não é usado, o import deve ser remo
 3. Se usado: remover apenas a função hack (o import já é justificado pelo uso real).
 
 **Acceptance Criteria:**
+
 - [ ] Função `_ensure_storage_error_imported()` removida
 - [ ] Import de `StorageError` ajustado (removido se não usado)
 - [ ] `cargo check --workspace` passa
@@ -231,6 +244,7 @@ Isso é um anti-pattern. Se `StorageError` não é usado, o import deve ser remo
 **Type:** Cleanup
 **Effort:** S (1h)
 **Files:**
+
 - `crates/brainiak-terminal/src/native.rs` — linha 2
 
 **Problem:**
@@ -253,7 +267,7 @@ pub fn detect_shell() -> PathBuf {
     if let Ok(shell) = std::env::var("SHELL") {
         // ...
     }
-    
+
     #[cfg(windows)]
     {
         // Windows-specific code
@@ -279,6 +293,7 @@ fn which(cmd: &str) -> Option<PathBuf> {
 3. **Para funções usadas em ambas as plataformas**: garantir que a compilação condicional está correta.
 
 **Acceptance Criteria:**
+
 - [ ] `#![allow(dead_code)]` removido de `native.rs`
 - [ ] Cada função platform-specific tem `#[cfg(unix)]` ou `#[cfg(windows)]`
 - [ ] `cargo check --workspace` passa em Windows
@@ -293,6 +308,7 @@ fn which(cmd: &str) -> Option<PathBuf> {
 **Type:** Documentation
 **Effort:** XS (30min)
 **Files:**
+
 - `crates/brainiak-indexer/src/lib.rs` — linhas 1153, 1156: `WatchGuard.handle` e `WatchGuard.watcher`
 - `crates/brainiak-mcp/src/lib.rs` — linha 1494: `AuthState::Awaiting` (já documentado no Sprint 60)
 
@@ -319,6 +335,7 @@ pub struct WatchGuard {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] `WatchGuard.handle` tem comentário `// RAII: field kept for lifetime, not read`
 - [ ] `WatchGuard.watcher` tem comentário `// RAII: field kept for lifetime, not read`
 - [ ] `AuthState::Awaiting` já documentado (Sprint 60)
@@ -333,6 +350,7 @@ pub struct WatchGuard {
 **Type:** Documentation
 **Effort:** XS (15min)
 **Files:**
+
 - `crates/brainiak-ast/src/registry.rs` — linha 85
 
 **Problem:**
@@ -357,6 +375,7 @@ fn register_builtin(reg: &mut LanguageRegistry) {
 ```
 
 **Acceptance Criteria:**
+
 - [ ] `register_builtin()` tem comentário explicando o `#[allow(unused_variables)]`
 - [ ] `cargo check --workspace` passa
 - [ ] `cargo clippy --workspace -- -D warnings` passa
@@ -365,16 +384,16 @@ fn register_builtin(reg: &mut LanguageRegistry) {
 
 ## 4. Story Points
 
-| Ticket | Points | Owner | Wave |
-|--------|--------|-------|------|
-| CLN-6101 | 2 | — | 1 (independente) |
-| CLN-6102 | 1 | — | 1 (independente) |
-| CLN-6103 | 2 | — | 1 (independente) |
-| CLN-6104 | 0.5 | — | 1 (independente) |
-| CLN-6105 | 1 | — | 1 (independente) |
-| CLN-6106 | 0.5 | — | 2 (independente) |
-| CLN-6107 | 0.5 | — | 2 (independente) |
-| **Total** | **7.5** | | |
+| Ticket    | Points  | Owner | Wave             |
+| --------- | ------- | ----- | ---------------- |
+| CLN-6101  | 2       | —     | 1 (independente) |
+| CLN-6102  | 1       | —     | 1 (independente) |
+| CLN-6103  | 2       | —     | 1 (independente) |
+| CLN-6104  | 0.5     | —     | 1 (independente) |
+| CLN-6105  | 1       | —     | 1 (independente) |
+| CLN-6106  | 0.5     | —     | 2 (independente) |
+| CLN-6107  | 0.5     | —     | 2 (independente) |
+| **Total** | **7.5** |       |                  |
 
 ---
 
@@ -401,36 +420,36 @@ Wave 2 (parallel): CLN-6106, CLN-6107
 
 ## 6. Inventory Completo de `#[allow(dead_code)]` / `#[allow(unused)]`
 
-| # | Arquivo | Linha | Tipo | Item | Ação | Ticket |
-|---|---------|:-----:|------|------|------|--------|
-| 1 | `brainiak-api/src/lib.rs` | 227 | `#[allow(dead_code)]` | `TrustedProxies::is_trusted()` | Remover | CLN-6101 |
-| 2 | `brainiak-api/src/lib.rs` | 2780 | `#[allow(dead_code)]` | `SaveSettingsRequest.theme` | Remover | CLN-6102 |
-| 3 | `brainiak-ast/src/registry.rs` | 85 | `#[allow(unused_variables)]` | `register_builtin(reg)` | Documentar | CLN-6107 |
-| 4 | `brainiak-conversations/src/lib.rs` | 304 | `#[allow(dead_code)]` | `import_single_vscode_chat_session()` | Remover | CLN-6101 |
-| 5 | `brainiak-gateway/src/pipeline/mod.rs` | 138 | `#[allow(dead_code)]` | `GatewayPipeline.provider_router` | Remover | CLN-6102 |
-| 6 | `brainiak-indexer/src/lib.rs` | 1153 | `#[allow(dead_code)]` | `WatchGuard.handle` | Documentar (RAII) | CLN-6106 |
-| 7 | `brainiak-indexer/src/lib.rs` | 1156 | `#[allow(dead_code)]` | `WatchGuard.watcher` | Documentar (RAII) | CLN-6106 |
-| 8 | `brainiak-mcp/src/lib.rs` | 1494 | `#[allow(dead_code)]` | `AuthState::Awaiting` | ✅ Já documentado (Sprint 60) | — |
-| 9 | `brainiak-mcp/src/registry.rs` | 35 | `#[allow(dead_code)]` | `ToolMeta.output_schema` | Manter (Sprint 60 vai usar) | CLN-6102 |
-| 10 | `brainiak-mcp/src/tools/context.rs` | 16 | `#[allow(dead_code)]` | `storage_small_search()` | Remover | CLN-6101 |
-| 11 | `brainiak-mcp/src/tools/memory.rs` | 437 | `#[allow(dead_code)]` | `consolidate_intelligent()` | Verificar wiring | CLN-6101 |
-| 12 | `brainiak-mcp/src/utils/detect.rs` | 4 | `#[allow(dead_code)]` | `detect_workspace_from_cwd_explicit()` | Consolidar | CLN-6103 |
-| 13 | `brainiak-mcp/src/utils/detect.rs` | 35 | `#[allow(dead_code)]` | `detect_workspace_from_cwd()` | Consolidar | CLN-6103 |
-| 14 | `brainiak-mcp/src/utils/detect.rs` | 40 | `#[allow(dead_code)]` | `detect_project_from_cwd()` | Consolidar | CLN-6103 |
-| 15 | `brainiak-models/src/lib.rs` | 361 | `#[allow(dead_code)]` | `OpenAiCompatibleClient.pinning_verifier` | Remover | CLN-6102 |
-| 16 | `brainiak-storage/src/conversation_graph.rs` | 244 | `#[allow(dead_code)]` | `_ensure_storage_error_imported()` | Remover hack | CLN-6104 |
-| 17 | `brainiak-terminal/src/native.rs` | 2 | `#![allow(dead_code)]` | Module-level | Remover, usar `#[cfg]` | CLN-6105 |
+| #   | Arquivo                                      | Linha | Tipo                         | Item                                      | Ação                          | Ticket   |
+| --- | -------------------------------------------- | :---: | ---------------------------- | ----------------------------------------- | ----------------------------- | -------- |
+| 1   | `brainiak-api/src/lib.rs`                    |  227  | `#[allow(dead_code)]`        | `TrustedProxies::is_trusted()`            | Remover                       | CLN-6101 |
+| 2   | `brainiak-api/src/lib.rs`                    | 2780  | `#[allow(dead_code)]`        | `SaveSettingsRequest.theme`               | Remover                       | CLN-6102 |
+| 3   | `brainiak-ast/src/registry.rs`               |  85   | `#[allow(unused_variables)]` | `register_builtin(reg)`                   | Documentar                    | CLN-6107 |
+| 4   | `brainiak-conversations/src/lib.rs`          |  304  | `#[allow(dead_code)]`        | `import_single_vscode_chat_session()`     | Remover                       | CLN-6101 |
+| 5   | `brainiak-gateway/src/pipeline/mod.rs`       |  138  | `#[allow(dead_code)]`        | `GatewayPipeline.provider_router`         | Remover                       | CLN-6102 |
+| 6   | `brainiak-indexer/src/lib.rs`                | 1153  | `#[allow(dead_code)]`        | `WatchGuard.handle`                       | Documentar (RAII)             | CLN-6106 |
+| 7   | `brainiak-indexer/src/lib.rs`                | 1156  | `#[allow(dead_code)]`        | `WatchGuard.watcher`                      | Documentar (RAII)             | CLN-6106 |
+| 8   | `brainiak-mcp/src/lib.rs`                    | 1494  | `#[allow(dead_code)]`        | `AuthState::Awaiting`                     | ✅ Já documentado (Sprint 60) | —        |
+| 9   | `brainiak-mcp/src/registry.rs`               |  35   | `#[allow(dead_code)]`        | `ToolMeta.output_schema`                  | Manter (Sprint 60 vai usar)   | CLN-6102 |
+| 10  | `brainiak-mcp/src/tools/context.rs`          |  16   | `#[allow(dead_code)]`        | `storage_small_search()`                  | Remover                       | CLN-6101 |
+| 11  | `brainiak-mcp/src/tools/memory.rs`           |  437  | `#[allow(dead_code)]`        | `consolidate_intelligent()`               | Verificar wiring              | CLN-6101 |
+| 12  | `brainiak-mcp/src/utils/detect.rs`           |   4   | `#[allow(dead_code)]`        | `detect_workspace_from_cwd_explicit()`    | Consolidar                    | CLN-6103 |
+| 13  | `brainiak-mcp/src/utils/detect.rs`           |  35   | `#[allow(dead_code)]`        | `detect_workspace_from_cwd()`             | Consolidar                    | CLN-6103 |
+| 14  | `brainiak-mcp/src/utils/detect.rs`           |  40   | `#[allow(dead_code)]`        | `detect_project_from_cwd()`               | Consolidar                    | CLN-6103 |
+| 15  | `brainiak-models/src/lib.rs`                 |  361  | `#[allow(dead_code)]`        | `OpenAiCompatibleClient.pinning_verifier` | Remover                       | CLN-6102 |
+| 16  | `brainiak-storage/src/conversation_graph.rs` |  244  | `#[allow(dead_code)]`        | `_ensure_storage_error_imported()`        | Remover hack                  | CLN-6104 |
+| 17  | `brainiak-terminal/src/native.rs`            |   2   | `#![allow(dead_code)]`       | Module-level                              | Remover, usar `#[cfg]`        | CLN-6105 |
 
 ---
 
 ## 7. What Was Deferred
 
-| Item | Reason | Next Sprint |
-|------|--------|-------------|
-| `ToolMeta.output_schema` preenchimento | Sprint 60 (MCP-6007) já planeja preencher | Sprint 60 |
-| `consolidate_intelligent()` wiring fix | Se for bug de wiring, é corrigido no Sprint 60 (MCP-6001) | Sprint 60 |
-| Dashboard TypeScript dead code | Requer scan separado com `tsc --noUnusedLocals` | Sprint 62+ |
-| `#[allow(clippy::*)]` supressões | Requer auditoria separada de clippy lints | Backlog |
+| Item                                   | Reason                                                    | Next Sprint |
+| -------------------------------------- | --------------------------------------------------------- | ----------- |
+| `ToolMeta.output_schema` preenchimento | Sprint 60 (MCP-6007) já planeja preencher                 | Sprint 60   |
+| `consolidate_intelligent()` wiring fix | Se for bug de wiring, é corrigido no Sprint 60 (MCP-6001) | Sprint 60   |
+| Dashboard TypeScript dead code         | Requer scan separado com `tsc --noUnusedLocals`           | Sprint 62+  |
+| `#[allow(clippy::*)]` supressões       | Requer auditoria separada de clippy lints                 | Backlog     |
 
 ---
 

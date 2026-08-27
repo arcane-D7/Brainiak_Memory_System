@@ -5,7 +5,7 @@
 > **Theme:** Eliminate all performance bottlenecks blocking concurrent multi-user usage
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 52 (Stub Elimination)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `2ee9b2a`
 > **Audit Reference:** Pre-Beta Audit 2026-07-03 — Performance Findings
 
 ---
@@ -18,13 +18,13 @@ The performance audit identified **8 bottlenecks** that prevent the system from 
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Concurrent API requests | 100 RPS with <100ms p99 | Mutex bottleneck |
-| G2 | Cached index lookups | <5ms tool calls (was ~500ms) | Per-request index load |
-| G3 | No blocking in async | Zero `block_in_place` calls | Deadlock risk |
-| G4 | Tuned SQLite | 2x write throughput | Under-tuned PRAGMAs |
-| G5 | Parallel indexing | 4x index build speed | Single-threaded indexer |
+| #   | Goal                    | KPI                          | Audit Gap Addressed     |
+| --- | ----------------------- | ---------------------------- | ----------------------- |
+| G1  | Concurrent API requests | 100 RPS with <100ms p99      | Mutex bottleneck        |
+| G2  | Cached index lookups    | <5ms tool calls (was ~500ms) | Per-request index load  |
+| G3  | No blocking in async    | Zero `block_in_place` calls  | Deadlock risk           |
+| G4  | Tuned SQLite            | 2x write throughput          | Under-tuned PRAGMAs     |
+| G5  | Parallel indexing       | 4x index build speed         | Single-threaded indexer |
 
 ---
 
@@ -35,6 +35,7 @@ The performance audit identified **8 bottlenecks** that prevent the system from 
 **Priority:** P0
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-api/src/lib.rs`
 - `crates/brainiak-api/Cargo.toml`
 
@@ -45,6 +46,7 @@ The REST API serializes every request through a single `Arc<Mutex<AppState>>`. R
 Implementation:
 
 1. Add `r2d2` and `r2d2_sqlite` to `Cargo.toml`:
+
    ```toml
    [dependencies]
    r2d2 = "0.8"
@@ -52,6 +54,7 @@ Implementation:
    ```
 
 2. Replace `AppState`:
+
    ```rust
    pub struct AppState {
        pub pool: r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>,
@@ -65,6 +68,7 @@ Implementation:
 6. WAL mode allows concurrent reads, so read handlers don't block each other
 
 **Acceptance Criteria:**
+
 - `r2d2` and `r2d2_sqlite` added to Cargo.toml
 - `AppState` uses connection pool instead of `Mutex<Storage>`
 - Pool configured with min=2, max=8, timeout=30s
@@ -79,6 +83,7 @@ Implementation:
 **Priority:** P0
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 - `crates/brainiak-mcp/Cargo.toml`
 
@@ -90,26 +95,27 @@ Implementation:
 
 1. Add `notify` crate (already in workspace Cargo.toml)
 2. Create a global `IndexCache`:
+
    ```rust
    static INDEX_CACHE: OnceLock<RwLock<HashMap<String, Arc<IndexOutput>>>> = OnceLock::new();
 
    pub fn get_or_load_index(workspace_id: &str, db_path: &str) -> Result<Arc<IndexOutput>> {
        let cache = INDEX_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
-       
+
        // Try read lock first
        if let Ok(read) = cache.read() {
            if let Some(index) = read.get(workspace_id) {
                return Ok(index.clone());
            }
        }
-       
+
        // Load from disk or build
        let index = Arc::new(load_or_build_index(workspace_id, db_path)?);
-       
+
        // Write to cache
        let mut write = cache.write();
        write.insert(workspace_id.to_string(), index.clone());
-       
+
        Ok(index)
    }
    ```
@@ -119,6 +125,7 @@ Implementation:
 5. Add `invalidate_index(workspace_id)` function for manual invalidation
 
 **Acceptance Criteria:**
+
 - `IndexOutput` cached in memory per workspace
 - File watcher invalidates cache on changes (500ms debounce)
 - Tool calls using cached index complete in <5ms (was ~500ms)
@@ -133,6 +140,7 @@ Implementation:
 **Priority:** P0
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 
 **Description:**
@@ -166,6 +174,7 @@ async fn exec_bridged_mcp(&self, call: &ToolCall, workspace_root: &Path) -> Resu
 Also update the caller to `.await` the result instead of blocking.
 
 **Acceptance Criteria:**
+
 - Zero `block_in_place` calls in the codebase
 - Zero `block_on` calls in the codebase
 - `exec_bridged_mcp` is async and awaited
@@ -179,6 +188,7 @@ Also update the caller to `.await` the result instead of blocking.
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-storage/src/lib.rs`
 
 **Description:**
@@ -205,6 +215,7 @@ fn apply_pragmas(conn: &Connection) -> Result<()> {
 Call `apply_pragmas()` in `Storage::open()` and in every r2d2 connection (via `Customizer`).
 
 **Acceptance Criteria:**
+
 - All 8 PRAGMAs applied on every new connection
 - `synchronous = NORMAL` (safe with WAL, 2x faster writes)
 - `cache_size = -64000` (64MB page cache)
@@ -220,6 +231,7 @@ Call `apply_pragmas()` in `Storage::open()` and in every r2d2 connection (via `C
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-indexer/src/lib.rs`
 - `crates/brainiak-indexer/Cargo.toml`
 
@@ -229,6 +241,7 @@ The indexer walks files and computes SHA-256 hashes single-threaded. Parallelize
 
 1. Add `rayon` to `Cargo.toml`
 2. Replace sequential file processing with `par_iter()`:
+
    ```rust
    use rayon::prelude::*;
 
@@ -242,10 +255,12 @@ The indexer walks files and computes SHA-256 hashes single-threaded. Parallelize
            .collect::<Result<_>>()?
    }
    ```
+
 3. Batch embedding generation (process 32 files per ONNX call)
 4. Use `rayon::ThreadPoolBuilder` to limit threads to `num_cpus / 2` (leave cores for API)
 
 **Acceptance Criteria:**
+
 - `rayon` added to Cargo.toml
 - File walking and hashing parallelized
 - 4x speedup on 8-core machine (benchmark with 1000 files)
@@ -259,6 +274,7 @@ The indexer walks files and computes SHA-256 hashes single-threaded. Parallelize
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/transport/stdio.rs`
 
 **Description:**
@@ -272,7 +288,7 @@ The MCP stdio transport creates a new Tokio runtime per message and processes se
 ```rust
 pub fn serve_stdio(base_dir: String) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
-    
+
     let stdin = io::stdin();
     let stdout = Arc::new(Mutex::new(io::stdout()));
 
@@ -293,6 +309,7 @@ pub fn serve_stdio(base_dir: String) -> anyhow::Result<()> {
 ```
 
 **Acceptance Criteria:**
+
 - Single Tokio runtime created at startup (not per message)
 - Each JSON-RPC message processed as a concurrent task
 - Multiple tool calls can execute in parallel
@@ -307,6 +324,7 @@ pub fn serve_stdio(base_dir: String) -> anyhow::Result<()> {
 **Priority:** P1
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-storage/src/migrations.rs` (or equivalent)
 
 **Description:**
@@ -331,6 +349,7 @@ CREATE INDEX IF NOT EXISTS idx_conversations_ts ON conversations(workspace_id, c
 Add these as a new migration.
 
 **Acceptance Criteria:**
+
 - All 10 indexes created in a new migration
 - Indexes cover the most common query patterns (workspace_id + timestamp)
 - Benchmark: query latency reduced by 5x on 10k rows
@@ -343,6 +362,7 @@ Add these as a new migration.
 **Priority:** P2
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-storage/src/audit_events.rs`
 
 **Description:**
@@ -372,6 +392,7 @@ impl AuditBuffer {
 Default max_size: 10,000 events. Flush to SQLite when buffer reaches 80% capacity.
 
 **Acceptance Criteria:**
+
 - `AuditBuffer` with configurable max size (default 10,000)
 - Oldest events dropped when buffer is full
 - Auto-flush to SQLite at 80% capacity
@@ -383,14 +404,14 @@ Default max_size: 10,000 events. Flush to SQLite when buffer reaches 80% capacit
 
 ## 4. Performance Scorecard
 
-| Metric | Before | Target |
-|--------|--------|--------|
-| API concurrent RPS | ~1 (serialized) | 100+ |
-| MCP tool call latency | ~500ms | <5ms (cached) |
-| Index build (1000 files) | ~30s | <8s |
-| SQLite write throughput | baseline | 2x |
-| `block_in_place` calls | 1 | 0 |
-| Per-message runtime creation | Yes | No |
+| Metric                       | Before          | Target        |
+| ---------------------------- | --------------- | ------------- |
+| API concurrent RPS           | ~1 (serialized) | 100+          |
+| MCP tool call latency        | ~500ms          | <5ms (cached) |
+| Index build (1000 files)     | ~30s            | <8s           |
+| SQLite write throughput      | baseline        | 2x            |
+| `block_in_place` calls       | 1               | 0             |
+| Per-message runtime creation | Yes             | No            |
 
 ---
 

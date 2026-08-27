@@ -5,7 +5,7 @@
 > **Theme:** Resolver todas as 7 tools com status FAIL do MCP Tools Test Plan, usando as melhores práticas e tecnologias mais atuais
 > **Duration:** 3 weeks
 > **Dependencies:** Sprint 57 (Dashboard UX Polish)
-> **Status:** 📌 Active
+> **Status:** ✅ Complete — commit `7af7de5`
 > **Audit Reference:** `audits/mcp-tools-test-plan.md` (Apêndice C — Issues Críticos)
 
 ---
@@ -27,6 +27,7 @@ Este sprint resolve todos os 7 FAIL usando as tecnologias mais atuais pesquisada
 - **Instalação e mensagens de erro amigáveis** para as tools de terminal
 
 **Pesquisa científica base:**
+
 - tree-sitter: Brunsfeld (2018) — incremental parsing com error recovery
 - Aider repo map: tree-sitter + graph ranking para context packs
 - MCP spec 2025-06-18: `sampling/createMessage`, `structuredContent`, `outputSchema`
@@ -37,15 +38,15 @@ Este sprint resolve todos os 7 FAIL usando as tecnologias mais atuais pesquisada
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|----------------------|
-| 1 | Migrar parser AST para tree-sitter com registry dinâmico | `insert_class_method` PASS, `impl` blocks detectados | Tool #14 FAIL |
-| 2 | Implementar fallback de context pack via MCP delegation | `prepare_context_pack` retorna resultados parciais + instruções | Tool #2 FAIL |
-| 3 | Instalar e integrar `brainiak-terminal` | 4 tools de terminal PASS | Tools #21-24 FAIL |
-| 4 | Corrigir serialização do `find_file_by_intent` | Campos `path` e `score` preenchidos | Tool #5 FAIL |
-| 5 | Arquitetura de registry dinâmico para todas as linguagens | Rust, TS, JS, Python, C#, Java, PHP, Ruby, Go, C, C++ parsing funcional | Melhoria arquitetural |
-| 6 | Normalizar `kind` para `SymbolKind` unificado | `function`, `class`, `method` em vez de `fn`, `struct` | Tools #12, #13 |
-| 7 | Permitir registro de linguagens customizadas em runtime | `register_language()` API pública + carregamento dinâmico via `libloading` | Extensibilidade futura |
+| #   | Goal                                                      | KPI                                                                        | Audit Gap Addressed    |
+| --- | --------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------- |
+| 1   | Migrar parser AST para tree-sitter com registry dinâmico  | `insert_class_method` PASS, `impl` blocks detectados                       | Tool #14 FAIL          |
+| 2   | Implementar fallback de context pack via MCP delegation   | `prepare_context_pack` retorna resultados parciais + instruções            | Tool #2 FAIL           |
+| 3   | Instalar e integrar `brainiak-terminal`                   | 4 tools de terminal PASS                                                   | Tools #21-24 FAIL      |
+| 4   | Corrigir serialização do `find_file_by_intent`            | Campos `path` e `score` preenchidos                                        | Tool #5 FAIL           |
+| 5   | Arquitetura de registry dinâmico para todas as linguagens | Rust, TS, JS, Python, C#, Java, PHP, Ruby, Go, C, C++ parsing funcional    | Melhoria arquitetural  |
+| 6   | Normalizar `kind` para `SymbolKind` unificado             | `function`, `class`, `method` em vez de `fn`, `struct`                     | Tools #12, #13         |
+| 7   | Permitir registro de linguagens customizadas em runtime   | `register_language()` API pública + carregamento dinâmico via `libloading` | Extensibilidade futura |
 
 ---
 
@@ -59,6 +60,7 @@ Este sprint resolve todos os 7 FAIL usando as tecnologias mais atuais pesquisada
 **Type:** Refactor (breaking change interno) + Architecture
 **Effort:** XL (12h)
 **Files:**
+
 - `crates/brainiak-ast/Cargo.toml` — adicionar deps tree-sitter + grammars feature-gated
 - `crates/brainiak-ast/src/lib.rs` — rewrite completo, re-exports da nova arquitetura
 - `crates/brainiak-ast/src/registry.rs` — **NOVO** — `LanguageRegistry`, registro dinâmico
@@ -84,6 +86,7 @@ Este sprint resolve todos os 7 FAIL usando as tecnologias mais atuais pesquisada
 
 **Problem:**
 O parser atual usa regex (`parse_rust()` em `lib.rs:157`) com bugs conhecidos:
+
 - `impl` blocks não detectados corretamente — `find_block_end()` calcula linhas finais erradas
 - Nós aninhados não aparecem como filhos (children sempre `Vec::new()`)
 - `name` contém a primeira linha do nó em vez do nome do símbolo
@@ -94,6 +97,7 @@ O parser atual usa regex (`parse_rust()` em `lib.rs:157`) com bugs conhecidos:
 **Solution:**
 
 #### Pesquisa base
+
 - **tree-sitter 0.26** (Brunsfeld, 2018): parser incremental com error recovery, 100+ grammars disponíveis
 - **ast-grep**: arquitetura de referência — `Language` trait + `SupportLang` enum (static) + `DynamicLang` (dynamic `.so` loading via `libloading`). 20+ linguagens em produção.
 - **SCIP (Sourcegraph Code Intelligence Protocol)**: schema de normalização com 70+ `Symbol.Kind` values — referência para kind taxonomy unificada
@@ -104,19 +108,19 @@ O parser atual usa regex (`parse_rust()` em `lib.rs:157`) com bugs conhecidos:
 
 #### Grammars disponíveis (Julho 2026)
 
-| Linguagem | Crate | Versão | Maturidade |
-|-----------|-------|--------|------------|
-| Rust | `tree-sitter-rust` | 0.23.x | Production |
-| TypeScript | `tree-sitter-typescript` | 0.23.x | Production |
-| JavaScript | `tree-sitter-javascript` | 0.25 | Production |
-| Python | `tree-sitter-python` | 0.23.x | Production |
-| **C#** | `tree-sitter-c-sharp` | 0.23.5 | Comprehensive (C# 1–13.0) |
-| **Java** | `tree-sitter-java` | 0.23.5 | Production |
-| **PHP** | `tree-sitter-php` | 0.24.2 | Production |
-| **Ruby** | `tree-sitter-ruby` | 0.23.1 | Production |
-| **Go** | `tree-sitter-go` | 0.25.0 | Production |
-| **C** | `tree-sitter-c` | 0.24.2 | Production |
-| **C++** | `tree-sitter-cpp` | 0.23.4 | Production |
+| Linguagem  | Crate                    | Versão | Maturidade                |
+| ---------- | ------------------------ | ------ | ------------------------- |
+| Rust       | `tree-sitter-rust`       | 0.23.x | Production                |
+| TypeScript | `tree-sitter-typescript` | 0.23.x | Production                |
+| JavaScript | `tree-sitter-javascript` | 0.25   | Production                |
+| Python     | `tree-sitter-python`     | 0.23.x | Production                |
+| **C#**     | `tree-sitter-c-sharp`    | 0.23.5 | Comprehensive (C# 1–13.0) |
+| **Java**   | `tree-sitter-java`       | 0.23.5 | Production                |
+| **PHP**    | `tree-sitter-php`        | 0.24.2 | Production                |
+| **Ruby**   | `tree-sitter-ruby`       | 0.23.1 | Production                |
+| **Go**     | `tree-sitter-go`         | 0.25.0 | Production                |
+| **C**      | `tree-sitter-c`          | 0.24.2 | Production                |
+| **C++**    | `tree-sitter-cpp`        | 0.23.4 | Production                |
 
 #### Arquitetura: Registry Dinâmico de Linguagens
 
@@ -438,13 +442,13 @@ impl LanguageBackend for CSharpBackend {
 
 #### 7. Mapeamento de construtos equivalentes entre linguagens
 
-| Conceito | Rust | Java | C# | TypeScript | Ruby | PHP | Go |
-|----------|------|------|-----|-----------|------|-----|-----|
-| Interface-like | `trait` | `interface` | `interface` | `interface` | `module` | `interface` | `interface` |
-| Implementação | `impl` | `implements` | `:` | `implements` | `include` | `implements` | implicit |
-| Construtor | `fn new()` | `<Class>()` | `<Class>()` | `constructor` | `initialize` | `__construct` | — |
-| Propriedade | `fn` getter | `getX()` | `property` | `get`/`set` | `attr_*` | `__get` | field |
-| Namespace | `mod` | `package` | `namespace` | `module` | `module` | `namespace` | `package` |
+| Conceito       | Rust        | Java         | C#          | TypeScript    | Ruby         | PHP           | Go          |
+| -------------- | ----------- | ------------ | ----------- | ------------- | ------------ | ------------- | ----------- |
+| Interface-like | `trait`     | `interface`  | `interface` | `interface`   | `module`     | `interface`   | `interface` |
+| Implementação  | `impl`      | `implements` | `:`         | `implements`  | `include`    | `implements`  | implicit    |
+| Construtor     | `fn new()`  | `<Class>()`  | `<Class>()` | `constructor` | `initialize` | `__construct` | —           |
+| Propriedade    | `fn` getter | `getX()`     | `property`  | `get`/`set`   | `attr_*`     | `__get`       | field       |
+| Namespace      | `mod`       | `package`    | `namespace` | `module`      | `module`     | `namespace`   | `package`   |
 
 A normalização acontece via `kind_map` — cada backend mapeia seus node kinds do tree-sitter para o mesmo `SymbolKind` unificado.
 
@@ -625,6 +629,7 @@ pub fn insert_into_block(source: &str, block_node: &AstNode, code: &str) -> Stri
 ```
 
 #### Otimizações
+
 - Cache de `Parser` por linguagem via `thread_local!`
 - Pre-compile `Query` objects uma vez por backend (LazyLock)
 - Reuse `TreeCursor` durante tree walking
@@ -632,6 +637,7 @@ pub fn insert_into_block(source: &str, block_node: &AstNode, code: &str) -> Stri
 - ABI version checking para grammars dinâmicas
 
 **Acceptance:**
+
 - [ ] `cargo test -p brainiak-ast` passa com testes para `impl` blocks em Rust
 - [ ] `insert_class_method` encontra `impl` blocks corretamente
 - [ ] `outline_module` retorna hierarquia de nós aninhados
@@ -654,6 +660,7 @@ pub fn insert_into_block(source: &str, block_node: &AstNode, code: &str) -> Stri
 **Type:** Feature
 **Effort:** M (5h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/context.rs` — modificar `prepare_context_pack`
 - `crates/brainiak-retrieval/src/lib.rs` — adicionar RRF fusion quando embeddings disponíveis
 - `crates/brainiak-mcp/src/schema.rs` — adicionar `DelegationHint` ao `ContextPack`
@@ -664,6 +671,7 @@ pub fn insert_into_block(source: &str, block_node: &AstNode, code: &str) -> Stri
 **Solution:**
 
 #### Pesquisa base
+
 - **MCP spec 2025-06-18**: `sampling/createMessage` — servidor pede ao cliente (VS Code Copilot) para executar LLM
 - **MCP `structuredContent` + `outputSchema`**: resposta estruturada machine-parseable para delegação
 - **Aider**: tree-sitter signatures + graph ranking (PageRank-like) para context packs
@@ -713,6 +721,7 @@ match confidence {
 ```
 
 Quando `NeedsAgentReranking`:
+
 ```json
 {
   "ok": true,
@@ -745,6 +754,7 @@ Quando BM25 encontra seed files, expandir 1-hop no import graph para incluir mó
 Incluir full function signatures (parâmetros, return types) no `symbols` field do context pack, extraídos via tree-sitter. Dá ao LLM contexto suficiente sobre APIs sem ler arquivos completos.
 
 **Acceptance:**
+
 - [ ] `prepare_context_pack` retorna `ok: true` com snippets BM25 mesmo sem embeddings
 - [ ] `delegation` field presente na resposta com status apropriado
 - [ ] Quando embeddings disponíveis, usa RRF fusion
@@ -761,6 +771,7 @@ Incluir full function signatures (parâmetros, return types) no `symbols` field 
 **Type:** Fix + Feature
 **Effort:** M (4h)
 **Files:**
+
 - `scripts/install-terminal.ps1` — verificar/atualizar script de instalação
 - `crates/brainiak-mcp/src/tools/terminal.rs` — melhorar mensagens de erro
 - `crates/brainiak-terminal/Cargo.toml` — verificar build
@@ -772,6 +783,7 @@ As 4 tools de terminal (`terminal_run`, `terminal_output`, `terminal_list`, `ter
 **Solution:**
 
 #### Pesquisa base
+
 - **MCP spec 2025-06-18**: tools são model-controlled com human-in-the-loop; servers devem validar inputs, implementar access controls, rate-limit, e sanitizar outputs
 - **Security best practices**: command allowlists, structured output via `outputSchema`, audit logging de todas invocações
 - **Process lifecycle**: start/list/stop/get_output é o padrão para gerenciamento de processos longos
@@ -793,18 +805,22 @@ if (Test-Path "scripts/install-terminal.ps1") {
 #### 2. Mensagens de erro amigáveis
 
 Em vez de:
+
 ```
 internal error: failed to run brainiak-terminal: program not found
 ```
 
 Retornar:
+
 ```json
 {
   "isError": true,
-  "content": [{
-    "type": "text",
-    "text": "brainiak-terminal binary not installed. Run 'scripts/install-terminal.ps1' to install, or use 'cargo build -p brainiak-terminal' and add to PATH."
-  }]
+  "content": [
+    {
+      "type": "text",
+      "text": "brainiak-terminal binary not installed. Run 'scripts/install-terminal.ps1' to install, or use 'cargo build -p brainiak-terminal' and add to PATH."
+    }
+  ]
 }
 ```
 
@@ -830,6 +846,7 @@ Implementar validação de comandos contra uma allowlist configurável. Nunca ac
 Logar cada invocação de terminal com: tool name, command hash, timestamp, exit code, duration.
 
 **Acceptance:**
+
 - [ ] `brainiak-terminal` binário instalado e no PATH
 - [ ] `terminal_run` executa comando e retorna stdout/stderr/exit_code
 - [ ] `terminal_list` lista sessões ativas
@@ -846,6 +863,7 @@ Logar cada invocação de terminal com: tool name, command hash, timestamp, exit
 **Type:** Bug fix
 **Effort:** S (2h)
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/files.rs` — corrigir mapeamento de campos
 - `crates/brainiak-retrieval/src/lib.rs` — verificar struct de resultado
 
@@ -855,15 +873,18 @@ Logar cada invocação de terminal com: tool name, command hash, timestamp, exit
 **Solution:**
 
 #### Pesquisa base
+
 - **Rust serde**: nunca construir JSON manualmente; sempre usar `serde_json::to_value()` ou derive `Serialize`
 - **MCP `structuredContent`**: usar `outputSchema` para validar estrutura de resposta
 
 #### Diagnóstico
+
 1. Verificar a struct interna de resultado (provavelmente `FileIntentResult` ou similar)
 2. Verificar como os campos são mapeados para a resposta MCP
 3. Provável causa: campos nomeados diferentemente (ex: `file_path` vs `path`, `relevance_score` vs `score`) ou struct intermediária sem `#[derive(Serialize)]`
 
 #### Fix
+
 ```rust
 #[derive(Serialize)]
 struct FileIntentResult {
@@ -877,6 +898,7 @@ struct FileIntentResult {
 Garantir que o mapeamento interno → resposta usa `serde_json::to_value()` e não construção manual.
 
 **Acceptance:**
+
 - [ ] `find_file_by_intent` retorna `path` e `score` preenchidos
 - [ ] `score` é um número float (não string vazia)
 - [ ] `path` é o caminho relativo do arquivo
@@ -887,13 +909,13 @@ Garantir que o mapeamento interno → resposta usa `serde_json::to_value()` e n�
 
 ## 4. Story Points
 
-| Ticket | Points | Owner | Wave |
-|--------|--------|-------|------|
-| MCP-5801 | 12 | — | 1 (independente — XL: registry + 11 backends + dynamic loading) |
-| MCP-5802 | 5 | — | 1 (independente) |
-| MCP-5803 | 4 | — | 1 (independente) |
-| MCP-5804 | 2 | — | 1 (independente) |
-| **Total** | **23** | | |
+| Ticket    | Points | Owner | Wave                                                            |
+| --------- | ------ | ----- | --------------------------------------------------------------- |
+| MCP-5801  | 12     | —     | 1 (independente — XL: registry + 11 backends + dynamic loading) |
+| MCP-5802  | 5      | —     | 1 (independente)                                                |
+| MCP-5803  | 4      | —     | 1 (independente)                                                |
+| MCP-5804  | 2      | —     | 1 (independente)                                                |
+| **Total** | **23** |       |                                                                 |
 
 ---
 
@@ -913,32 +935,32 @@ Wave 1 (parallel): MCP-5801, MCP-5802, MCP-5803, MCP-5804
 
 ## 6. What Was Deferred
 
-| Item | Reason | Next Sprint |
-|------|--------|-------------|
-| `syn` backend para transformações Rust semânticas | Complexidade adicional, tree-sitter resolve os bugs críticos | Sprint 59+ |
-| `sampling/createMessage` MCP client-side | Requer cliente MCP com suporte a sampling (VS Code Copilot pode não suportar ainda) | Sprint 59+ |
-| LSP integration para symbol resolution | Complexidade alta, requer language server rodando | Backlog |
-| Incremental parsing para file watcher | Otimização, não bloqueia funcionalidade | Sprint 59+ |
-| Wasm grammar loading (`.wasm`) | Sandbox seguro para grammars de terceiros, mas requer wasmtime dependency | Backlog |
-| `inventory` crate para auto-registro compile-time | Permite que crates de terceiros registrem linguagens sem `register_language()` explícito, mas adiciona complexidade de build | Backlog |
-| YAML config para linguagens customizadas (estilo ast-grep `sgconfig.yml`) | Permite definir linguagens via config file sem código, mas requer design de schema | Backlog |
+| Item                                                                      | Reason                                                                                                                       | Next Sprint |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `syn` backend para transformações Rust semânticas                         | Complexidade adicional, tree-sitter resolve os bugs críticos                                                                 | Sprint 59+  |
+| `sampling/createMessage` MCP client-side                                  | Requer cliente MCP com suporte a sampling (VS Code Copilot pode não suportar ainda)                                          | Sprint 59+  |
+| LSP integration para symbol resolution                                    | Complexidade alta, requer language server rodando                                                                            | Backlog     |
+| Incremental parsing para file watcher                                     | Otimização, não bloqueia funcionalidade                                                                                      | Sprint 59+  |
+| Wasm grammar loading (`.wasm`)                                            | Sandbox seguro para grammars de terceiros, mas requer wasmtime dependency                                                    | Backlog     |
+| `inventory` crate para auto-registro compile-time                         | Permite que crates de terceiros registrem linguagens sem `register_language()` explícito, mas adiciona complexidade de build | Backlog     |
+| YAML config para linguagens customizadas (estilo ast-grep `sgconfig.yml`) | Permite definir linguagens via config file sem código, mas requer design de schema                                           | Backlog     |
 
 ---
 
 ## 7. Research References
 
-| Topic | Source | Key Finding |
-|-------|--------|-------------|
-| tree-sitter | Brunsfeld (2018), tree-sitter.github.io | Incremental parsing, error recovery, 100+ grammars |
-| ast-grep | ast-grep.github.io | `Language` trait + `SupportLang` enum + `DynamicLang` (libloading) — 20+ linguagens em produção |
-| SCIP (Sourcegraph) | github.com/sourcegraph/scip | `Symbol.Kind` enum com 70+ values — referência para taxonomia unificada |
-| tree-sitter-loader | docs.rs/tree-sitter-loader | Runtime grammar discovery and loading |
-| rust-analyzer | rowan crate, rust-analyzer RFC #2256 | Lossless syntax trees, red-green tree architecture |
-| Aider repo map | aider.chat/2023/10/22/repomap.html | tree-sitter + graph ranking (PageRank-like) |
-| MCP sampling | MCP spec 2025-06-18 | `sampling/createMessage` para server→client LLM delegation |
-| MCP structuredContent | MCP spec 2025-06-18 | `outputSchema` para machine-parseable results |
-| RRF fusion | Cormack et al. (2009), Qdrant/Pinecone | k=60 empirically optimal, linear combination doesn't work |
-| Long context | Infini-attention (Google, 2024, arXiv:2404.07143) | Compressive memory for infinite context |
-| Cursor context | cursor.com/docs | Selective retrieval even with 200k-1M token windows |
-| git2 crate | docs.rs/git2 | Status bitflags, `intersects()` for is_dirty/is_staged |
-| SQLite FTS5 | sqlite.org/fts5.html | Triggers before data, `rebuild` command for late triggers |
+| Topic                 | Source                                            | Key Finding                                                                                     |
+| --------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| tree-sitter           | Brunsfeld (2018), tree-sitter.github.io           | Incremental parsing, error recovery, 100+ grammars                                              |
+| ast-grep              | ast-grep.github.io                                | `Language` trait + `SupportLang` enum + `DynamicLang` (libloading) — 20+ linguagens em produção |
+| SCIP (Sourcegraph)    | github.com/sourcegraph/scip                       | `Symbol.Kind` enum com 70+ values — referência para taxonomia unificada                         |
+| tree-sitter-loader    | docs.rs/tree-sitter-loader                        | Runtime grammar discovery and loading                                                           |
+| rust-analyzer         | rowan crate, rust-analyzer RFC #2256              | Lossless syntax trees, red-green tree architecture                                              |
+| Aider repo map        | aider.chat/2023/10/22/repomap.html                | tree-sitter + graph ranking (PageRank-like)                                                     |
+| MCP sampling          | MCP spec 2025-06-18                               | `sampling/createMessage` para server→client LLM delegation                                      |
+| MCP structuredContent | MCP spec 2025-06-18                               | `outputSchema` para machine-parseable results                                                   |
+| RRF fusion            | Cormack et al. (2009), Qdrant/Pinecone            | k=60 empirically optimal, linear combination doesn't work                                       |
+| Long context          | Infini-attention (Google, 2024, arXiv:2404.07143) | Compressive memory for infinite context                                                         |
+| Cursor context        | cursor.com/docs                                   | Selective retrieval even with 200k-1M token windows                                             |
+| git2 crate            | docs.rs/git2                                      | Status bitflags, `intersects()` for is_dirty/is_staged                                          |
+| SQLite FTS5           | sqlite.org/fts5.html                              | Triggers before data, `rebuild` command for late triggers                                       |

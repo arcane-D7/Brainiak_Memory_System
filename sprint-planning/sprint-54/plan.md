@@ -5,7 +5,7 @@
 > **Theme:** Automate releases, add containerization, and prepare distribution channels for beta
 > **Duration:** 1 week
 > **Dependencies:** Sprint 53 (Performance & Scalability)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `487f354`
 > **Audit Reference:** Pre-Beta Audit 2026-07-03 — DevOps/CI Findings
 
 ---
@@ -18,13 +18,13 @@ The DevOps audit found a strong CI pipeline but **no release automation, no cont
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Automated release artifacts | CLI + Desktop binaries on GitHub Releases | No release automation |
-| G2 | Containerized API | Dockerfile + docker-compose.yml | No containerization |
-| G3 | Dashboard test coverage | ≥10 component tests | No dashboard tests |
-| G4 | Version alignment | All versions = 0.3.0 | Version drift |
-| G5 | Dependency automation | Dependabot enabled | No Dependabot |
+| #   | Goal                        | KPI                                       | Audit Gap Addressed   |
+| --- | --------------------------- | ----------------------------------------- | --------------------- |
+| G1  | Automated release artifacts | CLI + Desktop binaries on GitHub Releases | No release automation |
+| G2  | Containerized API           | Dockerfile + docker-compose.yml           | No containerization   |
+| G3  | Dashboard test coverage     | ≥10 component tests                       | No dashboard tests    |
+| G4  | Version alignment           | All versions = 0.3.0                      | Version drift         |
+| G5  | Dependency automation       | Dependabot enabled                        | No Dependabot         |
 
 ---
 
@@ -35,11 +35,13 @@ The DevOps audit found a strong CI pipeline but **no release automation, no cont
 **Priority:** P0
 **Type:** Build
 **Files:**
+
 - `.github/workflows/release.yml` (new)
 
 **Description:**
 
 Create a release workflow that triggers on `v*` tags and builds:
+
 1. `brainiak` CLI binary for Windows (x86_64), Linux (x86_64), macOS (x86_64 + aarch64)
 2. `brainiak-desktop` installers: MSI (Windows), AppImage (Linux), DMG (macOS)
 3. `brainiak-terminal` binary for all platforms
@@ -49,7 +51,7 @@ Create a release workflow that triggers on `v*` tags and builds:
 name: Release
 on:
   push:
-    tags: ['v*']
+    tags: ["v*"]
 
 jobs:
   build-cli:
@@ -99,6 +101,7 @@ jobs:
 ```
 
 **Acceptance Criteria:**
+
 - Release workflow triggers on `v*` tags
 - CLI binaries built for Windows, Linux, macOS (x86_64 + arm64)
 - Desktop installers built (MSI, AppImage, DMG)
@@ -113,6 +116,7 @@ jobs:
 **Priority:** P1
 **Type:** Build
 **Files:**
+
 - `Dockerfile` (new)
 - `docker-compose.yml` (new)
 - `.dockerignore` (new)
@@ -139,7 +143,7 @@ CMD ["brainiak", "api", "serve", "--host", "0.0.0.0", "--port", "7747"]
 
 ```yaml
 # docker-compose.yml
-version: '3.8'
+version: "3.8"
 services:
   brainiak-api:
     build: .
@@ -156,6 +160,7 @@ volumes:
 ```
 
 **Acceptance Criteria:**
+
 - `Dockerfile` builds successfully (`docker build -t brainiak .`)
 - Image size < 100MB
 - `docker-compose up` starts the API server
@@ -170,6 +175,7 @@ volumes:
 **Priority:** P0
 **Type:** Test
 **Files:**
+
 - `apps/dashboard/src/__tests__/App.test.tsx` (new)
 - `apps/dashboard/src/__tests__/Sidebar.test.tsx` (new)
 - `apps/dashboard/src/__tests__/HealthPage.test.tsx` (new)
@@ -182,6 +188,7 @@ volumes:
 The dashboard has 31 component files but 0 tests. Write smoke tests for critical components.
 
 Tests to write:
+
 1. **App.test.tsx** — renders without crashing, sidebar visible, page switching works
 2. **Sidebar.test.tsx** — all nav items present, click navigates to correct page
 3. **HealthPage.test.tsx** — health status displayed, refresh button works
@@ -189,24 +196,25 @@ Tests to write:
 5. **MemoryPage.test.tsx** — memory episodes listed, search input present
 
 ```tsx
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
-import App from '../App';
+import { render, screen } from "@testing-library/react";
+import { describe, it, expect } from "vitest";
+import App from "../App";
 
-describe('App', () => {
-  it('renders without crashing', () => {
+describe("App", () => {
+  it("renders without crashing", () => {
     render(<App />);
     expect(screen.getByText(/brainiak/i)).toBeInTheDocument();
   });
 
-  it('shows sidebar navigation', () => {
+  it("shows sidebar navigation", () => {
     render(<App />);
-    expect(screen.getByRole('navigation')).toBeInTheDocument();
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
   });
 });
 ```
 
 **Acceptance Criteria:**
+
 - ≥10 test cases across 5 test files
 - `vitest run` passes all tests
 - Tests cover: rendering, navigation, data display, user interactions
@@ -220,6 +228,7 @@ describe('App', () => {
 **Priority:** P0
 **Type:** Build
 **Files:**
+
 - `apps/desktop/src-tauri/tauri.conf.json`
 - `apps/desktop/src-tauri/Cargo.toml`
 - `build-meta.json`
@@ -228,20 +237,23 @@ describe('App', () => {
 **Description:**
 
 Version drift exists:
+
 - Workspace `Cargo.toml`: 0.3.0
 - `tauri.conf.json`: 0.2.0
 - `apps/desktop/src-tauri/Cargo.toml`: 0.1.0
 
 Fix:
+
 1. Set `tauri.conf.json` version to `0.3.0`
 2. Set `apps/desktop/src-tauri/Cargo.toml` version to `0.3.0`
 3. Add a version consistency check to `scripts/release.ps1`:
+
    ```powershell
    function Assert-Version-Consistency {
        $workspace = (Get-Content Cargo.toml | Select-String 'version = "(.+)"').Matches[0].Groups[1].Value
        $tauri = (Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json).version
        $desktop = (Get-Content apps/desktop/src-tauri/Cargo.toml | Select-String 'version = "(.+)"').Matches[0].Groups[1].Value
-       
+
        if ($workspace -ne $tauri -or $workspace -ne $desktop) {
            Write-Error "Version mismatch: workspace=$workspace tauri=$tauri desktop=$desktop"
            exit 1
@@ -250,6 +262,7 @@ Fix:
    ```
 
 **Acceptance Criteria:**
+
 - All three version sources set to `0.3.0`
 - `release.ps1` asserts version consistency before proceeding
 - Test: changing one version and running release.ps1 fails with clear error
@@ -262,6 +275,7 @@ Fix:
 **Priority:** P1
 **Type:** Build
 **Files:**
+
 - `.env.example` (new)
 - `.github/workflows/ci.yml` (update)
 - `.github/workflows/release.yml` (update)
@@ -269,16 +283,17 @@ Fix:
 **Description:**
 
 1. Create `.env.example` with all required environment variables:
+
    ```env
    # Brainiak Configuration
    RUST_LOG=info
-   
+
    # MCP Server
    BRAINIAK_MCP_TOKEN=your-secret-token-here
-   
+
    # Gateway
    BRAINIAK_GATEWAY_TOKEN=your-gateway-token-here
-   
+
    # Provider API Keys (optional — configure via brainiak.providers.yaml)
    # OPENAI_API_KEY=
    # ANTHROPIC_API_KEY=
@@ -293,6 +308,7 @@ Fix:
    - `Swatinem/rust-cache@<sha>`
 
 **Acceptance Criteria:**
+
 - `.env.example` exists with all required env vars documented
 - All GitHub Actions pinned by SHA (no `@v*` tags)
 - `.env.example` referenced in README setup instructions
@@ -305,6 +321,7 @@ Fix:
 **Priority:** P2
 **Type:** Build
 **Files:**
+
 - `.github/dependabot.yml` (new)
 
 **Description:**
@@ -343,6 +360,7 @@ updates:
 ```
 
 **Acceptance Criteria:**
+
 - `.github/dependabot.yml` exists
 - Configured for Cargo, npm, and GitHub Actions
 - Weekly schedule with PR limits
@@ -355,6 +373,7 @@ updates:
 **Priority:** P1
 **Type:** Build
 **Files:**
+
 - `.github/workflows/ci.yml` (update)
 
 **Description:**
@@ -362,21 +381,22 @@ updates:
 The Tauri desktop build is only run locally via `health-check.ps1 -WithUI`. Add it to CI:
 
 ```yaml
-  desktop:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-          - os: windows-latest
-    steps:
-      - uses: actions/checkout@<sha>
-      - uses: dtolnay/rust-toolchain@<sha>
-      - uses: Swatinem/rust-cache@<sha>
-      - run: cargo build -p brainiak-desktop
+desktop:
+  runs-on: ${{ matrix.os }}
+  strategy:
+    matrix:
+      include:
+        - os: ubuntu-latest
+        - os: windows-latest
+  steps:
+    - uses: actions/checkout@<sha>
+    - uses: dtolnay/rust-toolchain@<sha>
+    - uses: Swatinem/rust-cache@<sha>
+    - run: cargo build -p brainiak-desktop
 ```
 
 **Acceptance Criteria:**
+
 - `cargo build -p brainiak-desktop` runs on every PR (Ubuntu + Windows)
 - Desktop build failures block merge
 - Build time < 5 minutes (with cache)
@@ -385,15 +405,15 @@ The Tauri desktop build is only run locally via `health-check.ps1 -WithUI`. Add 
 
 ## 4. DevOps Scorecard
 
-| Metric | Before | Target |
-|--------|--------|--------|
-| Automated releases | None | CLI + Desktop on tag |
-| Container support | None | Dockerfile + compose |
-| Dashboard tests | 0 | ≥10 |
-| Version drift | 3 versions | All aligned |
-| GitHub Actions pinned | No | Yes (SHA) |
-| Dependabot | No | Yes (weekly) |
-| Desktop in CI | No | Yes |
+| Metric                | Before     | Target               |
+| --------------------- | ---------- | -------------------- |
+| Automated releases    | None       | CLI + Desktop on tag |
+| Container support     | None       | Dockerfile + compose |
+| Dashboard tests       | 0          | ≥10                  |
+| Version drift         | 3 versions | All aligned          |
+| GitHub Actions pinned | No         | Yes (SHA)            |
+| Dependabot            | No         | Yes (weekly)         |
+| Desktop in CI         | No         | Yes                  |
 
 ---
 

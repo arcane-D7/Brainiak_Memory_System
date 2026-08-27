@@ -5,7 +5,7 @@
 > **Theme:** Fix misleading descriptions, unify error model, add missing tools, document architecture
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 48 (Test Coverage & Code Quality)
-> **Status:** ⏳ Planned
+> **Status:** ✅ Complete — commit `d4cf51b`
 > **Audit Reference:** Tool Audit Report — §9 Documentation, §10 Missing Tools, P-9, P-13, P-14, P-15, P-17, P-19, P-20
 
 ---
@@ -18,15 +18,15 @@ This final sprint addresses all remaining audit findings: misleading tool descri
 
 ## 2. Goals & Objectives
 
-| # | Goal | KPI | Audit Gap Addressed |
-|---|------|-----|---------------------|
-| G1 | Fix all misleading tool descriptions | 0 misleading descriptions | §9 |
-| G2 | Unify error model between gateway and MCP | Single error type | §3 Code Quality |
-| G3 | Add missing gateway tools (test runner, git ops) | 14 gateway tools total | §10 |
-| G4 | Optimize remaining performance issues | All P2/P3 resolved | P-9, P-13..20 |
-| G5 | Document two-registry architecture | Architecture doc exists | §6 Recommendations |
-| G6 | Add staging directory permissions | 0700 perms on staging | Security L-3 |
-| G7 | Add pattern length limits | 10KB max pattern | Security M-6 |
+| #   | Goal                                             | KPI                       | Audit Gap Addressed |
+| --- | ------------------------------------------------ | ------------------------- | ------------------- |
+| G1  | Fix all misleading tool descriptions             | 0 misleading descriptions | §9                  |
+| G2  | Unify error model between gateway and MCP        | Single error type         | §3 Code Quality     |
+| G3  | Add missing gateway tools (test runner, git ops) | 14 gateway tools total    | §10                 |
+| G4  | Optimize remaining performance issues            | All P2/P3 resolved        | P-9, P-13..20       |
+| G5  | Document two-registry architecture               | Architecture doc exists   | §6 Recommendations  |
+| G6  | Add staging directory permissions                | 0700 perms on staging     | Security L-3        |
+| G7  | Add pattern length limits                        | 10KB max pattern          | Security M-6        |
 
 ---
 
@@ -37,6 +37,7 @@ This final sprint addresses all remaining audit findings: misleading tool descri
 **Priority:** P1
 **Type:** Documentation
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/production_registry.rs`
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-mcp/src/lib.rs`
@@ -47,26 +48,31 @@ This final sprint addresses all remaining audit findings: misleading tool descri
 Several tool descriptions are misleading or inaccurate:
 
 1. **Gateway `apply_patch`** — After UX-4502 fixes the implementation, update the description to accurately reflect unified diff parsing:
+
    ```
    "Apply a unified diff patch to a file within the workspace. Requires approval."
    ```
 
 2. **Gateway `grep_search`** — Clarify it's substring matching in a single file:
+
    ```
    "Search for a substring pattern in a single file using case-sensitive matching."
    ```
 
 3. **MCP `list_backups`** — After UX-4506 fixes the implementation, remove any stub disclaimers:
+
    ```
    "List available workspace backups with metadata (size, file count, encryption status)."
    ```
 
 4. **Gateway `run_command`** — Add security context:
+
    ```
    "Execute a shell command in the workspace. Only allowlisted commands are permitted. Process is killed after timeout_ms. Requires approval."
    ```
 
 5. **MCP `search_conversations`** — After UX-4504 implements the handler, update description:
+
    ```
    "Search conversation messages for a workspace. Returns matching messages with context."
    ```
@@ -79,6 +85,7 @@ Several tool descriptions are misleading or inaccurate:
    - `write_file_tool`, `list_backups_tool`, `search_audit_log_tool`
 
 **Acceptance Criteria:**
+
 - All tool descriptions accurately reflect their implementation
 - No description claims behavior the code doesn't deliver
 - All internal tools have consistent "(internal)" prefix
@@ -92,6 +99,7 @@ Several tool descriptions are misleading or inaccurate:
 **Priority:** P2
 **Type:** Refactor
 **Files:**
+
 - `crates/brainiak-core/src/errors.rs` (new or extend)
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/validation.rs`
@@ -151,6 +159,7 @@ pub struct ToolResponse {
 ```
 
 **Acceptance Criteria:**
+
 - Single `ToolError` type in `brainiak-core`
 - Gateway executor converts `ExecutionError` → `ToolError`
 - MCP tools convert `anyhow::Error` → `ToolError`
@@ -164,6 +173,7 @@ pub struct ToolResponse {
 **Priority:** P2
 **Type:** Feature
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/production_registry.rs`
 - `crates/brainiak-gateway/src/tools/executor.rs`
 
@@ -172,16 +182,19 @@ pub struct ToolResponse {
 After UX-4706 bridges 7 MCP tools, the gateway has 12 tools. Add the remaining missing tools:
 
 1. **`git_commit`** — Stage and commit changes:
+
    ```
    "Stage and commit changes with a Conventional Commits message."
    ```
 
 2. **`git_diff`** — Show unstaged changes:
+
    ```
    "Show unstaged changes in the workspace."
    ```
 
 3. **`run_tests`** — Run the project test suite:
+
    ```
    "Run the project test suite (cargo test, vitest, etc.) and return results."
    ```
@@ -194,6 +207,7 @@ After UX-4706 bridges 7 MCP tools, the gateway has 12 tools. Add the remaining m
 These tools delegate to MCP handlers or implement directly in the gateway executor.
 
 **Acceptance Criteria:**
+
 - 4 new gateway tools registered and functional
 - Gateway has 16 total tools (12 existing + 4 new)
 - Each new tool has at least 2 tests
@@ -207,6 +221,7 @@ These tools delegate to MCP handlers or implement directly in the gateway execut
 **Priority:** P2
 **Type:** Performance
 **Files:**
+
 - `crates/brainiak-mcp/src/tools/git.rs` (P-9, P-16)
 - `crates/brainiak-mcp/src/tools/memory.rs` (P-17)
 - `crates/brainiak-gateway/src/tools/executor.rs` (P-13, P-19, P-20)
@@ -217,30 +232,38 @@ These tools delegate to MCP handlers or implement directly in the gateway execut
 Fix remaining P2/P3 performance issues:
 
 **P-9: Gate `git_status` event recording**
+
 - Add `record_event: bool` parameter (default: false)
 - Only record to event DB when explicitly requested
 
 **P-13: Gateway `grep_search` reads entire file into memory**
+
 - Use `BufReader::read_line` for streaming
 - Add file size limit (default: 10MB)
 
 **P-15: `schemas_for_profile` clones JSON Value**
+
 - Return `Vec<(&str, &Value)>` instead of cloning
 
 **P-16: `git_status` records to DB on every call**
+
 - Already addressed in P-9
 
 **P-17: `consolidate_memory` loads entire graph**
+
 - Add pagination: process events in batches of 1000
 - Use `LIMIT` and `OFFSET` in SQL queries
 
 **P-19: Gateway `read_file` reads entire file**
+
 - Already fixed in UX-4607 (offset/limit support)
 
 **P-20: Gateway `list_dir` eagerly collects entries**
+
 - Use streaming iterator instead of collecting to Vec
 
 **Acceptance Criteria:**
+
 - `git_status` doesn't record to DB by default
 - `grep_search` streams large files instead of reading all
 - `schemas_for_profile` returns references, not clones
@@ -256,6 +279,7 @@ Fix remaining P2/P3 performance issues:
 **Priority:** P2
 **Type:** Documentation
 **Files:**
+
 - `docs/architecture/tool-architecture.md` (new)
 - `AGENTS.md` (update)
 
@@ -271,24 +295,28 @@ Document the two-registry architecture so future developers understand why there
 Brainiak has two independent tool registries:
 
 ### Gateway Registry (`crates/brainiak-gateway/src/tools/production_registry.rs`)
+
 - **Caller**: LLM via provider tool-calling (OpenAI function calling format)
 - **Purpose**: Tools available during the gateway pipeline's tool loop
 - **Tools**: 16 (5 original + 7 bridged from MCP + 4 new)
 - **Profiles**: Readonly, Coder, Troubleshooter (YAML-configurable)
 
 ### MCP Registry (`crates/brainiak-mcp/src/lib.rs`)
+
 - **Caller**: MCP clients via JSON-RPC (stdio/HTTP transport)
 - **Purpose**: Tools available to MCP-compatible AI assistants
 - **Tools**: 31 handlers (22 public + 9 internal)
 - **Visibility**: `ToolMeta.public` field controls manifest visibility
 
 ### Interaction
+
 - Gateway can bridge to MCP tools via delegation (UX-4706)
 - Both registries share the unified `ToolError` type (UX-4902)
 - File path resolution uses shared `resolve_file_path()` logic
 - Unified diff parsing uses shared `diff_parser` module (UX-4502)
 
 ### Adding a New Tool
+
 1. Implement the handler in `crates/brainiak-mcp/src/tools/`
 2. Register in `build_registry()` with `register_sync()` or `register()`
 3. Add `meta()` entry with description and schema
@@ -301,6 +329,7 @@ Brainiak has two independent tool registries:
 Also update `AGENTS.md` with a brief reference to the tool architecture.
 
 **Acceptance Criteria:**
+
 - `docs/architecture/tool-architecture.md` exists and is comprehensive
 - Document explains two-registry design, interaction, and how to add tools
 - `AGENTS.md` references the architecture doc
@@ -313,6 +342,7 @@ Also update `AGENTS.md` with a brief reference to the tool architecture.
 **Priority:** P2
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-mcp/src/lib.rs`
 - `crates/brainiak-mcp/src/tools/files.rs`
 
@@ -343,6 +373,7 @@ fn staging_dir(workspace_id: &str) -> PathBuf {
 On Windows, ensure the directory ACL restricts access to the current user only.
 
 **Acceptance Criteria:**
+
 - Staging directory is per-workspace (not shared)
 - Unix: directory has 0700 permissions
 - Windows: directory ACL restricts to current user
@@ -356,6 +387,7 @@ On Windows, ensure the directory ACL restricts access to the current user only.
 **Priority:** P2
 **Type:** Security
 **Files:**
+
 - `crates/brainiak-gateway/src/tools/executor.rs`
 - `crates/brainiak-gateway/src/tools/validation.rs`
 
@@ -364,6 +396,7 @@ On Windows, ensure the directory ACL restricts access to the current user only.
 Add input size limits to prevent DoS:
 
 1. **`grep_search` pattern length limit**:
+
 ```rust
 const MAX_PATTERN_LEN: usize = 10_000; // 10KB
 
@@ -379,6 +412,7 @@ if pattern.len() > MAX_PATTERN_LEN {
 ```
 
 2. **`read_file` file size limit**:
+
 ```rust
 const MAX_FILE_SIZE: u64 = 10_485_760; // 10MB
 
@@ -391,17 +425,20 @@ if metadata.len() > MAX_FILE_SIZE {
 ```
 
 3. **`run_command` output size limit**:
+
 ```rust
 const MAX_OUTPUT_SIZE: usize = 1_048_576; // 1MB
 // Truncate output if exceeds limit
 ```
 
 4. **`configure_subagent` profile size limit**:
+
 ```rust
 const MAX_PROFILE_SIZE: usize = 65_536; // 64KB
 ```
 
 **Acceptance Criteria:**
+
 - `grep_search` rejects patterns > 10KB
 - `read_file` rejects files > 10MB
 - `run_command` truncates output > 1MB
@@ -416,6 +453,7 @@ const MAX_PROFILE_SIZE: usize = 65_536; // 64KB
 **Priority:** P2
 **Type:** Documentation
 **Files:**
+
 - `sprint-planning/README.md`
 
 **Description:**
@@ -441,16 +479,17 @@ findings in priority order.
 
 **Source audit:** [`audits/tool-audit-report.md`](../audits/tool-audit-report.md)
 
-| Sprint | Theme | Tickets | Priority |
-|--------|-------|---------|----------|
-| **45** | Critical Security & Bug Fixes | 8 | P0 |
-| **46** | Performance Critical Fixes | 7 | P0-P1 |
-| **47** | Security Hardening & Architecture | 7 | P1-P2 |
-| **48** | Test Coverage & Code Quality | 8 | P1-P2 |
-| **49** | Documentation, Polish & Final Hardening | 8 | P1-P2 |
+| Sprint | Theme                                   | Tickets | Priority |
+| ------ | --------------------------------------- | ------- | -------- |
+| **45** | Critical Security & Bug Fixes           | 8       | P0       |
+| **46** | Performance Critical Fixes              | 7       | P0-P1    |
+| **47** | Security Hardening & Architecture       | 7       | P1-P2    |
+| **48** | Test Coverage & Code Quality            | 8       | P1-P2    |
+| **49** | Documentation, Polish & Final Hardening | 8       | P1-P2    |
 ```
 
 **Acceptance Criteria:**
+
 - README includes sprints 45-49 in the table
 - Tool audit section is added
 - Links to sprint plans are correct
@@ -460,16 +499,16 @@ findings in priority order.
 
 ## 4. Final Scorecard Target
 
-| Area | Sprint 44 Score | Target after Sprint 49 |
-|------|:---:|:---:|
-| Tool Security | 5.0/10 | **9.5/10** |
-| Tool Architecture | 6.0/10 | **9.0/10** |
-| Tool Performance | 4.0/10 | **9.0/10** |
-| Tool Test Coverage | 2.0/10 | **9.0/10** |
-| Tool Documentation | 6.0/10 | **9.5/10** |
-| MCP Visibility Separation | 1.0/10 | **10/10** |
-| Gateway-MCP Integration | 3.0/10 | **9.0/10** |
-| **Overall Tool Readiness** | **4.5/10** | **9.3/10** |
+| Area                       | Sprint 44 Score | Target after Sprint 49 |
+| -------------------------- | :-------------: | :--------------------: |
+| Tool Security              |     5.0/10      |       **9.5/10**       |
+| Tool Architecture          |     6.0/10      |       **9.0/10**       |
+| Tool Performance           |     4.0/10      |       **9.0/10**       |
+| Tool Test Coverage         |     2.0/10      |       **9.0/10**       |
+| Tool Documentation         |     6.0/10      |       **9.5/10**       |
+| MCP Visibility Separation  |     1.0/10      |       **10/10**        |
+| Gateway-MCP Integration    |     3.0/10      |       **9.0/10**       |
+| **Overall Tool Readiness** |   **4.5/10**    |       **9.3/10**       |
 
 ---
 
