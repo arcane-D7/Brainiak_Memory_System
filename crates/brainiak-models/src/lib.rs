@@ -7,9 +7,11 @@ use serde_json::Value;
 pub mod catalog;
 pub mod hardware;
 pub mod model_contracts;
+pub mod recommendations;
 pub use catalog::*;
 pub use hardware::*;
 pub use model_contracts::*;
+pub use recommendations::*;
 
 // ---------------------------------------------------------------------------
 // Chat types
