@@ -270,6 +270,8 @@ pub mod onnx {
     pub const FEATURE_NAME: &str = "onnx";
 }
 
+pub mod embedding;
+
 #[cfg(feature = "openvino")]
 pub mod openvino {
     pub const FEATURE_NAME: &str = "openvino";
