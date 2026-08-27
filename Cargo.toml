@@ -68,6 +68,7 @@ whatlang = "0.16"
 zstd = "0.13"
 toml = "0.8"
 url = "2"
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
 aes-gcm = "0.10"
 assert_cmd = "2.0"
 # Sprint 18: notify is available for file-watcher; current impl uses polling fallback.
