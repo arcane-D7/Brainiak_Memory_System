@@ -2,6 +2,7 @@ use anyhow::{Result, bail};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::{Component, Path};
 
 use crate::{ChatRequest, ChatResponse, EmbeddingRequest, EmbeddingResponse};
 
@@ -200,6 +201,7 @@ pub struct ModelRecipe {
 impl ModelRecipe {
     pub fn validate(&self, descriptor: &ModelDescriptor) -> Result<()> {
         descriptor.validate()?;
+        validate_catalog_text("recipe id", &self.id)?;
         if self.id.trim().is_empty() {
             bail!("model recipe id must not be empty");
         }
@@ -211,14 +213,16 @@ impl ModelRecipe {
                 descriptor.id
             );
         }
+        validate_catalog_text("recipe revision", &self.revision)?;
         if self.revision.trim().is_empty() {
             bail!("model recipe '{}' revision must not be empty", self.id);
         }
+        validate_catalog_text("runtime name", &self.runtime.name)?;
         if self.runtime.name.trim().is_empty() {
             bail!("model recipe '{}' runtime name must not be empty", self.id);
         }
         for artifact in &self.artifacts {
-            if artifact.path.trim().is_empty() || artifact.path.contains("..") {
+            if !is_safe_artifact_path(&artifact.path) {
                 bail!(
                     "model recipe '{}' contains an unsafe artifact path",
                     self.id
@@ -231,6 +235,18 @@ impl ModelRecipe {
                     .all(|character| character.is_ascii_hexdigit())
             {
                 bail!("model recipe '{}' contains an invalid SHA-256", self.id);
+            }
+            if artifact.size_bytes == 0 {
+                bail!("model recipe '{}' contains a zero-sized artifact", self.id);
+            }
+        }
+        for provider in &self.execution_providers {
+            validate_catalog_text("execution provider", provider)?;
+            if provider.trim().is_empty() {
+                bail!(
+                    "model recipe '{}' contains an empty execution provider",
+                    self.id
+                );
             }
         }
         if matches!(self.format, ModelFormat::RemoteOpenAiCompatible) && !self.artifacts.is_empty()
@@ -302,6 +318,54 @@ impl ModelCatalog {
         }
         Ok(())
     }
+
+    /// Validate catalog content against an application-approved trust policy.
+    pub fn validate_trusted(&self, policy: &CatalogTrustPolicy) -> Result<()> {
+        self.validate(Some(&policy.approved_revision))?;
+        if let Some(expected_signature) = &policy.expected_signature {
+            match &self.signature {
+                Some(signature) if signature == expected_signature => {}
+                Some(_) => bail!("model catalog signature does not match the approved signature"),
+                None => bail!("model catalog signature is required"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Parse and validate untrusted JSON before exposing catalog entries to runtime code.
+    pub fn from_json_trusted(json: &str, policy: &CatalogTrustPolicy) -> Result<Self> {
+        let catalog: Self = serde_json::from_str(json)?;
+        catalog.validate_trusted(policy)?;
+        Ok(catalog)
+    }
+}
+
+/// Application-owned trust requirements for a catalog revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogTrustPolicy {
+    pub approved_revision: String,
+    pub expected_signature: Option<String>,
+}
+
+fn validate_catalog_text(field: &str, value: &str) -> Result<()> {
+    if value.chars().any(|character| character.is_control()) {
+        bail!("catalog field '{}' contains control characters", field);
+    }
+    Ok(())
+}
+
+fn is_safe_artifact_path(path: &str) -> bool {
+    if path.trim().is_empty() || path.contains('\\') || path.contains('\0') {
+        return false;
+    }
+    let path = Path::new(path);
+    !path.is_absolute()
+        && path.components().all(|component| {
+            !matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
 }
 
 /// A per-role binding that can be enabled independently.
@@ -719,5 +783,91 @@ mod tests {
         changed = valid.clone();
         changed.pooling = "mean".to_string();
         assert!(!valid.is_compatible_with(&changed));
+    }
+
+    #[test]
+    fn trusted_catalog_requires_approved_revision_and_optional_signature() {
+        let catalog = ModelCatalog {
+            schema_version: 1,
+            catalog_revision: "catalog-1".to_string(),
+            signature: Some("signature-1".to_string()),
+            entries: vec![],
+        };
+        let policy = CatalogTrustPolicy {
+            approved_revision: "catalog-1".to_string(),
+            expected_signature: Some("signature-1".to_string()),
+        };
+        assert!(catalog.validate_trusted(&policy).is_ok());
+
+        let wrong_signature = CatalogTrustPolicy {
+            expected_signature: Some("signature-2".to_string()),
+            ..policy.clone()
+        };
+        assert!(catalog.validate_trusted(&wrong_signature).is_err());
+
+        let wrong_revision = CatalogTrustPolicy {
+            approved_revision: "catalog-2".to_string(),
+            ..policy
+        };
+        assert!(catalog.validate_trusted(&wrong_revision).is_err());
+    }
+
+    #[test]
+    fn trusted_catalog_json_rejects_invalid_schema() {
+        let policy = CatalogTrustPolicy {
+            approved_revision: "catalog-1".to_string(),
+            expected_signature: None,
+        };
+        let json = r#"{
+            "schema_version": 99,
+            "catalog_revision": "catalog-1",
+            "entries": []
+        }"#;
+        assert!(ModelCatalog::from_json_trusted(json, &policy).is_err());
+    }
+
+    #[test]
+    fn recipe_rejects_unsafe_or_empty_artifacts() {
+        let model = descriptor(vec![ModelCapability::Embedding]);
+        for path in ["", "../model.onnx", "nested\\model.onnx", "model\0.onnx"] {
+            let recipe = ModelRecipe {
+                id: "recipe".to_string(),
+                model_id: model.id.clone(),
+                format: ModelFormat::Onnx,
+                revision: "revision".to_string(),
+                runtime: RuntimeRequirement {
+                    name: "onnxruntime".to_string(),
+                    minimum_version: None,
+                },
+                execution_providers: vec!["cpu".to_string()],
+                artifacts: vec![ArtifactFile {
+                    path: path.to_string(),
+                    sha256: "a".repeat(64),
+                    size_bytes: 1,
+                }],
+                download: ResourceEstimate {
+                    bytes: 1,
+                    provenance: "test".to_string(),
+                },
+                installed: ResourceEstimate {
+                    bytes: 1,
+                    provenance: "test".to_string(),
+                },
+                peak_ram: ResourceEstimate {
+                    bytes: 1,
+                    provenance: "test".to_string(),
+                },
+                hardware: HardwareRequirements {
+                    cpu: true,
+                    ..Default::default()
+                },
+                smoke_test: None,
+                test_levels: vec![],
+            };
+            assert!(
+                recipe.validate(&model).is_err(),
+                "path should be rejected: {path:?}"
+            );
+        }
     }
 }
