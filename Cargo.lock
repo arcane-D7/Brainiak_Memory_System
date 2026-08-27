@@ -1026,13 +1026,17 @@ dependencies = [
 name = "brainiak-retrieval"
 version = "0.3.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
  "brainiak-core",
  "brainiak-git",
  "brainiak-indexer",
+ "brainiak-models",
  "brainiak-search",
  "regex",
  "serde",
  "thiserror 2.0.18",
+ "tokio",
 ]
 
 [[package]]

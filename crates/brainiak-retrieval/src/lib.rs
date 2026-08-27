@@ -1,8 +1,11 @@
 use brainiak_core::PiiMatch;
 use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
+use brainiak_models::{EmbeddingEngine, RerankRequest, RerankerProvider};
 use brainiak_search::{Doc, bm25_rank, estimate_tokens as search_estimate_tokens};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +51,154 @@ pub enum RetrievalError {
 }
 
 pub type Result<T> = std::result::Result<T, RetrievalError>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetrievalExecutionPath {
+    EmbeddingOnly,
+    EmbeddingPlusReranker,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetrievalPathMetadata {
+    pub path: RetrievalExecutionPath,
+    pub candidate_limit: usize,
+    pub reranker_invoked: bool,
+    pub embedding_model: String,
+    pub reranker_model: Option<String>,
+    pub embedding_latency_ms: u64,
+    pub reranker_latency_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetrievalCandidate {
+    pub id: String,
+    pub text: String,
+    #[serde(skip)]
+    pub embedding: Vec<f32>,
+    pub score: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetrievalResult {
+    pub candidates: Vec<RetrievalCandidate>,
+    pub metadata: RetrievalPathMetadata,
+}
+
+pub struct RetrievalPipeline {
+    embedding: Arc<EmbeddingEngine>,
+    reranker: Option<Arc<dyn RerankerProvider>>,
+    reranker_candidate_limit: usize,
+}
+
+impl RetrievalPipeline {
+    pub fn new(
+        embedding: Arc<EmbeddingEngine>,
+        reranker: Option<Arc<dyn RerankerProvider>>,
+        reranker_candidate_limit: usize,
+    ) -> Result<Self> {
+        if reranker_candidate_limit == 0 {
+            return Err(RetrievalError::IndexError(
+                "reranker candidate limit must be greater than zero".to_string(),
+            ));
+        }
+        Ok(Self {
+            embedding,
+            reranker,
+            reranker_candidate_limit,
+        })
+    }
+
+    pub async fn retrieve(
+        &self,
+        query: &str,
+        mut candidates: Vec<RetrievalCandidate>,
+        use_reranker: bool,
+    ) -> Result<RetrievalResult> {
+        if query.trim().is_empty() {
+            return Err(RetrievalError::IndexError(
+                "retrieval query must not be empty".to_string(),
+            ));
+        }
+        let embedding_started = Instant::now();
+        let query_embedding = self
+            .embedding
+            .embed(vec![query.to_string()])
+            .await
+            .map_err(|error| RetrievalError::IndexError(error.to_string()))?;
+        let embedding_latency_ms = embedding_started.elapsed().as_millis() as u64;
+        let query_vector = query_embedding.embeddings.first().ok_or_else(|| {
+            RetrievalError::IndexError("embedding provider returned no query vector".to_string())
+        })?;
+        for candidate in &mut candidates {
+            if candidate.embedding.len() != query_vector.len()
+                || candidate.embedding.is_empty()
+                || candidate.embedding.iter().any(|value| !value.is_finite())
+            {
+                return Err(RetrievalError::IndexError(format!(
+                    "candidate '{}' embedding is incompatible with the query vector",
+                    candidate.id
+                )));
+            }
+            candidate.score = cosine_similarity(query_vector, &candidate.embedding) as f32;
+        }
+        candidates.sort_by(|left, right| right.score.total_cmp(&left.score));
+        let rerank_candidates = candidates
+            .iter()
+            .take(self.reranker_candidate_limit)
+            .map(|candidate| candidate.text.clone())
+            .collect::<Vec<_>>();
+        let Some(reranker) = self.reranker.as_ref().filter(|_| use_reranker) else {
+            return Ok(RetrievalResult {
+                candidates,
+                metadata: RetrievalPathMetadata {
+                    path: RetrievalExecutionPath::EmbeddingOnly,
+                    candidate_limit: self.reranker_candidate_limit,
+                    reranker_invoked: false,
+                    embedding_model: query_embedding.model,
+                    reranker_model: None,
+                    embedding_latency_ms,
+                    reranker_latency_ms: None,
+                },
+            });
+        };
+        let rerank_started = Instant::now();
+        let response = reranker
+            .rerank(RerankRequest {
+                query: query.to_string(),
+                candidates: rerank_candidates,
+            })
+            .await
+            .map_err(|error| RetrievalError::IndexError(error.to_string()))?;
+        let reranker_latency_ms = rerank_started.elapsed().as_millis() as u64;
+        if response.scores.len() != candidates.len().min(self.reranker_candidate_limit) {
+            return Err(RetrievalError::IndexError(
+                "reranker score count does not match candidate batch".to_string(),
+            ));
+        }
+        let reranked_count = candidates.len().min(self.reranker_candidate_limit);
+        for (candidate, score) in candidates
+            .iter_mut()
+            .take(reranked_count)
+            .zip(response.scores)
+        {
+            candidate.score = score;
+        }
+        candidates[..reranked_count].sort_by(|left, right| right.score.total_cmp(&left.score));
+        Ok(RetrievalResult {
+            candidates,
+            metadata: RetrievalPathMetadata {
+                path: RetrievalExecutionPath::EmbeddingPlusReranker,
+                candidate_limit: self.reranker_candidate_limit,
+                reranker_invoked: true,
+                embedding_model: query_embedding.model,
+                reranker_model: Some(response.model),
+                embedding_latency_ms,
+                reranker_latency_ms: Some(reranker_latency_ms),
+            },
+        })
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Ranking
@@ -388,6 +539,145 @@ pub fn estimate_tokens(
 mod tests {
     use super::*;
     use brainiak_indexer::IndexOutput;
+    use brainiak_models::{EmbeddingProvider, EmbeddingRequest, EmbeddingResponse, RerankResponse};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct TestEmbeddingProvider {
+        requests: Arc<Mutex<Vec<EmbeddingRequest>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl EmbeddingProvider for TestEmbeddingProvider {
+        async fn embed(&self, request: EmbeddingRequest) -> anyhow::Result<EmbeddingResponse> {
+            self.requests.lock().unwrap().push(request.clone());
+            Ok(EmbeddingResponse {
+                embeddings: vec![vec![1.0, 0.0]; request.input.len()],
+                model: request.model,
+                usage: None,
+                provider_id: None,
+                provider_kind: None,
+                model_revision: None,
+                vector_space_id: None,
+            })
+        }
+    }
+
+    #[derive(Clone)]
+    struct TestRerankerProvider {
+        requests: Arc<Mutex<Vec<RerankRequest>>>,
+        scores: Vec<f32>,
+    }
+
+    #[async_trait::async_trait]
+    impl RerankerProvider for TestRerankerProvider {
+        async fn rerank(&self, request: RerankRequest) -> anyhow::Result<RerankResponse> {
+            self.requests.lock().unwrap().push(request);
+            Ok(RerankResponse {
+                scores: self.scores.clone(),
+                model: "test-reranker".to_string(),
+            })
+        }
+    }
+
+    fn test_embedding_engine(requests: Arc<Mutex<Vec<EmbeddingRequest>>>) -> Arc<EmbeddingEngine> {
+        Arc::new(
+            EmbeddingEngine::new(
+                Arc::new(TestEmbeddingProvider { requests }),
+                brainiak_models::EmbeddingIdentity {
+                    provider_id: "test-provider".to_string(),
+                    provider_kind: "test".to_string(),
+                    model_id: "test-embedding".to_string(),
+                    model_revision: "revision-1".to_string(),
+                    vector_space_id: "test-space".to_string(),
+                },
+                1,
+            )
+            .unwrap(),
+        )
+    }
+
+    fn candidate(id: &str, text: &str, embedding: Vec<f32>) -> RetrievalCandidate {
+        RetrievalCandidate {
+            id: id.to_string(),
+            text: text.to_string(),
+            embedding,
+            score: 0.0,
+        }
+    }
+
+    #[tokio::test]
+    async fn embedding_only_path_uses_dense_scores_without_reranking() {
+        let embedding_requests = Arc::new(Mutex::new(Vec::new()));
+        let pipeline =
+            RetrievalPipeline::new(test_embedding_engine(embedding_requests.clone()), None, 2)
+                .unwrap();
+        let result = pipeline
+            .retrieve(
+                "query",
+                vec![
+                    candidate("far", "far candidate", vec![0.0, 1.0]),
+                    candidate("near", "near candidate", vec![1.0, 0.0]),
+                ],
+                false,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.metadata.path, RetrievalExecutionPath::EmbeddingOnly);
+        assert!(!result.metadata.reranker_invoked);
+        assert_eq!(result.candidates[0].id, "near");
+        assert_eq!(result.candidates[0].score, 1.0);
+        assert_eq!(embedding_requests.lock().unwrap()[0].input, vec!["query"]);
+    }
+
+    #[tokio::test]
+    async fn reranker_path_receives_only_bounded_candidate_pairs() {
+        let embedding_requests = Arc::new(Mutex::new(Vec::new()));
+        let reranker_requests = Arc::new(Mutex::new(Vec::new()));
+        let pipeline = RetrievalPipeline::new(
+            test_embedding_engine(embedding_requests.clone()),
+            Some(Arc::new(TestRerankerProvider {
+                requests: reranker_requests.clone(),
+                scores: vec![0.2, 0.9],
+            })),
+            2,
+        )
+        .unwrap();
+        let result = pipeline
+            .retrieve(
+                "query",
+                vec![
+                    candidate("dense-near", "first candidate", vec![1.0, 0.0]),
+                    candidate("dense-second", "second candidate", vec![0.8, 0.6]),
+                    candidate("outside-pool", "third candidate", vec![0.0, 1.0]),
+                ],
+                true,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            result.metadata.path,
+            RetrievalExecutionPath::EmbeddingPlusReranker
+        );
+        assert!(result.metadata.reranker_invoked);
+        assert_eq!(
+            result.metadata.reranker_model.as_deref(),
+            Some("test-reranker")
+        );
+        assert_eq!(result.candidates[0].id, "dense-second");
+        assert_eq!(result.candidates[1].id, "dense-near");
+        assert_eq!(result.candidates[2].id, "outside-pool");
+        assert_eq!(result.candidates[2].score, 0.0);
+        assert_eq!(embedding_requests.lock().unwrap().len(), 1);
+        let rerank_request = reranker_requests.lock().unwrap().pop().unwrap();
+        assert_eq!(rerank_request.query, "query");
+        assert_eq!(
+            rerank_request.candidates,
+            vec!["first candidate", "second candidate"]
+        );
+    }
 
     #[test]
     fn sensitivity_filter_removes_env() {
