@@ -240,21 +240,7 @@ impl ModelRecipe {
                 self.id
             );
         }
-        if !descriptor
-            .capabilities
-            .iter()
-            .any(|capability| self.supports_capability(*capability))
-        {
-            bail!(
-                "recipe '{}' does not expose a descriptor capability",
-                self.id
-            );
-        }
         Ok(())
-    }
-
-    fn supports_capability(&self, _capability: ModelCapability) -> bool {
-        true
     }
 }
 
