@@ -12,7 +12,7 @@
 | **Primary Owner**     | Windows and inference platform                                                                                                                 |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.8 and 12 Phase 5 |
 | **Depends On**        | Sprint 70                                                                                                                                      |
-| **Status**            | 🔄 Planned                                                                                                                                     |
+| **Status**            | 🔄 Active — portable contracts complete; device/runtime certification pending                                                                   |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -33,6 +33,16 @@ This sprint adds the accelerated adapters behind explicit recipes and policies. 
 ```bash
 pwsh -File scripts/health-check.ps1
 ```
+
+## Execution Summary
+
+- S71-001: added explicit `CPU`, `GPU`, `NPU`, and ordered `AUTO:` provider selection, readiness states, environment discovery, selected-provider installation boundary, and policy-controlled CPU fallback.
+- S71-002: added truthful runtime metadata and fail-closed provider handling. ONNX execution remains confirmed CPU-only in this workspace; OpenVINO/NPU/GPU execution is rejected unless a provisioned runtime reports readiness and a backend adapter is enabled.
+- S71-003: added device-specific compilation cache keys covering model/revision, quantization, provider/version, driver, device, shape, and vector-space settings, with atomic writes, restart reuse, corruption recovery, and hit/miss timing.
+- S71-004: added a loopback-only llama.cpp sidecar boundary with fixed arguments, explicit start/stop, bounded concurrency, idle handling, health/model identity verification, and an embedding-provider adapter.
+- S71-005: added a Windows AI facade that is unavailable off Windows and remains disabled until readiness and a Brainiak smoke test pass; it only accepts generation/summarization roles.
+- The default catalog continues to use fixture metadata for local artifacts. It must not be treated as a production download manifest until upstream revisions and SHA-256 values are independently verified.
+- Final health check is pending the S71 implementation commit. The portable contract tests must pass before the sprint gate; actual OpenVINO/NPU/GPU and Windows AI certification requires provisioned target runtimes and remains explicitly unclaimed.
 
 ## Tickets
 

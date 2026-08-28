@@ -19,7 +19,9 @@ brainiak-models.workspace = true
 brainiak-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
+reqwest.workspace = true
 ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-27"], optional = true }
 tokenizers = { version = "0.23.1", default-features = false, features = ["fancy-regex"], optional = true }
 
