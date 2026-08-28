@@ -926,6 +926,8 @@ mod tests {
             },
             role,
             install_root: "unused".into(),
+            provider_selection: None,
+            allow_provider_fallback: false,
         }
     }
 

@@ -40,10 +40,21 @@ impl NativeEmbeddingProvider {
                 "native embedding provider cannot use a remote recipe".to_string(),
             ));
         }
+        if !matches!(
+            recipe.format,
+            brainiak_models::ModelFormat::Onnx | brainiak_models::ModelFormat::Model2VecOnnx
+        ) {
+            return Err(RuntimeError::UnsupportedFeature(format!(
+                "native ONNX embedding provider does not execute {:?} recipes",
+                recipe.format
+            )));
+        }
         let request = RuntimeLoadRequest {
             recipe: recipe.clone(),
             role: brainiak_models::BrainiakRole::Embedding,
             install_root: install_root.clone(),
+            provider_selection: None,
+            allow_provider_fallback: false,
         };
         let _ = verify_install(&request)?;
         #[cfg(feature = "onnx")]

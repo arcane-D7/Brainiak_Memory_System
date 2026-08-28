@@ -23,6 +23,33 @@ pub struct RuntimeSessionMetadata {
     pub device: Option<String>,
 }
 
+#[cfg(feature = "onnx")]
+fn resolve_runtime_provider(
+    request: &RuntimeLoadRequest,
+) -> Result<provider_catalog::ProviderResolution, RuntimeError> {
+    if request.recipe.format == brainiak_models::ModelFormat::OpenvinoIr
+        && request.provider_selection.is_none()
+    {
+        return Err(RuntimeError::InvalidRequest(
+            "OpenVINO recipes require an explicit provider selection".to_string(),
+        ));
+    }
+    let Some(selection) = request.provider_selection.clone() else {
+        return Ok(provider_catalog::ProviderResolution {
+            requested: provider_catalog::ProviderSelection::Explicit(
+                provider_catalog::Accelerator::Cpu,
+            ),
+            actual_accelerator: provider_catalog::Accelerator::Cpu,
+            actual_provider: "onnxruntime_cpu".to_string(),
+            actual_device: "CPU".to_string(),
+            fell_back: false,
+            fallback_reason: None,
+        });
+    };
+    let catalog = provider_catalog::EnvironmentProviderCatalog::default();
+    provider_catalog::resolve_provider(selection, &catalog, request.allow_provider_fallback)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CancellationToken(Arc<AtomicBool>);
 
@@ -46,6 +73,10 @@ pub struct RuntimeLoadRequest {
     pub recipe: ModelRecipe,
     pub role: BrainiakRole,
     pub install_root: std::path::PathBuf,
+    #[serde(default)]
+    pub provider_selection: Option<provider_catalog::ProviderSelection>,
+    #[serde(default)]
+    pub allow_provider_fallback: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,10 +180,38 @@ impl OnnxSession {
     pub fn load(request: &RuntimeLoadRequest) -> Result<Self, RuntimeError> {
         let started = std::time::Instant::now();
         let install = verify_install(request)?;
+        let resolution = resolve_runtime_provider(request)?;
+        if request.recipe.format != brainiak_models::ModelFormat::OpenvinoIr
+            && resolution.actual_accelerator != provider_catalog::Accelerator::Cpu
+        {
+            return Err(RuntimeError::UnsupportedFeature(format!(
+                "{} execution is not supported for {:?} recipes",
+                resolution.actual_accelerator, request.recipe.format
+            )));
+        }
         let tokenizer = tokenizers::Tokenizer::from_file(&install.tokenizer_path)
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
-        let session = ort::session::Session::builder()
-            .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?
+        let mut builder = ort::session::Session::builder()
+            .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
+        if request.recipe.format == brainiak_models::ModelFormat::OpenvinoIr {
+            #[cfg(feature = "openvino")]
+            {
+                let execution_provider = ort::ep::OpenVINO::default()
+                    .with_device_type(&resolution.actual_device)
+                    .build()
+                    .error_on_failure();
+                builder = builder
+                    .with_execution_providers([execution_provider])
+                    .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
+            }
+            #[cfg(not(feature = "openvino"))]
+            {
+                return Err(RuntimeError::UnsupportedFeature(
+                    "OpenVINO feature is disabled".to_string(),
+                ));
+            }
+        }
+        let session = builder
             .commit_from_file(&install.model_path)
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
         Ok(Self {
@@ -163,8 +222,8 @@ impl OnnxSession {
                 recipe_id: request.recipe.id.clone(),
                 role: request.role,
                 runtime: request.recipe.runtime.name.clone(),
-                provider: None,
-                device: None,
+                provider: Some(resolution.actual_provider),
+                device: Some(resolution.actual_device),
             },
             metrics: std::sync::Mutex::new(SessionMetrics {
                 cold_load_ms: Some(started.elapsed().as_millis() as u64),
@@ -354,9 +413,13 @@ pub mod onnx {
     pub const FEATURE_NAME: &str = "onnx";
 }
 
+pub mod compilation_cache;
 pub mod embedding;
 pub mod fallback;
+pub mod provider_catalog;
+pub mod sidecar;
 pub mod stack;
+pub mod windows_ai;
 
 #[cfg(feature = "openvino")]
 pub mod openvino {
@@ -366,11 +429,6 @@ pub mod openvino {
 #[cfg(feature = "llama-cpp")]
 pub mod llama_cpp {
     pub const FEATURE_NAME: &str = "llama-cpp";
-}
-
-#[cfg(feature = "windows-ai")]
-pub mod windows_ai {
-    pub const FEATURE_NAME: &str = "windows-ai";
 }
 
 #[cfg(test)]
@@ -418,6 +476,8 @@ mod tests {
             recipe,
             role: BrainiakRole::Embedding,
             install_root: "models/model".into(),
+            provider_selection: None,
+            allow_provider_fallback: false,
         };
         assert!(serde_json::to_string(&request).is_ok());
     }
@@ -461,6 +521,8 @@ mod tests {
             },
             role: BrainiakRole::Embedding,
             install_root: "missing-model".into(),
+            provider_selection: None,
+            allow_provider_fallback: false,
         };
         assert!(matches!(
             verify_install(&request),
