@@ -193,7 +193,7 @@ impl OnnxSession {
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
         let mut builder = ort::session::Session::builder()
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
-        if request.recipe.format == brainiak_models::ModelFormat::OpenvinoIr {
+        let actual_provider = if request.recipe.format == brainiak_models::ModelFormat::OpenvinoIr {
             #[cfg(feature = "openvino")]
             {
                 let execution_provider = ort::ep::OpenVINO::default()
@@ -203,6 +203,7 @@ impl OnnxSession {
                 builder = builder
                     .with_execution_providers([execution_provider])
                     .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
+                "OpenVINOExecutionProvider".to_string()
             }
             #[cfg(not(feature = "openvino"))]
             {
@@ -210,7 +211,9 @@ impl OnnxSession {
                     "OpenVINO feature is disabled".to_string(),
                 ));
             }
-        }
+        } else {
+            resolution.actual_provider.clone()
+        };
         let session = builder
             .commit_from_file(&install.model_path)
             .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
@@ -222,7 +225,7 @@ impl OnnxSession {
                 recipe_id: request.recipe.id.clone(),
                 role: request.role,
                 runtime: request.recipe.runtime.name.clone(),
-                provider: Some(resolution.actual_provider),
+                provider: Some(actual_provider),
                 device: Some(resolution.actual_device),
             },
             metrics: std::sync::Mutex::new(SessionMetrics {
