@@ -879,6 +879,7 @@ mod tests {
                         max_disk_bytes: 1,
                         max_batch_size: 1,
                     },
+                    data_flow: brainiak_models::DataFlowPolicy::LocalOnly,
                 },
             )
             .unwrap();

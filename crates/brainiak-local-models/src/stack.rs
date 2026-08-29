@@ -953,6 +953,7 @@ mod tests {
                 max_disk_bytes: 1_000,
                 max_batch_size: 4,
             },
+            data_flow: brainiak_models::DataFlowPolicy::LocalOnly,
         }
     }
 

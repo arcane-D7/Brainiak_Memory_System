@@ -97,6 +97,56 @@ impl Storage {
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
+
+    /// Loads a single run by ID.
+    pub fn get_model_benchmark_run(&self, id: &str) -> Result<Option<StoredModelBenchmarkRun>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, model_id, model_revision, recipe_id, role, runtime, provider, device,
+                    driver, benchmark_revision, corpus_id, corpus_revision, synthetic,
+                    metrics_json, status, created_at
+             FROM model_benchmark_runs WHERE id=?1",
+        )?;
+        let mut rows = statement.query(params![id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some(StoredModelBenchmarkRun {
+            id: row.get(0)?,
+            model_id: row.get(1)?,
+            model_revision: row.get(2)?,
+            recipe_id: row.get(3)?,
+            role: row.get(4)?,
+            runtime: row.get(5)?,
+            provider: row.get(6)?,
+            device: row.get(7)?,
+            driver: row.get(8)?,
+            benchmark_revision: row.get(9)?,
+            corpus_id: row.get(10)?,
+            corpus_revision: row.get(11)?,
+            synthetic: row.get::<_, i64>(12)? != 0,
+            metrics_json: row.get(13)?,
+            status: row.get(14)?,
+            created_at: row.get(15)?,
+        }))
+    }
+
+    /// Marks every run for the same model/recipe except `keep_id` as
+    /// superseded. Promotion is exclusive per model/recipe so a stale
+    /// benchmark can never keep driving recommendations.
+    pub fn supersede_other_benchmark_runs(
+        &self,
+        model_id: &str,
+        recipe_id: &str,
+        keep_id: &str,
+    ) -> Result<usize> {
+        self.conn
+            .execute(
+                "UPDATE model_benchmark_runs SET status='superseded'
+             WHERE model_id=?1 AND recipe_id=?2 AND id<>?3 AND status NOT IN ('failed')",
+                params![model_id, recipe_id, keep_id],
+            )
+            .map_err(Into::into)
+    }
 }
 
 #[cfg(test)]
@@ -130,5 +180,51 @@ mod tests {
         storage.upsert_model_benchmark_run(&run()).unwrap();
         let listed = storage.list_model_benchmark_runs().unwrap();
         assert_eq!(listed, vec![run()]);
+    }
+
+    #[test]
+    fn promotion_supersedes_prior_runs_exclusively() {
+        let storage = Storage::open(":memory:").unwrap();
+        let mut promoted = run();
+        promoted.id = "run-2".to_string();
+        promoted.status = "benchmarked".to_string();
+        let mut failed = run();
+        failed.id = "run-3".to_string();
+        failed.status = "failed".to_string();
+        storage.upsert_model_benchmark_run(&run()).unwrap();
+        storage.upsert_model_benchmark_run(&promoted).unwrap();
+        storage.upsert_model_benchmark_run(&failed).unwrap();
+        assert_eq!(
+            storage
+                .supersede_other_benchmark_runs("model", "recipe", "run-2")
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            storage
+                .get_model_benchmark_run("run-1")
+                .unwrap()
+                .unwrap()
+                .status,
+            "superseded"
+        );
+        assert_eq!(
+            storage
+                .get_model_benchmark_run("run-2")
+                .unwrap()
+                .unwrap()
+                .status,
+            "benchmarked"
+        );
+        // Failed runs are preserved for debugging; superseding them would
+        // erase failure evidence.
+        assert_eq!(
+            storage
+                .get_model_benchmark_run("run-3")
+                .unwrap()
+                .unwrap()
+                .status,
+            "failed"
+        );
     }
 }

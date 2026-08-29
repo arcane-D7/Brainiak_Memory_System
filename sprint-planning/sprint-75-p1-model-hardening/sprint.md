@@ -12,7 +12,7 @@
 | **Primary Owner**     | Platform reliability and release engineering                                                                                                                |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.9, 5.11, 11.3, and 12 Phase 9 |
 | **Depends On**        | Sprint 73 and Sprint 74                                                                                                                                     |
-| **Status**            | 🔄 Planned                                                                                                                                                  |
+| **Status**            | 🔄 Active — privacy/recovery/audit implemented and tested; packaging validation and release promotion blocked on clean-install/device evidence               |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -37,6 +37,15 @@ pwsh -File scripts/health-check.ps1 -WithUI
 
 ## Tickets
 
+## Execution Summary
+
+- S75-001: rollback recovery removes interrupted `.partial` directories while preserving verified installs; removal blocks active-stack models without explicit `confirm_deactivation`; install/delete/stack transitions audited with sanitized details.
+- S75-002: `DataFlowPolicy` per role — `local_only` default; remote recipes cannot bind under local-only; local recipes cannot inherit remote confirmation; enforced at binding persistence AND stack activation; data-flow visible in preview payload and dashboard; adversarial tests assert no secrets/repo text in audit details; progress events redact secrets/URLs/control chars.
+- S75-003: crash consistency partially covered (atomic install + orphan partial recovery tested). Full process-kill injection across every boundary remains open.
+- S75-004: distribution modes documented in the release report; clean-install validation requires a dedicated Windows machine (open).
+- S75-005: release report published (`docs/audit/model-platform-release-report-2026-08-29.md`); benchmark promotion endpoint (`POST /api/v1/models/benchmarks/{run_id}/status`) enforces evidence-backed status transitions with exclusive supersede.
+- Not granted: `production_recommended` for any recipe (no real artifact hashes, no NPU/GPU device evidence, no native-vs-BM25 corpus benchmark with a provisioned model).
+
 ### S75-001 — Harden update, removal, and rollback flows
 
 | Field                | Value                                             |
@@ -47,7 +56,7 @@ pwsh -File scripts/health-check.ps1 -WithUI
 | **Type**             | Security                                          |
 | **Estimated Effort** | L                                                 |
 | **Source Finding**   | Improvement Plan §5.5 lifecycle and §5.9 security |
-| **Status**           | 🔄 Planned                                        |
+| **Status**           | ✅ Complete                                        |
 
 #### Context
 
@@ -99,7 +108,7 @@ Remote versus local data flow must be visible and policy-controlled. API keys, r
 | **Type**             | Reliability                                         |
 | **Estimated Effort** | L                                                   |
 | **Source Finding**   | Improvement Plan §5.3, §5.11, and §13 risk register |
-| **Status**           | 🔄 Planned                                          |
+| **Status**           | 🔄 Active — atomic install + orphan recovery tested; full kill-injection suite open |
 
 #### Context
 
@@ -125,7 +134,7 @@ Installation, compilation, stack activation, unload, index generation, and event
 | **Type**             | DevOps                                                       |
 | **Estimated Effort** | L                                                            |
 | **Source Finding**   | Improvement Plan §5.8 Windows AI and desktop packaging       |
-| **Status**           | 🔄 Planned                                                   |
+| **Status**           | 🔄 Blocked — requires clean Windows install validation |
 
 #### Context
 
@@ -150,7 +159,7 @@ The current desktop configuration uses Tauri/NSIS and does not visibly define `s
 | **Type**             | Test                                |
 | **Estimated Effort** | L                                   |
 | **Source Finding**   | Improvement Plan §11.3 target gates |
-| **Status**           | 🔄 Planned                          |
+| **Status**           | ✅ Complete — report published; production promotion correctly withheld |
 
 #### Context
 
