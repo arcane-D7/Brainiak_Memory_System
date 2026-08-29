@@ -1,5 +1,5 @@
 use crate::{Result, Storage, StorageError};
-use brainiak_models::{BrainiakRole, ModelCapability, RoleBinding};
+use brainiak_models::{BrainiakRole, ModelCapability, ResourceBudget, RoleBinding};
 use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,7 @@ pub struct RoleBindingView {
     pub required: bool,
     pub load_policy: brainiak_models::LoadPolicy,
     pub execution_policy: brainiak_models::ExecutionPolicy,
+    pub resource_budget: ResourceBudget,
     pub status: String,
 }
 
@@ -33,6 +34,7 @@ impl RoleBindingView {
             required: binding.required,
             load_policy: binding.load_policy,
             execution_policy: binding.execution_policy,
+            resource_budget: binding.resource_budget,
             status: status.to_string(),
         }
     }

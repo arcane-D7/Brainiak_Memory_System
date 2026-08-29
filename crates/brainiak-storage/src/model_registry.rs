@@ -22,6 +22,57 @@ pub struct InstalledModelState {
 }
 
 impl Storage {
+    pub fn list_model_descriptors(&self) -> Result<Vec<ModelDescriptor>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT descriptor_json FROM model_descriptors ORDER BY model_id")?;
+        let rows = statement.query_map([], |row| {
+            let json: String = row.get(0)?;
+            serde_json::from_str(&json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn list_model_recipes(&self) -> Result<Vec<ModelRecipe>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT recipe_json FROM model_recipes ORDER BY model_id, recipe_id")?;
+        let rows = statement.query_map([], |row| {
+            let json: String = row.get(0)?;
+            serde_json::from_str(&json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn list_installed_model_states(&self) -> Result<Vec<InstalledModelState>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT state_json FROM installed_models ORDER BY model_id, recipe_id")?;
+        let rows = statement.query_map([], |row| {
+            let json: String = row.get(0)?;
+            serde_json::from_str(&json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     pub fn save_model_descriptor(&self, descriptor: &ModelDescriptor) -> Result<()> {
         descriptor
             .validate()
@@ -193,6 +244,13 @@ impl Storage {
         };
         let json: String = row.get(0)?;
         Ok(Some(serde_json::from_str(&json)?))
+    }
+
+    pub fn delete_installed_model_state(&self, model_id: &str, recipe_id: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM installed_models WHERE model_id=?1 AND recipe_id=?2",
+            params![model_id, recipe_id],
+        )? > 0)
     }
 }
 

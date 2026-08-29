@@ -12,7 +12,7 @@
 | **Primary Owner**     | API and dashboard platform                                                                                                                                      |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.7 and 12 Phase 7                  |
 | **Depends On**        | Sprint 68 and Sprint 70                                                                                                                                         |
-| **Status**            | 🔄 Planned                                                                                                                                                      |
+| **Status**            | ✅ Complete — API/dashboard implementation and full health check passed; target-device certification remains in S74 |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -34,6 +34,16 @@ This sprint creates the user-facing control plane. Every action must make capabi
 pwsh -File scripts/health-check.ps1
 ```
 
+## Execution Summary
+
+- S73-001: catalog, detail, installed-state, and explainable recommendation endpoints are authenticated and covered by API tests.
+- S73-002: install/update, enable/disable, load/unload, benchmark, and delete endpoints require request IDs; verified installation, runtime, failure, and active-stack states are kept separate. Removal requires explicit deactivation confirmation.
+- S73-003: stack listing, preview, activation, and deactivation use persisted role bindings and `ModelStackManager` admission/lifecycle APIs. Snapshots are persisted, consent is explicit, and unavailable runtimes fail closed.
+- S73-004: the dashboard includes a capability-aware Model Management page with role, recipe, hardware, resource, privacy/consent, installation, residency, stack, and destructive-action controls.
+- S73-005: sanitized progress events retain the latest event by request ID and are reconciled by dashboard polling after reload/reconnect.
+- Validation: `pwsh -File scripts/health-check.ps1` passed on 2026-08-29 with CHECK, RUST-TEST (1569), CLIPPY (0 warnings), TSC, DASH-TEST (63), and BIOME all passing.
+- Limitation: the default API runtime adapter is deliberately fail-closed until a provisioned ONNX/OpenVINO/llama.cpp/Windows AI backend is selected and certified; no local model is loaded implicitly.
+
 ## Tickets
 
 ### S73-001 — Add model catalog and recommendation endpoints
@@ -46,7 +56,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                                        |
 | **Estimated Effort** | M                                              |
 | **Source Finding**   | Improvement Plan §5.7 catalog API              |
-| **Status**           | 🔄 Planned                                     |
+| **Status**           | ✅ Complete                                    |
 
 #### Context
 
@@ -72,7 +82,7 @@ Clients need stable machine-readable discovery before installation. The API must
 | **Type**             | Feature                                          |
 | **Estimated Effort** | L                                                |
 | **Source Finding**   | Improvement Plan §5.7 model lifecycle API        |
-| **Status**           | 🔄 Planned                                       |
+| **Status**           | ✅ Complete                                      |
 
 #### Context
 
@@ -98,7 +108,7 @@ The user needs explicit actions for install, enable, disable, load, unload, upda
 | **Type**             | Feature                                    |
 | **Estimated Effort** | L                                          |
 | **Source Finding**   | Improvement Plan §5.3 and §5.7 stack API   |
-| **Status**           | 🔄 Planned                                 |
+| **Status**           | ✅ Complete                                |
 
 #### Context
 
@@ -124,7 +134,7 @@ Preset activation must show exactly which embedding, reranker, summarizer, and g
 | **Type**             | UX                                         |
 | **Estimated Effort** | L                                          |
 | **Source Finding**   | Improvement Plan §5.1 and §5.7 dashboard   |
-| **Status**           | 🔄 Planned                                 |
+| **Status**           | ✅ Complete                                |
 
 #### Context
 
@@ -150,7 +160,7 @@ The UI must answer the user's core question: what area does this model cover? It
 | **Type**             | UX                                           |
 | **Estimated Effort** | M                                            |
 | **Source Finding**   | Improvement Plan §5.11 progress events       |
-| **Status**           | 🔄 Planned                                   |
+| **Status**           | ✅ Complete                                  |
 
 #### Context
 

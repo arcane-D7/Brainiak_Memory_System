@@ -42,7 +42,8 @@ pwsh -File scripts/health-check.ps1
 - S71-004: added a loopback-only llama.cpp sidecar boundary with fixed arguments, explicit start/stop, bounded concurrency, idle handling, health/model identity verification, and an embedding-provider adapter.
 - S71-005: added a Windows AI facade that is unavailable off Windows and remains disabled until readiness and a Brainiak smoke test pass; it only accepts generation/summarization roles.
 - The default catalog continues to use fixture metadata for local artifacts. It must not be treated as a production download manifest until upstream revisions and SHA-256 values are independently verified.
-- Final health check is pending the S71 implementation commit. The portable contract tests must pass before the sprint gate; actual OpenVINO/NPU/GPU and Windows AI certification requires provisioned target runtimes and remains explicitly unclaimed.
+- The workspace health check passed on 2026-08-29: CHECK, RUST-TEST (1569), CLIPPY (0 warnings), TSC, DASH-TEST (63), and BIOME.
+- Actual OpenVINO/NPU/GPU and Windows AI certification remains explicitly unclaimed because this environment has no verified target runtime, model artifact, or device evidence; those acceptance items continue into S74.
 
 ## Tickets
 

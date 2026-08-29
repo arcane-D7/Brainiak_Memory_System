@@ -6,6 +6,7 @@ export type NavPage =
   | "Overview"
   | "Workspaces"
   | "Model Providers"
+  | "Model Management"
   | "Subagents"
   | "Context Pack"
   | "Memory Browser"

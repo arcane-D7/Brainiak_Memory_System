@@ -17,6 +17,7 @@ import { layoutStyles as s } from "./styles/layoutStyles";
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const WorkspacesPage = lazy(() => import("./pages/WorkspacesPage"));
 const ProvidersPage = lazy(() => import("./pages/ProvidersPage"));
+const ModelManagementPage = lazy(() => import("./pages/ModelManagementPage"));
 const SubagentsPage = lazy(() => import("./pages/SubagentsPage"));
 const ContextPackPage = lazy(() => import("./pages/ContextPackPage"));
 const MemoryBrowserPage = lazy(() => import("./pages/MemoryBrowserPage"));
@@ -99,6 +100,7 @@ function AppLayout() {
             <Route path="/" element={<OverviewPage />} />
             <Route path="/workspaces" element={<WorkspacesPage />} />
             <Route path="/providers" element={<ProvidersPage />} />
+            <Route path="/models" element={<ModelManagementPage />} />
             <Route path="/subagents" element={<SubagentsPage />} />
             <Route path="/context-pack" element={<ContextPackPage />} />
             <Route path="/memory" element={<MemoryBrowserPage />} />

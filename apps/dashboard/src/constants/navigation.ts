@@ -2,6 +2,7 @@ export type NavPage =
 	| "Overview"
 	| "Workspaces"
 	| "Model Providers"
+	| "Model Management"
 	| "Subagents"
 	| "Context Pack"
 	| "Memory Browser"
@@ -27,6 +28,7 @@ export const NAV_SECTIONS = [
 			"Overview",
 			"Workspaces",
 			"Model Providers",
+			"Model Management",
 			"Subagents",
 		] as NavPage[],
 	},
