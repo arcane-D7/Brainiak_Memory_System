@@ -916,6 +916,15 @@ async fn model_recommendations(Query(query): Query<ModelRecommendationQuery>) ->
     })))
 }
 
+async fn model_benchmark_runs(State(state): State<SharedState>) -> ApiResult<Value> {
+    let storage = state.get_storage()?;
+    let runs = storage.list_model_benchmark_runs()?;
+    Ok(Json(json!({
+        "runs": runs,
+        "count": runs.len(),
+    })))
+}
+
 #[derive(Clone)]
 struct LocalArtifactSource {
     root: PathBuf,
@@ -3907,6 +3916,7 @@ pub fn build_router(state: SharedState) -> Router {
         )
         .route("/api/v1/models/installed", get(installed_models))
         .route("/api/v1/models/recommendations", get(model_recommendations))
+        .route("/api/v1/models/benchmarks", get(model_benchmark_runs))
         .route("/api/v1/models/{model_id}/install", post(install_model))
         .route("/api/v1/models/{model_id}/update", post(update_model))
         .route(

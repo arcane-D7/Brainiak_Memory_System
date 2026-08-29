@@ -191,6 +191,28 @@ export const api = {
         stacks: import("./types").ModelStack[];
         count: number;
       }>,
+    benchmarks: () =>
+      apiFetch("/models/benchmarks") as Promise<{
+        runs: Array<{
+          id: string;
+          model_id: string;
+          model_revision: string;
+          recipe_id: string;
+          role: string;
+          runtime: string;
+          provider: string;
+          device: string;
+          driver?: string | null;
+          benchmark_revision: string;
+          corpus_id: string;
+          corpus_revision: string;
+          synthetic: boolean;
+          metrics_json: string;
+          status: string;
+          created_at: string;
+        }>;
+        count: number;
+      }>,
     previewStack: (body: {
       workspace_id: string;
       stack_id?: string;

@@ -109,6 +109,7 @@ async fn test_model_catalog_and_recommendations_require_auth_and_return_explanat
     assert!(recommendations["recommendation"]["excluded"].is_array());
 
     let response = router
+        .clone()
         .oneshot(get("/api/v1/models/installed", Some(&api_key)))
         .await
         .unwrap();
@@ -118,6 +119,18 @@ async fn test_model_catalog_and_recommendations_require_auth_and_return_explanat
         .unwrap();
     let installed: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(installed["count"], 0);
+
+    let response = router
+        .clone()
+        .oneshot(get("/api/v1/models/benchmarks", Some(&api_key)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let benchmarks: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(benchmarks["count"], 0);
 }
 
 #[tokio::test]

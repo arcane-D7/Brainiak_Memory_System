@@ -82,7 +82,7 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  71 |    P1    | Optional accelerated backends                                |       5 | XXL    | 🔄 Planned                                                          | [sprint](sprint-71-p1-accelerated-backends/sprint.md) |
 |  72 |    P1    | Index manager and vector-space integration                   |       5 | XXL    | ✅ Complete                                                          | [sprint](sprint-72-p1-index-manager/sprint.md)        |
 |  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | ✅ Complete — health check passed; runtime certification continues in S74 | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
-|  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-74-p1-model-certification/sprint.md)  |
+|  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | 🔄 Active — evidence harness complete; device certification blocked | [sprint](sprint-74-p1-model-certification/sprint.md)  |
 |  75 |    P1    | Model platform production hardening                          |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-75-p1-model-hardening/sprint.md)      |
 
 ## Finding Coverage Matrix
