@@ -8,6 +8,7 @@ license.workspace = true
 brainiak-storage = { path = "../brainiak-storage" }
 brainiak-core = { path = "../brainiak-core" }
 brainiak-indexer = { path = "../brainiak-indexer" }
+brainiak-local-models = { path = "../brainiak-local-models" }
 brainiak-memory = { path = "../brainiak-memory" }
 brainiak-graph = { path = "../brainiak-graph" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
@@ -19,6 +20,7 @@ anyhow = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 r2d2 = "0.8"
 
 [dev-dependencies]

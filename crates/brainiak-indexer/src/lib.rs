@@ -1,3 +1,4 @@
+pub mod index_manager;
 pub mod shard;
 pub mod snapshot;
 
@@ -57,6 +58,34 @@ pub struct IndexOutput {
     /// Key = symbol name (lowercase), Value = indices into `symbols` Vec.
     #[serde(default)]
     pub symbol_index: HashMap<String, Vec<usize>>,
+    /// Identity of the embedding role that produced the stored vectors.
+    #[serde(default)]
+    pub vector_manifest: Option<brainiak_models::VectorSpaceManifest>,
+}
+
+/// Validate all dense vectors against the identity declared by an index.
+pub fn validate_embeddings_for_manifest(
+    output: &IndexOutput,
+    manifest: &brainiak_models::VectorSpaceManifest,
+) -> Result<()> {
+    manifest
+        .validate()
+        .map_err(|error| IndexerError::NotFound(error.to_string()))?;
+    if output
+        .file_embeddings
+        .values()
+        .chain(output.symbol_embeddings.values())
+        .any(|embedding| {
+            embedding.len() != manifest.dimension
+                || embedding.iter().any(|value| !value.is_finite())
+        })
+    {
+        return Err(IndexerError::NotFound(format!(
+            "dense vectors do not match manifest dimension {}",
+            manifest.dimension
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Error, Debug)]
@@ -1026,6 +1055,12 @@ fn is_always_excluded(path: &str) -> bool {
         || low.contains("id_ed25519")
         || low.contains("/.ssh/")
         || low.contains("/.aws/credentials")
+        || low.ends_with("/index.manager.bin")
+        || low.ends_with("\\index.manager.bin")
+        || low.ends_with("/index.manager.tmp")
+        || low.ends_with("\\index.manager.tmp")
+        || low.ends_with("/file_hashes.json")
+        || low.ends_with("\\file_hashes.json")
 }
 
 fn is_test_path(path: &str) -> bool {
@@ -1138,6 +1173,26 @@ pub fn compute_embeddings(output: &mut IndexOutput) {
         })
         .collect();
     output.symbol_embeddings = symbol_embeddings;
+    output.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
+        schema_version: brainiak_models::VectorSpaceManifest::CURRENT_SCHEMA_VERSION,
+        vector_space_id: "feature-hashing:384".to_string(),
+        workspace_id: "offline-fallback".to_string(),
+        project_id: None,
+        provider_id: "feature-hashing".to_string(),
+        provider_kind: "offline_fallback".to_string(),
+        model_id: "feature-hashing-384".to_string(),
+        model_revision: "builtin".to_string(),
+        quantization: None,
+        dimension: 384,
+        data_type: "f32".to_string(),
+        pooling: "token_hash_mean".to_string(),
+        normalization: "l2".to_string(),
+        distance_metric: "cosine".to_string(),
+        instruction_template: None,
+        chunking_revision: "file-content-v1".to_string(),
+        parser_revision: "indexer-v1".to_string(),
+        index_generation: 0,
+    });
 }
 
 /// Compute file and symbol embeddings through one provider-neutral engine.
@@ -1178,6 +1233,42 @@ pub async fn compute_embeddings_with_engine(
     }
     output.file_embeddings = file_embeddings;
     output.symbol_embeddings = symbol_embeddings;
+    let dimensions = output
+        .file_embeddings
+        .values()
+        .chain(output.symbol_embeddings.values())
+        .map(Vec::len)
+        .collect::<std::collections::HashSet<_>>();
+    if dimensions.len() != 1 {
+        anyhow::bail!("embedding provider returned mixed vector dimensions");
+    }
+    let first_embedding = output
+        .file_embeddings
+        .values()
+        .next()
+        .or_else(|| output.symbol_embeddings.values().next())
+        .ok_or_else(|| anyhow::anyhow!("embedding provider returned no document vectors"))?;
+    let identity = engine.identity();
+    output.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
+        schema_version: brainiak_models::VectorSpaceManifest::CURRENT_SCHEMA_VERSION,
+        vector_space_id: identity.vector_space_id.clone(),
+        workspace_id: "managed-index".to_string(),
+        project_id: None,
+        provider_id: identity.provider_id.clone(),
+        provider_kind: identity.provider_kind.clone(),
+        model_id: identity.model_id.clone(),
+        model_revision: identity.model_revision.clone(),
+        quantization: None,
+        dimension: first_embedding.len(),
+        data_type: "f32".to_string(),
+        pooling: "provider-defined".to_string(),
+        normalization: "provider-defined".to_string(),
+        distance_metric: "cosine".to_string(),
+        instruction_template: None,
+        chunking_revision: "file-content-v1".to_string(),
+        parser_revision: "indexer-v1".to_string(),
+        index_generation: 0,
+    });
     Ok(())
 }
 
@@ -1193,9 +1284,6 @@ pub struct WatchGuard {
     stop: Arc<AtomicBool>,
     #[allow(dead_code)]
     handle: Option<std::thread::JoinHandle<()>>,
-    /// Keep the notify watcher alive for the lifetime of the guard.
-    #[allow(dead_code)]
-    watcher: Option<Box<dyn notify::Watcher>>,
 }
 
 impl WatchGuard {
@@ -1204,7 +1292,6 @@ impl WatchGuard {
         Self {
             stop: Arc::new(AtomicBool::new(true)),
             handle: None,
-            watcher: None,
         }
     }
 }
@@ -1212,11 +1299,6 @@ impl WatchGuard {
 impl Drop for WatchGuard {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // Drop the watcher FIRST so the internal sender is dropped,
-        // causing the receiver loop in the watcher thread to end.
-        // If we join() before dropping the watcher, the thread blocks
-        // forever on rx.recv() — a classic deadlock.
-        self.watcher.take();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -1257,67 +1339,66 @@ where
     let stop = Arc::new(AtomicBool::new(false));
     let stop_clone = stop.clone();
 
-    let (tx, rx) = std::sync::mpsc::channel::<notify::Result<notify::Event>>();
-
-    // Try RecommendedWatcher first, fall back to PollWatcher
-    let watcher: Box<dyn notify::Watcher> = match notify::RecommendedWatcher::new(
-        tx.clone(),
-        notify::Config::default(),
-    ) {
-        Ok(mut w) => {
-            if let Err(e) = w.watch(&root, notify::RecursiveMode::Recursive) {
-                eprintln!(
-                    "brainiak-indexer: RecommendedWatcher failed ({e}), falling back to PollWatcher"
-                );
-                drop(w);
-                // Fall back to PollWatcher
-                let mut pw = match notify::PollWatcher::new(
-                    tx,
-                    notify::Config::default().with_poll_interval(Duration::from_secs(2)),
-                ) {
-                    Ok(pw) => pw,
-                    Err(e) => {
-                        return Err(IndexerError::NotFound(format!("watcher init failed: {e}")));
-                    }
-                };
-                if let Err(e) = pw.watch(&root, notify::RecursiveMode::Recursive) {
-                    return Err(IndexerError::NotFound(format!("watcher start failed: {e}")));
-                }
-                Box::new(pw)
-            } else {
-                Box::new(w)
-            }
-        }
-        Err(e) => {
-            eprintln!("brainiak-indexer: RecommendedWatcher unavailable ({e}), using PollWatcher");
-            let mut pw = match notify::PollWatcher::new(
-                tx,
-                notify::Config::default().with_poll_interval(Duration::from_secs(2)),
-            ) {
-                Ok(pw) => pw,
-                Err(e) => {
-                    return Err(IndexerError::NotFound(format!(
-                        "poll watcher init failed: {e}"
-                    )));
-                }
-            };
-            if let Err(e) = pw.watch(&root, notify::RecursiveMode::Recursive) {
-                return Err(IndexerError::NotFound(format!(
-                    "poll watcher start failed: {e}"
-                )));
-            }
-            Box::new(pw)
-        }
-    };
-
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<std::result::Result<(), String>>();
     let handle = std::thread::spawn(move || {
+        let (tx, rx) = std::sync::mpsc::channel::<notify::Result<notify::Event>>();
+
+        // Keep the non-Send watcher inside its worker thread for its entire lifetime.
+        let watcher_result: std::result::Result<Box<dyn notify::Watcher>, String> = (|| {
+            match notify::RecommendedWatcher::new(tx.clone(), notify::Config::default()) {
+                Ok(mut watcher) => {
+                    if let Err(error) = watcher.watch(&root, notify::RecursiveMode::Recursive) {
+                        eprintln!(
+                            "brainiak-indexer: RecommendedWatcher failed ({error}), falling back to PollWatcher"
+                        );
+                        let mut poll_watcher = notify::PollWatcher::new(
+                            tx,
+                            notify::Config::default().with_poll_interval(Duration::from_secs(2)),
+                        )
+                        .map_err(|poll_error| poll_error.to_string())?;
+                        poll_watcher
+                            .watch(&root, notify::RecursiveMode::Recursive)
+                            .map_err(|watch_error| watch_error.to_string())?;
+                        Ok(Box::new(poll_watcher) as Box<dyn notify::Watcher>)
+                    } else {
+                        Ok(Box::new(watcher) as Box<dyn notify::Watcher>)
+                    }
+                }
+                Err(error) => {
+                    eprintln!(
+                        "brainiak-indexer: RecommendedWatcher unavailable ({error}), using PollWatcher"
+                    );
+                    let mut poll_watcher = notify::PollWatcher::new(
+                        tx,
+                        notify::Config::default().with_poll_interval(Duration::from_secs(2)),
+                    )
+                    .map_err(|poll_error| poll_error.to_string())?;
+                    poll_watcher
+                        .watch(&root, notify::RecursiveMode::Recursive)
+                        .map_err(|watch_error| watch_error.to_string())?;
+                    Ok(Box::new(poll_watcher) as Box<dyn notify::Watcher>)
+                }
+            }
+        })();
+        let _watcher = match watcher_result {
+            Ok(watcher) => {
+                let _ = ready_tx.send(Ok(()));
+                watcher
+            }
+            Err(error) => {
+                let _ = ready_tx.send(Err(error));
+                return;
+            }
+        };
         let debounce = Duration::from_millis(500);
         let mut pending: HashMap<PathBuf, SystemTime> = HashMap::new();
 
-        for result in rx {
-            if stop_clone.load(Ordering::SeqCst) {
-                break;
-            }
+        while !stop_clone.load(Ordering::SeqCst) {
+            let result = match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(result) => result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
             match result {
                 Ok(event) => {
                     if matches!(
@@ -1357,10 +1438,25 @@ where
         }
     });
 
+    match ready_rx.recv() {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            let _ = handle.join();
+            return Err(IndexerError::NotFound(format!(
+                "watcher start failed: {error}"
+            )));
+        }
+        Err(error) => {
+            let _ = handle.join();
+            return Err(IndexerError::NotFound(format!(
+                "watcher thread failed to initialize: {error}"
+            )));
+        }
+    }
+
     Ok(WatchGuard {
         stop,
         handle: Some(handle),
-        watcher: Some(watcher),
     })
 }
 
@@ -1380,6 +1476,10 @@ pub fn update_index_for_file(
         index.file_infos.retain(|f| f.path != file_path);
         index.symbols.retain(|s| s.file != file_path);
         index.import_graph.remove(file_path);
+        index.file_embeddings.remove(file_path);
+        index
+            .symbol_embeddings
+            .retain(|key, _| !key.starts_with(&format!("{file_path}::")));
         cache.entries.remove(file_path);
         cache.symbols.remove(file_path);
         cache.imports.remove(file_path);
@@ -1407,6 +1507,10 @@ pub fn update_index_for_file(
     // Remove old symbols/imports for this file
     index.symbols.retain(|s| s.file != file_path);
     index.import_graph.remove(file_path);
+    index.file_embeddings.remove(file_path);
+    index
+        .symbol_embeddings
+        .retain(|key, _| !key.starts_with(&format!("{file_path}::")));
 
     // Skip large files for symbol extraction
     const MAX_FILE_SIZE_FOR_PARSING: u64 = 1_048_576; // 1 MB
@@ -1502,6 +1606,7 @@ pub fn update_index_for_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
     use std::io::Write;
 
     fn make_tmp_dir() -> tempfile::TempDir {
@@ -1808,7 +1913,7 @@ mod tests {
         let root = dir.path().to_string_lossy().to_string();
         let guard = start_watching(&root, |_evt| {}).unwrap();
         // Should be a no-op guard
-        assert!(guard.watcher.is_none(), "watcher should be disabled");
+        assert!(guard.handle.is_none(), "watcher should be disabled");
         drop(guard);
         unsafe {
             std::env::remove_var("BRAINIAK_FILE_WATCHER");
@@ -2196,5 +2301,81 @@ mod tests {
             .unwrap();
         assert_eq!(fi.hash_sha256, "new_hash");
         assert_eq!(fi.size_bytes, 200);
+    }
+
+    #[tokio::test]
+    async fn embedding_engine_rejects_mixed_vector_dimensions() {
+        struct MixedDimensionProvider;
+
+        #[async_trait]
+        impl brainiak_models::EmbeddingProvider for MixedDimensionProvider {
+            async fn embed(
+                &self,
+                request: brainiak_models::EmbeddingRequest,
+            ) -> anyhow::Result<brainiak_models::EmbeddingResponse> {
+                Ok(brainiak_models::EmbeddingResponse {
+                    embeddings: request
+                        .input
+                        .iter()
+                        .enumerate()
+                        .map(|(index, _)| {
+                            if index == 0 {
+                                vec![1.0, 0.0]
+                            } else {
+                                vec![1.0, 0.0, 0.0]
+                            }
+                        })
+                        .collect(),
+                    model: request.model,
+                    ..Default::default()
+                })
+            }
+        }
+
+        let mut output = IndexOutput {
+            file_infos: vec![
+                FileInfo {
+                    path: "file.rs".to_string(),
+                    hash_sha256: "hash-1".to_string(),
+                    size_bytes: 1,
+                    language: "rust".to_string(),
+                    is_test: false,
+                    ignored: false,
+                },
+                FileInfo {
+                    path: "other.rs".to_string(),
+                    hash_sha256: "hash-2".to_string(),
+                    size_bytes: 1,
+                    language: "rust".to_string(),
+                    is_test: false,
+                    ignored: false,
+                },
+            ],
+            symbols: vec![SymbolInfo {
+                kind: "fn".to_string(),
+                name: "function".to_string(),
+                file: "file.rs".to_string(),
+                line: 1,
+                exported: false,
+            }],
+            ..Default::default()
+        };
+        let engine = brainiak_models::EmbeddingEngine::new(
+            Arc::new(MixedDimensionProvider),
+            brainiak_models::EmbeddingIdentity {
+                provider_id: "mixed-provider".to_string(),
+                provider_kind: "native".to_string(),
+                model_id: "mixed-model".to_string(),
+                model_revision: "test".to_string(),
+                vector_space_id: "mixed-space".to_string(),
+            },
+            1,
+        )
+        .unwrap();
+        assert!(
+            crate::compute_embeddings_with_engine(&mut output, &engine, 8)
+                .await
+                .is_err()
+        );
     }
 }

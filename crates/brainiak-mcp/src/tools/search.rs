@@ -14,7 +14,7 @@ use anyhow::Result;
 use brainiak_core::{ToolRequest, ToolResponse};
 use brainiak_indexer::{
     FileMatch, IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol,
-    find_test_functions, related_tests,
+    find_test_functions, related_tests, validate_embeddings_for_manifest,
 };
 use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
 use std::collections::HashMap;
@@ -67,18 +67,28 @@ fn bm25_cache_key(
     root_prefix: Option<&str>,
     kinds: &[String],
 ) -> String {
-    // Include index signature: file count, symbol count, and a hash of file paths
+    // Include source hashes and vector generation so an edit cannot reuse a
+    // corpus built from the previous content at the same paths.
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     use std::hash::Hasher;
     for f in &index.files {
         hasher.write(f.as_bytes());
         hasher.write_u8(0);
     }
+    for file in &index.file_infos {
+        hasher.write(file.path.as_bytes());
+        hasher.write_u8(0);
+        hasher.write(file.hash_sha256.as_bytes());
+        hasher.write_u64(file.size_bytes);
+    }
     for s in &index.symbols {
         hasher.write(s.name.as_bytes());
         hasher.write_u8(0);
         hasher.write(s.file.as_bytes());
         hasher.write_u8(0);
+    }
+    if let Some(manifest) = &index.vector_manifest {
+        hasher.write(manifest.cache_namespace().as_bytes());
     }
     let index_hash = hasher.finish();
     let kinds_sig = {
@@ -229,15 +239,10 @@ fn reciprocal_rank_fusion(
     fused
 }
 
-/// ANN-6302: Threshold for using HNSW index instead of linear scan.
-/// Below this many vectors, linear scan is faster due to HNSW build overhead.
-const ANN_MIN_VECTORS: usize = 10;
-
 /// Compute semantic similarity rankings for files using embeddings.
 ///
-/// Uses HNSW (via `brainiak_memory::VectorIndex`) for O(log N) approximate
-/// nearest-neighbor search when there are enough vectors (≥10).
-/// Falls back to O(N) linear cosine-similarity scan for small datasets.
+/// Legacy helper for the explicit O(N) linear fallback path. Published ANN
+/// generations are queried through `IndexManager` by the tool entrypoints.
 ///
 /// Returns a Vec of (doc_id, similarity) sorted by descending similarity.
 fn semantic_rank_files(
@@ -255,20 +260,6 @@ fn semantic_rank_files(
         .filter(|(path, _)| root_prefix.is_none_or(|rp| path.starts_with(rp)))
         .collect();
 
-    // ANN-6302: Use HNSW for large datasets, linear scan for small ones
-    if filtered.len() >= ANN_MIN_VECTORS {
-        let mut vi = brainiak_memory::VectorIndex::new();
-        for (path, emb) in &filtered {
-            vi.insert(format!("file:{}", path), emb.to_vec());
-        }
-        vi.rebuild_ann();
-        return vi
-            .search(query_embedding, filtered.len())
-            .into_iter()
-            .filter(|(_, sim)| *sim > 0.0)
-            .collect();
-    }
-
     // Fallback: O(N) linear scan
     let mut results: Vec<(String, f32)> = filtered
         .iter()
@@ -285,9 +276,8 @@ fn semantic_rank_files(
 
 /// Compute semantic similarity rankings for symbols using embeddings.
 ///
-/// Uses HNSW (via `brainiak_memory::VectorIndex`) for O(log N) approximate
-/// nearest-neighbor search when there are enough vectors (≥10).
-/// Falls back to O(N) linear cosine-similarity scan for small datasets.
+/// Published ANN generations are queried through `IndexManager` by the tool
+/// entrypoints; this helper remains the explicit linear fallback.
 ///
 /// Returns a Vec of (doc_id, similarity) sorted by descending similarity.
 fn semantic_rank_symbols(
@@ -304,20 +294,6 @@ fn semantic_rank_symbols(
         .iter()
         .filter(|(key, _)| root_prefix.is_none_or(|rp| key.starts_with(rp)))
         .collect();
-
-    // ANN-6302: Use HNSW for large datasets, linear scan for small ones
-    if filtered.len() >= ANN_MIN_VECTORS {
-        let mut vi = brainiak_memory::VectorIndex::new();
-        for (key, emb) in &filtered {
-            vi.insert(format!("symbol:{}", key), emb.to_vec());
-        }
-        vi.rebuild_ann();
-        return vi
-            .search(query_embedding, filtered.len())
-            .into_iter()
-            .filter(|(_, sim)| *sim > 0.0)
-            .collect();
-    }
 
     // Fallback: O(N) linear scan
     let mut results: Vec<(String, f32)> = filtered
@@ -382,33 +358,106 @@ pub async fn search_workspace(
 
     // SEM-6201: Hybrid search — fuse BM25 with semantic (embedding) results
     let has_embeddings = !index.file_embeddings.is_empty() || !index.symbol_embeddings.is_empty();
-    // ANN-6302: HNSW is used when there are enough embeddings
+    let manager = std::path::Path::new(db_path).parent().and_then(|base_dir| {
+        crate::cache::get_or_load_manager(&base_dir.to_string_lossy(), &request.workspace_id).ok()
+    });
+    // ANN is enabled only when the manager has published a matching persisted
+    // generation. Legacy fixtures and indexes use the explicit linear fallback.
     let ann_enabled = has_embeddings
-        && (index.file_embeddings.len() >= ANN_MIN_VECTORS
-            || index.symbol_embeddings.len() >= ANN_MIN_VECTORS);
+        && manager
+            .as_ref()
+            .is_some_and(|manager| manager.status().ann_ready);
     let search_method = if has_embeddings && !query_raw.is_empty() {
         "hybrid"
     } else {
         "bm25"
     };
 
+    let mut semantic_disabled_reason = None;
     let fused: Vec<(String, f64)> = if has_embeddings && !query_raw.is_empty() {
-        let query_emb = brainiak_indexer::embed(query_raw);
-        let mut semantic_results: Vec<(String, f32)> = Vec::new();
-
-        if kinds.contains(&"file".to_string()) {
-            semantic_results.extend(semantic_rank_files(
-                &query_emb,
-                index,
-                root_prefix.as_deref(),
-            ));
-        }
-        if kinds.contains(&"symbol".to_string()) {
-            semantic_results.extend(semantic_rank_symbols(
-                &query_emb,
-                index,
-                root_prefix.as_deref(),
-            ));
+        let Some(manifest) = index.vector_manifest.as_ref() else {
+            semantic_disabled_reason = Some("active index has vectors without a manifest");
+            return Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "results": bm25_ranked.iter().take(limit).filter_map(|(doc_id, score)| {
+                        doc_id_to_kind.get(doc_id).map(|kind| {
+                            if *kind == "file" {
+                                serde_json::json!({"kind": "file", "path": doc_id.strip_prefix("file:").unwrap_or(doc_id), "score": score})
+                            } else {
+                                serde_json::json!({"kind": "symbol", "name": doc_id.strip_prefix("symbol:").unwrap_or(doc_id), "score": score})
+                            }
+                        })
+                    }).collect::<Vec<_>>(),
+                    "total": bm25_ranked.len().min(limit),
+                    "query": query_raw,
+                    "elapsed_ms": start.elapsed().as_millis(),
+                    "results_truncated": bm25_ranked.len() > limit,
+                    "project_id": resolved_project_id,
+                    "search_method": "bm25",
+                    "ann_enabled": false,
+                    "semantic_disabled_reason": semantic_disabled_reason,
+                }),
+            });
+        };
+        validate_embeddings_for_manifest(index, manifest)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        let policy = request
+            .args
+            .get("embedding_fallback_policy")
+            .and_then(|value| value.as_str());
+        let allow_download = request
+            .args
+            .get("allow_model_download")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        let query_emb = utils::try_embed_query_for_manifest(
+            db_path,
+            query_raw,
+            manifest,
+            policy,
+            allow_download,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?
+        .embedding
+        .ok_or_else(|| anyhow::anyhow!("active index manifest could not produce a query vector"))?;
+        let mut semantic_results: Vec<(String, f32)> = if ann_enabled {
+            manager
+                .as_ref()
+                .and_then(|manager| manager.ann_search(&query_emb, limit.saturating_mul(4)).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if !ann_enabled {
+            if kinds.contains(&"file".to_string()) {
+                semantic_results.extend(semantic_rank_files(
+                    &query_emb,
+                    index,
+                    root_prefix.as_deref(),
+                ));
+            }
+            if kinds.contains(&"symbol".to_string()) {
+                semantic_results.extend(semantic_rank_symbols(
+                    &query_emb,
+                    index,
+                    root_prefix.as_deref(),
+                ));
+            }
+        } else {
+            semantic_results.retain(|(id, _)| {
+                let is_file = id.starts_with("file:");
+                let is_symbol = id.starts_with("symbol:");
+                let allowed_kind = (is_file && kinds.contains(&"file".to_string()))
+                    || (is_symbol && kinds.contains(&"symbol".to_string()));
+                let allowed_root = root_prefix.as_ref().is_none_or(|prefix| {
+                    id.strip_prefix("file:")
+                        .or_else(|| id.strip_prefix("symbol:"))
+                        .is_some_and(|value| value.starts_with(prefix))
+                });
+                allowed_kind && allowed_root
+            });
         }
 
         // Convert bm25 results to (String, f64) for RRF
@@ -474,6 +523,7 @@ pub async fn search_workspace(
             "project_id": resolved_project_id,
             "search_method": search_method,
             "ann_enabled": ann_enabled,
+            "semantic_disabled_reason": semantic_disabled_reason,
         }),
     })
 }
@@ -532,7 +582,7 @@ pub fn find_symbol_tool(
 /// Uses the indexer intent-matching heuristic with an optional `limit`.
 /// SEM-6202: When file embeddings are available, fuses keyword matching
 /// with semantic similarity using RRF for improved recall.
-pub fn find_file_by_intent_tool(
+pub async fn find_file_by_intent_tool(
     request: &ToolRequest,
     index: &IndexOutput,
     resolved_project_id: Option<&str>,
@@ -558,22 +608,77 @@ pub fn find_file_by_intent_tool(
 
     // SEM-6202: If file embeddings exist, fuse with semantic ranking
     let has_embeddings = !index.file_embeddings.is_empty();
+    let manager = std::path::Path::new(db_path).parent().and_then(|base_dir| {
+        crate::cache::get_or_load_manager(&base_dir.to_string_lossy(), &request.workspace_id).ok()
+    });
+    let ann_enabled = has_embeddings
+        && manager
+            .as_ref()
+            .is_some_and(|manager| manager.status().ann_ready);
     let search_method = if has_embeddings { "hybrid" } else { "keyword" };
 
     let final_files: Vec<FileMatch> = if has_embeddings {
-        let query_emb = brainiak_indexer::embed(intent);
+        let Some(manifest) = index.vector_manifest.as_ref() else {
+            let fallback_total = limit.min(filtered.len());
+            return Ok(ToolResponse {
+                ok: true,
+                output: serde_json::json!({
+                    "ok": true,
+                    "query": intent,
+                    "results": filtered.into_iter().take(limit).collect::<Vec<_>>(),
+                    "total": fallback_total,
+                    "project_id": resolved_project_id,
+                    "search_method": "keyword",
+                    "ann_enabled": false,
+                    "semantic_disabled_reason": "active index has vectors without a manifest",
+                }),
+            });
+        };
+        validate_embeddings_for_manifest(index, manifest)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        let policy = request
+            .args
+            .get("embedding_fallback_policy")
+            .and_then(|value| value.as_str());
+        let allow_download = request
+            .args
+            .get("allow_model_download")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        let query_attempt =
+            utils::try_embed_query_for_manifest(db_path, intent, manifest, policy, allow_download)
+                .await
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        let query_emb = query_attempt.embedding.ok_or_else(|| {
+            anyhow::anyhow!("active index manifest could not produce a compatible query vector")
+        })?;
 
-        // Semantic ranking
-        let mut semantic_results: Vec<(String, f32)> = index
-            .file_embeddings
-            .iter()
-            .filter(|(path, _)| root_prefix.as_ref().is_none_or(|rp| path.starts_with(rp)))
-            .map(|(path, emb)| {
-                let sim = cosine_similarity(&query_emb, emb);
-                (path.clone(), sim)
-            })
-            .filter(|(_, sim)| *sim > 0.0)
-            .collect();
+        // Use the manager-published generation when available. The linear
+        // scan is an explicit fallback for legacy or unregistered indexes.
+        let mut semantic_results: Vec<(String, f32)> = if ann_enabled {
+            manager
+                .as_ref()
+                .and_then(|manager| manager.ann_search(&query_emb, limit.saturating_mul(4)).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|(id, score)| {
+                    id.strip_prefix("file:")
+                        .map(|path| (path.to_string(), score))
+                })
+                .filter(|(path, _)| root_prefix.as_ref().is_none_or(|rp| path.starts_with(rp)))
+                .collect()
+        } else {
+            index
+                .file_embeddings
+                .iter()
+                .filter(|(path, _)| root_prefix.as_ref().is_none_or(|rp| path.starts_with(rp)))
+                .map(|(path, emb)| {
+                    let sim = cosine_similarity(&query_emb, emb);
+                    (path.clone(), sim)
+                })
+                .filter(|(_, sim)| *sim > 0.0)
+                .collect()
+        };
         semantic_results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
         // Build RRF: keyword results as one ranking, semantic as another
@@ -613,7 +718,13 @@ pub fn find_file_by_intent_tool(
             "total": total,
             "project_id": resolved_project_id,
             "search_method": search_method,
-            "ann_enabled": has_embeddings && index.file_embeddings.len() >= ANN_MIN_VECTORS,
+            "ann_enabled": ann_enabled,
+            "embedding_selection": if has_embeddings {
+                index.vector_manifest.as_ref().map(|manifest| manifest.provider_id.clone())
+            } else {
+                None
+            },
+            "vector_space_id": index.vector_manifest.as_ref().map(|manifest| manifest.vector_space_id.clone()),
         }),
     })
 }
@@ -734,6 +845,7 @@ mod tests {
             file_embeddings: HashMap::new(),
             symbol_embeddings: HashMap::new(),
             symbol_index: HashMap::new(),
+            vector_manifest: None,
         })
     }
 
@@ -752,6 +864,7 @@ mod tests {
             file_embeddings: HashMap::new(),
             symbol_embeddings: HashMap::new(),
             symbol_index,
+            vector_manifest: None,
         })
     }
 
@@ -826,24 +939,26 @@ mod tests {
 
     // ── find_file_by_intent ─────────────────────────────────────────────
 
-    #[test]
-    fn test_find_file_by_intent_missing_query() {
+    #[tokio::test]
+    async fn test_find_file_by_intent_missing_query() {
         let request = make_request("find_file_by_intent", serde_json::json!({}));
         let index = empty_index();
-        let result = find_file_by_intent_tool(&request, &index, None, "test.db");
+        let result = find_file_by_intent_tool(&request, &index, None, "test.db").await;
         let response = result.unwrap_err();
         let err_string = response.to_string();
         assert!(err_string.contains("intent") || err_string.contains("missing"));
     }
 
-    #[test]
-    fn test_find_file_by_intent_no_results() {
+    #[tokio::test]
+    async fn test_find_file_by_intent_no_results() {
         let request = make_request(
             "find_file_by_intent",
             serde_json::json!({"intent": "nonexistent_file_xyz"}),
         );
         let index = index_with_file("src/main.rs");
-        let result = find_file_by_intent_tool(&request, &index, None, "test.db").unwrap();
+        let result = find_file_by_intent_tool(&request, &index, None, "test.db")
+            .await
+            .unwrap();
         assert!(result.ok);
         assert_eq!(result.output["results"].as_array().unwrap().len(), 0);
     }
@@ -998,6 +1113,46 @@ mod tests {
             );
             m
         };
+        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
+            schema_version: 1,
+            vector_space_id: "feature-hashing:384".to_string(),
+            workspace_id: "offline-fallback".to_string(),
+            project_id: None,
+            provider_id: "feature-hashing".to_string(),
+            provider_kind: "offline_fallback".to_string(),
+            model_id: "feature-hashing-384".to_string(),
+            model_revision: "builtin".to_string(),
+            quantization: None,
+            dimension: 384,
+            data_type: "f32".to_string(),
+            pooling: "token_hash_mean".to_string(),
+            normalization: "l2".to_string(),
+            distance_metric: "cosine".to_string(),
+            instruction_template: None,
+            chunking_revision: "file-content-v1".to_string(),
+            parser_revision: "indexer-v1".to_string(),
+            index_generation: 0,
+        });
+        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
+            schema_version: 1,
+            vector_space_id: "feature-hashing:384".to_string(),
+            workspace_id: "offline-fallback".to_string(),
+            project_id: None,
+            provider_id: "feature-hashing".to_string(),
+            provider_kind: "offline_fallback".to_string(),
+            model_id: "feature-hashing-384".to_string(),
+            model_revision: "builtin".to_string(),
+            quantization: None,
+            dimension: 384,
+            data_type: "f32".to_string(),
+            pooling: "token_hash_mean".to_string(),
+            normalization: "l2".to_string(),
+            distance_metric: "cosine".to_string(),
+            instruction_template: None,
+            chunking_revision: "file-content-v1".to_string(),
+            parser_revision: "indexer-v1".to_string(),
+            index_generation: 0,
+        });
 
         let request = make_request(
             "search_workspace",
@@ -1030,8 +1185,8 @@ mod tests {
 
     // ── SEM-6202: find_file_by_intent with embeddings tests ────────────
 
-    #[test]
-    fn test_find_file_by_intent_hybrid_with_embeddings() {
+    #[tokio::test]
+    async fn test_find_file_by_intent_hybrid_with_embeddings() {
         let mut index = IndexOutput::default();
         index.files = vec!["src/auth.rs".to_string()];
         index.file_embeddings = {
@@ -1042,19 +1197,41 @@ mod tests {
             );
             m
         };
+        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
+            schema_version: 1,
+            vector_space_id: "feature-hashing:384".to_string(),
+            workspace_id: "offline-fallback".to_string(),
+            project_id: None,
+            provider_id: "feature-hashing".to_string(),
+            provider_kind: "offline_fallback".to_string(),
+            model_id: "feature-hashing-384".to_string(),
+            model_revision: "builtin".to_string(),
+            quantization: None,
+            dimension: 384,
+            data_type: "f32".to_string(),
+            pooling: "token_hash_mean".to_string(),
+            normalization: "l2".to_string(),
+            distance_metric: "cosine".to_string(),
+            instruction_template: None,
+            chunking_revision: "file-content-v1".to_string(),
+            parser_revision: "indexer-v1".to_string(),
+            index_generation: 0,
+        });
 
         let request = make_request(
             "find_file_by_intent",
             serde_json::json!({"intent": "authentication"}),
         );
         let index_arc = Arc::new(index);
-        let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db").unwrap();
+        let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db")
+            .await
+            .unwrap();
         assert!(result.ok);
         assert_eq!(result.output["search_method"].as_str().unwrap(), "hybrid");
     }
 
-    #[test]
-    fn test_find_file_by_intent_keyword_fallback() {
+    #[tokio::test]
+    async fn test_find_file_by_intent_keyword_fallback() {
         let mut index = IndexOutput::default();
         index.files = vec!["src/main.rs".to_string()];
 
@@ -1063,7 +1240,9 @@ mod tests {
             serde_json::json!({"intent": "main entry point"}),
         );
         let index_arc = Arc::new(index);
-        let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db").unwrap();
+        let result = find_file_by_intent_tool(&request, &index_arc, None, "test.db")
+            .await
+            .unwrap();
         assert!(result.ok);
         assert_eq!(result.output["search_method"].as_str().unwrap(), "keyword");
     }
@@ -1129,7 +1308,7 @@ mod tests {
     }
 
     #[test]
-    fn test_search_workspace_ann_enabled_with_many_embeddings() {
+    fn test_search_workspace_does_not_claim_ann_without_persisted_generation() {
         let mut index = IndexOutput::default();
         index.files = vec!["src/main.rs".to_string()];
         // Add 12 file embeddings to trigger ANN
@@ -1140,6 +1319,26 @@ mod tests {
                 .file_embeddings
                 .insert(path, brainiak_indexer::embed(&format!("file {}", i)));
         }
+        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
+            schema_version: 1,
+            vector_space_id: "feature-hashing:384".to_string(),
+            workspace_id: "offline-fallback".to_string(),
+            project_id: None,
+            provider_id: "feature-hashing".to_string(),
+            provider_kind: "offline_fallback".to_string(),
+            model_id: "feature-hashing-384".to_string(),
+            model_revision: "builtin".to_string(),
+            quantization: None,
+            dimension: 384,
+            data_type: "f32".to_string(),
+            pooling: "token_hash_mean".to_string(),
+            normalization: "l2".to_string(),
+            distance_metric: "cosine".to_string(),
+            instruction_template: None,
+            chunking_revision: "file-content-v1".to_string(),
+            parser_revision: "indexer-v1".to_string(),
+            index_generation: 0,
+        });
 
         let request = make_request("search_workspace", serde_json::json!({"query": "file 5"}));
         let index_arc = Arc::new(index);
@@ -1148,7 +1347,7 @@ mod tests {
         let response = result.unwrap();
         assert!(response.ok);
         assert_eq!(response.output["search_method"].as_str().unwrap(), "hybrid");
-        assert_eq!(response.output["ann_enabled"].as_bool().unwrap(), true);
+        assert_eq!(response.output["ann_enabled"].as_bool().unwrap(), false);
     }
 
     #[test]

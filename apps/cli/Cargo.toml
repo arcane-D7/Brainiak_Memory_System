@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+brainiak-app-service = { path = "../../crates/brainiak-app-service" }
 brainiak-agents = { path = "../../crates/brainiak-agents" }
 brainiak-api = { path = "../../crates/brainiak-api" }
 brainiak-audit = { path = "../../crates/brainiak-audit" }

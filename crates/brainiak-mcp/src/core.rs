@@ -64,45 +64,7 @@ pub fn load_index_for_workspace(
     base_dir: &str,
     workspace_id: &str,
 ) -> brainiak_indexer::IndexOutput {
-    let path = std::path::Path::new(base_dir)
-        .join("workspaces")
-        .join(workspace_id)
-        .join("index.json");
-
-    // Try loading cached index first
-    if let Some(index) = std::fs::read_to_string(&path).ok().and_then(|s| {
-        let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-        serde_json::from_value(v["index"].clone()).ok()
-    }) {
-        return index;
-    }
-
-    // Index not found — try to auto-build from workspace roots
-    let db_path = std::path::Path::new(base_dir).join("auth.db");
-    if let Ok(storage) = brainiak_storage::Storage::open(&db_path.to_string_lossy())
-        && let Ok(Some(ws)) = storage.get_workspace(workspace_id)
-        && !ws.roots.is_empty()
-    {
-        let cache_path = std::path::Path::new(base_dir)
-            .join("workspaces")
-            .join(workspace_id)
-            .join("file_hashes.json");
-        let opts = brainiak_indexer::IndexOptions {
-            cache_path: Some(cache_path),
-            brainiak_ignore: true,
-        };
-        if let Ok(index) = brainiak_indexer::build_index_with_options(&ws.roots, &opts) {
-            // Save index for future calls
-            let parent = path.parent().unwrap_or(std::path::Path::new("."));
-            let _ = std::fs::create_dir_all(parent);
-            let save = serde_json::json!({ "index": index });
-            if let Ok(json) = serde_json::to_vec_pretty(&save) {
-                let _ = std::fs::write(&path, json);
-            }
-            return index;
-        }
-    }
-
-    // Fallback: return empty index
-    brainiak_indexer::IndexOutput::default()
+    crate::cache::get_or_load_index(base_dir, workspace_id)
+        .map(|index| (*index).clone())
+        .unwrap_or_default()
 }

@@ -1,7 +1,75 @@
+use async_trait::async_trait;
+use brainiak_models::{
+    EmbeddingProvider, EmbeddingRequest, EmbeddingResponse, RerankRequest, RerankResponse,
+    RerankerProvider,
+};
+use brainiak_retrieval::{RetrievalCandidate, RetrievalPipeline};
 use brainiak_search::Doc;
 use brainiak_search::bm25_rank;
 use brainiak_search::cosine_similarity;
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use std::sync::Arc;
+
+struct BenchmarkEmbeddingProvider;
+
+#[async_trait]
+impl EmbeddingProvider for BenchmarkEmbeddingProvider {
+    async fn embed(&self, request: EmbeddingRequest) -> anyhow::Result<EmbeddingResponse> {
+        Ok(EmbeddingResponse {
+            embeddings: vec![vec![1.0; 384]; request.input.len()],
+            model: request.model,
+            ..Default::default()
+        })
+    }
+}
+
+struct BenchmarkRerankerProvider;
+
+#[async_trait]
+impl RerankerProvider for BenchmarkRerankerProvider {
+    async fn rerank(&self, request: RerankRequest) -> anyhow::Result<RerankResponse> {
+        Ok(RerankResponse {
+            scores: request
+                .candidates
+                .iter()
+                .enumerate()
+                .map(|(index, _)| 1.0 - index as f32 / request.candidates.len().max(1) as f32)
+                .collect(),
+            model: "benchmark-reranker".to_string(),
+        })
+    }
+}
+
+fn benchmark_pipeline(with_reranker: bool) -> RetrievalPipeline {
+    let embedding = Arc::new(
+        brainiak_models::EmbeddingEngine::new(
+            Arc::new(BenchmarkEmbeddingProvider),
+            brainiak_models::EmbeddingIdentity {
+                provider_id: "benchmark-provider".to_string(),
+                provider_kind: "benchmark".to_string(),
+                model_id: "benchmark-embedding".to_string(),
+                model_revision: "fixture".to_string(),
+                vector_space_id: "benchmark-space".to_string(),
+            },
+            1,
+        )
+        .expect("valid benchmark embedding identity"),
+    );
+    let reranker =
+        with_reranker.then(|| Arc::new(BenchmarkRerankerProvider) as Arc<dyn RerankerProvider>);
+    RetrievalPipeline::new(embedding, reranker, 100).expect("valid benchmark pipeline")
+}
+
+fn benchmark_candidates() -> Vec<RetrievalCandidate> {
+    (0..100)
+        .map(|index| RetrievalCandidate {
+            id: format!("candidate-{index}"),
+            text: format!("candidate document {index}"),
+            embedding: vec![1.0; 384],
+            score: 0.0,
+        })
+        .collect()
+}
 
 fn bench_bm25(c: &mut Criterion) {
     let docs = vec![
@@ -37,5 +105,37 @@ fn bench_cosine_similarity(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, bench_bm25, bench_cosine_similarity);
+fn bench_retrieval_paths(c: &mut Criterion) {
+    let runtime = tokio::runtime::Runtime::new().expect("benchmark runtime");
+    let embedding_only = benchmark_pipeline(false);
+    let embedding_plus_reranker = benchmark_pipeline(true);
+
+    c.bench_function("retrieval_embedding_only_100_candidates", |b| {
+        b.iter(|| {
+            let candidates = benchmark_candidates();
+            runtime.block_on(embedding_only.retrieve(
+                black_box("authentication query"),
+                candidates,
+                false,
+            ))
+        })
+    });
+    c.bench_function("retrieval_embedding_plus_reranker_100_candidates", |b| {
+        b.iter(|| {
+            let candidates = benchmark_candidates();
+            runtime.block_on(embedding_plus_reranker.retrieve(
+                black_box("authentication query"),
+                candidates,
+                true,
+            ))
+        })
+    });
+}
+
+criterion_group!(
+    benches,
+    bench_bm25,
+    bench_cosine_similarity,
+    bench_retrieval_paths
+);
 criterion_main!(benches);

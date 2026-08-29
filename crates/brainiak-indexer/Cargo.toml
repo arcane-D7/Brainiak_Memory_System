@@ -6,8 +6,10 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+async-trait.workspace = true
 bincode.workspace = true
 brainiak-ast.workspace = true
+brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models.workspace = true
 ignore.workspace = true
 notify.workspace = true
