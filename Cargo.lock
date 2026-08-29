@@ -736,6 +736,8 @@ dependencies = [
  "brainiak-search",
  "brainiak-storage",
  "criterion 0.5.1",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

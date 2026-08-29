@@ -67,6 +67,7 @@ pub mod event_memory;
 pub mod graph;
 pub mod mcp_clients;
 pub mod memory;
+pub mod model_benchmark_runs;
 pub mod model_benchmarks;
 pub mod model_providers;
 pub mod model_registry;
@@ -87,6 +88,7 @@ pub mod workflow_skills;
 pub mod workspaces;
 
 pub use conversation_graph::{StoredConversationEdge, StoredConversationNode};
+pub use model_benchmark_runs::StoredModelBenchmarkRun;
 pub use model_registry::InstalledModelState;
 pub use pool::{StoragePool, get_storage, global_pool};
 pub use stack_state::StoredStackState;
@@ -569,6 +571,26 @@ impl Storage {
                         );
                         CREATE INDEX IF NOT EXISTS idx_model_stack_state_workspace
                             ON model_stack_state(workspace_id, active, updated_at DESC);
+                        CREATE TABLE IF NOT EXISTS model_benchmark_runs (
+                            id TEXT PRIMARY KEY,
+                            model_id TEXT NOT NULL,
+                            model_revision TEXT NOT NULL,
+                            recipe_id TEXT NOT NULL,
+                            role TEXT NOT NULL,
+                            runtime TEXT NOT NULL,
+                            provider TEXT NOT NULL,
+                            device TEXT NOT NULL,
+                            driver TEXT,
+                            benchmark_revision TEXT NOT NULL,
+                            corpus_id TEXT NOT NULL,
+                            corpus_revision TEXT NOT NULL,
+                            synthetic INTEGER NOT NULL DEFAULT 0,
+                            metrics_json TEXT NOT NULL,
+                            status TEXT NOT NULL,
+                            created_at TEXT NOT NULL
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_model_benchmark_runs_model
+                            ON model_benchmark_runs(model_id, recipe_id, created_at DESC);
                         CREATE TABLE IF NOT EXISTS vector_space_manifests (
                             vector_space_id TEXT PRIMARY KEY,
                             workspace_id TEXT NOT NULL,

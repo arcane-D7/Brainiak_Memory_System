@@ -48,6 +48,7 @@ vi.mock("../api", () => ({
 			catalog: vi.fn().mockResolvedValue(catalog),
 			installed: vi.fn().mockResolvedValue({ models: [], count: 0 }),
 			stacks: vi.fn().mockResolvedValue({ stacks: [], count: 0 }),
+			benchmarks: vi.fn().mockResolvedValue({ runs: [], count: 0 }),
 			progress: vi.fn().mockResolvedValue({ event: null }),
 			previewStack: vi.fn(),
 			activateStack: vi.fn(),

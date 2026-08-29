@@ -12,6 +12,8 @@ brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-storage = { path = "../brainiak-storage" }
 async-trait = { workspace = true }
 criterion = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [[bench]]

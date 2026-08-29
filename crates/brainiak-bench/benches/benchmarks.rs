@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use brainiak_bench::{PinnedCorpus, retrieval_quality, summarize_latencies};
 use brainiak_models::{
     EmbeddingProvider, EmbeddingRequest, EmbeddingResponse, RerankRequest, RerankResponse,
     RerankerProvider,
@@ -9,6 +10,7 @@ use brainiak_search::bm25_rank;
 use brainiak_search::cosine_similarity;
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use std::sync::Arc;
+use std::time::Duration;
 
 struct BenchmarkEmbeddingProvider;
 
@@ -132,10 +134,41 @@ fn bench_retrieval_paths(c: &mut Criterion) {
     });
 }
 
+fn bench_quality_metrics(c: &mut Criterion) {
+    let corpus = PinnedCorpus::synthetic_smoke();
+    let ranked = vec![
+        "doc-cache".to_string(),
+        "doc-auth".to_string(),
+        "doc-storage".to_string(),
+    ];
+    let relevant = corpus.queries[0].relevant_ids.clone();
+    let candidates = corpus.queries[0].candidate_ids.clone();
+    c.bench_function("retrieval_quality_recall_mrr_ndcg", |b| {
+        b.iter(|| {
+            retrieval_quality(
+                black_box(&ranked),
+                black_box(&relevant),
+                Some(black_box(&candidates)),
+            )
+        })
+    });
+}
+
+fn bench_latency_summary(c: &mut Criterion) {
+    let samples = (1..=20)
+        .map(|value| Duration::from_micros(value * 100))
+        .collect::<Vec<_>>();
+    c.bench_function("latency_summary_p50_p95", |b| {
+        b.iter(|| summarize_latencies(black_box(&samples)))
+    });
+}
+
 criterion_group!(
     benches,
     bench_bm25,
     bench_cosine_similarity,
-    bench_retrieval_paths
+    bench_retrieval_paths,
+    bench_quality_metrics,
+    bench_latency_summary
 );
 criterion_main!(benches);

@@ -194,6 +194,20 @@ export default function ModelManagementPage() {
 	const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
 	const [installed, setInstalled] = useState<InstalledModelState[]>([]);
 	const [stacks, setStacks] = useState<ModelStack[]>([]);
+	const [benchmarkRuns, setBenchmarkRuns] = useState<Array<{
+		id: string;
+		model_id: string;
+		recipe_id: string;
+		role: string;
+		provider: string;
+		device: string;
+		benchmark_revision: string;
+		corpus_id: string;
+		corpus_revision: string;
+		synthetic: boolean;
+		status: string;
+		created_at: string;
+	}>>([]);
 	const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
 	const [sourceDir, setSourceDir] = useState("");
 	const [licenseAccepted, setLicenseAccepted] = useState(false);
@@ -211,14 +225,16 @@ export default function ModelManagementPage() {
 	const refresh = useCallback(async () => {
 		setLoading(true);
 		try {
-			const [catalogResult, installedResult, stackResult] = await Promise.all([
+			const [catalogResult, installedResult, stackResult, benchmarkResult] = await Promise.all([
 				api.models.catalog(),
 				api.models.installed(),
 				api.models.stacks(),
+				api.models.benchmarks(),
 			]);
 			setCatalog(catalogResult);
 			setInstalled(installedResult.models);
 			setStacks(stackResult.stacks);
+			setBenchmarkRuns(benchmarkResult.runs);
 			setError("");
 		} catch (loadError) {
 			setError(String(loadError));
@@ -392,6 +408,17 @@ export default function ModelManagementPage() {
 				/>
 			))}
 			{catalog && catalog.entries.length === 0 && <div className="card" style={{ textAlign: "center", color: "var(--t3)" }}>No catalog entries available.</div>}
+			{benchmarkRuns.length > 0 && (
+				<section className="card" style={{ marginTop: 16 }}>
+					<div className="card-title">Benchmark evidence</div>
+					<div style={{ overflowX: "auto" }}>
+						<table className="tbl">
+							<thead><tr><th scope="col">Model / recipe</th><th scope="col">Role</th><th scope="col">Provider / device</th><th scope="col">Corpus</th><th scope="col">Status</th><th scope="col">Date</th></tr></thead>
+							<tbody>{benchmarkRuns.map((run) => <tr key={run.id}><td><code>{run.model_id} / {run.recipe_id}</code></td><td>{run.role}</td><td>{run.provider} / {run.device}</td><td>{run.corpus_id}@{run.corpus_revision}{run.synthetic ? " (synthetic)" : ""}</td><td><Bdg color={run.status === "production_recommended" ? "g" : run.status === "failed" ? "r" : "a"}>{run.status}</Bdg></td><td>{new Date(run.created_at).toLocaleString()}</td></tr>)}</tbody>
+						</table>
+					</div>
+				</section>
+			)}
 			{removeTarget && (
 				<ConfirmDialog
 					title="Remove model installation"

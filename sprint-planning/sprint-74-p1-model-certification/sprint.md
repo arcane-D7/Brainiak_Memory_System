@@ -12,7 +12,7 @@
 | **Primary Owner**     | Performance and quality engineering                                                                                                                         |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.10 and 11                     |
 | **Depends On**        | Sprint 71 and Sprint 72                                                                                                                                     |
-| **Status**            | 🔄 Planned                                                                                                                                                  |
+| **Status**            | 🔄 Active — benchmark evidence harness complete; target-device certification blocked by unavailable verified runtime/artifacts |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -35,6 +35,15 @@ pwsh -File scripts/health-check.ps1
 pwsh -File scripts/health-check.ps1 -WithBench
 ```
 
+## Execution Summary
+
+- S74-001: added serializable benchmark records with cold/warm/unload latency, p50/p95, throughput, RSS/disk/power fields, compilation-cache state, and complete model/runtime/provider/device identity.
+- S74-002: added pinned corpus contracts and deterministic Recall@1/@5/@10/@20, MRR, nDCG, and candidate-recall calculations. Synthetic smoke data is explicitly marked and cannot be confused with repository-derived quality data.
+- S74-003: extended Criterion with embedding-only and resident-reranker retrieval paths plus quality/latency metric measurements. Native stack policy comparisons remain smoke-only until a runtime is provisioned.
+- S74-004: no device certification is claimed. This environment has no verified OpenVINO/llama.cpp/Windows AI runtime, Qwen3 artifact, or target NPU/GPU evidence; explicit provider paths remain fail-closed.
+- S74-005: benchmark runs are persisted with model/recipe/corpus revisions and a status field, so `smoke_only` evidence cannot be promoted implicitly to `production_recommended`.
+- Evidence API: `GET /api/v1/models/benchmarks` exposes persisted runs with provider/device, corpus revision, synthetic flag, status, and date; the dashboard Model Management page renders this evidence table.
+
 ## Tickets
 
 ### S74-001 — Build the Brainiak model benchmark harness
@@ -47,7 +56,7 @@ pwsh -File scripts/health-check.ps1 -WithBench
 | **Type**             | Test                                            |
 | **Estimated Effort** | L                                               |
 | **Source Finding**   | Improvement Plan §11 evaluation and measurement |
-| **Status**           | 🔄 Planned                                      |
+| **Status**           | ✅ Complete                                     |
 
 #### Context
 
@@ -72,7 +81,7 @@ The project has Criterion benchmarks for selected primitives, but no role-aware 
 | **Type**             | Test                                     |
 | **Estimated Effort** | L                                        |
 | **Source Finding**   | Improvement Plan §11.1 retrieval metrics |
-| **Status**           | 🔄 Planned                               |
+| **Status**           | 🔄 Active — pinned/synthetic metrics complete; repository corpus and baselines pending |
 
 #### Context
 
@@ -97,7 +106,7 @@ Qwen3 OpenVINO, Qwen3 ONNX, Qwen3 GGUF, Model2Vec, remote providers, and the cur
 | **Type**             | Performance                                            |
 | **Estimated Effort** | M                                                      |
 | **Source Finding**   | Improvement Plan §5.4 and §11.2 resident-stack metrics |
-| **Status**           | 🔄 Planned                                             |
+| **Status**           | 🔄 Active — synthetic policy comparison exists; native runtime evidence required          |
 
 #### Context
 
@@ -122,7 +131,7 @@ Keeping a reranker resident should improve repeated retrieval latency only if th
 | **Type**             | Test                                           |
 | **Estimated Effort** | L                                              |
 | **Source Finding**   | Improvement Plan §5.8 runtime availability bug |
-| **Status**           | 🔄 Planned                                     |
+| **Status**           | 🔄 Blocked — target device evidence required   |
 
 #### Context
 
@@ -147,7 +156,7 @@ Keeping a reranker resident should improve repeated retrieval latency only if th
 | **Type**             | Test                                                        |
 | **Estimated Effort** | M                                                           |
 | **Source Finding**   | Improvement Plan §5.10 test levels                          |
-| **Status**           | 🔄 Planned                                                  |
+| **Status**           | 🔄 Active — persisted status guard exists; evidence promotion workflow pending             |
 
 #### Context
 
