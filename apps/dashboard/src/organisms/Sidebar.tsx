@@ -11,6 +11,7 @@ function navPageToPath(label: NavPage): string {
 		Overview: "/",
 		Workspaces: "/workspaces",
 		"Model Providers": "/providers",
+		"Model Management": "/models",
 		Subagents: "/subagents",
 		"Context Pack": "/context-pack",
 		"Memory Browser": "/memory",

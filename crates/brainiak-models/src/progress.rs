@@ -18,6 +18,7 @@ pub enum ModelProgressKind {
     RuntimeUnloaded,
     RuntimeFallback,
     BenchmarkCompleted,
+    BenchmarkFailed,
 }
 
 impl ModelProgressKind {
@@ -36,6 +37,7 @@ impl ModelProgressKind {
             Self::RuntimeUnloaded => "model.runtime.unloaded",
             Self::RuntimeFallback => "model.runtime.fallback",
             Self::BenchmarkCompleted => "model.benchmark.completed",
+            Self::BenchmarkFailed => "model.benchmark.failed",
         }
     }
 
@@ -49,6 +51,7 @@ impl ModelProgressKind {
                 | Self::RuntimeLoaded
                 | Self::RuntimeUnloaded
                 | Self::BenchmarkCompleted
+                | Self::BenchmarkFailed
         )
     }
 }
@@ -73,7 +76,13 @@ pub struct ModelProgressEvent {
 
 #[derive(Clone, Default)]
 pub struct ModelProgressBus {
-    state: Arc<Mutex<HashMap<String, RequestState>>>,
+    state: Arc<Mutex<ProgressState>>,
+}
+
+#[derive(Default)]
+struct ProgressState {
+    requests: HashMap<String, RequestState>,
+    latest: HashMap<String, ModelProgressEvent>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -94,10 +103,13 @@ impl ModelProgressBus {
             return None;
         }
         let mut state = self.state.lock().ok()?;
-        let entry = state.entry(request_id.to_string()).or_insert(RequestState {
-            sequence: 0,
-            terminal: false,
-        });
+        let entry = state
+            .requests
+            .entry(request_id.to_string())
+            .or_insert(RequestState {
+                sequence: 0,
+                terminal: false,
+            });
         if entry.terminal {
             return None;
         }
@@ -105,7 +117,7 @@ impl ModelProgressBus {
         if kind.is_terminal() {
             entry.terminal = true;
         }
-        Some(ModelProgressEvent {
+        let event = ModelProgressEvent {
             event_name: kind.event_name().to_string(),
             request_id: request_id.to_string(),
             model_id: sanitize_optional(details.model_id),
@@ -120,13 +132,31 @@ impl ModelProgressBus {
             provider: sanitize_optional(details.provider),
             device: sanitize_optional(details.device),
             sequence: entry.sequence,
-        })
+        };
+        state.latest.insert(request_id.to_string(), event.clone());
+        Some(event)
     }
 
     pub fn reset(&self, request_id: &str) {
         if let Ok(mut state) = self.state.lock() {
-            state.remove(request_id.trim());
+            let request_id = request_id.trim();
+            state.requests.remove(request_id);
+            state.latest.remove(request_id);
         }
+    }
+
+    pub fn latest(&self, request_id: &str) -> Option<ModelProgressEvent> {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|state| state.latest.get(request_id.trim()).cloned())
+    }
+
+    pub fn list(&self) -> Vec<ModelProgressEvent> {
+        self.state
+            .lock()
+            .map(|state| state.latest.values().cloned().collect())
+            .unwrap_or_default()
     }
 }
 
@@ -216,6 +246,19 @@ mod tests {
             bus.publish(ModelProgressKind::InstallStarted, "bad\nrequest", details())
                 .is_none()
         );
+    }
+
+    #[test]
+    fn latest_event_supports_reconnect_and_reset() {
+        let bus = ModelProgressBus::default();
+        bus.publish(ModelProgressKind::InstallStarted, "request-2", details())
+            .unwrap();
+        let latest = bus.latest("request-2").unwrap();
+        assert_eq!(latest.sequence, 1);
+        assert_eq!(bus.list().len(), 1);
+        bus.reset("request-2");
+        assert!(bus.latest("request-2").is_none());
+        assert!(bus.list().is_empty());
     }
 
     #[test]

@@ -4,6 +4,12 @@ use axum::{
     http::{Request, StatusCode},
 };
 use brainiak_api::{AppState, SharedState};
+use brainiak_core::{RuntimeMode, StorageMode, Workspace};
+use brainiak_models::{
+    BrainiakRole, ExecutionPolicy, LoadPolicy, ModelCapability, ResourceBudget, RoleBinding,
+    default_model_catalog,
+};
+use chrono::Utc;
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -57,6 +63,215 @@ async fn test_health_returns_ok() {
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json.get("status").and_then(|v| v.as_str()).unwrap(), "ok");
+}
+
+#[tokio::test]
+async fn test_model_catalog_and_recommendations_require_auth_and_return_explanations() {
+    let state = test_state().unwrap();
+    let api_key = state.api_key.clone();
+    let router = brainiak_api::build_router(state);
+
+    let response = router
+        .clone()
+        .oneshot(get("/api/v1/models/catalog", None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let response = router
+        .clone()
+        .oneshot(get("/api/v1/models/catalog", Some(&api_key)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let catalog: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(catalog["entries"].as_array().unwrap().len() >= 4);
+    assert!(catalog["entries"][0]["descriptor"]["capabilities"].is_array());
+    assert!(catalog["entries"][0]["recipes"][0]["peak_ram"]["bytes"].is_number());
+
+    let response = router
+        .clone()
+        .oneshot(get(
+            "/api/v1/models/recommendations?role=embedding&preset=remote_only",
+            Some(&api_key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let recommendations: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(recommendations["hardware"].is_object());
+    assert!(recommendations["recommendation"]["excluded"].is_array());
+
+    let response = router
+        .oneshot(get("/api/v1/models/installed", Some(&api_key)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let installed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(installed["count"], 0);
+}
+
+#[tokio::test]
+async fn test_model_stack_preview_requires_consent_for_activation() {
+    let state = test_state().unwrap();
+    let api_key = state.api_key.clone();
+    let router = brainiak_api::build_router(state);
+
+    let response = router
+        .clone()
+        .oneshot(get("/api/v1/model-stacks", Some(&api_key)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let stacks: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(stacks["count"], 0);
+
+    let preview = post_json(
+        "/api/v1/model-stacks/preview",
+        serde_json::json!({
+            "workspace_id": "workspace",
+            "request_id": "preview-1",
+            "max_ram_bytes": 1024,
+            "max_disk_bytes": 1024
+        }),
+        Some(&api_key),
+    );
+    let response = router.clone().oneshot(preview).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(preview["workspace_id"], "workspace");
+    assert!(preview["admission"]["reasons"].is_array());
+    assert_eq!(preview["consent"]["load_consent"], false);
+
+    let activation = post_json(
+        "/api/v1/model-stacks/activate",
+        serde_json::json!({
+            "workspace_id": "workspace",
+            "request_id": "activate-1"
+        }),
+        Some(&api_key),
+    );
+    let response = router.oneshot(activation).await.unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn test_model_stack_admission_uses_role_budget_and_persists_failed_activation() {
+    let state = test_state().unwrap();
+    let api_key = state.api_key.clone();
+    let storage = state.get_storage().unwrap();
+    storage
+        .create_workspace(&Workspace {
+            id: "workspace".to_string(),
+            name: "Workspace".to_string(),
+            roots: vec![".".to_string()],
+            storage_mode: StorageMode::LocalOnly,
+            runtime_mode: RuntimeMode::DeterministicOnly,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    let entry = default_model_catalog()
+        .entries
+        .into_iter()
+        .find(|entry| {
+            entry
+                .descriptor
+                .capabilities
+                .contains(&ModelCapability::Embedding)
+        })
+        .unwrap();
+    storage.save_model_descriptor(&entry.descriptor).unwrap();
+    let recipe = entry.recipes.into_iter().next().unwrap();
+    storage.save_model_recipe(&recipe).unwrap();
+    storage
+        .save_role_binding(
+            "workspace",
+            &RoleBinding {
+                role: BrainiakRole::Embedding,
+                model_id: entry.descriptor.id.clone(),
+                enabled: true,
+                required: true,
+                load_policy: LoadPolicy::AlwaysLoaded,
+                execution_policy: ExecutionPolicy {
+                    preferred_provider: Some("cpu".to_string()),
+                    fallback_providers: vec![],
+                    allow_fallback: false,
+                },
+                resource_budget: ResourceBudget {
+                    max_loaded_models: 1,
+                    max_ram_bytes: 2 * 1024 * 1024 * 1024,
+                    max_disk_bytes: 2 * 1024 * 1024 * 1024,
+                    max_batch_size: 1,
+                },
+            },
+        )
+        .unwrap();
+    drop(storage);
+
+    let router = brainiak_api::build_router(state.clone());
+    let response = router
+        .clone()
+        .oneshot(post_json(
+            "/api/v1/model-stacks/preview",
+            serde_json::json!({
+                "workspace_id": "workspace",
+                "request_id": "preview-bound",
+                "max_ram_bytes": 1
+            }),
+            Some(&api_key),
+        ))
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(preview["admission"]["admitted"], false);
+    assert_eq!(preview["roles"].as_array().unwrap().len(), 1);
+    assert_eq!(preview["roles"][0]["role"], "embedding");
+
+    let response = router
+        .oneshot(post_json(
+            "/api/v1/model-stacks/activate",
+            serde_json::json!({
+                "workspace_id": "workspace",
+                "request_id": "activate-bound",
+                "load_consent": true
+            }),
+            Some(&api_key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let activation: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(activation["ok"], false);
+    assert_eq!(activation["active"], false);
+    assert_eq!(activation["report"]["activated"], false);
+    let persisted = state
+        .get_storage()
+        .unwrap()
+        .get_stack_state("workspace", "default")
+        .unwrap()
+        .unwrap();
+    assert!(!persisted.active);
 }
 
 #[tokio::test]

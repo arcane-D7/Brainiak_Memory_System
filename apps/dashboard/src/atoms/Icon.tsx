@@ -4,6 +4,7 @@ export type IconName =
 	| "Overview"
 	| "Workspaces"
 	| "Model Providers"
+	| "Model Management"
 	| "Subagents"
 	| "Context Pack"
 	| "Memory Browser"
@@ -29,6 +30,8 @@ const ICONS: Record<string, string> = {
 		'<path d="M8 2L15 5.5L8 9L1 5.5L8 2z"/><path d="M1 9.5l7 3.5 7-3.5"/>',
 	"Model Providers":
 		'<rect x="4" y="4" width="8" height="8"/><line x1="1.5" y1="6" x2="4" y2="6"/><line x1="1.5" y1="10" x2="4" y2="10"/><line x1="12" y1="6" x2="14.5" y2="6"/><line x1="12" y1="10" x2="14.5" y2="10"/><line x1="6" y1="1.5" x2="6" y2="4"/><line x1="10" y1="1.5" x2="10" y2="4"/><line x1="6" y1="12" x2="6" y2="14.5"/><line x1="10" y1="12" x2="10" y2="14.5"/>',
+	"Model Management":
+		'<path d="M8 1.5l1.4 1.1 1.8-.2.7 1.7 1.6.9-.5 1.7.8 1.6-1.3 1.2-.1 1.8-1.8.3-1.1 1.5-1.6-.8-1.7.6-1-1.5-1.8-.4.1-1.8-1.2-1.3.8-1.6-.6-1.7 1.6-.8.7-1.7 1.8.2L8 1.5z"/><circle cx="8" cy="8" r="2.1"/>',
 	Subagents:
 		'<circle cx="8" cy="8" r="1.8"/><circle cx="2.5" cy="3.5" r="1.5"/><circle cx="13.5" cy="3.5" r="1.5"/><circle cx="2.5" cy="12.5" r="1.5"/><circle cx="13.5" cy="12.5" r="1.5"/><line x1="3.9" y1="4.9" x2="6.5" y2="6.8"/><line x1="12.1" y1="4.9" x2="9.5" y2="6.8"/><line x1="3.9" y1="11.1" x2="6.5" y2="9.2"/><line x1="12.1" y1="11.1" x2="9.5" y2="9.2"/>',
 	"Context Pack":

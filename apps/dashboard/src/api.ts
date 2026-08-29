@@ -24,6 +24,8 @@ function mutatesData(method: string, path: string): boolean {
   // These POST endpoints calculate or preview data without persisting changes.
   if (
     path === "/context/prepare" ||
+    path === "/model-stacks/preview" ||
+    path.startsWith("/model-progress/") ||
     path.endsWith("/discover") ||
     path.endsWith("/detect") ||
     path.endsWith("/test")
@@ -171,6 +173,119 @@ export const api = {
         message?: string;
       }>,
     models: (id: string) => apiFetch(`/providers/${id}/models`),
+  },
+
+  models: {
+    catalog: () => apiFetch("/models/catalog") as Promise<import("./types").ModelCatalog>,
+    catalogEntry: (modelId: string) =>
+      apiFetch(`/models/catalog/${encodeURIComponent(modelId)}`) as Promise<import("./types").ModelCatalogEntry>,
+    installed: () =>
+      apiFetch("/models/installed") as Promise<{
+        models: import("./types").InstalledModelState[];
+        count: number;
+      }>,
+    recommendations: (role = "embedding", preset = "balanced_local") =>
+      apiFetch(`/models/recommendations?role=${encodeURIComponent(role)}&preset=${encodeURIComponent(preset)}`),
+    stacks: () =>
+      apiFetch("/model-stacks") as Promise<{
+        stacks: import("./types").ModelStack[];
+        count: number;
+      }>,
+    previewStack: (body: {
+      workspace_id: string;
+      stack_id?: string;
+      request_id: string;
+      allow_model_download: boolean;
+      load_consent: boolean;
+      max_ram_bytes?: number;
+      max_disk_bytes?: number;
+    }) =>
+      apiFetch("/model-stacks/preview", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    activateStack: (body: {
+      workspace_id: string;
+      stack_id?: string;
+      request_id: string;
+      allow_model_download: boolean;
+      load_consent: boolean;
+      max_ram_bytes?: number;
+      max_disk_bytes?: number;
+    }) =>
+      apiFetch("/model-stacks/activate", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    deactivateStack: (body: { workspace_id: string; stack_id?: string; request_id: string }) =>
+      apiFetch("/model-stacks/deactivate", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    install: (modelId: string, body: {
+      recipe_id: string;
+      request_id: string;
+      source_dir: string;
+      license_accepted: boolean;
+      download_consented: boolean;
+      cancel_requested?: boolean;
+    }) =>
+      apiFetch(`/models/${encodeURIComponent(modelId)}/install`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    update: (modelId: string, body: {
+      recipe_id: string;
+      request_id: string;
+      source_dir: string;
+      license_accepted: boolean;
+      download_consented: boolean;
+    }) =>
+      apiFetch(`/models/${encodeURIComponent(modelId)}/update`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    setEnabled: (modelId: string, enabled: boolean, body: { recipe_id: string; request_id: string }) =>
+      apiFetch(`/models/${encodeURIComponent(modelId)}/enabled/${enabled}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    runtime: (modelId: string, action: "load" | "unload", body: {
+      recipe_id: string;
+      request_id: string;
+      workspace_id: string;
+      stack_id?: string;
+    }) =>
+      apiFetch(`/models/${encodeURIComponent(modelId)}/runtime/${action}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    benchmark: (modelId: string, body: { recipe_id: string; request_id: string; workspace_id?: string }) =>
+      apiFetch(`/models/${encodeURIComponent(modelId)}/benchmark`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }) as Promise<Record<string, unknown>>,
+    remove: (modelId: string, body: {
+      recipe_id: string;
+      request_id: string;
+      workspace_id?: string;
+      stack_id?: string;
+      confirm: boolean;
+      confirm_deactivation?: boolean;
+    }) => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(body)) {
+        if (value !== undefined) params.set(key, String(value));
+      }
+      return apiFetch(`/models/${encodeURIComponent(modelId)}?${params.toString()}`, {
+        method: "DELETE",
+      }) as Promise<Record<string, unknown>>;
+    },
+    progress: (requestId: string) =>
+      apiFetch(`/model-progress/${encodeURIComponent(requestId)}`) as Promise<{
+        request_id: string;
+        event: import("./types").ModelProgressEvent | null;
+      }>,
   },
 
   subagents: {

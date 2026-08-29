@@ -15,14 +15,24 @@ use base64::Engine as _;
 use brainiak_app_service::AppService;
 use brainiak_auth::{hash_password, verify_password};
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
+use brainiak_local_models::RuntimeLoadRequest;
+use brainiak_local_models::provider_catalog::ProviderSelection;
+use brainiak_local_models::stack::{ModelStackManager, StackActivationReport, StackResourceBudget};
 use brainiak_memory::{
     add_fact_db, find_duplicate_facts_db, get_session_facts_db, hybrid_search_episodes,
     list_sessions_db, load_graph_db, merge_duplicate_facts_db, record_event_db,
     search_workspace_memory_db, store_episode_embedding,
 };
-use brainiak_models::{EmbeddingRequest, create_client, validate_provider_config};
+use brainiak_models::{
+    AcceleratorPreference, ArtifactFile, ArtifactSource, BrainiakRole, EmbeddingRequest,
+    HardwareProfiler, InstallError, InstallRequest, LoadPolicy, ModelFormat, ModelInstaller,
+    ModelPreset, ModelProgressBus, ModelProgressKind, ModelRecipe, ProgressDetails,
+    RecommendationRequest, RoleBinding, SystemHardwareProfiler, create_client,
+    default_model_catalog, recommend_models, validate_provider_config,
+};
 use brainiak_storage::{
-    Storage, StoredModelProvider, provider_config_to_stored, stored_to_provider_config,
+    InstalledModelState, Storage, StoredModelProvider, provider_config_to_stored,
+    stored_to_provider_config,
 };
 use chrono::Utc;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
@@ -30,7 +40,7 @@ use rand::RngCore;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Digest as _;
-use std::{num::NonZeroU32, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, num::NonZeroU32, path::PathBuf, sync::Arc};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
@@ -60,6 +70,13 @@ pub struct AppState {
     pub api_key: String,
     /// Per-IP token-bucket rate limiter.
     pub rate_limiter: Arc<IpRateLimiter>,
+    pub stack_managers: Arc<
+        tokio::sync::Mutex<
+            HashMap<String, brainiak_local_models::stack::ModelStackManager<ApiStackRuntime>>,
+        >,
+    >,
+    pub model_progress: ModelProgressBus,
+    pub model_operations: Arc<tokio::sync::Mutex<HashMap<String, Value>>>,
 }
 
 /// Shared application state — `Arc<AppState>` is `Sync` because `DbPool` is `Sync`.
@@ -89,6 +106,9 @@ impl AppState {
             base_dir,
             api_key,
             rate_limiter,
+            stack_managers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            model_progress: ModelProgressBus::default(),
+            model_operations: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         })
     }
 
@@ -110,6 +130,34 @@ impl AppState {
         let key = generate_api_key();
         storage.put_config("api_key", &key)?;
         Ok(key)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ApiStackRuntime;
+
+#[async_trait::async_trait]
+impl brainiak_local_models::LocalModelRuntime for ApiStackRuntime {
+    async fn load(
+        &self,
+        request: RuntimeLoadRequest,
+    ) -> std::result::Result<
+        brainiak_local_models::RuntimeSessionMetadata,
+        brainiak_local_models::RuntimeError,
+    > {
+        Err(brainiak_local_models::RuntimeError::UnsupportedFeature(
+            format!(
+                "runtime '{}' is not available in this API build; enable and provision the declared backend",
+                request.recipe.runtime.name
+            ),
+        ))
+    }
+
+    async fn unload(
+        &self,
+        _session: &brainiak_local_models::RuntimeSessionMetadata,
+    ) -> std::result::Result<(), brainiak_local_models::RuntimeError> {
+        Ok(())
     }
 }
 
@@ -768,6 +816,912 @@ async fn list_provider_models(
     let client = create_client(config)?;
     let models = client.list_models().await?;
     Ok(Json(serde_json::json!({ "models": models })))
+}
+
+// ---------------------------------------------------------------------------
+// Model control plane discovery (Sprint 73)
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Deserialize)]
+struct ModelRecommendationQuery {
+    #[serde(default = "default_model_role")]
+    role: BrainiakRole,
+    #[serde(default = "default_model_preset")]
+    preset: ModelPreset,
+    #[serde(default)]
+    max_ram_bytes: Option<u64>,
+    #[serde(default)]
+    max_disk_bytes: Option<u64>,
+    #[serde(default)]
+    prefer_accelerator: AcceleratorPreference,
+    #[serde(default)]
+    local_only: bool,
+}
+
+fn default_model_role() -> BrainiakRole {
+    BrainiakRole::Embedding
+}
+
+fn default_model_preset() -> ModelPreset {
+    ModelPreset::BalancedLocal
+}
+
+async fn model_catalog() -> ApiResult<Value> {
+    Ok(Json(serde_json::to_value(default_model_catalog())?))
+}
+
+async fn model_catalog_entry(Path(model_id): Path<String>) -> ApiResult<Value> {
+    let catalog = default_model_catalog();
+    let entry = catalog
+        .entries
+        .into_iter()
+        .find(|entry| entry.descriptor.id == model_id)
+        .ok_or_else(|| anyhow::anyhow!("model not found: {model_id}"))?;
+    Ok(Json(serde_json::to_value(entry)?))
+}
+
+async fn installed_models(State(state): State<SharedState>) -> ApiResult<Value> {
+    let storage = state.get_storage()?;
+    let states = storage.list_installed_model_states()?;
+    let managers = state.stack_managers.lock().await;
+    let models = states
+        .into_iter()
+        .map(|model| {
+            let runtime = managers.values().find_map(|manager| {
+                manager.snapshot().roles.into_iter().find(|role| {
+                    role.binding.model_id == model.model_id
+                        && role.request.recipe.id == model.recipe_id
+                })
+            });
+            let mut value = serde_json::to_value(&model).unwrap_or_else(|_| json!({}));
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "loaded".to_string(),
+                    json!(runtime.as_ref().is_some_and(|role| role.runtime.loaded)),
+                );
+                object.insert(
+                    "active".to_string(),
+                    json!(runtime.as_ref().is_some_and(|role| role.runtime.loaded)),
+                );
+                object.insert(
+                    "always_loaded".to_string(),
+                    json!(runtime.as_ref().is_some_and(|role| {
+                        role.binding.load_policy == LoadPolicy::AlwaysLoaded
+                    })),
+                );
+            }
+            value
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(serde_json::json!({
+        "models": models,
+        "count": models.len(),
+    })))
+}
+
+async fn model_recommendations(Query(query): Query<ModelRecommendationQuery>) -> ApiResult<Value> {
+    let profile = SystemHardwareProfiler.profile();
+    let request = RecommendationRequest {
+        role: query.role,
+        preset: query.preset,
+        max_ram_bytes: query.max_ram_bytes,
+        max_disk_bytes: query.max_disk_bytes,
+        prefer_accelerator: query.prefer_accelerator,
+        local_only: query.local_only,
+    };
+    let result = recommend_models(&default_model_catalog(), &profile, &request);
+    Ok(Json(serde_json::json!({
+        "hardware": profile,
+        "recommendation": result,
+    })))
+}
+
+#[derive(Clone)]
+struct LocalArtifactSource {
+    root: PathBuf,
+}
+
+#[async_trait::async_trait]
+impl ArtifactSource for LocalArtifactSource {
+    async fn download(
+        &self,
+        artifact: &ArtifactFile,
+    ) -> std::result::Result<Vec<u8>, InstallError> {
+        let path = self.root.join(&artifact.path);
+        if !path.starts_with(&self.root) {
+            return Err(InstallError::InvalidRequest(
+                "local artifact path escapes source directory".to_string(),
+            ));
+        }
+        tokio::fs::read(path)
+            .await
+            .map_err(|error| InstallError::Source(error.to_string()))
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct InstallModelRequest {
+    recipe_id: String,
+    request_id: String,
+    source_dir: Option<String>,
+    #[serde(default)]
+    license_accepted: bool,
+    #[serde(default)]
+    download_consented: bool,
+    #[serde(default)]
+    cancel_requested: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct ModelActionRequest {
+    recipe_id: String,
+    request_id: String,
+    #[serde(default)]
+    workspace_id: String,
+    #[serde(default = "default_stack_id")]
+    stack_id: String,
+    #[serde(default)]
+    confirm: bool,
+    #[serde(default)]
+    confirm_deactivation: bool,
+}
+
+fn operation_key(action: &str, model_id: &str, recipe_id: &str, request_id: &str) -> String {
+    format!("{action}:{model_id}:{recipe_id}:{request_id}")
+}
+
+#[derive(serde::Deserialize, Default)]
+struct StackActionRequest {
+    workspace_id: String,
+    #[serde(default = "default_stack_id")]
+    stack_id: String,
+    #[serde(default)]
+    request_id: String,
+    #[serde(default)]
+    allow_model_download: bool,
+    #[serde(default)]
+    load_consent: bool,
+    #[serde(default)]
+    max_loaded_models: Option<usize>,
+    #[serde(default)]
+    max_ram_bytes: Option<u64>,
+    #[serde(default)]
+    max_disk_bytes: Option<u64>,
+    #[serde(default)]
+    max_batch_size: Option<usize>,
+}
+
+fn default_stack_id() -> String {
+    "default".to_string()
+}
+
+fn stack_budget(request: &StackActionRequest) -> StackResourceBudget {
+    StackResourceBudget {
+        max_loaded_models: request.max_loaded_models.unwrap_or(usize::MAX),
+        max_ram_bytes: request.max_ram_bytes.unwrap_or(u64::MAX),
+        max_disk_bytes: request.max_disk_bytes.unwrap_or(u64::MAX),
+        max_batch_size: request.max_batch_size.unwrap_or(usize::MAX),
+        ..Default::default()
+    }
+}
+
+fn stack_key(workspace_id: &str, stack_id: &str) -> String {
+    format!("{workspace_id}\0{stack_id}")
+}
+
+fn stack_manager(
+    state: &AppState,
+    storage: &Storage,
+    workspace_id: &str,
+    stack_id: &str,
+) -> anyhow::Result<ModelStackManager<ApiStackRuntime>> {
+    let mut manager =
+        ModelStackManager::new(ApiStackRuntime, stack_id, state.model_progress.clone())?;
+    for view in storage.list_role_bindings(workspace_id)? {
+        let recipe = storage
+            .get_latest_model_recipe(&view.model_id)?
+            .ok_or_else(|| anyhow::anyhow!("model recipe not found: {}", view.model_id))?;
+        let role = view.role;
+        let execution_policy = view.execution_policy;
+        let allow_provider_fallback = execution_policy.allow_fallback;
+        let provider_selection = execution_policy
+            .preferred_provider
+            .as_deref()
+            .map(ProviderSelection::parse)
+            .transpose()
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        let binding = RoleBinding {
+            role,
+            model_id: view.model_id.clone(),
+            enabled: view.enabled,
+            required: view.required,
+            load_policy: view.load_policy,
+            execution_policy,
+            resource_budget: view.resource_budget,
+        };
+        manager.bind(
+            binding,
+            RuntimeLoadRequest {
+                recipe: recipe.clone(),
+                role,
+                install_root: state
+                    .base_dir
+                    .join("models")
+                    .join(&view.model_id)
+                    .join(&recipe.id),
+                provider_selection,
+                allow_provider_fallback,
+            },
+        )?;
+    }
+    if let Some(snapshot) =
+        ModelStackManager::<ApiStackRuntime>::load_state(storage, workspace_id, stack_id)?
+    {
+        manager.restore_snapshot(snapshot)?;
+    }
+    Ok(manager)
+}
+
+fn stack_report_json(report: &StackActivationReport) -> anyhow::Result<Value> {
+    Ok(serde_json::to_value(report)?)
+}
+
+async fn list_model_stacks(State(state): State<SharedState>) -> ApiResult<Value> {
+    let storage = state.get_storage()?;
+    let workspaces = storage.list_workspaces()?;
+    let mut stacks = Vec::new();
+    for workspace in workspaces {
+        let bindings = storage.list_role_bindings(&workspace.id)?;
+        let persisted = storage.get_stack_state(&workspace.id, "default")?;
+        stacks.push(json!({
+            "workspace_id": workspace.id,
+            "stack_id": "default",
+            "bindings": bindings,
+            "active": persisted.as_ref().is_some_and(|state| state.active),
+            "updated_at": persisted.map(|state| state.updated_at),
+        }));
+    }
+    Ok(Json(json!({ "stacks": stacks, "count": stacks.len() })))
+}
+
+async fn preview_model_stack(
+    State(state): State<SharedState>,
+    Json(request): Json<StackActionRequest>,
+) -> ApiResult<Value> {
+    let workspace_id = request.workspace_id.clone();
+    let storage = state.get_storage()?;
+    let bindings = storage.list_role_bindings(&workspace_id)?;
+    let mut total_disk_bytes = 0u64;
+    let mut total_ram_bytes = 0u64;
+    let mut roles = Vec::new();
+    for binding in bindings {
+        let recipe = storage.get_latest_model_recipe(&binding.model_id)?;
+        let (disk_bytes, ram_bytes, runtime) = recipe
+            .map(|recipe| {
+                total_disk_bytes = total_disk_bytes.saturating_add(recipe.installed.bytes);
+                total_ram_bytes = total_ram_bytes.saturating_add(recipe.peak_ram.bytes);
+                (
+                    recipe.installed.bytes,
+                    recipe.peak_ram.bytes,
+                    recipe.runtime.name,
+                )
+            })
+            .unwrap_or((0, 0, "unregistered".to_string()));
+        roles.push(json!({
+            "role": binding.role,
+            "model_id": binding.model_id,
+            "capability": binding.capability,
+            "enabled": binding.enabled,
+            "required": binding.required,
+            "load_policy": binding.load_policy,
+            "execution_policy": binding.execution_policy,
+            "runtime": runtime,
+            "installed_bytes": disk_bytes,
+            "peak_ram_bytes": ram_bytes,
+            "status": binding.status,
+        }));
+    }
+    let manager = stack_manager(&state, &storage, &workspace_id, &request.stack_id)?;
+    let budget = stack_budget(&request);
+    let admission = manager.preview_admission(&budget, None);
+    Ok(Json(json!({
+        "workspace_id": workspace_id,
+        "stack_id": request.stack_id,
+        "roles": roles,
+        "consent": {
+            "allow_model_download": request.allow_model_download,
+            "load_consent": request.load_consent,
+        },
+            "admission": admission,
+    })))
+}
+
+async fn activate_model_stack(
+    State(state): State<SharedState>,
+    Json(request): Json<StackActionRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() || !request.load_consent {
+        return Err(anyhow::anyhow!(
+            "request_id and load_consent=true are required for stack activation"
+        )
+        .into());
+    }
+    let workspace_id = request.workspace_id.clone();
+    let operation = operation_key(
+        "stack-activate",
+        &workspace_id,
+        &request.stack_id,
+        &request.request_id,
+    );
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    let storage = state.get_storage()?;
+    storage
+        .get_workspace(&workspace_id)?
+        .ok_or_else(|| anyhow::anyhow!("workspace not found: {workspace_id}"))?;
+    let key = stack_key(&workspace_id, &request.stack_id);
+    let mut managers = state.stack_managers.lock().await;
+    if !managers.contains_key(&key) {
+        managers.insert(
+            key.clone(),
+            stack_manager(&state, &storage, &workspace_id, &request.stack_id)?,
+        );
+    }
+    let manager = managers
+        .get_mut(&key)
+        .ok_or_else(|| anyhow::anyhow!("stack manager was not initialized"))?;
+    let budget = stack_budget(&request);
+    let report = manager
+        .activate_with_budget(&request.request_id, &budget, None)
+        .await
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    manager
+        .save_state(&storage, &workspace_id)
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let snapshot = manager.snapshot();
+    let response = json!({
+        "ok": report.activated,
+        "workspace_id": workspace_id,
+        "stack_id": request.stack_id,
+        "request_id": request.request_id,
+        "active": report.activated,
+        "load_consent": true,
+        "report": stack_report_json(&report)?,
+        "snapshot": snapshot,
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
+}
+
+async fn deactivate_model_stack(
+    State(state): State<SharedState>,
+    Json(request): Json<StackActionRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    let workspace_id = request.workspace_id.clone();
+    let operation = operation_key(
+        "stack-deactivate",
+        &workspace_id,
+        &request.stack_id,
+        &request.request_id,
+    );
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    let storage = state.get_storage()?;
+    storage
+        .get_workspace(&workspace_id)?
+        .ok_or_else(|| anyhow::anyhow!("workspace not found: {workspace_id}"))?;
+    let key = stack_key(&workspace_id, &request.stack_id);
+    let mut managers = state.stack_managers.lock().await;
+    if !managers.contains_key(&key) {
+        managers.insert(
+            key.clone(),
+            stack_manager(&state, &storage, &workspace_id, &request.stack_id)?,
+        );
+    }
+    let manager = managers
+        .get_mut(&key)
+        .ok_or_else(|| anyhow::anyhow!("stack manager was not initialized"))?;
+    manager
+        .deactivate(&request.request_id)
+        .await
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    manager
+        .save_state(&storage, &workspace_id)
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let response = json!({
+        "ok": true,
+        "workspace_id": workspace_id,
+        "stack_id": request.stack_id,
+        "request_id": request.request_id,
+        "active": false,
+        "snapshot": manager.snapshot(),
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
+}
+
+fn catalog_entry_for_model(
+    model_id: &str,
+) -> anyhow::Result<(brainiak_models::ModelDescriptor, ModelRecipe)> {
+    default_model_catalog()
+        .entries
+        .into_iter()
+        .find_map(|entry| {
+            if entry.descriptor.id != model_id {
+                return None;
+            }
+            entry
+                .recipes
+                .into_iter()
+                .next()
+                .map(|recipe| (entry.descriptor, recipe))
+        })
+        .ok_or_else(|| anyhow::anyhow!("model not found in catalog: {model_id}"))
+}
+
+fn recipe_for_model(
+    storage: &Storage,
+    model_id: &str,
+    recipe_id: &str,
+) -> anyhow::Result<(brainiak_models::ModelDescriptor, ModelRecipe)> {
+    let descriptor = storage
+        .get_model_descriptor(model_id)?
+        .or_else(|| {
+            catalog_entry_for_model(model_id)
+                .ok()
+                .map(|(descriptor, _)| descriptor)
+        })
+        .ok_or_else(|| anyhow::anyhow!("model not found: {model_id}"))?;
+    let recipe = storage
+        .get_model_recipe(recipe_id)?
+        .or_else(|| {
+            default_model_catalog()
+                .entries
+                .into_iter()
+                .find(|entry| entry.descriptor.id == model_id)
+                .and_then(|entry| {
+                    entry
+                        .recipes
+                        .into_iter()
+                        .find(|recipe| recipe.id == recipe_id)
+                })
+        })
+        .ok_or_else(|| anyhow::anyhow!("recipe not found: {recipe_id}"))?;
+    if recipe.model_id != model_id {
+        return Err(anyhow::anyhow!("recipe does not belong to model"));
+    }
+    Ok((descriptor, recipe))
+}
+
+async fn install_model(
+    State(state): State<SharedState>,
+    Path(model_id): Path<String>,
+    Json(request): Json<InstallModelRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    let operation = operation_key(
+        "install",
+        &model_id,
+        &request.recipe_id,
+        &request.request_id,
+    );
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    state.model_progress.publish(
+        ModelProgressKind::InstallStarted,
+        &request.request_id,
+        ProgressDetails {
+            model_id: Some(model_id.clone()),
+            recipe_id: Some(request.recipe_id.clone()),
+            status: "install_started".to_string(),
+            ..Default::default()
+        },
+    );
+    let (descriptor, recipe, destination, source_dir) = {
+        let storage = state.get_storage()?;
+        let (descriptor, recipe) = recipe_for_model(&storage, &model_id, &request.recipe_id)?;
+        if recipe.format == ModelFormat::RemoteOpenAiCompatible {
+            return Err(
+                anyhow::anyhow!("remote recipes do not have local install artifacts").into(),
+            );
+        }
+        storage.save_model_descriptor(&descriptor)?;
+        storage.save_model_recipe(&recipe)?;
+        let source_dir = request
+            .source_dir
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("source_dir is required; downloads are not implicit"))?;
+        let destination = state
+            .base_dir
+            .join("models")
+            .join(&model_id)
+            .join(&request.recipe_id);
+        (descriptor, recipe, destination, PathBuf::from(source_dir))
+    };
+    let installer = ModelInstaller::new(LocalArtifactSource { root: source_dir });
+    let installed = match installer
+        .install(&InstallRequest {
+            model_id: model_id.clone(),
+            recipe: recipe.clone(),
+            destination: destination.clone(),
+            license_accepted: request.license_accepted,
+            download_consented: request.download_consented,
+            request_id: request.request_id.clone(),
+            cancel_requested: request.cancel_requested,
+        })
+        .await
+    {
+        Ok(installed) => installed,
+        Err(error) => {
+            state.model_progress.publish(
+                ModelProgressKind::InstallFailed,
+                &request.request_id,
+                ProgressDetails {
+                    model_id: Some(model_id.clone()),
+                    recipe_id: Some(request.recipe_id.clone()),
+                    status: "install_failed".to_string(),
+                    error_code: Some("install_failed".to_string()),
+                    ..Default::default()
+                },
+            );
+            return Err(anyhow::anyhow!(error.to_string()).into());
+        }
+    };
+    let installed_state = InstalledModelState {
+        model_id: model_id.clone(),
+        recipe_id: recipe.id.clone(),
+        revision: recipe.revision.clone(),
+        install_path: Some(destination.to_string_lossy().into_owned()),
+        downloaded: true,
+        verified: true,
+        installed: true,
+        enabled: false,
+        failed: false,
+        failure_code: None,
+        failure_detail: None,
+        accepted_license: Some(descriptor.license),
+        updated_at: Utc::now().to_rfc3339(),
+    };
+    let storage = state.get_storage()?;
+    storage.set_installed_model_state(&installed_state)?;
+    let artifacts = installed
+        .into_iter()
+        .map(|artifact| {
+            json!({
+                "path": artifact.path,
+                "bytes": artifact.bytes,
+                "sha256": artifact.sha256,
+            })
+        })
+        .collect::<Vec<_>>();
+    let total_bytes = artifacts
+        .iter()
+        .filter_map(|artifact| artifact["bytes"].as_u64())
+        .sum();
+    state.model_progress.publish(
+        ModelProgressKind::InstallProgress,
+        &request.request_id,
+        ProgressDetails {
+            model_id: Some(model_id.clone()),
+            recipe_id: Some(request.recipe_id.clone()),
+            status: "install_copied".to_string(),
+            bytes_completed: Some(total_bytes),
+            bytes_total: Some(total_bytes),
+            percentage: Some(100),
+            ..Default::default()
+        },
+    );
+    state.model_progress.publish(
+        ModelProgressKind::InstallVerified,
+        &request.request_id,
+        ProgressDetails {
+            model_id: Some(model_id.clone()),
+            recipe_id: Some(request.recipe_id.clone()),
+            status: "install_verified".to_string(),
+            ..Default::default()
+        },
+    );
+    let response = json!({
+        "ok": true,
+        "request_id": request.request_id,
+        "state": installed_state,
+        "artifacts": artifacts,
+        "loaded": false,
+        "active": false,
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
+}
+
+async fn update_model(
+    State(state): State<SharedState>,
+    Path(model_id): Path<String>,
+    Json(request): Json<InstallModelRequest>,
+) -> ApiResult<Value> {
+    install_model(State(state), Path(model_id), Json(request)).await
+}
+
+async fn update_model_enabled(
+    State(state): State<SharedState>,
+    Path((model_id, enabled)): Path<(String, bool)>,
+    Json(request): Json<ModelActionRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    let operation = operation_key(
+        if enabled { "enable" } else { "disable" },
+        &model_id,
+        &request.recipe_id,
+        &request.request_id,
+    );
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    let storage = state.get_storage()?;
+    let mut state_row = storage
+        .get_installed_model_state(&model_id, &request.recipe_id)?
+        .ok_or_else(|| anyhow::anyhow!("installed model state not found"))?;
+    if enabled && !state_row.installed {
+        return Err(anyhow::anyhow!("model must be installed before enabling").into());
+    }
+    state_row.enabled = enabled;
+    state_row.updated_at = Utc::now().to_rfc3339();
+    storage.set_installed_model_state(&state_row)?;
+    let response = json!({
+        "ok": true,
+        "request_id": request.request_id,
+        "state": state_row,
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
+}
+
+async fn load_or_unload_model(
+    State(state): State<SharedState>,
+    Path((model_id, action)): Path<(String, String)>,
+    Json(request): Json<ModelActionRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() || request.workspace_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    if action != "load" && action != "unload" {
+        return Err(anyhow::anyhow!("runtime action must be load or unload").into());
+    }
+    let operation = operation_key(&action, &model_id, &request.recipe_id, &request.request_id);
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    let storage = state.get_storage()?;
+    let installed = storage
+        .get_installed_model_state(&model_id, &request.recipe_id)?
+        .ok_or_else(|| anyhow::anyhow!("installed model state not found"))?;
+    if !installed.installed || !installed.enabled {
+        return Err(anyhow::anyhow!(
+            "model must be installed and enabled before runtime activation"
+        )
+        .into());
+    }
+    storage
+        .get_workspace(&request.workspace_id)?
+        .ok_or_else(|| anyhow::anyhow!("workspace not found: {}", request.workspace_id))?;
+    let key = stack_key(&request.workspace_id, &request.stack_id);
+    let mut managers = state.stack_managers.lock().await;
+    if !managers.contains_key(&key) {
+        managers.insert(
+            key.clone(),
+            stack_manager(&state, &storage, &request.workspace_id, &request.stack_id)?,
+        );
+    }
+    let manager = managers
+        .get_mut(&key)
+        .ok_or_else(|| anyhow::anyhow!("stack manager was not initialized"))?;
+    let roles = manager
+        .snapshot()
+        .roles
+        .into_iter()
+        .filter(|role| {
+            role.binding.model_id == model_id && role.request.recipe.id == request.recipe_id
+        })
+        .map(|role| role.binding.role)
+        .collect::<Vec<_>>();
+    if roles.is_empty() {
+        return Err(anyhow::anyhow!("model is not bound to the requested workspace stack").into());
+    }
+    for role in roles {
+        if action == "load" {
+            manager
+                .load_role_with_budget(
+                    role,
+                    &request.request_id,
+                    &StackResourceBudget::default(),
+                    None,
+                )
+                .await
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        } else {
+            manager
+                .unload_role(role, &request.request_id)
+                .await
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        }
+    }
+    manager
+        .save_state(&storage, &request.workspace_id)
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let states = manager.states();
+    let loaded = states
+        .iter()
+        .filter(|state| state.model_id == model_id)
+        .any(|state| state.loaded);
+    let response = json!({
+        "ok": true,
+        "request_id": request.request_id,
+        "workspace_id": request.workspace_id,
+        "stack_id": request.stack_id,
+        "model_id": model_id,
+        "recipe_id": request.recipe_id,
+        "loaded": loaded,
+        "active": manager.is_active(),
+        "runtime_states": states,
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
+}
+
+#[derive(serde::Deserialize)]
+struct BenchmarkModelRequest {
+    recipe_id: String,
+    request_id: String,
+    #[serde(default)]
+    workspace_id: String,
+}
+
+async fn benchmark_model(
+    State(state): State<SharedState>,
+    Path(model_id): Path<String>,
+    Json(request): Json<BenchmarkModelRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    let operation = operation_key(
+        "benchmark",
+        &model_id,
+        &request.recipe_id,
+        &request.request_id,
+    );
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    let storage = state.get_storage()?;
+    let installed = storage
+        .get_installed_model_state(&model_id, &request.recipe_id)?
+        .ok_or_else(|| anyhow::anyhow!("installed model state not found"))?;
+    if !installed.installed || !installed.verified {
+        return Err(
+            anyhow::anyhow!("model must be installed and verified before benchmarking").into(),
+        );
+    }
+    state.model_progress.publish(
+        ModelProgressKind::BenchmarkFailed,
+        &request.request_id,
+        ProgressDetails {
+            model_id: Some(model_id.clone()),
+            recipe_id: Some(request.recipe_id.clone()),
+            status: "benchmark_unavailable".to_string(),
+            error_code: Some("runtime_unavailable".to_string()),
+            ..Default::default()
+        },
+    );
+    let response = json!({
+        "ok": false,
+        "request_id": request.request_id,
+        "workspace_id": request.workspace_id,
+        "model_id": model_id,
+        "recipe_id": request.recipe_id,
+        "status": "unavailable",
+        "failure_code": "runtime_unavailable",
+        "detail": "benchmark runtime is not provisioned in this API build",
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
+}
+
+async fn model_progress(
+    State(state): State<SharedState>,
+    Path(request_id): Path<String>,
+) -> ApiResult<Value> {
+    Ok(Json(json!({
+        "request_id": request_id,
+        "event": state.model_progress.latest(&request_id),
+    })))
+}
+
+async fn delete_model(
+    State(state): State<SharedState>,
+    Path(model_id): Path<String>,
+    Query(query): Query<ModelActionRequest>,
+) -> ApiResult<Value> {
+    if query.request_id.trim().is_empty() || !query.confirm {
+        return Err(
+            anyhow::anyhow!("request_id and confirm=true are required for model removal").into(),
+        );
+    }
+    let operation = operation_key("delete", &model_id, &query.recipe_id, &query.request_id);
+    let mut operations = state.model_operations.lock().await;
+    if let Some(response) = operations.get(&operation).cloned() {
+        return Ok(Json(response));
+    }
+    let storage = state.get_storage()?;
+    if !query.workspace_id.trim().is_empty() {
+        let key = stack_key(&query.workspace_id, &query.stack_id);
+        let mut managers = state.stack_managers.lock().await;
+        if !managers.contains_key(&key) {
+            managers.insert(
+                key.clone(),
+                stack_manager(&state, &storage, &query.workspace_id, &query.stack_id)?,
+            );
+        }
+        let manager = managers
+            .get_mut(&key)
+            .ok_or_else(|| anyhow::anyhow!("stack manager was not initialized"))?;
+        let model_is_active = manager.is_active()
+            || storage
+                .get_stack_state(&query.workspace_id, &query.stack_id)?
+                .is_some_and(|state| state.active);
+        let model_is_bound = manager.snapshot().roles.iter().any(|role| {
+            role.binding.model_id == model_id && role.request.recipe.id == query.recipe_id
+        });
+        if model_is_active && model_is_bound && !query.confirm_deactivation {
+            return Err(anyhow::anyhow!(
+                "model is in an active stack; set confirm_deactivation=true before removal"
+            )
+            .into());
+        }
+        if model_is_active && model_is_bound {
+            manager
+                .deactivate(&query.request_id)
+                .await
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+            manager
+                .save_state(&storage, &query.workspace_id)
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        }
+    }
+    let deleted = storage.delete_installed_model_state(&model_id, &query.recipe_id)?;
+    if !deleted {
+        return Err(anyhow::anyhow!("installed model state not found").into());
+    }
+    let path = state
+        .base_dir
+        .join("models")
+        .join(&model_id)
+        .join(&query.recipe_id);
+    let _ = tokio::fs::remove_dir_all(path).await;
+    let response = json!({
+        "ok": true,
+        "request_id": query.request_id,
+        "deleted": true,
+        "model_id": model_id,
+        "recipe_id": query.recipe_id,
+    });
+    operations.insert(operation, response.clone());
+    Ok(Json(response))
 }
 
 // ---------------------------------------------------------------------------
@@ -2946,6 +3900,33 @@ pub fn build_router(state: SharedState) -> Router {
         )
         .route("/api/v1/providers/{id}/test", post(test_provider))
         .route("/api/v1/providers/{id}/models", get(list_provider_models))
+        .route("/api/v1/models/catalog", get(model_catalog))
+        .route(
+            "/api/v1/models/catalog/{model_id}",
+            get(model_catalog_entry),
+        )
+        .route("/api/v1/models/installed", get(installed_models))
+        .route("/api/v1/models/recommendations", get(model_recommendations))
+        .route("/api/v1/models/{model_id}/install", post(install_model))
+        .route("/api/v1/models/{model_id}/update", post(update_model))
+        .route(
+            "/api/v1/models/{model_id}/enabled/{enabled}",
+            post(update_model_enabled),
+        )
+        .route(
+            "/api/v1/models/{model_id}/runtime/{action}",
+            post(load_or_unload_model),
+        )
+        .route("/api/v1/models/{model_id}/benchmark", post(benchmark_model))
+        .route("/api/v1/models/{model_id}", delete(delete_model))
+        .route("/api/v1/model-stacks", get(list_model_stacks))
+        .route("/api/v1/model-stacks/preview", post(preview_model_stack))
+        .route("/api/v1/model-stacks/activate", post(activate_model_stack))
+        .route(
+            "/api/v1/model-stacks/deactivate",
+            post(deactivate_model_stack),
+        )
+        .route("/api/v1/model-progress/{request_id}", get(model_progress))
         // Subagents
         .route(
             "/api/v1/subagents",

@@ -87,6 +87,7 @@ pub mod workflow_skills;
 pub mod workspaces;
 
 pub use conversation_graph::{StoredConversationEdge, StoredConversationNode};
+pub use model_registry::InstalledModelState;
 pub use pool::{StoragePool, get_storage, global_pool};
 pub use stack_state::StoredStackState;
 pub use telemetry::StoredTelemetry;

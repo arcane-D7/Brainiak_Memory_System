@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-08-26
+**Last updated:** 2026-08-29
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, and Sprints 67–75 use the current sprint-planning format.
@@ -81,7 +81,7 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  70 |    P1    | Independent resident model stacks                            |       5 | XL     | ✅ Complete — `2b8bbbc`                                               | [sprint](sprint-70-p1-resident-stacks/sprint.md)      |
 |  71 |    P1    | Optional accelerated backends                                |       5 | XXL    | 🔄 Planned                                                          | [sprint](sprint-71-p1-accelerated-backends/sprint.md) |
 |  72 |    P1    | Index manager and vector-space integration                   |       5 | XXL    | ✅ Complete                                                          | [sprint](sprint-72-p1-index-manager/sprint.md)        |
-|  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
+|  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | ✅ Complete — health check passed; runtime certification continues in S74 | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
 |  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-74-p1-model-certification/sprint.md)  |
 |  75 |    P1    | Model platform production hardening                          |       5 | XL     | 🔄 Planned                                                          | [sprint](sprint-75-p1-model-hardening/sprint.md)      |
 

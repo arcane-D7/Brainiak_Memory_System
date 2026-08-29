@@ -31,6 +31,114 @@ export interface Provider {
 	default_model?: string;
 }
 
+export interface ModelDescriptor {
+	id: string;
+	display_name: string;
+	publisher: string;
+	capabilities: string[];
+	languages: string[];
+	supports_code: boolean;
+	parameter_count?: number | null;
+	context_tokens?: number | null;
+	native_dimension?: number | null;
+	supported_dimensions: number[];
+	pooling?: string | null;
+	normalization?: string | null;
+	quantization?: string | null;
+	license: string;
+	limitations: string[];
+	test_levels: string[];
+}
+
+export interface ModelRecipe {
+	id: string;
+	model_id: string;
+	format: string;
+	revision: string;
+	runtime: { name: string; minimum_version?: string | null };
+	execution_providers: string[];
+	artifacts: Array<{ path: string; sha256: string; size_bytes: number }>;
+	download: { bytes: number; provenance: string };
+	installed: { bytes: number; provenance: string };
+	peak_ram: { bytes: number; provenance: string };
+	hardware: {
+		cpu: boolean;
+		gpu: boolean;
+		npu: boolean;
+		minimum_ram_bytes?: number | null;
+		operating_systems: string[];
+		architectures: string[];
+	};
+	smoke_test?: string | null;
+	test_levels: string[];
+}
+
+export interface ModelCatalogEntry {
+	descriptor: ModelDescriptor;
+	recipes: ModelRecipe[];
+}
+
+export interface ModelCatalog {
+	schema_version: number;
+	catalog_revision: string;
+	signature?: string | null;
+	entries: ModelCatalogEntry[];
+}
+
+export interface InstalledModelState {
+	model_id: string;
+	recipe_id: string;
+	revision: string;
+	install_path?: string | null;
+	downloaded: boolean;
+	verified: boolean;
+	installed: boolean;
+	enabled: boolean;
+	loaded?: boolean;
+	active?: boolean;
+	always_loaded?: boolean;
+	failed: boolean;
+	failure_code?: string | null;
+	failure_detail?: string | null;
+	accepted_license?: string | null;
+	updated_at: string;
+}
+
+export interface ModelStack {
+	workspace_id: string;
+	stack_id: string;
+	bindings: Array<{
+		role: string;
+		model_id: string;
+		capability: string;
+		enabled: boolean;
+		required: boolean;
+		load_policy: string;
+		execution_policy: { preferred_provider?: string | null; fallback_providers: string[]; allow_fallback: boolean };
+		resource_budget: { max_loaded_models: number; max_ram_bytes: number; max_disk_bytes: number; max_batch_size: number };
+		status: string;
+	}>;
+	active: boolean;
+	updated_at?: string | null;
+}
+
+export interface ModelProgressEvent {
+	event_name: string;
+	request_id: string;
+	model_id?: string | null;
+	recipe_id?: string | null;
+	role?: string | null;
+	stack_id?: string | null;
+	status: string;
+	error_code?: string | null;
+	bytes_completed?: number | null;
+	bytes_total?: number | null;
+	percentage?: number | null;
+	provider?: string | null;
+	device?: string | null;
+	sequence: number;
+}
+
 export interface SubagentProfile {
 	id: string;
 	profile: string;
