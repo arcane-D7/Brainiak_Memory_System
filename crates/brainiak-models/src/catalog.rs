@@ -240,6 +240,23 @@ pub fn default_model_catalog() -> ModelCatalog {
                             ..Default::default()
                         },
                     }),
+                    local_recipe(LocalRecipeSpec {
+                        id: "qwen3-embedding-0.6b-gguf-q8-0",
+                        model_id: &qwen3.id,
+                        format: ModelFormat::Gguf,
+                        runtime: "llama.cpp",
+                        execution_providers: vec!["cpu", "gpu"],
+                        artifact_path: "Qwen3-Embedding-0.6B-Q8_0.gguf",
+                        download_bytes: 670_000_000,
+                        installed_bytes: 670_000_000,
+                        peak_ram_bytes: 1_100_000_000,
+                        hardware: HardwareRequirements {
+                            cpu: true,
+                            gpu: true,
+                            minimum_ram_bytes: Some(1024 * 1024 * 1024),
+                            ..Default::default()
+                        },
+                    }),
                 ],
             },
             ModelCatalogEntry {

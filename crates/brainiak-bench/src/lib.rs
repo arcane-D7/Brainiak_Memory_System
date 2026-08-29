@@ -1,4 +1,6 @@
 use brainiak_storage::{Storage, StoredModelBenchmarkRun};
+pub mod repo_corpus;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
@@ -294,7 +296,9 @@ pub fn persist_record(
         .map_err(|error| error.to_string())
 }
 
-fn validate_status(record: &BenchmarkRecord, status: &str) -> Result<(), String> {
+/// Validates a benchmark status transition against the stored evidence.
+/// Public so the API can re-validate before persisting a promotion.
+pub fn validate_status(record: &BenchmarkRecord, status: &str) -> Result<(), String> {
     let known = [
         "smoke_only",
         "benchmarked",

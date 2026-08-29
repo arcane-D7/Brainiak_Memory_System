@@ -153,7 +153,7 @@ function ModelCard({
 							<RecipeDetails recipe={recipe} />
 							{binding && (
 								<div style={{ color: "var(--t3)", fontSize: "0.7rem", marginTop: 8 }}>
-									Role <Bdg color="b">{binding.role}</Bdg> policy <Bdg color="a">{binding.load_policy}</Bdg> provider {binding.execution_policy.preferred_provider ?? "auto"}
+									Role <Bdg color="b">{binding.role}</Bdg> policy <Bdg color="a">{binding.load_policy}</Bdg> provider {binding.execution_policy.preferred_provider ?? "auto"} data-flow <Bdg color={binding.data_flow === "remote_confirmed" ? "r" : "g"}>{binding.data_flow ?? "local_only"}</Bdg>
 								</div>
 							)}
 							<div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>

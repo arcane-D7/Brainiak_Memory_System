@@ -231,6 +231,7 @@ async fn test_model_stack_admission_uses_role_budget_and_persists_failed_activat
                     max_disk_bytes: 2 * 1024 * 1024 * 1024,
                     max_batch_size: 1,
                 },
+                data_flow: brainiak_models::DataFlowPolicy::LocalOnly,
             },
         )
         .unwrap();
@@ -285,6 +286,56 @@ async fn test_model_stack_admission_uses_role_budget_and_persists_failed_activat
         .unwrap()
         .unwrap();
     assert!(!persisted.active);
+}
+
+#[tokio::test]
+async fn test_model_lifecycle_mutations_are_audited_without_secret_or_repo_content() {
+    let state = test_state().unwrap();
+    let api_key = state.api_key.clone();
+    let storage = state.get_storage().unwrap();
+    storage
+        .create_workspace(&Workspace {
+            id: "workspace".to_string(),
+            name: "Workspace".to_string(),
+            roots: vec![".".to_string()],
+            storage_mode: StorageMode::LocalOnly,
+            runtime_mode: RuntimeMode::DeterministicOnly,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    drop(storage);
+
+    let router = brainiak_api::build_router(state.clone());
+    let activation = post_json(
+        "/api/v1/model-stacks/activate",
+        serde_json::json!({
+            "workspace_id": "workspace",
+            "request_id": "audit-activate",
+            "load_consent": true
+        }),
+        Some(&state.api_key),
+    );
+    let response = router.oneshot(activation).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let _ = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+
+    let events = state
+        .get_storage()
+        .unwrap()
+        .search_audit_events(
+            Some("workspace"),
+            Some("model.stack.activate"),
+            None,
+            None,
+            10,
+        )
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert!(!events[0].detail.contains("Bearer "));
+    assert!(!events[0].detail.contains("api_key"));
+    assert!(!events[0].detail.contains("fn "));
 }
 
 #[tokio::test]

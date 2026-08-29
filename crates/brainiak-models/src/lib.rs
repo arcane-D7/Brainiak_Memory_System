@@ -10,6 +10,7 @@ pub mod installer;
 pub mod model_contracts;
 pub mod progress;
 pub mod recommendations;
+pub mod recovery;
 pub use catalog::*;
 pub use hardware::*;
 pub use installer::*;

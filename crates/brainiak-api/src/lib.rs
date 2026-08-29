@@ -925,6 +925,93 @@ async fn model_benchmark_runs(State(state): State<SharedState>) -> ApiResult<Val
     })))
 }
 
+#[derive(serde::Deserialize)]
+struct PromoteBenchmarkRequest {
+    request_id: String,
+    status: String,
+    #[serde(default)]
+    confirm: bool,
+}
+
+/// Promotes (or demotes) a persisted benchmark run to an explicit status.
+/// Evidence is re-validated through the bench crate: synthetic records can
+/// never reach `device_certified`/`production_recommended`, and promotion is
+/// exclusive per model/recipe (older runs become `superseded`). Every
+/// transition is audited.
+async fn promote_model_benchmark(
+    State(state): State<SharedState>,
+    Path(run_id): Path<String>,
+    Json(request): Json<PromoteBenchmarkRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() || !request.confirm {
+        return Err(anyhow::anyhow!(
+            "request_id and confirm=true are required for benchmark promotion"
+        )
+        .into());
+    }
+    if !matches!(
+        request.status.as_str(),
+        "smoke_only"
+            | "benchmarked"
+            | "device_certified"
+            | "production_recommended"
+            | "failed"
+            | "superseded"
+    ) {
+        return Err(anyhow::anyhow!("unknown benchmark status").into());
+    }
+    let storage = state.get_storage()?;
+    let run = storage
+        .get_model_benchmark_run(&run_id)?
+        .ok_or_else(|| anyhow::anyhow!("benchmark run not found: {run_id}"))?;
+    let record: brainiak_bench::BenchmarkRecord =
+        serde_json::from_str(&run.metrics_json).map_err(|error| {
+            anyhow::anyhow!("stored metrics are not a valid benchmark record: {error}")
+        })?;
+    brainiak_bench::validate_status(&record, &request.status)
+        .map_err(|error| anyhow::anyhow!(error))?;
+    let mut updated = run.clone();
+    updated.status = request.status.clone();
+    storage.upsert_model_benchmark_run(&updated)?;
+    if matches!(
+        request.status.as_str(),
+        "device_certified" | "production_recommended"
+    ) {
+        let superseded =
+            storage.supersede_other_benchmark_runs(&run.model_id, &run.recipe_id, &run_id)?;
+        audit_model_event(
+            &storage,
+            "model.benchmark.promote",
+            &run.corpus_id,
+            &run.model_id,
+            &run.recipe_id,
+            &request.request_id,
+        );
+        let response = json!({
+            "ok": true,
+            "request_id": request.request_id,
+            "run_id": run_id,
+            "status": request.status,
+            "superseded_runs": superseded,
+        });
+        return Ok(Json(response));
+    }
+    audit_model_event(
+        &storage,
+        "model.benchmark.status",
+        &run.corpus_id,
+        &run.model_id,
+        &run.recipe_id,
+        &request.request_id,
+    );
+    Ok(Json(json!({
+        "ok": true,
+        "request_id": request.request_id,
+        "run_id": run_id,
+        "status": request.status,
+    })))
+}
+
 #[derive(Clone)]
 struct LocalArtifactSource {
     root: PathBuf,
@@ -977,6 +1064,26 @@ struct ModelActionRequest {
 
 fn operation_key(action: &str, model_id: &str, recipe_id: &str, request_id: &str) -> String {
     format!("{action}:{model_id}:{recipe_id}:{request_id}")
+}
+
+fn audit_model_event(
+    storage: &Storage,
+    event_type: &str,
+    workspace_id: &str,
+    model_id: &str,
+    recipe_id: &str,
+    request_id: &str,
+) {
+    let detail = format!("model={model_id} recipe={recipe_id} request_id={request_id}");
+    let _ = storage.append_audit_event(&brainiak_storage::StoredAuditEvent {
+        id: Uuid::new_v4().to_string(),
+        event_type: event_type.to_string(),
+        workspace_id: workspace_id.to_string(),
+        detail,
+        actor: "api".to_string(),
+        decision: "allow".to_string(),
+        created_at: Utc::now().to_rfc3339(),
+    });
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -1047,7 +1154,11 @@ fn stack_manager(
             load_policy: view.load_policy,
             execution_policy,
             resource_budget: view.resource_budget,
+            data_flow: view.data_flow,
         };
+        binding
+            .validate_data_flow(&recipe)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
         manager.bind(
             binding,
             RuntimeLoadRequest {
@@ -1124,6 +1235,7 @@ async fn preview_model_stack(
             "required": binding.required,
             "load_policy": binding.load_policy,
             "execution_policy": binding.execution_policy,
+            "data_flow": binding.data_flow,
             "runtime": runtime,
             "installed_bytes": disk_bytes,
             "peak_ram_bytes": ram_bytes,
@@ -1200,6 +1312,14 @@ async fn activate_model_stack(
         "report": stack_report_json(&report)?,
         "snapshot": snapshot,
     });
+    audit_model_event(
+        &storage,
+        "model.stack.activate",
+        &workspace_id,
+        &workspace_id,
+        &request.stack_id,
+        &request.request_id,
+    );
     operations.insert(operation, response.clone());
     Ok(Json(response))
 }
@@ -1252,6 +1372,14 @@ async fn deactivate_model_stack(
         "active": false,
         "snapshot": manager.snapshot(),
     });
+    audit_model_event(
+        &storage,
+        "model.stack.deactivate",
+        &workspace_id,
+        &workspace_id,
+        &request.stack_id,
+        &request.request_id,
+    );
     operations.insert(operation, response.clone());
     Ok(Json(response))
 }
@@ -1449,6 +1577,17 @@ async fn install_model(
         "loaded": false,
         "active": false,
     });
+    {
+        let audit = state.get_storage()?;
+        audit_model_event(
+            &audit,
+            "model.install",
+            "global",
+            &model_id,
+            &request.recipe_id,
+            &request.request_id,
+        );
+    }
     operations.insert(operation, response.clone());
     Ok(Json(response))
 }
@@ -1722,6 +1861,14 @@ async fn delete_model(
         .join(&model_id)
         .join(&query.recipe_id);
     let _ = tokio::fs::remove_dir_all(path).await;
+    audit_model_event(
+        &storage,
+        "model.delete",
+        &query.workspace_id,
+        &model_id,
+        &query.recipe_id,
+        &query.request_id,
+    );
     let response = json!({
         "ok": true,
         "request_id": query.request_id,
@@ -3917,6 +4064,10 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/models/installed", get(installed_models))
         .route("/api/v1/models/recommendations", get(model_recommendations))
         .route("/api/v1/models/benchmarks", get(model_benchmark_runs))
+        .route(
+            "/api/v1/models/benchmarks/{run_id}/status",
+            post(promote_model_benchmark),
+        )
         .route("/api/v1/models/{model_id}/install", post(install_model))
         .route("/api/v1/models/{model_id}/update", post(update_model))
         .route(

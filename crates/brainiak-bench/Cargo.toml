@@ -10,6 +10,7 @@ brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models = { path = "../brainiak-models" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-storage = { path = "../brainiak-storage" }
+brainiak-indexer = { path = "../brainiak-indexer" }
 async-trait = { workspace = true }
 criterion = { workspace = true }
 serde = { workspace = true }

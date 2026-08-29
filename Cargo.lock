@@ -604,6 +604,7 @@ dependencies = [
  "brainiak-audit",
  "brainiak-auth",
  "brainiak-backup",
+ "brainiak-bench",
  "brainiak-conversations",
  "brainiak-core",
  "brainiak-graph",
@@ -730,6 +731,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "brainiak-indexer",
  "brainiak-memory",
  "brainiak-models",
  "brainiak-retrieval",

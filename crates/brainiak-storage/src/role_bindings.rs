@@ -1,5 +1,5 @@
 use crate::{Result, Storage, StorageError};
-use brainiak_models::{BrainiakRole, ModelCapability, ResourceBudget, RoleBinding};
+use brainiak_models::{BrainiakRole, DataFlowPolicy, ModelCapability, ResourceBudget, RoleBinding};
 use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,7 @@ pub struct RoleBindingView {
     pub load_policy: brainiak_models::LoadPolicy,
     pub execution_policy: brainiak_models::ExecutionPolicy,
     pub resource_budget: ResourceBudget,
+    pub data_flow: DataFlowPolicy,
     pub status: String,
 }
 
@@ -35,6 +36,7 @@ impl RoleBindingView {
             load_policy: binding.load_policy,
             execution_policy: binding.execution_policy,
             resource_budget: binding.resource_budget,
+            data_flow: binding.data_flow,
             status: status.to_string(),
         }
     }
@@ -61,6 +63,21 @@ impl Storage {
         binding
             .validate(&descriptor)
             .map_err(|error| StorageError::QueryFailed(error.to_string()))?;
+        // Data-flow enforcement uses the persisted recipe when one exists;
+        // descriptors alone are not enough because remoteness is a recipe
+        // property (RemoteOpenAiCompatible format).
+        let recipe = self.get_latest_model_recipe(&binding.model_id)?;
+        if let Some(recipe) = recipe {
+            binding
+                .validate_data_flow(&recipe)
+                .map_err(|error| StorageError::QueryFailed(error.to_string()))?;
+        } else if binding.data_flow == DataFlowPolicy::RemoteConfirmed
+            && descriptor.capabilities.is_empty()
+        {
+            return Err(StorageError::QueryFailed(
+                "remote confirmation requires a registered recipe".to_string(),
+            ));
+        }
         let role = role_key(binding.role)?;
         let binding_json = serde_json::to_string(binding)?;
         let now = Utc::now().to_rfc3339();
@@ -137,7 +154,8 @@ impl Storage {
 mod tests {
     use super::*;
     use brainiak_models::{
-        ExecutionPolicy, LoadPolicy, ModelDescriptor, ModelTestLevel, ResourceBudget,
+        ExecutionPolicy, LoadPolicy, ModelDescriptor, ModelFormat, ModelTestLevel, ResourceBudget,
+        RuntimeRequirement,
     };
 
     fn descriptor(id: &str, capabilities: Vec<ModelCapability>) -> ModelDescriptor {
@@ -161,6 +179,40 @@ mod tests {
         }
     }
 
+    fn recipe(
+        model_id: &str,
+        recipe_id: &str,
+        format: ModelFormat,
+    ) -> brainiak_models::ModelRecipe {
+        brainiak_models::ModelRecipe {
+            id: recipe_id.to_string(),
+            model_id: model_id.to_string(),
+            format,
+            revision: "rev-1".to_string(),
+            runtime: RuntimeRequirement {
+                name: "test".to_string(),
+                minimum_version: None,
+            },
+            execution_providers: vec![],
+            artifacts: vec![],
+            download: brainiak_models::ResourceEstimate {
+                bytes: 0,
+                provenance: "test".to_string(),
+            },
+            installed: brainiak_models::ResourceEstimate {
+                bytes: 0,
+                provenance: "test".to_string(),
+            },
+            peak_ram: brainiak_models::ResourceEstimate {
+                bytes: 0,
+                provenance: "test".to_string(),
+            },
+            hardware: brainiak_models::HardwareRequirements::default(),
+            smoke_test: None,
+            test_levels: vec![],
+        }
+    }
+
     fn binding(role: BrainiakRole, model_id: &str, enabled: bool) -> RoleBinding {
         RoleBinding {
             role,
@@ -179,7 +231,65 @@ mod tests {
                 max_disk_bytes: 2048,
                 max_batch_size: 4,
             },
+            data_flow: DataFlowPolicy::LocalOnly,
         }
+    }
+
+    #[test]
+    fn remote_recipe_cannot_be_bound_under_local_only_policy() {
+        let storage = Storage::open(":memory:").unwrap();
+        storage
+            .save_model_descriptor(&descriptor(
+                "remote-embedding",
+                vec![ModelCapability::Embedding],
+            ))
+            .unwrap();
+        storage
+            .save_model_recipe(&recipe(
+                "remote-embedding",
+                "remote-recipe",
+                ModelFormat::RemoteOpenAiCompatible,
+            ))
+            .unwrap();
+        let mut remote_binding = binding(BrainiakRole::Embedding, "remote-embedding", true);
+        remote_binding.data_flow = DataFlowPolicy::RemoteConfirmed;
+        storage
+            .save_role_binding("workspace", &remote_binding)
+            .unwrap();
+        remote_binding.data_flow = DataFlowPolicy::LocalOnly;
+        let result = storage.save_role_binding("workspace", &remote_binding);
+        assert!(
+            matches!(result, Err(StorageError::QueryFailed(message)) if message.contains("local_only"))
+        );
+    }
+
+    #[test]
+    fn local_recipe_cannot_inherit_remote_confirmation() {
+        let storage = Storage::open(":memory:").unwrap();
+        storage
+            .save_model_descriptor(&descriptor(
+                "local-embedding",
+                vec![ModelCapability::Embedding],
+            ))
+            .unwrap();
+        storage
+            .save_model_recipe(&recipe(
+                "local-embedding",
+                "local-recipe",
+                ModelFormat::Onnx,
+            ))
+            .unwrap();
+        let mut local_binding = binding(BrainiakRole::Embedding, "local-embedding", true);
+        local_binding.data_flow = DataFlowPolicy::RemoteConfirmed;
+        let result = storage.save_role_binding("workspace", &local_binding);
+        assert!(
+            matches!(result, Err(StorageError::QueryFailed(message)) if message.contains("remote confirmation"))
+        );
+        local_binding.data_flow = DataFlowPolicy::LocalOnly;
+        let view = storage
+            .save_role_binding("workspace", &local_binding)
+            .unwrap();
+        assert_eq!(view.data_flow, DataFlowPolicy::LocalOnly);
     }
 
     #[test]

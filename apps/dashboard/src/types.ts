@@ -115,6 +115,7 @@ export interface ModelStack {
 		required: boolean;
 		load_policy: string;
 		execution_policy: { preferred_provider?: string | null; fallback_providers: string[]; allow_fallback: boolean };
+		data_flow?: string;
 		resource_budget: { max_loaded_models: number; max_ram_bytes: number; max_disk_bytes: number; max_batch_size: number };
 		status: string;
 	}>;

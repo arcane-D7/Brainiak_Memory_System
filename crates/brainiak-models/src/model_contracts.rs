@@ -368,6 +368,17 @@ fn is_safe_artifact_path(path: &str) -> bool {
         })
 }
 
+/// Controls whether a role may send data to a remote provider.
+/// `LocalOnly` is the safe default; `RemoteConfirmed` requires the user to
+/// explicitly acknowledge that requests and results leave the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DataFlowPolicy {
+    #[default]
+    LocalOnly,
+    RemoteConfirmed,
+}
+
 /// A per-role binding that can be enabled independently.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleBinding {
@@ -380,6 +391,8 @@ pub struct RoleBinding {
     pub load_policy: LoadPolicy,
     pub execution_policy: ExecutionPolicy,
     pub resource_budget: ResourceBudget,
+    #[serde(default)]
+    pub data_flow: DataFlowPolicy,
 }
 
 impl RoleBinding {
@@ -395,6 +408,24 @@ impl RoleBinding {
             );
         }
         self.resource_budget.validate()
+    }
+
+    /// Rejects a binding whose data-flow policy cannot actually be honored.
+    /// A remote recipe can never run under `LocalOnly`; a local recipe must
+    /// not silently inherit `RemoteConfirmed` without the user seeing why.
+    pub fn validate_data_flow(&self, recipe: &ModelRecipe) -> Result<()> {
+        let is_remote = recipe.format == ModelFormat::RemoteOpenAiCompatible;
+        match (self.data_flow, is_remote) {
+            (DataFlowPolicy::LocalOnly, true) => bail!(
+                "role {:?} is bound to a remote recipe but policy is local_only",
+                self.role
+            ),
+            (DataFlowPolicy::RemoteConfirmed, false) => bail!(
+                "role {:?} uses a local recipe; remote confirmation is not applicable",
+                self.role
+            ),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -864,6 +895,7 @@ mod tests {
                 allow_fallback: true,
             },
             resource_budget: budget(),
+            data_flow: DataFlowPolicy::LocalOnly,
         };
         assert!(binding.validate(&model).is_ok());
     }
@@ -883,6 +915,7 @@ mod tests {
                 allow_fallback: false,
             },
             resource_budget: budget(),
+            data_flow: DataFlowPolicy::LocalOnly,
         };
         assert!(binding.validate(&model).is_err());
     }
