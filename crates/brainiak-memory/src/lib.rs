@@ -87,6 +87,10 @@ use hnsw::distance::Cosine;
 use hnsw::labeled::{LabeledIndex, LabeledResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+pub mod ann_generations;
 
 /// A vector index that uses HNSW (via `fast-hnsw`) for O(log N) approximate
 /// nearest-neighbour search with cosine distance, falling back to O(N) linear
@@ -105,7 +109,17 @@ pub struct VectorIndex {
     dirty: bool,
     /// HNSW index with string payloads (not serialised; rebuilt on demand).
     #[serde(skip)]
-    hnsw: Option<LabeledIndex<Cosine, String>>,
+    hnsw: Option<Arc<LabeledIndex<Cosine, String>>>,
+}
+
+impl Clone for VectorIndex {
+    fn clone(&self) -> Self {
+        Self {
+            vectors: self.vectors.clone(),
+            dirty: self.dirty,
+            hnsw: self.hnsw.clone(),
+        }
+    }
 }
 
 impl std::fmt::Debug for VectorIndex {
@@ -137,9 +151,43 @@ impl VectorIndex {
         self.vectors.len()
     }
 
+    /// Return the stable payload IDs currently stored in this vector space.
+    pub fn ids(&self) -> Vec<String> {
+        self.vectors.keys().cloned().collect()
+    }
+
     /// Whether the index contains no vectors.
     pub fn is_empty(&self) -> bool {
         self.vectors.is_empty()
+    }
+
+    /// Return the common vector dimension, or `None` when stored vectors are
+    /// empty or contain mixed dimensions.
+    pub fn dimension(&self) -> Option<usize> {
+        let mut dimensions = self.vectors.values().map(Vec::len);
+        let first = dimensions.next()?;
+        dimensions
+            .all(|dimension| dimension == first)
+            .then_some(first)
+    }
+
+    /// Validate that all stored vectors belong to one finite vector space.
+    pub fn validate_dimension(&self, expected: usize) -> Result<()> {
+        if expected == 0 {
+            return Err(MemoryError::IndexError(
+                "ANN vector dimension must be greater than zero".to_string(),
+            ));
+        }
+        if self
+            .vectors
+            .values()
+            .any(|vector| vector.len() != expected || vector.iter().any(|value| !value.is_finite()))
+        {
+            return Err(MemoryError::IndexError(format!(
+                "ANN vectors do not match manifest dimension {expected}"
+            )));
+        }
+        Ok(())
     }
 
     /// Search for the top-k nearest neighbours.
@@ -152,7 +200,7 @@ impl VectorIndex {
             let results = index.search(query, k, 50);
             return results
                 .into_iter()
-                .map(|r: LabeledResult<'_, String>| (r.payload.clone(), r.distance))
+                .map(|r: LabeledResult<'_, String>| (r.payload.clone(), 1.0 - r.distance))
                 .collect();
         }
 
@@ -191,7 +239,43 @@ impl VectorIndex {
             index.insert(vec.clone(), id.clone());
         }
 
-        self.hnsw = Some(index);
+        self.hnsw = Some(Arc::new(index));
+    }
+
+    /// Whether a prepared HNSW graph is available for query execution.
+    pub fn is_ann_ready(&self) -> bool {
+        self.hnsw.is_some()
+    }
+
+    /// Persist the prepared HNSW graph and its string payloads.
+    pub fn save_ann(&self, path: impl AsRef<Path>) -> Result<()> {
+        let Some(index) = self.hnsw.as_ref() else {
+            return Err(MemoryError::IndexError(
+                "ANN graph has not been prepared".to_string(),
+            ));
+        };
+        index
+            .save(path)
+            .map_err(|error| MemoryError::IndexError(error.to_string()))?;
+        Ok(())
+    }
+
+    /// Load a prepared HNSW graph and recover its vector payload map.
+    pub fn load_ann(path: impl AsRef<Path>) -> Result<Self> {
+        let index: LabeledIndex<Cosine, String> = LabeledIndex::load(path, Cosine)
+            .map_err(|error| MemoryError::IndexError(error.to_string()))?;
+        let mut vectors = HashMap::new();
+        for id in 0..index.len() {
+            vectors.insert(
+                index.get_payload(id).clone(),
+                index.get_embedding(id).to_vec(),
+            );
+        }
+        Ok(Self {
+            vectors,
+            dirty: false,
+            hnsw: Some(Arc::new(index)),
+        })
     }
     /// Also writes metadata to `vector_index_meta` for index health tracking.
     pub fn persist_to_db(&self, db_path: &str) -> Result<()> {

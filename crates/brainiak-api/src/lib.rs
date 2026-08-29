@@ -12,6 +12,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use base64::Engine as _;
+use brainiak_app_service::AppService;
 use brainiak_auth::{hash_password, verify_password};
 use brainiak_core::{RemoteModelProviderConfig, Workspace};
 use brainiak_memory::{
@@ -842,20 +843,12 @@ async fn prepare_context(
     State(state): State<SharedState>,
     Json(req): Json<PrepareContextRequest>,
 ) -> ApiResult<Value> {
-    // Build inputs, then release before spawning blocking work.
     let (index, tool_req) = {
-        let idx_path = state
-            .base_dir
-            .join("workspaces")
-            .join(&req.workspace_id)
-            .join("index.json");
-        let index = if idx_path.exists() {
-            let raw = std::fs::read_to_string(idx_path)?;
-            let val: Value = serde_json::from_str(&raw)?;
-            serde_json::from_value(val["index"].clone()).unwrap_or_default()
-        } else {
-            brainiak_indexer::IndexOutput::default()
-        };
+        let index = brainiak_mcp::cache::get_or_load_index(
+            &state.base_dir.to_string_lossy(),
+            &req.workspace_id,
+        )
+        .unwrap_or_else(|_| Arc::new(brainiak_indexer::IndexOutput::default()));
         let tool_req = brainiak_core::ToolRequest {
             workspace_id: req.workspace_id.clone(),
             project_id: None,
@@ -869,7 +862,7 @@ async fn prepare_context(
         };
         (index, tool_req)
     };
-    let resp = brainiak_mcp::handle_tool(&tool_req, Arc::new(index))
+    let resp = brainiak_mcp::handle_tool(&tool_req, index)
         .await
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?;
     Ok(Json(resp.data))
@@ -1493,18 +1486,8 @@ async fn get_orientation(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let idx_path = state
-        .base_dir
-        .join("workspaces")
-        .join(&id)
-        .join("index.json");
-    let index = if idx_path.exists() {
-        let raw = std::fs::read_to_string(&idx_path)?;
-        let val: Value = serde_json::from_str(&raw)?;
-        serde_json::from_value(val["index"].clone()).unwrap_or_default()
-    } else {
-        brainiak_indexer::IndexOutput::default()
-    };
+    let index = brainiak_mcp::cache::get_or_load_index(&state.base_dir.to_string_lossy(), &id)
+        .unwrap_or_else(|_| Arc::new(brainiak_indexer::IndexOutput::default()));
     let tool_req = brainiak_core::ToolRequest {
         workspace_id: id.clone(),
         project_id: None,
@@ -1512,7 +1495,7 @@ async fn get_orientation(
         args: json!({}),
         request_id: Uuid::new_v4().to_string(),
     };
-    let resp = brainiak_mcp::handle_tool(&tool_req, Arc::new(index)).await?;
+    let resp = brainiak_mcp::handle_tool(&tool_req, index).await?;
     Ok(Json(resp.data))
 }
 
@@ -1536,13 +1519,9 @@ fn load_workspace_index(
     state: &SharedState,
     workspace_id: &str,
 ) -> Result<brainiak_indexer::IndexOutput> {
-    let index_path = state
-        .base_dir
-        .join("workspaces")
-        .join(workspace_id)
-        .join("index.json");
-    brainiak_indexer::load_index_with_delta(&index_path)
-        .ok_or_else(|| anyhow::anyhow!("workspace index not found: {workspace_id}"))
+    brainiak_mcp::cache::get_or_load_manager(&state.base_dir.to_string_lossy(), workspace_id)
+        .map(|manager| (*manager.snapshot().index).clone())
+        .map_err(|error| anyhow::anyhow!(error.to_string()))
 }
 
 async fn search_workspace_symbols(
@@ -2320,49 +2299,61 @@ async fn ops_rebuild_index(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
-    let (roots, index_path, cache_path) = {
+    let workspace_exists = {
         let storage = state.get_storage()?;
-        let ws = storage
-            .list_workspaces()?
-            .into_iter()
-            .find(|w| w.id == id)
-            .ok_or_else(|| ApiError(anyhow::anyhow!("workspace not found: {id}")))?;
-        let index_path = state
-            .base_dir
-            .join("workspaces")
-            .join(&id)
-            .join("index.json");
-        let cache_path = state
-            .base_dir
-            .join("workspaces")
-            .join(&id)
-            .join("file_hashes.json");
-        (ws.roots.clone(), index_path, cache_path)
+        storage.get_workspace(&id)?.is_some()
     };
-
-    let opts = brainiak_indexer::IndexOptions {
-        cache_path: Some(cache_path),
-        brainiak_ignore: true,
+    if !workspace_exists {
+        return Err(ApiError(anyhow::anyhow!("workspace not found: {id}")));
+    }
+    let manager = brainiak_mcp::cache::get_or_load_manager(&state.base_dir.to_string_lossy(), &id)
+        .map_err(|error| ApiError(anyhow::anyhow!(error.to_string())))?;
+    let engine = {
+        let storage = state.get_storage()?;
+        AppService::configured_embedding_engine(&storage, &id, None, false)
+            .map_err(|error| ApiError(anyhow::anyhow!(error.to_string())))?
     };
-
-    let output = tokio::task::spawn_blocking(move || {
-        brainiak_indexer::build_index_with_options(&roots, &opts)
-    })
-    .await
-    .map_err(|e| ApiError(anyhow::anyhow!("index task panicked: {e}")))?
-    .map_err(ApiError::from)?;
-
-    let file_count = output.files.len();
-    let symbol_count = output.symbols.len();
-
-    // Save in binary (bincode) format for fast loading, plus JSON for debug
-    brainiak_indexer::save_index_binary(&output, &index_path)?;
+    let job = AppService::rebuild_manager_index_with_engine(&id, &manager, engine, false)
+        .await
+        .map_err(|error| ApiError(anyhow::anyhow!(error.to_string())))?;
+    let snapshot = manager.snapshot();
 
     Ok(Json(serde_json::json!({
         "ok": true,
         "workspace_id": id,
-        "files": file_count,
-        "symbols": symbol_count,
+        "files": job.files_indexed,
+        "symbols": job.symbols_found,
+        "revision": manager.status().revision,
+        "freshness": manager.status().freshness,
+        "embedding_manifest": snapshot.manifest,
+    })))
+}
+
+async fn ops_index_status(
+    State(state): State<SharedState>,
+    Path(WorkspaceId { id }): Path<WorkspaceId>,
+) -> ApiResult<Value> {
+    let manager = brainiak_mcp::cache::get_or_load_manager(&state.base_dir.to_string_lossy(), &id)
+        .map_err(|error| ApiError(anyhow::anyhow!(error.to_string())))?;
+    let status = manager.status();
+    let snapshot = manager.snapshot();
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workspace_id": id,
+        "files": snapshot.index.files.len(),
+        "symbols": snapshot.index.symbols.len(),
+        "revision": status.revision,
+        "freshness": status.freshness,
+        "pending_files": status.pending_files,
+        "last_success_unix_ms": status.last_success_unix_ms,
+        "stale_reason": status.stale_reason,
+        "ann_generation": status.ann_generation,
+        "ann_pending": status.ann_pending,
+        "ann_ready": status.ann_ready,
+        "graph_pending": status.graph_pending,
+        "graph_ready": status.graph_ready,
+        "graph_error": status.graph_error,
+        "embedding_manifest": snapshot.manifest,
     })))
 }
 
@@ -2371,18 +2362,7 @@ async fn ops_rebuild_graph(
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
     let (index, db_path, workspace_id) = {
-        let idx_path = state
-            .base_dir
-            .join("workspaces")
-            .join(&id)
-            .join("index.json");
-        let index = if idx_path.exists() {
-            let raw = std::fs::read_to_string(&idx_path)?;
-            let val: Value = serde_json::from_str(&raw)?;
-            serde_json::from_value(val["index"].clone()).unwrap_or_default()
-        } else {
-            brainiak_indexer::IndexOutput::default()
-        };
+        let index = load_workspace_index(&state, &id)?;
         let db_path = state
             .base_dir
             .join("auth.db")
@@ -2998,7 +2978,10 @@ pub fn build_router(state: SharedState) -> Router {
         // Embedding configuration
         .route("/api/v1/embedding/configure", post(configure_embedding))
         // Ops — command execution
-        .route("/api/v1/ops/index/{id}", post(ops_rebuild_index))
+        .route(
+            "/api/v1/ops/index/{id}",
+            get(ops_index_status).post(ops_rebuild_index),
+        )
         .route("/api/v1/ops/graph/{id}", post(ops_rebuild_graph))
         .route("/api/v1/ops/doctor", get(ops_doctor))
         .route("/api/v1/ops/knowledge/audit", get(ops_audit_knowledge))

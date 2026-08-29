@@ -31,6 +31,7 @@ pub struct QueryEmbeddingAttempt {
     pub reason: String,
     pub native_failure: Option<String>,
     pub python_status: Option<brainiak_models::LocalEmbeddingStatus>,
+    pub vector_space_id: Option<String>,
 }
 
 /// Compute a query embedding while honoring an explicit compatibility policy.
@@ -61,6 +62,7 @@ pub async fn try_embed_query_with_policy(
             reason: "embedding cache hit".to_string(),
             native_failure: None,
             python_status: None,
+            vector_space_id: None,
         });
     }
 
@@ -111,6 +113,7 @@ pub async fn try_embed_query_with_policy(
             reason: "configured remote embedding provider returned a vector".to_string(),
             native_failure: remote_failure,
             python_status: None,
+            vector_space_id: None,
         });
     }
 
@@ -146,6 +149,7 @@ pub async fn try_embed_query_with_policy(
                         reason: "explicit Python compatibility fallback selected".to_string(),
                         native_failure: remote_failure,
                         python_status: Some(status_provider.status()),
+                        vector_space_id: None,
                     })
                 }
                 Err(error) => Some(QueryEmbeddingAttempt {
@@ -154,6 +158,7 @@ pub async fn try_embed_query_with_policy(
                     reason: format!("explicit Python compatibility fallback failed: {error}"),
                     native_failure: remote_failure,
                     python_status: Some(status_provider.status()),
+                    vector_space_id: None,
                 }),
             },
             Err(error) => Some(QueryEmbeddingAttempt {
@@ -162,6 +167,7 @@ pub async fn try_embed_query_with_policy(
                 reason: format!("explicit Python compatibility setup failed: {error}"),
                 native_failure: remote_failure,
                 python_status: Some(status_provider.status()),
+                vector_space_id: None,
             }),
         };
     }
@@ -176,6 +182,120 @@ pub async fn try_embed_query_with_policy(
         },
         native_failure: remote_failure,
         python_status: None,
+        vector_space_id: None,
+    })
+}
+
+/// Compute a query vector using the exact identity declared by the active index.
+///
+/// This is the only query path allowed to mix with persisted dense vectors. A
+/// non-feature-hashing manifest requires the configured provider and model to
+/// match; an unavailable or mismatched provider is an error rather than an
+/// implicit cross-space fallback.
+pub async fn try_embed_query_for_manifest(
+    db_path: &str,
+    query: &str,
+    manifest: &brainiak_models::VectorSpaceManifest,
+    policy: Option<&str>,
+    allow_model_download: bool,
+) -> anyhow::Result<QueryEmbeddingAttempt> {
+    manifest
+        .validate()
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let cache_key = format!("{}:{query}", manifest.cache_namespace());
+    let cache_path = std::path::Path::new(db_path)
+        .parent()
+        .map(|parent| parent.join("embedding_cache.db"))
+        .unwrap_or_else(|| std::path::PathBuf::from("embedding_cache.db"));
+    if let Some(embedding) = (|| {
+        let mut cache = brainiak_memory::EmbeddingCache::new(cache_path.to_str()?).ok()?;
+        cache.get(&cache_key)
+    })() && embedding.len() == manifest.dimension
+    {
+        return Ok(QueryEmbeddingAttempt {
+            embedding: Some(embedding),
+            selection: "cache".to_string(),
+            reason: "manifest-namespaced embedding cache hit".to_string(),
+            native_failure: None,
+            python_status: None,
+            vector_space_id: Some(manifest.vector_space_id.clone()),
+        });
+    }
+
+    if manifest.provider_id == "feature-hashing" && manifest.provider_kind == "offline_fallback" {
+        let embedding = brainiak_indexer::embed(query);
+        if embedding.len() != manifest.dimension {
+            anyhow::bail!(
+                "offline fallback dimension {} does not match active index dimension {}",
+                embedding.len(),
+                manifest.dimension
+            );
+        }
+        cache_embedding(&cache_path, &cache_key, &embedding);
+        return Ok(QueryEmbeddingAttempt {
+            embedding: Some(embedding),
+            selection: "feature_hashing_offline_fallback".to_string(),
+            reason: "active index explicitly declares the offline fallback".to_string(),
+            native_failure: None,
+            python_status: None,
+            vector_space_id: Some(manifest.vector_space_id.clone()),
+        });
+    }
+
+    let engine = {
+        let storage = brainiak_storage::Storage::open(db_path)?;
+        brainiak_app_service::AppService::configured_embedding_engine(
+            &storage,
+            &manifest.workspace_id,
+            policy,
+            allow_model_download,
+        )?
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "no executable embedding role is configured for active vector space '{}'",
+                manifest.vector_space_id
+            )
+        })?
+    };
+    let identity = engine.identity();
+    if identity.provider_id != manifest.provider_id
+        || identity.provider_kind != manifest.provider_kind
+        || identity.model_id != manifest.model_id
+        || identity.model_revision != manifest.model_revision
+        || identity.vector_space_id != manifest.vector_space_id
+    {
+        anyhow::bail!(
+            "configured embedding role is incompatible with active vector space '{}'",
+            manifest.vector_space_id
+        );
+    }
+    let response = engine.embed(vec![query.to_string()]).await?;
+    let embedding = response
+        .embeddings
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("provider returned no query vector"))?;
+    if embedding.len() != manifest.dimension {
+        anyhow::bail!(
+            "provider dimension {} does not match active index dimension {}",
+            embedding.len(),
+            manifest.dimension
+        );
+    }
+    cache_embedding(&cache_path, &cache_key, &embedding);
+    Ok(QueryEmbeddingAttempt {
+        embedding: Some(embedding),
+        selection: if manifest.provider_kind == "python_compatibility" {
+            "python_compatibility".to_string()
+        } else if manifest.provider_id == "native-installed" {
+            "native_installed".to_string()
+        } else {
+            "configured_provider".to_string()
+        },
+        reason: "active index manifest selected the configured embedding role".to_string(),
+        native_failure: None,
+        python_status: None,
+        vector_space_id: Some(manifest.vector_space_id.clone()),
     })
 }
 

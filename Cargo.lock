@@ -641,6 +641,7 @@ dependencies = [
  "brainiak-core",
  "brainiak-graph",
  "brainiak-indexer",
+ "brainiak-local-models",
  "brainiak-memory",
  "brainiak-models",
  "brainiak-retrieval",
@@ -651,6 +652,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
+ "tokio",
  "uuid",
 ]
 
@@ -724,8 +726,11 @@ dependencies = [
 name = "brainiak-bench"
 version = "0.3.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
  "brainiak-memory",
  "brainiak-models",
+ "brainiak-retrieval",
  "brainiak-search",
  "brainiak-storage",
  "criterion 0.5.1",
@@ -747,6 +752,7 @@ dependencies = [
  "assert_cmd",
  "brainiak-agents",
  "brainiak-api",
+ "brainiak-app-service",
  "brainiak-audit",
  "brainiak-auth",
  "brainiak-backup",
@@ -897,8 +903,10 @@ name = "brainiak-indexer"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "bincode",
  "brainiak-ast",
+ "brainiak-memory",
  "brainiak-models",
  "fxhash",
  "ignore",
@@ -941,12 +949,14 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
+ "brainiak-app-service",
  "brainiak-ast",
  "brainiak-audit",
  "brainiak-backup",
  "brainiak-bitnet",
  "brainiak-core",
  "brainiak-git",
+ "brainiak-graph",
  "brainiak-indexer",
  "brainiak-memory",
  "brainiak-models",
@@ -989,6 +999,8 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "uuid",
@@ -1037,6 +1049,8 @@ dependencies = [
  "brainiak-search",
  "regex",
  "serde",
+ "serde_json",
+ "sha2",
  "thiserror 2.0.18",
  "tokio",
 ]

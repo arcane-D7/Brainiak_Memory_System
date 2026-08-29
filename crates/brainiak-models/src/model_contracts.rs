@@ -501,7 +501,10 @@ impl VectorSpaceManifest {
     }
 
     pub fn is_compatible_with(&self, other: &Self) -> bool {
-        self.provider_id == other.provider_id
+        self.workspace_id == other.workspace_id
+            && self.project_id == other.project_id
+            && self.vector_space_id == other.vector_space_id
+            && self.provider_id == other.provider_id
             && self.provider_kind == other.provider_kind
             && self.model_id == other.model_id
             && self.model_revision == other.model_revision
@@ -518,7 +521,7 @@ impl VectorSpaceManifest {
 
     pub fn cache_namespace(&self) -> String {
         format!(
-            "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+            "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             self.workspace_id,
             self.project_id.as_deref().unwrap_or(""),
             self.vector_space_id,
@@ -530,6 +533,10 @@ impl VectorSpaceManifest {
             self.data_type,
             self.pooling,
             self.normalization,
+            self.distance_metric,
+            self.instruction_template.as_deref().unwrap_or(""),
+            self.chunking_revision,
+            self.parser_revision,
             self.index_generation
         )
     }

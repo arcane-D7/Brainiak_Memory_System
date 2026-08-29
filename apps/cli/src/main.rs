@@ -1,6 +1,7 @@
 use anyhow::{Result, anyhow};
 use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_managed_agent};
 use brainiak_api::{AppState, serve};
+use brainiak_app_service::AppService;
 use brainiak_auth::{SessionStore, hash_password, verify_password};
 use brainiak_backup::{
     create_backup_payload, export_encrypted_base64, generate_nonce, import_encrypted_base64,
@@ -9,11 +10,11 @@ use brainiak_backup::{
 use brainiak_core::{
     AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
 };
-use brainiak_git::{changed_files, current_branch};
+use brainiak_git::current_branch;
 use brainiak_graph::{
     build_workspace_graph, export_graph_json, find_god_nodes, generate_agent_report,
 };
-use brainiak_indexer::{IndexOptions, build_index_with_options};
+use brainiak_indexer::index_manager::IndexManager;
 use brainiak_mcp::handle_tool;
 use brainiak_memory::{
     add_fact_db, create_episode_db, load_graph_db, record_event_db, search_workspace_memory_unified,
@@ -3452,55 +3453,61 @@ fn main() -> Result<()> {
                     .into_iter()
                     .find(|w| w.id == workspace)
                     .ok_or_else(|| anyhow!("workspace not found"))?;
-                let cache_path = base
+                let roots = ws.roots.clone();
+                let persistence_path = base
                     .join("workspaces")
                     .join(&workspace)
-                    .join("file_hashes.json");
-                let opts = IndexOptions {
-                    cache_path: if full { None } else { Some(cache_path) },
-                    brainiak_ignore: true,
-                };
-                let index = build_index_with_options(&ws.roots, &opts)?;
-                let branch = ws
-                    .roots
-                    .first()
-                    .and_then(|r| current_branch(r).ok())
-                    .unwrap_or_else(|| "unknown".to_string());
-                let changed = ws
-                    .roots
-                    .first()
-                    .and_then(|r| changed_files(r).ok())
-                    .unwrap_or_default();
-                let payload = serde_json::json!({"workspace": ws.id, "branch": branch, "changed_files": changed, "index": index});
-                let out_path = base.join("workspaces").join(&workspace).join("index.json");
-                fs::write(&out_path, serde_json::to_vec_pretty(&payload)?)?;
+                    .join("index.manager.bin");
+                let manager = IndexManager::open(&workspace, roots, Some(persistence_path), None)?;
+                let job = tokio::runtime::Runtime::new()?.block_on(
+                    AppService::rebuild_manager_index_with_embedding_role(
+                        &storage, &workspace, &manager, None, false, full,
+                    ),
+                )?;
+                let snapshot = manager.snapshot();
+                let index = &snapshot.index;
+                let out_path = base
+                    .join("workspaces")
+                    .join(&workspace)
+                    .join("index.manager.bin");
                 println!(
-                    "index_rebuilt:{} files:{} symbols:{} tests:{} mode:{}",
+                    "index_rebuilt:{} files:{} symbols:{} tests:{} mode:{} revision:{}",
                     out_path.display(),
-                    index.files.len(),
-                    index.symbols.len(),
+                    job.files_indexed,
+                    job.symbols_found,
                     index.tests.len(),
-                    if full { "full" } else { "incremental" }
+                    if full { "full" } else { "incremental" },
+                    manager.status().revision
                 );
             }
             IndexCommands::Status {
                 workspace,
                 project: _,
             } => {
-                let out_path = base.join("workspaces").join(&workspace).join("index.json");
+                let out_path = base
+                    .join("workspaces")
+                    .join(&workspace)
+                    .join("index.manager.bin");
                 if !out_path.exists() {
                     println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
                     return Ok(());
                 }
-                let raw = fs::read_to_string(&out_path)?;
-                let v: serde_json::Value = serde_json::from_str(&raw)?;
-                let branch = v["branch"].as_str().unwrap_or("unknown");
-                let files = v["index"]["files"].as_array().map(|a| a.len()).unwrap_or(0);
-                let symbols = v["index"]["symbols"]
-                    .as_array()
-                    .map(|a| a.len())
-                    .unwrap_or(0);
-                let tests = v["index"]["tests"].as_array().map(|a| a.len()).unwrap_or(0);
+                let ws = storage
+                    .list_workspaces()?
+                    .into_iter()
+                    .find(|candidate| candidate.id == workspace)
+                    .ok_or_else(|| anyhow!("workspace not found"))?;
+                let roots = ws.roots.clone();
+                let manager = IndexManager::open(&workspace, roots, Some(out_path.clone()), None)?;
+                let snapshot = manager.snapshot();
+                let branch = ws
+                    .roots
+                    .first()
+                    .and_then(|root| current_branch(root).ok())
+                    .unwrap_or_else(|| "unknown".to_string());
+                let files = snapshot.index.files.len();
+                let symbols = snapshot.index.symbols.len();
+                let tests = snapshot.index.tests.len();
                 let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
                 println!("workspace:  {workspace}");
                 println!("branch:     {branch}");

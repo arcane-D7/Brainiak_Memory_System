@@ -101,6 +101,19 @@ impl Storage {
         Ok(Some(serde_json::from_str(&json)?))
     }
 
+    pub fn get_latest_model_recipe(&self, model_id: &str) -> Result<Option<ModelRecipe>> {
+        let mut statement = self.conn.prepare(
+            "SELECT recipe_json FROM model_recipes
+             WHERE model_id=?1 ORDER BY updated_at DESC LIMIT 1",
+        )?;
+        let mut rows = statement.query(params![model_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let json: String = row.get(0)?;
+        Ok(Some(serde_json::from_str(&json)?))
+    }
+
     pub fn set_installed_model_state(&self, state: &InstalledModelState) -> Result<()> {
         if state.model_id.trim().is_empty() || state.recipe_id.trim().is_empty() {
             return Err(StorageError::QueryFailed(

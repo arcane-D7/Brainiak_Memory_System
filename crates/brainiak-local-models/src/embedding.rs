@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use brainiak_models::{EmbeddingProvider, EmbeddingRequest, EmbeddingResponse, ModelRecipe};
 
 use crate::{
-    CancellationToken, RuntimeError, RuntimeLoadRequest, RuntimeSessionMetadata,
+    CancellationToken, RuntimeError, RuntimeLoadRequest, RuntimeSessionMetadata, provider_catalog,
     validate_batch_inputs, verify_install,
 };
 #[cfg(feature = "onnx")]
@@ -30,6 +30,24 @@ impl NativeEmbeddingProvider {
         max_batch_size: usize,
         max_sequence_length: usize,
     ) -> Result<Self, RuntimeError> {
+        Self::new_with_provider(
+            recipe,
+            install_root,
+            max_batch_size,
+            max_sequence_length,
+            None,
+            false,
+        )
+    }
+
+    pub fn new_with_provider(
+        recipe: ModelRecipe,
+        install_root: std::path::PathBuf,
+        max_batch_size: usize,
+        max_sequence_length: usize,
+        provider_selection: Option<provider_catalog::ProviderSelection>,
+        allow_provider_fallback: bool,
+    ) -> Result<Self, RuntimeError> {
         if recipe.model_id.trim().is_empty() || recipe.id.trim().is_empty() {
             return Err(RuntimeError::InvalidRequest(
                 "model and recipe IDs must not be empty".to_string(),
@@ -53,8 +71,8 @@ impl NativeEmbeddingProvider {
             recipe: recipe.clone(),
             role: brainiak_models::BrainiakRole::Embedding,
             install_root: install_root.clone(),
-            provider_selection: None,
-            allow_provider_fallback: false,
+            provider_selection,
+            allow_provider_fallback,
         };
         let _ = verify_install(&request)?;
         #[cfg(feature = "onnx")]

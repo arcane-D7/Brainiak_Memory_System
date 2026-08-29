@@ -13,6 +13,15 @@ export default function OverviewPage() {
 	} | null>(null);
 	const [cmdResult, setCmdResult] = useState<Record<string, string>>({});
 	const [cmdBusy, setCmdBusy] = useState<Record<string, boolean>>({});
+	const [indexStatus, setIndexStatus] = useState<{
+		freshness: string;
+		revision: number;
+		pending_files: number;
+		ann_ready: boolean;
+		graph_pending: boolean;
+		graph_ready: boolean;
+		graph_error?: string;
+	} | null>(null);
 
 	useEffect(() => {
 		api
@@ -20,6 +29,17 @@ export default function OverviewPage() {
 			.then(setHealth)
 			.catch(() => setHealth({ status: "unreachable" }));
 	}, []);
+
+	useEffect(() => {
+		if (!current) {
+			setIndexStatus(null);
+			return;
+		}
+		api.ops
+			.indexStatus(current)
+			.then(setIndexStatus)
+			.catch(() => setIndexStatus(null));
+	}, [current]);
 
 	const termPush = (line: string) => {
 		const fn = (window as unknown as Record<string, unknown>).__termPush;
@@ -174,6 +194,35 @@ export default function OverviewPage() {
 							.filter(Boolean)
 							.join("\n\n")}
 					</pre>
+				)}
+				{indexStatus && (
+					<div
+						style={{
+							display: "flex",
+							gap: 18,
+							flexWrap: "wrap",
+							color: "var(--t3)",
+							fontSize: "0.75rem",
+						}}
+					>
+						<span>
+							Index: <strong>{indexStatus.freshness}</strong>
+						</span>
+						<span>Revision: {indexStatus.revision}</span>
+						<span>Pending: {indexStatus.pending_files}</span>
+						<span>ANN: {indexStatus.ann_ready ? "ready" : "fallback"}</span>
+						<span>
+							Graph: {
+								indexStatus.graph_pending
+									? "pending"
+									: indexStatus.graph_ready
+										? "ready"
+										: indexStatus.graph_error
+											? "failed"
+											: "not configured"
+							}
+						</span>
+					</div>
 				)}
 			</div>
 

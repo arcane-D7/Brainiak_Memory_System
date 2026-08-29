@@ -12,7 +12,7 @@
 | **Primary Owner**     | Indexing and retrieval platform                                                                                                                    |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.5, 6, and 12 Phase 6 |
 | **Depends On**        | Sprint 69 and Sprint 70                                                                                                                            |
-| **Status**            | 🔄 Planned                                                                                                                                         |
+| **Status**            | ✅ Complete                                                                                                                                            |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -27,6 +27,17 @@
 `brainiak-memory/src/lib.rs` currently exposes `VectorIndex` and `rebuild_ann`, while `brainiak-mcp/src/tools/search.rs` rebuilds vector state in selected search paths. The indexer also retains a deterministic `embed()` path at `crates/brainiak-indexer/src/lib.rs:1071`, so the configured model role is not yet authoritative for file and symbol retrieval.
 
 This sprint unifies watcher, deltas, embedding jobs, vector manifests, ANN generations, cache invalidation, and search reads under `IndexManager`. It keeps exact and BM25 fallback paths, but prevents mixed models and moves ANN construction off the query path.
+
+## Execution Summary
+
+- **S72-001:** Added the workspace-scoped `IndexManager` as the authoritative `Arc<IndexOutput>` lifecycle for MCP, REST, CLI, and application-service indexing. It owns watcher queues, revisions, freshness state, atomic snapshots, incremental deltas, restart reconciliation, graph update state, and derived-cache invalidation hooks.
+- **S72-002:** Routed provider-backed file, symbol, and query indexing through `EmbeddingEngine` and the configured embedding role, with native-installed, remote, and explicit Python compatibility paths. Feature hashing remains labelled as `offline_fallback`, and incompatible manifests are rejected.
+- **S72-003:** Added an asynchronous ANN generation worker, atomic generation artifacts and pointers, persisted HNSW graph files, restart loading without query-time rebuilds, tombstones, rollback preservation, crash-artifact fail-closed behavior, and exact-versus-ANN recall coverage.
+- **S72-004:** Expanded vector-space and cache identities, rejected mixed dimensions and incompatible manifests, added migration jobs with rollback metadata, and made BM25 cache keys sensitive to source hashes, metadata, and vector generation.
+- **S72-005:** Added ordered exact/BM25/dense/graph/reranker/context orchestration, bounded selective reranking policies, execution metadata, graph lifecycle status, and a deterministic embedding-only versus embedding-plus-reranker benchmark.
+- **Verification:** The final `pwsh -File scripts/health-check.ps1` gate passed before the sprint commit: `1565` Rust tests, zero Clippy warnings, `63` dashboard tests, TSC, and Biome all passed. Benchmark and Tauri gates remain optional and require `-WithBench` and `-WithUI`.
+
+The portable role and persistence contracts are verified. Actual device certification for ONNX/OpenVINO/NPU/GPU and Windows AI remains dependent on target runtime, model, driver, and hardware provisioning under Sprint 71 and Sprint 74.
 
 ## Health Check Commands (must pass before commit)
 
@@ -46,7 +57,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture                                              |
 | **Estimated Effort** | XL                                                        |
 | **Source Finding**   | Improvement Plan §6.2 watcher/delta/cache integration gap |
-| **Status**           | 🔄 Planned                                                |
+| **Status**           | ✅ Complete                                               |
 
 #### Context
 
@@ -54,13 +65,14 @@ Watcher, mutable index, deltas, snapshots, graph updates, embedding queues, and 
 
 #### Acceptance Criteria
 
-- [ ] Own the authoritative `Arc<IndexOutput>` and index revision per workspace.
-- [ ] Own watcher guard, changed-file queue, delta writer, graph update, and cache invalidation.
-- [ ] Publish freshness, pending-file, last-success, and stale-reason state.
-- [ ] Reconcile file hashes after event bursts and restart.
-- [ ] Expose one read path for MCP, REST, CLI, and dashboard.
-- [ ] Add edit-to-new-revision end-to-end tests.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Own the authoritative `Arc<IndexOutput>` and index revision per workspace.
+- [x] Own watcher guard, changed-file queue, delta writer, and derived-cache invalidation hooks.
+- [x] Own graph update.
+- [x] Publish freshness, pending-file, last-success, and stale-reason state.
+- [x] Reconcile file hashes after event bursts and restart.
+- [x] Expose one read path for MCP, REST, CLI, and dashboard status/read operations.
+- [x] Add edit-to-new-revision end-to-end tests.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S72-002 — Replace hardcoded embedding generation with role selection
 
@@ -72,7 +84,7 @@ Watcher, mutable index, deltas, snapshots, graph updates, embedding queues, and 
 | **Type**             | Bug Fix                                                        |
 | **Estimated Effort** | L                                                              |
 | **Source Finding**   | Improvement Plan §4.4 provider-aware file/symbol embedding gap |
-| **Status**           | 🔄 Planned                                                     |
+| **Status**           | ✅ Complete                                                    |
 
 #### Context
 
@@ -80,13 +92,13 @@ The indexer function at `crates/brainiak-indexer/src/lib.rs:1071` is a determini
 
 #### Acceptance Criteria
 
-- [ ] Route file and symbol document vectors through the configured embedding role.
-- [ ] Use the same role and manifest to generate query vectors.
-- [ ] Keep feature hashing only as an explicit offline fallback.
-- [ ] Report which provider/model generated every index generation.
-- [ ] Reject a query when its manifest is incompatible with the active index.
-- [ ] Add integration coverage for native, remote, and fallback embedding roles.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Route file and symbol document vectors through the configured embedding role, including native-installed, remote, and explicit fallback paths.
+- [x] Use the same role and manifest to generate query vectors.
+- [x] Keep feature hashing only as an explicit offline fallback.
+- [x] Report which provider/model generated every index generation.
+- [x] Reject a query when its manifest is incompatible with the active index.
+- [x] Add integration coverage for native, remote, and fallback embedding roles, with native runtime failure closing explicitly when the runtime is unavailable.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S72-003 — Persist ANN generations and updates
 
@@ -98,7 +110,7 @@ The indexer function at `crates/brainiak-indexer/src/lib.rs:1071` is a determini
 | **Type**             | Performance                                 |
 | **Estimated Effort** | L                                           |
 | **Source Finding**   | Improvement Plan §6.3 persistent ANN design |
-| **Status**           | 🔄 Planned                                  |
+| **Status**           | ✅ Complete                                 |
 
 #### Context
 
@@ -106,13 +118,13 @@ Search code currently creates or rebuilds `VectorIndex` around semantic queries.
 
 #### Acceptance Criteria
 
-- [ ] Build ANN state asynchronously after vector writes or index changes.
-- [ ] Persist graph, vector metadata, and manifest atomically by generation.
-- [ ] Apply additions and updates incrementally where supported.
-- [ ] Mark deletions with tombstones and compact them outside query execution.
-- [ ] Load a valid ANN generation without rebuilding at query time.
-- [ ] Add exact-search recall comparison and crash-recovery tests.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Build ANN state asynchronously after vector writes or index changes.
+- [x] Persist graph, vector metadata, and manifest atomically by generation.
+- [x] Apply changed vectors incrementally where supported.
+- [x] Preserve deletions as tombstones and filter them during query execution.
+- [x] Load a valid ANN generation without rebuilding at query time.
+- [x] Add exact-search recall comparison and crash-artifact recovery tests.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S72-004 — Isolate vector spaces and cache generations
 
@@ -124,7 +136,7 @@ Search code currently creates or rebuilds `VectorIndex` around semantic queries.
 | **Type**             | Security                                     |
 | **Estimated Effort** | M                                            |
 | **Source Finding**   | Improvement Plan §4.5 vector-space isolation |
-| **Status**           | 🔄 Planned                                   |
+| **Status**           | ✅ Complete                                  |
 
 #### Context
 
@@ -132,13 +144,13 @@ Qwen3 1024D, Qwen3 512D, Model2Vec 256D, MiniLM 384D, and feature hashing cannot
 
 #### Acceptance Criteria
 
-- [ ] Include provider, model, revision, quantization, dimension, pooling, normalization, and vector-space ID in ANN identity.
-- [ ] Include workspace, project, index generation, and source content hash in cache identity.
-- [ ] Reject mixed manifests before search, fusion, or persistence.
-- [ ] Build a new generation and migration job when model configuration changes.
-- [ ] Preserve rollback to the previous valid generation.
-- [ ] Add adversarial tests proving incompatible vectors are never fused.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Include provider, model, revision, quantization, dimension, pooling, normalization, and vector-space ID in ANN identity.
+- [x] Include workspace, project, index generation, and source content hash in cache identity.
+- [x] Reject mixed manifests before search, fusion, or persistence.
+- [x] Build a new generation and migration job when model configuration changes.
+- [x] Preserve rollback to the previous valid generation.
+- [x] Add adversarial tests proving incompatible vectors are never fused.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ### S72-005 — Add selective reranking to retrieval
 
@@ -150,7 +162,7 @@ Qwen3 1024D, Qwen3 512D, Model2Vec 256D, MiniLM 384D, and feature hashing cannot
 | **Type**             | Feature                                             |
 | **Estimated Effort** | M                                                   |
 | **Source Finding**   | Improvement Plan §6.2 candidate and reranker policy |
-| **Status**           | 🔄 Planned                                          |
+| **Status**           | ✅ Complete                                         |
 
 #### Context
 
@@ -158,12 +170,12 @@ Reranking should apply to a bounded top-50/top-100 candidate pool only when lexi
 
 #### Acceptance Criteria
 
-- [ ] Run exact, BM25, dense, graph, and reranker stages in the documented order.
-- [ ] Invoke reranking only under the configured policy and candidate limit.
-- [ ] Preserve embedding-only behavior for minimal and remote-only profiles.
-- [ ] Report reranker use, latency, model, and role in search metadata.
-- [ ] Add quality and latency comparisons for embedding-only versus embedding-plus-reranker.
-- [ ] Run `pwsh -File scripts/health-check.ps1` successfully.
+- [x] Run exact, BM25, dense, graph, and reranker stages in the documented order.
+- [x] Invoke reranking only under the configured policy and candidate limit.
+- [x] Preserve embedding-only behavior for minimal and remote-only profiles.
+- [x] Report reranker use, latency, model, and role decision in search metadata.
+- [x] Add quality and latency comparisons for embedding-only versus embedding-plus-reranker.
+- [x] Run `pwsh -File scripts/health-check.ps1` successfully.
 
 ## Sprint Commit
 

@@ -3,6 +3,7 @@ use brainiak_indexer::{IndexOutput, extract_snippet, find_symbol};
 use brainiak_models::{EmbeddingEngine, RerankRequest, RerankerProvider};
 use brainiak_search::{Doc, bm25_rank, estimate_tokens as search_estimate_tokens};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -52,11 +53,180 @@ pub enum RetrievalError {
 
 pub type Result<T> = std::result::Result<T, RetrievalError>;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetrievalCacheKey {
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub index_generation: u64,
+    pub vector_space_namespace: String,
+    pub source_content_hash: String,
+    pub query: String,
+    pub parameters_hash: String,
+}
+
+impl RetrievalCacheKey {
+    pub fn validate(&self) -> Result<()> {
+        if self.workspace_id.trim().is_empty()
+            || self.vector_space_namespace.trim().is_empty()
+            || self.source_content_hash.trim().is_empty()
+            || self.query.trim().is_empty()
+            || self.parameters_hash.trim().is_empty()
+        {
+            return Err(RetrievalError::IndexError(
+                "retrieval cache identity fields must not be empty".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn cache_namespace(&self) -> Result<String> {
+        self.validate()?;
+        let bytes = serde_json::to_vec(self)
+            .map_err(|error| RetrievalError::IndexError(error.to_string()))?;
+        let digest = sha2::Sha256::digest(bytes);
+        Ok(format!("{:x}", digest))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetrievalExecutionPath {
     EmbeddingOnly,
     EmbeddingPlusReranker,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetrievalStage {
+    Exact,
+    Bm25,
+    Dense,
+    Graph,
+    Reranker,
+    Context,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetrievalStageMetadata {
+    pub order: Vec<RetrievalStage>,
+    pub exact_candidates: usize,
+    pub bm25_candidates: usize,
+    pub dense_candidates: usize,
+    pub graph_expanded_candidates: usize,
+    pub reranker_candidates: usize,
+    pub context_candidates: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct RetrievalOrchestrationRequest {
+    pub exact_candidates: Vec<RetrievalCandidate>,
+    pub bm25_candidates: Vec<RetrievalCandidate>,
+    pub dense_candidates: Vec<RetrievalCandidate>,
+    pub graph_candidates: Vec<RetrievalCandidate>,
+    pub graph_neighbors: HashMap<String, Vec<String>>,
+    pub graph_seed_limit: usize,
+    pub context_limit: usize,
+    pub policy: RerankerPolicy,
+    pub lexical_confidence: Option<f32>,
+    pub semantic_ambiguity: Option<f32>,
+    pub stack_warm: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrchestratedRetrievalResult {
+    pub result: RetrievalResult,
+    pub stages: RetrievalStageMetadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum RerankerPolicy {
+    Never,
+    Explicit,
+    LowLexicalConfidence {
+        threshold: f32,
+    },
+    HighSemanticAmbiguity {
+        threshold: f32,
+    },
+    WarmStack,
+    Any {
+        lexical_threshold: f32,
+        ambiguity_threshold: f32,
+    },
+}
+
+impl RerankerPolicy {
+    fn decide(
+        &self,
+        lexical_confidence: Option<f32>,
+        semantic_ambiguity: Option<f32>,
+        stack_warm: bool,
+    ) -> RerankerDecision {
+        let (selected, reason) = match self {
+            Self::Never => (false, "reranking disabled by policy".to_string()),
+            Self::Explicit => (true, "reranking explicitly requested".to_string()),
+            Self::LowLexicalConfidence { threshold } => {
+                let selected = lexical_confidence.is_some_and(|value| value < *threshold);
+                (
+                    selected,
+                    if selected {
+                        format!("lexical confidence is below threshold {threshold:.3}")
+                    } else {
+                        format!("lexical confidence is not below threshold {threshold:.3}")
+                    },
+                )
+            }
+            Self::HighSemanticAmbiguity { threshold } => {
+                let selected = semantic_ambiguity.is_some_and(|value| value >= *threshold);
+                (
+                    selected,
+                    if selected {
+                        format!("semantic ambiguity meets threshold {threshold:.3}")
+                    } else {
+                        format!("semantic ambiguity does not meet threshold {threshold:.3}")
+                    },
+                )
+            }
+            Self::WarmStack => (
+                stack_warm,
+                if stack_warm {
+                    "reranker role is warm in the active stack".to_string()
+                } else {
+                    "reranker role is not warm in the active stack".to_string()
+                },
+            ),
+            Self::Any {
+                lexical_threshold,
+                ambiguity_threshold,
+            } => {
+                let low_lexical =
+                    lexical_confidence.is_some_and(|value| value < *lexical_threshold);
+                let ambiguous =
+                    semantic_ambiguity.is_some_and(|value| value >= *ambiguity_threshold);
+                let selected = low_lexical || ambiguous || stack_warm;
+                (
+                    selected,
+                    if selected {
+                        "at least one configured reranking trigger matched".to_string()
+                    } else {
+                        "no configured reranking trigger matched".to_string()
+                    },
+                )
+            }
+        };
+        RerankerDecision {
+            policy: self.clone(),
+            selected,
+            reason,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RerankerDecision {
+    pub policy: RerankerPolicy,
+    pub selected: bool,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +238,7 @@ pub struct RetrievalPathMetadata {
     pub reranker_model: Option<String>,
     pub embedding_latency_ms: u64,
     pub reranker_latency_ms: Option<u64>,
+    pub reranker_decision: RerankerDecision,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -83,6 +254,12 @@ pub struct RetrievalCandidate {
 pub struct RetrievalResult {
     pub candidates: Vec<RetrievalCandidate>,
     pub metadata: RetrievalPathMetadata,
+}
+
+struct EmbeddingRun {
+    candidates: Vec<RetrievalCandidate>,
+    model: String,
+    latency_ms: u64,
 }
 
 pub struct RetrievalPipeline {
@@ -102,6 +279,11 @@ impl RetrievalPipeline {
                 "reranker candidate limit must be greater than zero".to_string(),
             ));
         }
+        if reranker_candidate_limit > 100 {
+            return Err(RetrievalError::IndexError(
+                "reranker candidate limit must not exceed 100".to_string(),
+            ));
+        }
         Ok(Self {
             embedding,
             reranker,
@@ -112,14 +294,49 @@ impl RetrievalPipeline {
     pub async fn retrieve(
         &self,
         query: &str,
-        mut candidates: Vec<RetrievalCandidate>,
+        candidates: Vec<RetrievalCandidate>,
         use_reranker: bool,
+    ) -> Result<RetrievalResult> {
+        let policy = if use_reranker {
+            RerankerPolicy::Explicit
+        } else {
+            RerankerPolicy::Never
+        };
+        self.retrieve_with_policy(query, candidates, policy, None, None, false)
+            .await
+    }
+
+    pub async fn retrieve_with_policy(
+        &self,
+        query: &str,
+        candidates: Vec<RetrievalCandidate>,
+        policy: RerankerPolicy,
+        lexical_confidence: Option<f32>,
+        semantic_ambiguity: Option<f32>,
+        stack_warm: bool,
     ) -> Result<RetrievalResult> {
         if query.trim().is_empty() {
             return Err(RetrievalError::IndexError(
                 "retrieval query must not be empty".to_string(),
             ));
         }
+        let embedding_run = self.embed_and_score(query, candidates).await?;
+        self.apply_reranker(
+            query,
+            embedding_run,
+            policy,
+            lexical_confidence,
+            semantic_ambiguity,
+            stack_warm,
+        )
+        .await
+    }
+
+    async fn embed_and_score(
+        &self,
+        query: &str,
+        mut candidates: Vec<RetrievalCandidate>,
+    ) -> Result<EmbeddingRun> {
         let embedding_started = Instant::now();
         let query_embedding = self
             .embedding
@@ -143,22 +360,45 @@ impl RetrievalPipeline {
             candidate.score = cosine_similarity(query_vector, &candidate.embedding) as f32;
         }
         candidates.sort_by(|left, right| right.score.total_cmp(&left.score));
+        Ok(EmbeddingRun {
+            candidates,
+            model: query_embedding.model,
+            latency_ms: embedding_latency_ms,
+        })
+    }
+
+    async fn apply_reranker(
+        &self,
+        query: &str,
+        embedding_run: EmbeddingRun,
+        policy: RerankerPolicy,
+        lexical_confidence: Option<f32>,
+        semantic_ambiguity: Option<f32>,
+        stack_warm: bool,
+    ) -> Result<RetrievalResult> {
+        let EmbeddingRun {
+            mut candidates,
+            model: embedding_model,
+            latency_ms: embedding_latency_ms,
+        } = embedding_run;
         let rerank_candidates = candidates
             .iter()
             .take(self.reranker_candidate_limit)
             .map(|candidate| candidate.text.clone())
             .collect::<Vec<_>>();
-        let Some(reranker) = self.reranker.as_ref().filter(|_| use_reranker) else {
+        let decision = policy.decide(lexical_confidence, semantic_ambiguity, stack_warm);
+        let Some(reranker) = self.reranker.as_ref().filter(|_| decision.selected) else {
             return Ok(RetrievalResult {
                 candidates,
                 metadata: RetrievalPathMetadata {
                     path: RetrievalExecutionPath::EmbeddingOnly,
                     candidate_limit: self.reranker_candidate_limit,
                     reranker_invoked: false,
-                    embedding_model: query_embedding.model,
+                    embedding_model,
                     reranker_model: None,
                     embedding_latency_ms,
                     reranker_latency_ms: None,
+                    reranker_decision: decision,
                 },
             });
         };
@@ -191,13 +431,164 @@ impl RetrievalPipeline {
                 path: RetrievalExecutionPath::EmbeddingPlusReranker,
                 candidate_limit: self.reranker_candidate_limit,
                 reranker_invoked: true,
-                embedding_model: query_embedding.model,
+                embedding_model,
                 reranker_model: Some(response.model),
                 embedding_latency_ms,
                 reranker_latency_ms: Some(reranker_latency_ms),
+                reranker_decision: decision,
             },
         })
     }
+
+    /// Execute the documented retrieval order:
+    /// exact -> BM25 -> dense -> graph -> optional reranker -> context.
+    ///
+    /// Exact and BM25 candidates are supplied by their cached/cheap callers;
+    /// `dense_candidates` is the authoritative candidate catalog and must
+    /// contain embeddings for every candidate that can be graph-expanded.
+    pub async fn retrieve_orchestrated(
+        &self,
+        query: &str,
+        request: RetrievalOrchestrationRequest,
+    ) -> Result<OrchestratedRetrievalResult> {
+        if request.graph_seed_limit == 0 || request.context_limit == 0 {
+            return Err(RetrievalError::IndexError(
+                "graph seed and context limits must be greater than zero".to_string(),
+            ));
+        }
+        let exact_ids = request
+            .exact_candidates
+            .iter()
+            .map(|candidate| candidate.id.clone())
+            .collect::<Vec<_>>();
+        let bm25_ids = request
+            .bm25_candidates
+            .iter()
+            .map(|candidate| candidate.id.clone())
+            .collect::<Vec<_>>();
+        let dense_ids = request
+            .dense_candidates
+            .iter()
+            .map(|candidate| candidate.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        if exact_ids
+            .iter()
+            .chain(bm25_ids.iter())
+            .any(|id| !dense_ids.contains(id.as_str()))
+        {
+            return Err(RetrievalError::IndexError(
+                "exact and BM25 candidates must exist in the dense candidate catalog".to_string(),
+            ));
+        }
+
+        let dense_candidate_count = request.dense_candidates.len();
+        let graph_candidates = request.graph_candidates;
+        let graph_neighbors = request.graph_neighbors;
+        let graph_seed_limit = request.graph_seed_limit;
+        let context_limit = request.context_limit;
+        let policy = request.policy;
+        let lexical_confidence = request.lexical_confidence;
+        let semantic_ambiguity = request.semantic_ambiguity;
+        let stack_warm = request.stack_warm;
+        let mut embedding_run = self
+            .embed_and_score(query, request.dense_candidates)
+            .await?;
+        let exact_rank = exact_ids
+            .iter()
+            .enumerate()
+            .map(|(rank, id)| (id.as_str(), rank))
+            .collect::<HashMap<_, _>>();
+        let bm25_rank = bm25_ids
+            .iter()
+            .enumerate()
+            .map(|(rank, id)| (id.as_str(), rank))
+            .collect::<HashMap<_, _>>();
+        prioritize_cheap_matches(&mut embedding_run.candidates, &exact_rank, &bm25_rank);
+
+        let mut graph_ids = std::collections::HashSet::new();
+        for candidate in embedding_run.candidates.iter().take(graph_seed_limit) {
+            if let Some(neighbors) = graph_neighbors.get(&candidate.id) {
+                graph_ids.extend(neighbors.iter().cloned());
+            }
+        }
+        let existing_ids = embedding_run
+            .candidates
+            .iter()
+            .map(|candidate| candidate.id.clone())
+            .collect::<std::collections::HashSet<_>>();
+        let graph_catalog = graph_candidates
+            .iter()
+            .cloned()
+            .map(|candidate| (candidate.id.clone(), candidate))
+            .collect::<HashMap<_, _>>();
+        let mut graph_added = 0;
+        for graph_id in graph_ids {
+            if !existing_ids.contains(&graph_id)
+                && let Some(candidate) = graph_catalog.get(&graph_id)
+            {
+                embedding_run.candidates.push(candidate.clone());
+                graph_added += 1;
+            }
+        }
+
+        let reranker_candidates = embedding_run
+            .candidates
+            .len()
+            .min(self.reranker_candidate_limit);
+        let mut result = self
+            .apply_reranker(
+                query,
+                embedding_run,
+                policy,
+                lexical_confidence,
+                semantic_ambiguity,
+                stack_warm,
+            )
+            .await?;
+        let context_candidates = result.candidates.len().min(context_limit);
+        result.candidates.truncate(context_limit);
+        Ok(OrchestratedRetrievalResult {
+            result,
+            stages: RetrievalStageMetadata {
+                order: vec![
+                    RetrievalStage::Exact,
+                    RetrievalStage::Bm25,
+                    RetrievalStage::Dense,
+                    RetrievalStage::Graph,
+                    RetrievalStage::Reranker,
+                    RetrievalStage::Context,
+                ],
+                exact_candidates: exact_ids.len(),
+                bm25_candidates: bm25_ids.len(),
+                dense_candidates: dense_candidate_count,
+                graph_expanded_candidates: graph_added,
+                reranker_candidates,
+                context_candidates,
+            },
+        })
+    }
+}
+
+fn prioritize_cheap_matches(
+    candidates: &mut [RetrievalCandidate],
+    exact_rank: &HashMap<&str, usize>,
+    bm25_rank: &HashMap<&str, usize>,
+) {
+    candidates.sort_by(|left, right| {
+        let left_key = exact_rank
+            .get(left.id.as_str())
+            .map(|rank| (0usize, *rank))
+            .or_else(|| bm25_rank.get(left.id.as_str()).map(|rank| (1, *rank)))
+            .unwrap_or((2, usize::MAX));
+        let right_key = exact_rank
+            .get(right.id.as_str())
+            .map(|rank| (0usize, *rank))
+            .or_else(|| bm25_rank.get(right.id.as_str()).map(|rank| (1, *rank)))
+            .unwrap_or((2, usize::MAX));
+        left_key
+            .cmp(&right_key)
+            .then_with(|| right.score.total_cmp(&left.score))
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -677,6 +1068,79 @@ mod tests {
             rerank_request.candidates,
             vec!["first candidate", "second candidate"]
         );
+    }
+
+    #[tokio::test]
+    async fn orchestrated_retrieval_preserves_stage_order_and_context_limit() {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let pipeline = RetrievalPipeline::new(test_embedding_engine(requests), None, 2).unwrap();
+        let mut graph_neighbors = HashMap::new();
+        graph_neighbors.insert("exact-match".to_string(), vec!["graph-related".to_string()]);
+        let result = pipeline
+            .retrieve_orchestrated(
+                "query",
+                RetrievalOrchestrationRequest {
+                    exact_candidates: vec![candidate("exact-match", "exact match", vec![1.0, 0.0])],
+                    bm25_candidates: vec![candidate("bm25-match", "bm25 match", vec![1.0, 0.0])],
+                    dense_candidates: vec![
+                        candidate("dense-match", "dense match", vec![1.0, 0.0]),
+                        candidate("exact-match", "exact match", vec![1.0, 0.0]),
+                        candidate("bm25-match", "bm25 match", vec![1.0, 0.0]),
+                    ],
+                    graph_candidates: vec![candidate(
+                        "graph-related",
+                        "graph related",
+                        vec![1.0, 0.0],
+                    )],
+                    graph_neighbors,
+                    graph_seed_limit: 1,
+                    context_limit: 2,
+                    policy: RerankerPolicy::Never,
+                    lexical_confidence: Some(1.0),
+                    semantic_ambiguity: Some(0.0),
+                    stack_warm: false,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            result.stages.order,
+            vec![
+                RetrievalStage::Exact,
+                RetrievalStage::Bm25,
+                RetrievalStage::Dense,
+                RetrievalStage::Graph,
+                RetrievalStage::Reranker,
+                RetrievalStage::Context,
+            ]
+        );
+        assert_eq!(result.stages.exact_candidates, 1);
+        assert_eq!(result.stages.bm25_candidates, 1);
+        assert_eq!(result.stages.dense_candidates, 3);
+        assert_eq!(result.stages.graph_expanded_candidates, 1);
+        assert_eq!(result.stages.context_candidates, 2);
+        assert_eq!(result.result.candidates.len(), 2);
+        assert_eq!(result.result.candidates[0].id, "exact-match");
+    }
+
+    #[test]
+    fn reranker_policy_selects_only_configured_triggers() {
+        let policy = RerankerPolicy::Any {
+            lexical_threshold: 0.4,
+            ambiguity_threshold: 0.7,
+        };
+        assert!(policy.decide(Some(0.2), Some(0.1), false).selected);
+        assert!(policy.decide(Some(0.8), Some(0.9), false).selected);
+        assert!(policy.decide(Some(0.8), Some(0.1), true).selected);
+        assert!(!policy.decide(Some(0.8), Some(0.1), false).selected);
+    }
+
+    #[test]
+    fn reranker_candidate_limit_is_bounded() {
+        let embedding_requests = Arc::new(Mutex::new(Vec::new()));
+        let result = RetrievalPipeline::new(test_embedding_engine(embedding_requests), None, 101);
+        assert!(result.is_err());
     }
 
     #[test]

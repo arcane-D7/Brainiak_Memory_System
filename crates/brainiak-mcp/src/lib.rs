@@ -83,18 +83,19 @@ pub fn build_registry() -> registry::ToolRegistry {
         },
     );
 
-    registry.register_sync(
+    registry.register(
         "find_file_by_intent",
         |request: Arc<ToolRequest>,
          index: Arc<IndexOutput>,
          resolved_project_id: Option<String>,
-         db_path: String| {
+         db_path: String| async move {
             crate::tools::search::find_file_by_intent_tool(
                 &request,
                 &index,
                 resolved_project_id.as_deref(),
                 db_path.as_str(),
             )
+            .await
         },
     );
 

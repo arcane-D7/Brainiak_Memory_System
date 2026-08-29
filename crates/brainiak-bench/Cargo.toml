@@ -4,10 +4,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+anyhow = { workspace = true }
 brainiak-search = { path = "../brainiak-search" }
 brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models = { path = "../brainiak-models" }
+brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-storage = { path = "../brainiak-storage" }
+async-trait = { workspace = true }
 criterion = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 

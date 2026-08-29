@@ -211,6 +211,27 @@ export const api = {
         ok: boolean;
         files: number;
         symbols: number;
+        revision: number;
+        freshness: string;
+        pending_files: number;
+        ann_ready: boolean;
+      }>,
+    indexStatus: (wsId: string) =>
+      apiFetch(`/ops/index/${wsId}`) as Promise<{
+        ok: boolean;
+        files: number;
+        symbols: number;
+        revision: number;
+        freshness: string;
+        pending_files: number;
+        last_success_unix_ms?: number;
+        stale_reason?: string;
+        ann_generation?: number;
+        ann_pending: boolean;
+        ann_ready: boolean;
+        graph_pending: boolean;
+        graph_ready: boolean;
+        graph_error?: string;
       }>,
     graphRebuild: (wsId: string) =>
       apiFetch(`/ops/graph/${wsId}`, { method: "POST" }) as Promise<{

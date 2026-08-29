@@ -12,6 +12,14 @@ vi.mock("../api", () => ({
 		ops: {
 			doctor: vi.fn(),
 			indexRebuild: vi.fn(),
+			indexStatus: vi.fn().mockResolvedValue({
+				freshness: "fresh",
+				revision: 1,
+				pending_files: 0,
+				ann_ready: false,
+				graph_pending: false,
+				graph_ready: true,
+			}),
 			graphRebuild: vi.fn(),
 		},
 		workspaces: { list: vi.fn().mockResolvedValue([]) },
@@ -21,8 +29,8 @@ vi.mock("../api", () => ({
 vi.mock("../stores/useDashboardStore", () => ({
 	useDashboardStore: (selector: (s: unknown) => unknown) =>
 		selector({
-			workspaces: [],
-			currentWorkspace: "",
+			workspaces: [{ id: "workspace", name: "Workspace" }],
+			currentWorkspace: "workspace",
 			setCurrentWorkspace: vi.fn(),
 		}),
 }));
@@ -59,6 +67,14 @@ describe("OverviewPage", () => {
 		render(<OverviewPage />);
 		await waitFor(() => {
 			expect(screen.getByText("Quick Actions")).toBeInTheDocument();
+		});
+	});
+
+	it("displays graph readiness in index status", async () => {
+		const OverviewPage = (await import("../pages/OverviewPage")).default;
+		render(<OverviewPage />);
+		await waitFor(() => {
+			expect(screen.getByText(/Graph: ready/)).toBeInTheDocument();
 		});
 	});
 

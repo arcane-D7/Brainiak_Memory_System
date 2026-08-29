@@ -8,10 +8,12 @@ license.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 brainiak-audit = { path = "../brainiak-audit" }
+brainiak-app-service = { path = "../brainiak-app-service" }
 brainiak-backup = { path = "../brainiak-backup" }
 brainiak-bitnet = { path = "../brainiak-bitnet" }
 brainiak-core = { path = "../brainiak-core" }
 brainiak-git = { path = "../brainiak-git" }
+brainiak-graph = { path = "../brainiak-graph" }
 brainiak-indexer = { path = "../brainiak-indexer" }
 brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models = { path = "../brainiak-models" }
