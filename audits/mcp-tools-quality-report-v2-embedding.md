@@ -147,7 +147,7 @@ per task, worth ~$0.30-1.20/task on paid models at scale.
 
 | # | Tool | Issue | v1 severity | v2 status |
 |---|------|-------|-------------|-----------|
-| 1 | `parse_compiler_output` | Rust file/line/col not parsed | 🔴 Critical | **OPEN — P0** (mechanical fix; not model-related) |
+| 1 | `parse_compiler_output` | Rust file/line/col not parsed | 🔴 Critical | **RESOLVED (commit `0f3c7c2`)** — code frames, build noise, and summary footers no longer leak into `message`; regression test added |
 | 2 | `search_workspace` | empty query/elapsed/truncated fields | 🔴 High | **OPEN — P1** (fields independent of model) |
 | 3 | `find_symbol_references` | definition-only results | 🔴 High | **RESOLVED via semantic references** (text/doc/test call sites now found by vectors) |
 | 4 | `search_global_knowledge` | empty results, missing metadata | 🔴 High | **RESOLVED via local semantic search** (metadata fields still P1) |
@@ -173,7 +173,7 @@ per task, worth ~$0.30-1.20/task on paid models at scale.
 | Memória & Conhecimento | 4 | ⭐⭐⭐ | ⭐⭐⭐⭐½ | record_memory_event | search_global_knowledge (metadata) | **semantic memory recall** |
 | AST / Esqueletização | 3 | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | outline_module | insert_class_method | syntactic; no change |
 | Operações de Arquivo | 5 | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ | preview_patch | apply_patch | no change |
-| Saída de Compilador | 1 | ⭐ | ⭐ | — | parse_compiler_output | needs regex fix, not model |
+| Saída de Compilador | 1 | ⭐ | ⭐⭐⭐⭐ | parse_compiler_output | — | **code-frame leak fixed** (commit `0f3c7c2`) |
 | Terminal | 4 | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | terminal_run | terminal_list | no change |
 | Subagents | 1 | ⭐⭐ | ⭐⭐ | — | list_subagents | data population needed |
 
@@ -212,3 +212,17 @@ predicted the wins would land.
 | P1-10: UNC path cleanup | OPEN |
 
 **Score if remaining P0/P1 items land: projected 4.7/5.**
+
+### Post-publication fix (same day)
+
+- `parse_compiler_output` — **fixed in commit `0f3c7c2`**: the v1 report's
+  worst finding (code frames like `10 |     foo.nonexistent();` leaking into
+  `message`) is resolved. Root cause: the continuation-line filter only
+  dropped lines starting with `\|` or `-->`, but rustc code frames start with
+  an indented line number (` 10 \|`). Replaced the regex heuristic with an
+  explicit `is_frame_line` classifier (source snippets, decorative bars,
+  location markers, note/help footers, build noise, and summary footers such
+  as `warning: 1 warning emitted`), plus 6 new tests including an end-to-end
+  reproduction using the exact raw output archived in
+  `audits/mcp-test-raw-outputs-v3.json`. Compiler Output category: ⭐ → ⭐⭐⭐⭐.
+  All 1,598 workspace tests green.
