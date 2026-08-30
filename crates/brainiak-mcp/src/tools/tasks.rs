@@ -168,6 +168,16 @@ fn parse_cargo_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
     //    |                  expected `i32`, found `&str`
     let severity_re = regex::Regex::new(r"^(error|warning|note|help)(\[([^\]]+)\])?:\s*(.+)$")
         .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
+    // Summary footers ("warning: N warnings emitted", "error: could not
+    // compile") carry no location and no actionable message; they are
+    // build-metadata lines, not diagnostics.
+    let is_summary_footer = |message: &str| -> bool {
+        (message.starts_with(|count: char| count.is_ascii_digit())
+            || message.starts_with("could not compile"))
+            && (message.contains(" warning")
+                || message.contains(" error")
+                || message.contains(" emitted"))
+    };
     let location_re = regex::Regex::new(r"^\s*-->\s+(.+):(\d+):(\d+)")
         .unwrap_or_else(|_| regex::Regex::new(r"$^").unwrap());
 
@@ -178,6 +188,10 @@ fn parse_cargo_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
             let severity = caps[1].to_string();
             let code = caps.get(3).map(|m| m.as_str().to_string());
             let message = caps[4].trim().to_string();
+            if is_summary_footer(&message) {
+                i += 1;
+                continue;
+            }
             let mut file: Option<String> = None;
             let mut line: Option<usize> = None;
             let mut column: Option<usize> = None;
@@ -196,15 +210,24 @@ fn parse_cargo_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
                     }
                 }
             }
-            // Collect continuation lines until next diagnostic header
+            // Collect continuation lines until next diagnostic header.
+            // Rust code-frame lines are dropped: source snippets (`NN |`),
+            // decorative bars (`|`), location markers (`-->`), and the
+            // header/help footer must never leak into the message, or the
+            // structured fields get polluted with raw compiler framing.
             let mut msg_lines = vec![message.clone()];
             i += 1;
             while i < lines.len() {
-                if severity_re.is_match(lines[i]) {
+                let line = lines[i];
+                if severity_re.is_match(line) {
                     break; // Next diagnostic
                 }
-                let trimmed = lines[i].trim();
-                if !trimmed.is_empty() && !trimmed.starts_with('|') && !trimmed.starts_with("-->") {
+                if is_frame_line(line) {
+                    i += 1;
+                    continue;
+                }
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
                     msg_lines.push(trimmed.to_string());
                 }
                 i += 1;
@@ -222,6 +245,31 @@ fn parse_cargo_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
         i += 1;
     }
     results
+}
+
+/// Rust code-frame lines to drop from diagnostic messages.
+///
+/// These carry the location visually but duplicate what the structured
+/// `file`/`line`/`column` fields already hold, so letting them into
+/// `message` pollutes machine-readable output with compiler framing.
+fn is_frame_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    // Source snippet: `10 |     foo.nonexistent();`
+    if let Some((digits, rest)) = trimmed.split_once('|') {
+        return digits.trim().chars().all(|c| c.is_ascii_digit()) && !rest.is_empty();
+    }
+    // Decorative bars, location marker, note/help footer, build noise.
+    trimmed.starts_with('|')
+        || trimmed.starts_with("-->")
+        || trimmed.starts_with("---")
+        || trimmed.starts_with("= note")
+        || trimmed.starts_with("= help")
+        || trimmed.starts_with("= warning")
+        || trimmed.starts_with("Compiling ")
+        || trimmed.starts_with("Checking ")
+        || trimmed.starts_with("Finished ")
+        || trimmed.starts_with("error: could not compile")
+        || trimmed.starts_with("warning: could not compile")
 }
 
 fn parse_tsc_diagnostics(output: &str) -> Vec<CompilerDiagnostic> {
@@ -667,5 +715,148 @@ mod tests {
     fn detect_tool_identifies_java() {
         assert_eq!(detect_tool("src/Main.java:10: error: something"), "java");
         assert_eq!(detect_tool("BUILD FAILURE"), "java");
+    }
+
+    // ── QT-AUDIT: regression tests for the v1 quality report finding ────
+    // v1 report: "message contains the file path and line number as raw
+    // text instead of being parsed into structured fields" — rustc code
+    // frames were leaking into `message`.
+
+    #[test]
+    fn rust_code_frames_do_not_leak_into_message() {
+        let raw = "\
+error[E0599]: no method named `nonexistent` found for struct `Foo` in the current scope
+   --> src/main.rs:10:5
+    |
+ 10 |     foo.nonexistent();
+    |         ^^^^^^^^^^^ method not found in `Foo`
+";
+        let diags = parse_cargo_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        let diag = &diags[0];
+        assert_eq!(diag.file, Some("src/main.rs".to_string()));
+        assert_eq!(diag.line, Some(10));
+        assert_eq!(diag.column, Some(5));
+        assert_eq!(diag.code, Some("E0599".to_string()));
+        // The source line `10 |     foo.nonexistent();` must NOT appear.
+        assert!(
+            !diag.message.contains("foo.nonexistent()"),
+            "code frame leaked into message: {}",
+            diag.message
+        );
+        // Structured fields carry the location instead.
+        assert!(diag.message.contains("no method named"));
+        assert!(!diag.message.contains("-->"));
+        assert!(!diag.message.contains("method not found in"));
+    }
+
+    #[test]
+    fn build_noise_does_not_leak_into_message() {
+        let raw = "\
+   Compiling brainiak-cli v0.3.0
+warning: function `bad_key` is never used
+   --> crates/brainiak-gateway/src/security/encryption.rs:133:8
+    |
+133 |     fn bad_key() -> Vec<u8> {
+    |     ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` on by default
+warning: 1 warning emitted
+";
+        let diags = parse_cargo_diagnostics(raw);
+        assert_eq!(diags.len(), 1);
+        let diag = &diags[0];
+        assert_eq!(
+            diag.file,
+            Some("crates/brainiak-gateway/src/security/encryption.rs".to_string())
+        );
+        assert_eq!(diag.line, Some(133));
+        assert_eq!(diag.column, Some(8));
+        assert!(
+            !diag.message.contains("fn bad_key"),
+            "code frame leaked into message: {}",
+            diag.message
+        );
+        assert!(
+            !diag.message.contains("dead_code"),
+            "note leaked: {}",
+            diag.message
+        );
+        assert!(
+            !diag.message.contains("Compiling"),
+            "build noise leaked: {}",
+            diag.message
+        );
+        assert!(diag.message.contains("never used"));
+    }
+
+    #[test]
+    fn multi_diagnostic_cargo_output_is_fully_structured() {
+        let raw = "\
+error[E0308]: mismatched types
+  --> src/main.rs:42:13
+    |
+42  |     let x: i32 = \"hello\";
+
+warning: unused variable `y`
+  --> src/lib.rs:7:9
+    |
+7   |     let y = 5;
+";
+        let diags = parse_cargo_diagnostics(raw);
+        assert_eq!(diags.len(), 2);
+        assert_eq!(diags[0].severity, "error");
+        assert_eq!(diags[0].file, Some("src/main.rs".to_string()));
+        assert_eq!(diags[0].line, Some(42));
+        assert_eq!(diags[1].severity, "warning");
+        assert_eq!(diags[1].file, Some("src/lib.rs".to_string()));
+        assert_eq!(diags[1].line, Some(7));
+        for diag in &diags {
+            assert!(
+                !diag.message.contains(" --> "),
+                "frame leaked: {}",
+                diag.message
+            );
+        }
+    }
+
+    #[test]
+    fn detect_tool_identifies_all_supported_tools() {
+        assert_eq!(detect_tool("error[E0308]: x"), "cargo");
+        assert_eq!(detect_tool("src/a.ts(1,1): error TS2322: x"), "tsc");
+        // eslint output always contains the word 'eslint' in its summary
+        // footer; a bare diagnostic line is ambiguous with ts and correctly
+        // falls through to the best-effort parser chain.
+        assert_eq!(
+            detect_tool("eslint /p/file.ts\n  1:1  error  x  rule"),
+            "eslint"
+        );
+        assert_eq!(detect_tool("main.go:10:3: undefined: foo"), "go");
+        assert_eq!(detect_tool("src/a.py:1: error: x (mypy)"), "python");
+        assert_eq!(detect_tool("BUILD FAILURE"), "java");
+    }
+
+    #[test]
+    fn summary_footer_lines_are_not_diagnostics() {
+        // "warning: N warnings emitted" is a summary, not a location-bearing
+        // diagnostic; it should not produce a second entry.
+        let raw = "\
+warning: function `bad_key` is never used
+   --> crates/gateway/src/security/encryption.rs:133:8
+    |
+133 |     fn bad_key() -> Vec<u8> {
+    |
+    = note: `#[warn(dead_code)]` on by default
+
+warning: 1 warning emitted
+";
+        let diags = parse_cargo_diagnostics(raw);
+        assert_eq!(diags.len(), 1, "summary line became a diagnostic");
+        assert!(diags[0].message.contains("never used"));
+        // The compiler message legitimately names the function; what must
+        // never leak is the code frame line carrying the source text.
+        assert!(!diags[0].message.contains("fn bad_key"));
+        assert!(!diags[0].message.contains("dead_code"));
+        assert_eq!(diags[0].line, Some(133));
     }
 }
