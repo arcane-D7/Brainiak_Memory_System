@@ -247,8 +247,8 @@ pub fn default_model_catalog() -> ModelCatalog {
                         runtime: "llama.cpp",
                         execution_providers: vec!["cpu", "gpu"],
                         artifact_path: "Qwen3-Embedding-0.6B-Q8_0.gguf",
-                        download_bytes: 670_000_000,
-                        installed_bytes: 670_000_000,
+                        download_bytes: 639_150_592,
+                        installed_bytes: 639_150_592,
                         peak_ram_bytes: 1_100_000_000,
                         hardware: HardwareRequirements {
                             cpu: true,

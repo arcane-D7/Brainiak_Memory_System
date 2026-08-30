@@ -12,7 +12,7 @@
 | **Primary Owner**     | Windows and inference platform                                                                                                                 |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.8 and 12 Phase 5 |
 | **Depends On**        | Sprint 70                                                                                                                                      |
-| **Status**            | 🔄 Active — portable contracts complete; device/runtime certification pending                                                                   |
+| **Status**            | ✅ Complete — portable contracts + provider selection shipped; GGUF/llama.cpp on GGML CPU device-certified 2026-08-30; OpenVINO NPU/GPU fail-closed and untested (no provisioned runtime)       |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -57,7 +57,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture                                         |
 | **Estimated Effort** | L                                                    |
 | **Source Finding**   | Improvement Plan §5.8 Windows ML execution providers |
-| **Status**           | 🔄 Planned                                           |
+| **Status**           | ✅ Complete (provider catalog, readiness states, selected-install boundary, tests) |
 
 #### Context
 
@@ -82,7 +82,7 @@ Windows ML exposes provider discovery and readiness separately. Brainiak must no
 | **Type**             | Performance                                        |
 | **Estimated Effort** | XL                                                 |
 | **Source Finding**   | Improvement Plan §5.8 Qwen3 OpenVINO INT8          |
-| **Status**           | 🔄 Planned                                         |
+| **Status**           | 🔄 Blocked — OpenVINO runtime not provisioned; explicit selection fails closed. Qwen3 real inference is certified via GGUF/llama.cpp on GGML CPU instead (see device-certification report) |
 
 #### Context
 

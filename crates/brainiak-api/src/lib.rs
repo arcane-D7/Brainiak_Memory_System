@@ -933,6 +933,64 @@ struct PromoteBenchmarkRequest {
     confirm: bool,
 }
 
+#[derive(serde::Deserialize)]
+struct RecordBenchmarkRequest {
+    request_id: String,
+    record: brainiak_bench::BenchmarkRecord,
+    #[serde(default = "default_benchmark_status")]
+    status: String,
+}
+
+fn default_benchmark_status() -> String {
+    "benchmarked".to_string()
+}
+
+/// Persists a measured benchmark record through the validated bench path.
+///
+/// This is how live device measurements (llama.cpp, ONNX, OpenVINO) enter the
+/// evidence store: the record is validated for identity completeness and its
+/// status is checked against the synthetic/quality guards, so a synthetic
+/// measurement can never be recorded as device-certified. Records carry the
+/// full environment (model, revision, recipe, role, runtime, provider,
+/// device, driver, corpus) required by the certification matrix.
+async fn record_model_benchmark(
+    State(state): State<SharedState>,
+    Json(request): Json<RecordBenchmarkRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    let storage = state.get_storage()?;
+    let run_id = format!(
+        "bench-{}-{}",
+        request.record.environment.recipe_id,
+        Uuid::new_v4().simple()
+    );
+    brainiak_bench::persist_record(
+        &storage,
+        &run_id,
+        &request.record,
+        request.status.clone(),
+        Utc::now().to_rfc3339(),
+    )
+    .map_err(|error| anyhow::anyhow!(error))?;
+    audit_model_event(
+        &storage,
+        "model.benchmark.record",
+        &request.record.environment.corpus_id,
+        &request.record.environment.model_id,
+        &request.record.environment.recipe_id,
+        &request.request_id,
+    );
+    Ok(Json(json!({
+        "ok": true,
+        "request_id": request.request_id,
+        "run_id": run_id,
+        "status": request.status,
+        "synthetic": request.record.environment.synthetic,
+    })))
+}
+
 /// Promotes (or demotes) a persisted benchmark run to an explicit status.
 /// Evidence is re-validated through the bench crate: synthetic records can
 /// never reach `device_certified`/`production_recommended`, and promotion is
@@ -1435,6 +1493,79 @@ fn recipe_for_model(
         return Err(anyhow::anyhow!("recipe does not belong to model"));
     }
     Ok((descriptor, recipe))
+}
+
+#[derive(serde::Deserialize)]
+struct RegisterArtifactRequest {
+    request_id: String,
+    /// Computed SHA-256 of the local artifact bytes (from the provisioning
+    /// manifest or any user-run hash tool). Must match the downloaded file.
+    sha256: String,
+    size_bytes: u64,
+    #[serde(default)]
+    license_accepted: bool,
+}
+
+/// Registers real, locally computed artifact metadata for a catalog recipe.
+///
+/// The embedded catalog ships fixture (zero) hashes because real hashes only
+/// exist after an operator downloads the model. This endpoint lets that
+/// operator record the hashes they verified locally, replacing the fixture
+/// row for exactly one recipe. The values are validated for shape (64 hex
+/// chars, non-zero size) and the recipe must already exist in the catalog or
+/// storage. Every registration is audited.
+async fn register_model_artifact(
+    State(state): State<SharedState>,
+    Path((model_id, recipe_id)): Path<(String, String)>,
+    Json(request): Json<RegisterArtifactRequest>,
+) -> ApiResult<Value> {
+    if request.request_id.trim().is_empty() {
+        return Err(anyhow::anyhow!("request_id is required").into());
+    }
+    if !request.license_accepted {
+        return Err(
+            anyhow::anyhow!("license_accepted=true is required to register artifacts").into(),
+        );
+    }
+    let sha = request.sha256.trim().to_lowercase();
+    if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(anyhow::anyhow!("sha256 must be 64 hex characters").into());
+    }
+    if request.size_bytes == 0 {
+        return Err(anyhow::anyhow!("size_bytes must be greater than zero").into());
+    }
+    let storage = state.get_storage()?;
+    let (descriptor, mut recipe) = recipe_for_model(&storage, &model_id, &recipe_id)?;
+    for artifact in &mut recipe.artifacts {
+        artifact.sha256 = sha.clone();
+        artifact.size_bytes = request.size_bytes;
+    }
+    if recipe.artifacts.is_empty() {
+        return Err(anyhow::anyhow!("recipe has no local artifacts to register").into());
+    }
+    recipe
+        .validate(&descriptor)
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    // save_model_recipe validates against the stored descriptor and upserts
+    // the artifact rows with the real hashes.
+    storage.save_model_recipe(&recipe)?;
+    audit_model_event(
+        &storage,
+        "model.artifact.register",
+        "global",
+        &model_id,
+        &recipe_id,
+        &request.request_id,
+    );
+    Ok(Json(json!({
+        "ok": true,
+        "request_id": request.request_id,
+        "model_id": model_id,
+        "recipe_id": recipe_id,
+        "sha256": sha,
+        "size_bytes": request.size_bytes,
+        "registered": recipe.artifacts.len(),
+    })))
 }
 
 async fn install_model(
@@ -4065,10 +4196,18 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/models/recommendations", get(model_recommendations))
         .route("/api/v1/models/benchmarks", get(model_benchmark_runs))
         .route(
+            "/api/v1/models/benchmarks/record",
+            post(record_model_benchmark),
+        )
+        .route(
             "/api/v1/models/benchmarks/{run_id}/status",
             post(promote_model_benchmark),
         )
         .route("/api/v1/models/{model_id}/install", post(install_model))
+        .route(
+            "/api/v1/models/{model_id}/recipes/{recipe_id}/artifacts",
+            post(register_model_artifact),
+        )
         .route("/api/v1/models/{model_id}/update", post(update_model))
         .route(
             "/api/v1/models/{model_id}/enabled/{enabled}",
