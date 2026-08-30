@@ -1035,8 +1035,13 @@ async fn promote_model_benchmark(
         request.status.as_str(),
         "device_certified" | "production_recommended"
     ) {
-        let superseded =
-            storage.supersede_other_benchmark_runs(&run.model_id, &run.recipe_id, &run_id)?;
+        let superseded = storage.supersede_other_benchmark_runs(
+            &run.model_id,
+            &run.recipe_id,
+            &run.provider,
+            &run.device,
+            &run_id,
+        )?;
         audit_model_event(
             &storage,
             "model.benchmark.promote",

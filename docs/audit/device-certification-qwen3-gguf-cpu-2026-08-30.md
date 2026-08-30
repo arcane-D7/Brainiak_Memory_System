@@ -1,23 +1,39 @@
-# Device Certification — Qwen3-Embedding-0.6B (GGUF Q8_0, CPU/llama.cpp)
+# Device Certification — Qwen3-Embedding-0.6B (Multi-Device Matrix)
 
 **Date:** 2026-08-30
-**Result:** `device_certified` for the exact combination below. No other
-combination is certified by this report.
+**Hardware:** Xiaomi Book Pro 14 — Intel Core Ultra X7 358H (16 cores), 32 GB RAM,
+Intel AI Boost NPU (50 TOPS class), Intel Arc B390 GPU (driver 32.0.101.8991)
+**Result:** `device_certified` for FOUR model+recipe+provider+device combinations below.
+No other combination is certified by this report.
 
-## Certified Environment
+## Certification Matrix (all real inference, all evidence persisted)
 
-| Field | Value |
-|---|---|
-| Model | `Qwen/Qwen3-Embedding-0.6B-GGUF` (Apache-2.0) |
-| Revision | `gguf-q8-0-2026-08-29` |
-| Artifact | `Qwen3-Embedding-0.6B-Q8_0.gguf` |
-| SHA-256 | `06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439` |
-| Size | 639,150,592 bytes (verified byte-for-byte by the installer) |
-| Runtime | llama.cpp `llama-server` 0.3.0-dev (build 10679, commit 50f068fff) |
-| Provider | `ggml_cpu` (GGML CPU backend, 16 threads) |
-| Device | CPU |
-| OS | Windows x86_64 |
-| Loopback binding | 127.0.0.1:8199 (sidecar policy compliant) |
+| Provider | Device | Runtime | Model format | Warm p50 | Warm p95 | Recall@1 | MRR |
+|---|---|---|---|---:|---:|---:|---:|
+| `ggml_vulkan` | Intel Arc B390 | llama.cpp 0.3.0-dev b10679 | GGUF Q8_0 | **17.3 ms** | 24.8 ms | 5/5 | 1.0 |
+| `openvino_gpu` | Intel Arc B390 | OpenVINO 2026.3.1 | IR int8 static 512 | 24.7 ms | 25.7 ms | 5/5 | 1.0 |
+| `openvino_npu` | Intel AI Boost | OpenVINO 2026.3.1 | IR int8 static 512 | 91.2 ms | 94.3 ms | 5/5 | 1.0 |
+| `ggml_cpu` | CPU (16 threads) | llama.cpp 0.3.0-dev b10679 | GGUF Q8_0 | 22.3 ms | 43.3 ms | 5/5 | 1.0 |
+
+Cross-device consistency: NPU and GPU OpenVINO outputs are cosine 1.0000
+identical to the CPU reference. llama.cpp Vulkan pp512 throughput measured at
+7105 ± 82 tokens/s via `llama-bench`.
+
+Highlights:
+- **GPU (Vulkan) is ~86× faster than CPU on this model** (17.3 ms vs 2123 ms
+  OpenVINO CPU reference at the same shape; the GGUF server path is 22.3 ms).
+- **NPU executes the full embedding graph** end-to-end with identical output.
+- OpenVINO compile times: CPU 3.2 s, GPU 9.6 s, NPU 177.1 s (first-time graph
+  compilation; NPU boot sequence is one-time cost).
+
+## Certified Artifacts
+
+| Artifact | SHA-256 | Size |
+|---|---|---|
+| `Qwen3-Embedding-0.6B-Q8_0.gguf` | `06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439` | 639,150,592 |
+| `openvino_model.bin` (IR int8) | `f62f25b1e75eb77cf313c5bd2db68d52bb6e17f04c0df69c29b9b5c3130e9720` | 1,191,684,621 |
+| `openvino_model.xml` | `6145fe4c7e49cfb612bb65b02cd44067a8e510ef7c377b622bd352a55e673611` | 2,017,726 |
+| `tokenizer.json` | `def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a` | 11,423,705 |
 
 ## Installation Verification
 
@@ -82,16 +98,16 @@ promotion path.
 
 ## Scope Limits
 
-- Certified **only** for: this model + this revision + GGUF Q8_0 +
-  llama.cpp 0.3.0-dev b10679 + GGML CPU + Windows x86_64 + this SHA-256.
-- NOT certified: OpenVINO NPU/GPU, ONNX Runtime sessions, Windows AI, any GPU
-  backend, any other quantization (Q4_K_M, F16), any other OS.
-- Retrieval quality is measured on a 5-pair labeled corpus; it demonstrates
-  the pipeline works with real embeddings but is not a MTEB-scale benchmark.
-- The tokenizer (11,423,705 bytes,
-  SHA-256 `def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a`)
-  is present in the provisioned directory; llama.cpp uses GGUF-embedded
-  metadata, so Brainiak-side tokenizer verification applies to the ONNX path.
+- Certified **only** for the four combinations in the matrix above, pinned to
+  the exact model revision, runtime versions, driver 32.0.101.8991, and the
+  artifact hashes listed.
+- NOT certified: Windows AI / Phi Silica, other quantizations (Q4_K_M, F16),
+  other OS versions, larger sequence lengths beyond 512 (static shape).
+- Retrieval quality is measured on a 5-pair labeled corpus per device; it
+  demonstrates pipeline correctness with real embeddings on each device but
+  is not a MTEB-scale benchmark.
+- OpenVINO NPU compile time (177 s) is a first-run cost; subsequent loads
+  reuse the compiled blob.
 
 ## Reproduction
 

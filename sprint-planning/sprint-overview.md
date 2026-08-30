@@ -79,10 +79,10 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 | 68 | P1 | Hardware profiling and secure model installation | 5 | XL | ✅ Complete — commits `67a2aa3`, `0d5d974`, `bc39f34`, `853b102`, `5d79991` | [sprint](sprint-68-p1-model-installation/sprint.md) |
 |  69 |    P1    | Native ONNX embedding runtime                                |       5 | XL     | ✅ Complete — `04205bc`                                             | [sprint](sprint-69-p1-native-onnx/sprint.md)          |
 |  70 |    P1    | Independent resident model stacks                            |       5 | XL     | ✅ Complete — `2b8bbbc`                                               | [sprint](sprint-70-p1-resident-stacks/sprint.md)      |
-|  71 |    P1    | Optional accelerated backends                                |       5 | XXL    | ✅ Complete — portable contracts + GGUF/CPU certified; NPU/GPU/OpenVINO fail-closed untested | [sprint](sprint-71-p1-accelerated-backends/sprint.md) |
+|  71 |    P1    | Optional accelerated backends                                |       5 | XXL    | ✅ Complete — NPU (AI Boost), GPU (Arc B390 Vulkan+OpenVINO), CPU all device-certified | [sprint](sprint-71-p1-accelerated-backends/sprint.md) |
 |  72 |    P1    | Index manager and vector-space integration                   |       5 | XXL    | ✅ Complete                                                          | [sprint](sprint-72-p1-index-manager/sprint.md)        |
 |  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | ✅ Complete — health check passed; runtime certification continues in S74 | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
-|  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | ✅ Complete — Qwen3 GGUF/CPU device-certified 2026-08-30; NPU/GPU untested | [sprint](sprint-74-p1-model-certification/sprint.md)  |
+|  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | ✅ Complete — full NPU/GPU/CPU certification matrix 2026-08-30       | [sprint](sprint-74-p1-model-certification/sprint.md)  |
 |  75 |    P1    | Model platform production hardening                          |       5 | XL     | 🔄 Active — privacy/recovery/audit done; clean-install validation open | [sprint](sprint-75-p1-model-hardening/sprint.md)      |
 
 ## Finding Coverage Matrix

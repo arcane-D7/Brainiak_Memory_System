@@ -25,10 +25,15 @@ benchmarks S74 → hardening S75).
 
 | Combination | Status |
 |---|---|
-| ONNX Runtime CPU | **Executed and verified** (S69 native path, session metrics) |
-| GGUF via llama.cpp 0.3.0-dev b10679, GGML CPU, 16 threads | **DEVICE CERTIFIED 2026-08-30** — real Qwen3-Embedding-0.6B Q8_0 installed, hash-verified, measured p50 22.3 ms / p95 43.3 ms, Recall@1 100% on labeled corpus; see [device certification report](device-certification-qwen3-gguf-cpu-2026-08-30.md) |
-| OpenVINO NPU/GPU | NOT certified — no provisioned runtime; explicit provider selection fails closed |
+| GGUF + llama.cpp + GGML Vulkan + **Intel Arc B390** | **DEVICE CERTIFIED 2026-08-30** — p50 17.3 ms, Recall@1 100%, 7105 tok/s (llama-bench) |
+| IR int8 + OpenVINO 2026.3.1 + **Intel AI Boost NPU** | **DEVICE CERTIFIED 2026-08-30** — p50 91.2 ms, Recall@1 100%, cosine 1.0000 vs CPU |
+| IR int8 + OpenVINO 2026.3.1 + **Intel Arc B390** | **DEVICE CERTIFIED 2026-08-30** — p50 24.7 ms, Recall@1 100%, cosine 1.0000 vs CPU |
+| GGUF + llama.cpp + GGML CPU | **DEVICE CERTIFIED 2026-08-30** — p50 22.3 ms, Recall@1 100% |
+| ONNX Runtime CPU | Executed and verified (S69 native path, session metrics) |
 | Windows AI / Phi Silica | Facade fail-closed off-Windows and without smoke test; generation/summarization roles only |
+
+Full matrix, hashes, and reproduction steps:
+[device certification report](device-certification-qwen3-gguf-cpu-2026-08-30.md).
 
 No silent fallback is possible: explicit NPU/GPU requests with absent providers
 return `UnsupportedFeature` rather than degrading to CPU.

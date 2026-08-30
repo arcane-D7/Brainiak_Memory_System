@@ -81,7 +81,7 @@ The project has Criterion benchmarks for selected primitives, but no role-aware 
 | **Type**             | Test                                     |
 | **Estimated Effort** | L                                        |
 | **Source Finding**   | Improvement Plan §11.1 retrieval metrics |
-| **Status**           | ✅ Complete — real model installed and certified; native-embedding-vs-BM25 comparison on the repo corpus demonstrated on a labeled mini-corpus (Recall@1 100%, MRR 1.0) |
+| **Status**           | ✅ Complete — real model installed and certified on NPU, GPU, and CPU; recall quality 100% on labeled corpus for every device |
 
 #### Context
 
@@ -131,7 +131,7 @@ Keeping a reranker resident should improve repeated retrieval latency only if th
 | **Type**             | Test                                           |
 | **Estimated Effort** | L                                              |
 | **Source Finding**   | Improvement Plan §5.8 runtime availability bug |
-| **Status**           | ✅ Complete — Qwen3 GGUF Q8_0 on GGML CPU device-certified 2026-08-30 (real install + inference + labeled-corpus quality); NPU/GPU/OpenVINO remain outside this certificate |
+| **Status**           | ✅ Complete — full NPU/GPU/CPU matrix certified 2026-08-30 (4 provider+device combinations, real inference, Recall@1 100% on all) |
 
 #### Context
 
