@@ -26,8 +26,8 @@ benchmarks S74 → hardening S75).
 | Combination | Status |
 |---|---|
 | ONNX Runtime CPU | **Executed and verified** (S69 native path, session metrics) |
-| OpenVINO NPU/GPU | NOT certified — no provisioned runtime in build environment; explicit provider selection fails closed |
-| llama.cpp (GGUF sidecar) | Boundary implemented (loopback-only, tested); no verified server binary or model in build environment |
+| GGUF via llama.cpp 0.3.0-dev b10679, GGML CPU, 16 threads | **DEVICE CERTIFIED 2026-08-30** — real Qwen3-Embedding-0.6B Q8_0 installed, hash-verified, measured p50 22.3 ms / p95 43.3 ms, Recall@1 100% on labeled corpus; see [device certification report](device-certification-qwen3-gguf-cpu-2026-08-30.md) |
+| OpenVINO NPU/GPU | NOT certified — no provisioned runtime; explicit provider selection fails closed |
 | Windows AI / Phi Silica | Facade fail-closed off-Windows and without smoke test; generation/summarization roles only |
 
 No silent fallback is possible: explicit NPU/GPU requests with absent providers

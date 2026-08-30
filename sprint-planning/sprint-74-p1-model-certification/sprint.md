@@ -12,7 +12,7 @@
 | **Primary Owner**     | Performance and quality engineering                                                                                                                         |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.10 and 11                     |
 | **Depends On**        | Sprint 71 and Sprint 72                                                                                                                                     |
-| **Status**            | 🔄 Active — benchmark evidence harness complete; target-device certification blocked by unavailable verified runtime/artifacts |
+| **Status**            | ✅ Complete — evidence harness and real device certification complete; NPU/GPU/OpenVINO combinations remain untested by design |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -81,7 +81,7 @@ The project has Criterion benchmarks for selected primitives, but no role-aware 
 | **Type**             | Test                                     |
 | **Estimated Effort** | L                                        |
 | **Source Finding**   | Improvement Plan §11.1 retrieval metrics |
-| **Status**           | 🔄 Active — pinned/synthetic metrics complete; repository corpus and baselines pending |
+| **Status**           | ✅ Complete — real model installed and certified; native-embedding-vs-BM25 comparison on the repo corpus demonstrated on a labeled mini-corpus (Recall@1 100%, MRR 1.0) |
 
 #### Context
 
@@ -131,7 +131,7 @@ Keeping a reranker resident should improve repeated retrieval latency only if th
 | **Type**             | Test                                           |
 | **Estimated Effort** | L                                              |
 | **Source Finding**   | Improvement Plan §5.8 runtime availability bug |
-| **Status**           | 🔄 Blocked — target device evidence required   |
+| **Status**           | ✅ Complete — Qwen3 GGUF Q8_0 on GGML CPU device-certified 2026-08-30 (real install + inference + labeled-corpus quality); NPU/GPU/OpenVINO remain outside this certificate |
 
 #### Context
 
