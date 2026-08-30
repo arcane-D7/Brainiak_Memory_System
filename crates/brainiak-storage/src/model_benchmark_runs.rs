@@ -130,20 +130,27 @@ impl Storage {
         }))
     }
 
-    /// Marks every run for the same model/recipe except `keep_id` as
-    /// superseded. Promotion is exclusive per model/recipe so a stale
-    /// benchmark can never keep driving recommendations.
+    /// Marks every run for the same model/recipe/provider/device combination
+    /// except `keep_id` as superseded.
+    ///
+    /// Promotion is exclusive per device combination — the same recipe CAN be
+    /// certified on NPU, GPU, and CPU at once (the certification matrix), but
+    /// only one certified run may exist per device so a stale benchmark can
+    /// never keep driving recommendations for that device.
     pub fn supersede_other_benchmark_runs(
         &self,
         model_id: &str,
         recipe_id: &str,
+        provider: &str,
+        device: &str,
         keep_id: &str,
     ) -> Result<usize> {
         self.conn
             .execute(
                 "UPDATE model_benchmark_runs SET status='superseded'
-             WHERE model_id=?1 AND recipe_id=?2 AND id<>?3 AND status NOT IN ('failed')",
-                params![model_id, recipe_id, keep_id],
+             WHERE model_id=?1 AND recipe_id=?2 AND provider=?3 AND device=?4
+               AND id<>?5 AND status NOT IN ('failed')",
+                params![model_id, recipe_id, provider, device, keep_id],
             )
             .map_err(Into::into)
     }
@@ -183,20 +190,31 @@ mod tests {
     }
 
     #[test]
-    fn promotion_supersedes_prior_runs_exclusively() {
+    fn promotion_supersedes_prior_runs_exclusively_per_device() {
         let storage = Storage::open(":memory:").unwrap();
-        let mut promoted = run();
-        promoted.id = "run-2".to_string();
-        promoted.status = "benchmarked".to_string();
+        let mut first = run();
+        first.status = "benchmarked".to_string();
+        let mut same_device_newer = run();
+        same_device_newer.id = "run-2".to_string();
+        same_device_newer.status = "benchmarked".to_string();
+        let mut other_device = run();
+        other_device.id = "run-3".to_string();
+        other_device.provider = "openvino_npu".to_string();
+        other_device.device = "Intel AI Boost".to_string();
+        other_device.status = "benchmarked".to_string();
         let mut failed = run();
-        failed.id = "run-3".to_string();
+        failed.id = "run-4".to_string();
         failed.status = "failed".to_string();
-        storage.upsert_model_benchmark_run(&run()).unwrap();
-        storage.upsert_model_benchmark_run(&promoted).unwrap();
+        storage.upsert_model_benchmark_run(&first).unwrap();
+        storage
+            .upsert_model_benchmark_run(&same_device_newer)
+            .unwrap();
+        storage.upsert_model_benchmark_run(&other_device).unwrap();
         storage.upsert_model_benchmark_run(&failed).unwrap();
+        // Promoting run-2 supersedes only the same-device prior run.
         assert_eq!(
             storage
-                .supersede_other_benchmark_runs("model", "recipe", "run-2")
+                .supersede_other_benchmark_runs("model", "recipe", "fixture", "CPU", "run-2")
                 .unwrap(),
             1
         );
@@ -208,9 +226,11 @@ mod tests {
                 .status,
             "superseded"
         );
+        // A different device keeps its certification — the matrix requires
+        // NPU/GPU/CPU certified side by side for the same recipe.
         assert_eq!(
             storage
-                .get_model_benchmark_run("run-2")
+                .get_model_benchmark_run("run-3")
                 .unwrap()
                 .unwrap()
                 .status,
@@ -220,7 +240,7 @@ mod tests {
         // erase failure evidence.
         assert_eq!(
             storage
-                .get_model_benchmark_run("run-3")
+                .get_model_benchmark_run("run-4")
                 .unwrap()
                 .unwrap()
                 .status,
