@@ -1936,6 +1936,31 @@ async fn model_progress(
     })))
 }
 
+/// Reports what runtimes are actually installed on this machine, plus manual
+/// guides for anything the user may want to enable.
+///
+/// Read-only and consent-driven: `GET` returns what works now (plus guides
+/// for what is missing); `POST` returns the manual installation guide for one
+/// accelerator the user chose. Brainiak never executes these steps.
+async fn runtime_discovery() -> Json<Value> {
+    let discovery = brainiak_local_models::discovery::discover_environment();
+    Json(serde_json::to_value(&discovery).unwrap_or_else(|_| json!({})))
+}
+
+/// Returns the manual installation guide for one accelerator the user opted
+/// into. Brainiak shows the steps; the user executes them outside Brainiak.
+#[derive(serde::Deserialize)]
+struct RuntimeGuideQuery {
+    accelerator: String,
+}
+
+/// Returns the manual installation guide for one accelerator the user opted
+/// into. Brainiak shows the steps; the user executes them outside Brainiak.
+async fn runtime_provisioning_guide(Query(query): Query<RuntimeGuideQuery>) -> ApiResult<Value> {
+    let guide = brainiak_local_models::discovery::provisioning_guide(&query.accelerator);
+    Ok(Json(serde_json::to_value(guide)?))
+}
+
 async fn delete_model(
     State(state): State<SharedState>,
     Path(model_id): Path<String>,
@@ -4232,6 +4257,8 @@ pub fn build_router(state: SharedState) -> Router {
             post(deactivate_model_stack),
         )
         .route("/api/v1/model-progress/{request_id}", get(model_progress))
+        .route("/api/v1/runtimes", get(runtime_discovery))
+        .route("/api/v1/runtime-guides", get(runtime_provisioning_guide))
         // Subagents
         .route(
             "/api/v1/subagents",

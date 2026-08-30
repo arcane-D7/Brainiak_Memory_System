@@ -417,6 +417,7 @@ pub mod onnx {
 }
 
 pub mod compilation_cache;
+pub mod discovery;
 pub mod embedding;
 pub mod fallback;
 pub mod provider_catalog;
