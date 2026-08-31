@@ -1,0 +1,101 @@
+/// <reference lib="webworker" />
+/**
+ * Graph physics worker — runs d3-force off the main thread.
+ *
+ * Protocol:
+ *   main → worker: { type: "load", nodes: [{id, x?}], links: [[sourceIdx, targetIdx]], iterations }
+ *   worker → main: { type: "tick", positions: Float32Array (x,y pairs, transferable) }
+ *   worker → main: { type: "done" }          // simulation settled (alpha < alphaMin)
+ *   worker → main: { type: "progress", alpha }
+ *   main  → worker: { type: "reheat", alpha }  // resume after filter changes
+ *   main  → worker: { type: "stop" }
+ */
+import { forceSimulation, forceManyBody, forceLink, forceCenter, forceCollide, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
+
+interface WorkerNode extends SimulationNodeDatum {
+  id: string;
+}
+
+interface WorkerLink extends SimulationLinkDatum<WorkerNode> {
+  // source/target are indices resolved by forceLink
+}
+
+let nodes: WorkerNode[] = [];
+let linkIndex: Array<[number, number]> = [];
+let running = false;
+let onSettle: (() => void) | null = null;
+
+const simulation = forceSimulation<WorkerNode>()
+  .force("charge", forceManyBody<WorkerNode>().strength(-30).distanceMax(600))
+  .force(
+    "link",
+    forceLink<WorkerNode, WorkerLink>([]).distance(40).strength(0.5),
+  )
+  .force("center", forceCenter())
+  .force("collide", forceCollide<WorkerNode>().radius(4))
+  .alphaDecay(0.028)
+  .velocityDecay(0.35)
+  .stop();
+
+function postPositions(alpha: number): void {
+  const n = nodes.length;
+  const positions = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    positions[i * 2] = nodes[i].x ?? 0;
+    positions[i * 2 + 1] = nodes[i].y ?? 0;
+  }
+  const transfer = [positions.buffer];
+  (self as unknown as Worker).postMessage({ type: "tick", positions, alpha }, transfer);
+}
+
+simulation.on("tick", () => {
+  if (nodes.length === 0) return;
+  postPositions(simulation.alpha());
+});
+
+simulation.on("end", () => {
+  running = false;
+  postPositions(0);
+  (self as unknown as Worker).postMessage({ type: "done" });
+  onSettle?.();
+  onSettle = null;
+});
+
+self.onmessage = (e: MessageEvent) => {
+  const msg = e.data;
+  if (msg.type === "load") {
+    simulation.stop();
+    nodes = (msg.nodes as Array<{ id: string; x?: number; y?: number }>).map((n) => ({
+      id: n.id,
+      x: n.x ?? (Math.random() - 0.5) * 800,
+      y: n.y ?? (Math.random() - 0.5) * 800,
+    }));
+    linkIndex = msg.links as Array<[number, number]>;
+    const linkForce = simulation.force("link") as ReturnType<typeof forceLink<WorkerNode, WorkerLink>>;
+    linkForce.links(
+      linkIndex.map(([s, t]) => ({ source: s, target: t })),
+    );
+    simulation.nodes(nodes);
+    simulation.alpha(msg.alpha ?? 1).restart();
+    running = true;
+    return;
+  }
+  if (msg.type === "reheat") {
+    if (nodes.length === 0) return;
+    simulation.alpha(msg.alpha ?? 0.3).restart();
+    running = true;
+    return;
+  }
+  if (msg.type === "stop") {
+    simulation.stop();
+    running = false;
+    return;
+  }
+  if (msg.type === "positions") {
+    // one-shot position request (after settle, e.g. resize)
+    postPositions(simulation.alpha());
+    return;
+  }
+};
+
+export {};

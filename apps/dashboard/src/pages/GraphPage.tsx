@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import type { G3Edge, G3Node } from "../Graph3D";
 import { Graph3D } from "../Graph3D";
+import { GraphWebGL } from "../graph/GraphWebGL";
 import { usePersistedState } from "../hooks/usePersistedState";
-import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
+import { useDashboardStore } from "../stores/useDashboardStore";
 import type { GraphData } from "../types";
 
 const KIND_COLOR: Record<
@@ -13,15 +15,109 @@ const KIND_COLOR: Record<
 	"g" | "b" | "p" | "a" | "r" | "m" | "c" | "v"
 > = { file: "b", function: "g", class: "p", module: "a", type: "r" };
 
+/** Empty-state for graph views: explains WHY it is empty and offers the fix. */
+function GraphEmptyState({
+	wsId,
+	onRebuilt,
+}: {
+	wsId: string;
+	onRebuilt: () => void;
+}) {
+	const [index, setIndex] = useState<Record<string, unknown> | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+
+	useEffect(() => {
+		if (!wsId) return;
+		api.ops
+			.indexStatus(wsId)
+			.then((s) => setIndex(s as Record<string, unknown>))
+			.catch(() => setIndex(null));
+	}, [wsId]);
+
+	const rebuild = async () => {
+		setBusy(true);
+		setError("");
+		try {
+			await api.ops.graphRebuild(wsId);
+			onRebuilt();
+		} catch (e) {
+			setError(String(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const freshness = (index?.freshness as string) ?? null;
+	const stale = (index?.stale_reason as string) ?? null;
+
+	return (
+		<div
+			style={{
+				height: 580,
+				display: "flex",
+				flexDirection: "column",
+				alignItems: "center",
+				justifyContent: "center",
+				gap: 10,
+				color: "var(--t2)",
+				fontSize: "0.85rem",
+				padding: 24,
+				textAlign: "center",
+			}}
+		>
+			<div style={{ fontSize: "2rem" }} aria-hidden="true">
+				◌
+			</div>
+			<strong style={{ color: "var(--t1)", fontSize: "0.95rem" }}>
+				No graph for this workspace yet
+			</strong>
+			{freshness && (
+				<span style={{ color: "var(--t3)", fontSize: "0.78rem" }}>
+					Index freshness: {freshness}
+					{stale ? ` — ${stale}` : ""}
+				</span>
+			)}
+			{freshness === "pending" || freshness === "stale" ? (
+				<span style={{ color: "var(--t3)", fontSize: "0.78rem", maxWidth: 420 }}>
+					The index is reconciling filesystem changes. The graph is built
+					after the index is fresh — rebuild it now, or come back once the
+					index settles.
+				</span>
+			) : (
+				<span style={{ color: "var(--t3)", fontSize: "0.78rem", maxWidth: 420 }}>
+					Run the index first (Overview → Rebuild index), then rebuild the
+					graph here.
+				</span>
+			)}
+			<button type="button" className="btn" onClick={() => void rebuild()} disabled={busy}>
+				{busy ? "Rebuilding graph…" : "Rebuild graph"}
+			</button>
+			{error && <div className="msg-err">{error}</div>}
+		</div>
+	);
+}
+
 export default function GraphPage() {
-	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:graph:wsId");
+	// Unified workspace selection: follows the sidebar's global selector.
+	// (Before, this page kept a separate persisted selector that silently
+	// diverged from the sidebar — the root cause of "the graph is empty".)
+	const currentWorkspace = useDashboardStore((s) => s.currentWorkspace);
+	const setCurrentWorkspace = useDashboardStore((s) => s.setCurrentWorkspace);
+	const { workspaces, wsId, setWsId } = {
+		workspaces: useDashboardStore((s) => s.workspaces),
+		wsId: currentWorkspace,
+		setWsId: setCurrentWorkspace,
+	};
+	const [searchParams] = useSearchParams();
+	const focus = searchParams.get("focus");
 	const [graph, setGraph] = useState<GraphData | null>(null);
 	const [filter, setFilter] = usePersistedState("brainiak:graph:filter", "");
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
-	const [viewTab, setViewTab] = usePersistedState<"table" | "3d">(
-		"brainiak:graph:viewTab",
-		"3d",
+const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl">(
+				"brainiak:graph:viewTab",
+				"webgl",
 	);
 
 	// Auto-load the graph when wsId changes
@@ -76,7 +172,7 @@ export default function GraphPage() {
 		weight: 1,
 	}));
 
-	const GTab = ({ id, label }: { id: "table" | "3d"; label: string }) => (
+		const GTab = ({ id, label }: { id: "table" | "3d" | "webgl"; label: string }) => (
 		<button
 			type="button"
 			onClick={() => setViewTab(id)}
@@ -152,21 +248,58 @@ export default function GraphPage() {
 							marginBottom: 16,
 						}}
 					>
-						<GTab id="3d" label="3D Force Graph" />
+						<GTab id="webgl" label="Force Graph" />
+						<GTab id="3d" label="Classic" />
 						<GTab id="table" label="Table" />
 					</div>
+
+					{viewTab === "webgl" && (
+						<div
+							className="card"
+							style={{ padding: 0, overflow: "hidden", borderRadius: 8 }}
+						>
+							{g3nodes.length === 0 ? (
+								<GraphEmptyState
+									wsId={wsId}
+									onRebuilt={() => {
+										void load();
+									}}
+								/>
+							) : (
+								<GraphWebGL
+									nodes={g3nodes}
+									edges={g3edges}
+									height={580}
+									onSelect={(node) => {
+										if (node.file_path) {
+											setFilter(node.file_path);
+										}
+									}}
+								/>
+							)}
+						</div>
+					)}
 
 					{viewTab === "3d" && (
 						<div
 							className="card"
 							style={{ padding: 0, overflow: "hidden", borderRadius: 8 }}
 						>
-							<Graph3D
-								nodes={g3nodes}
-								edges={g3edges}
-								filter={filter}
-								height={580}
-							/>
+							{g3nodes.length === 0 ? (
+								<GraphEmptyState
+									wsId={wsId}
+									onRebuilt={() => {
+										void load();
+									}}
+								/>
+							) : (
+								<Graph3D
+									nodes={g3nodes}
+									edges={g3edges}
+									filter={filter}
+									height={580}
+								/>
+							)}
 						</div>
 					)}
 
