@@ -26,6 +26,19 @@ import "./i18n";
   --t1:         oklch(87%   0.006 210);
   --t2:         oklch(63%   0.007 210);
   --t3:         oklch(55%   0.007 210); /* was 42% — fixed for WCAG AA 4.5:1 contrast */
+
+  /* status aliases (used by SecurityPage strength meter) */
+  --ok:   var(--accent);
+  --warn: var(--amber);
+  --err:  var(--danger);
+
+  /* status backgrounds (auth warning banner) */
+  --warn-bg:              oklch(20% 0.02  80);
+  --warn-fg:              var(--amber);
+  --warn-border:          oklch(45% 0.08  80);
+  --warn-bg-critical:     oklch(18% 0.05  25);
+  --warn-fg-critical:     oklch(70% 0.19  25);
+  --warn-border-critical: oklch(35% 0.10  25);
 }
 
 .light {
@@ -45,24 +58,19 @@ import "./i18n";
   --t1:         oklch(20%   0.008 210);
   --t2:         oklch(40%   0.007 210);
   --t3:         oklch(60%   0.006 210);
-}
-.light {
-  --bg:         oklch(97%   0.003 210);
-  --surface:    oklch(94%   0.004 210);
-  --surface-hi: oklch(90%   0.005 210);
-  --border:     oklch(80%   0.006 210);
-  --border-hi:  oklch(68%   0.007 210);
-  --accent:     oklch(48%   0.15  152);
-  --accent-lo:  oklch(48%   0.15  152 / 0.12);
-  --accent-dim: oklch(38%   0.10  152);
-  --gold:       oklch(62%   0.16   80);
-  --cyan:       oklch(55%   0.14  198);
-  --violet:     oklch(50%   0.15  282);
-  --amber:      oklch(65%   0.15   72);
-  --danger:     oklch(52%   0.18   22);
-  --t1:         oklch(20%   0.008 210);
-  --t2:         oklch(40%   0.007 210);
-  --t3:         oklch(60%   0.006 210);
+
+  /* status aliases */
+  --ok:   var(--accent);
+  --warn: var(--amber);
+  --err:  var(--danger);
+
+  /* status backgrounds — light-tuned */
+  --warn-bg:              oklch(93% 0.06  80);
+  --warn-fg:              oklch(38% 0.10  70);
+  --warn-border:          oklch(78% 0.10  80);
+  --warn-bg-critical:     oklch(93% 0.05  25);
+  --warn-fg-critical:     oklch(45% 0.18  25);
+  --warn-border-critical: oklch(75% 0.10  25);
 }
 html, body { height: 100%; }
 body {
@@ -93,7 +101,7 @@ body::before {
 code {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.82em; color: var(--accent-dim);
-  background: oklch(68% 0.11 152 / 0.1);
+  background: var(--accent-lo);
   padding: 1px 5px; border-radius: 3px;
 }
 pre { font-family: 'JetBrains Mono', monospace; }
@@ -111,19 +119,19 @@ pre code { background: transparent; padding: 0; color: inherit; }
 .nav-item:hover { color: var(--t1); background: var(--surface-hi); }
 .nav-item.active {
   color: var(--gold);
-  background: oklch(74% 0.14 80 / 0.09);
+  background: color-mix(in oklch, var(--gold) 9%, transparent);
 }
 
 .btn {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 6px 14px; background: var(--accent); color: oklch(8% 0.008 210);
+  padding: 6px 14px; background: var(--accent); color: var(--bg);
   border: none; border-radius: 5px; cursor: pointer;
   font-size: 0.75rem; font-family: inherit; font-weight: 700;
   letter-spacing: 0.06em; text-transform: uppercase;
   transition: background 0.18s ease-out, color 0.18s ease-out, transform 0.1s ease-out;
   white-space: nowrap;
 }
-.btn:hover { background: var(--gold); color: oklch(8% 0.008 210); transform: translateY(-1px); }
+.btn:hover { background: var(--gold); color: var(--bg); transform: translateY(-1px); }
 .btn:active { transform: translateY(0); }
 .btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 
@@ -141,25 +149,26 @@ pre code { background: transparent; padding: 0; color: inherit; }
 .btn-danger {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 13px; background: transparent; color: var(--danger);
-  border: 1px solid oklch(58% 0.16 22 / 0.3); border-radius: 5px; cursor: pointer;
+  border: 1px solid var(--danger); border-radius: 5px; cursor: pointer;
   font-size: 0.75rem; font-family: inherit; font-weight: 500;
   letter-spacing: 0.06em; text-transform: uppercase;
   transition: background 0.15s, border-color 0.15s; white-space: nowrap;
+  border-color: color-mix(in oklch, var(--danger) 35%, transparent);
 }
-.btn-danger:hover { background: oklch(58% 0.16 22 / 0.08); border-color: var(--danger); }
+.btn-danger:hover { background: color-mix(in oklch, var(--danger) 10%, transparent); border-color: var(--danger); }
 
 .field {
   display: block; width: 100%; padding: 8px 11px;
-  background: oklch(12% 0.008 210); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
   color: var(--t1); font-size: 0.82rem; font-family: inherit; outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.field:focus { border-color: var(--accent-dim); box-shadow: 0 0 0 3px oklch(68% 0.11 152 / 0.1); }
+.field:focus { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-lo); }
 .field::placeholder { color: var(--t3); }
-.field option { background: oklch(14% 0.009 210); color: var(--t1); }
+.field option { background: var(--surface); color: var(--t1); }
 
 .card {
-  background: linear-gradient(145deg, oklch(16% 0.009 210), oklch(14% 0.008 210));
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px; padding: 18px 20px; margin-bottom: 12px;
   box-shadow: 0 1px 2px oklch(0% 0 0 / 0.18), 0 4px 14px oklch(0% 0 0 / 0.12);
@@ -176,7 +185,7 @@ pre code { background: transparent; padding: 0; color: inherit; }
   font-size: 0.69rem; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
   border-bottom: 1px solid var(--border); white-space: nowrap;
 }
-.tbl td { padding: 9px 12px; border-bottom: 1px solid oklch(25% 0.009 210 / 0.7); color: var(--t2); }
+.tbl td { padding: 9px 12px; border-bottom: 1px solid var(--border); color: var(--t2); }
 .tbl td:first-child { color: var(--t1); }
 .tbl tbody tr:hover td { background: var(--surface-hi); }
 .tbl tbody tr:last-child td { border-bottom: none; }
@@ -236,7 +245,7 @@ pre code { background: transparent; padding: 0; color: inherit; }
 .snippet {
   margin: 7px 0 0; font-size: 0.74rem; color: var(--t2);
   white-space: pre-wrap; overflow-wrap: break-word;
-  background: oklch(10% 0.007 210); padding: 10px 12px; border-radius: 5px;
+  background: var(--bg); padding: 10px 12px; border-radius: 5px;
   font-family: 'JetBrains Mono', monospace; border: 1px solid var(--border); line-height: 1.6;
 }
 .tag-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }

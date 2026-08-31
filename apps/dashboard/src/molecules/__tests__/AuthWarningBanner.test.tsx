@@ -1,63 +1,68 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { AuthWarningBanner } from "../AuthWarningBanner";
+import { AuthWarningBanner, _resetAuthStatusCacheForTests } from "../AuthWarningBanner";
+import { api } from "../../api";
+
+// The banner now goes through api.authStatus (apiFetch with Bearer + retry),
+// so mock the api module instead of global fetch.
+vi.mock("../../api", () => ({
+  api: {
+    authStatus: {
+      get: vi.fn(),
+    },
+  },
+}));
+
+const mockedGet = vi.mocked(api.authStatus.get);
 
 describe("AuthWarningBanner", () => {
-let fetchSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    _resetAuthStatusCacheForTests();
+    mockedGet.mockReset();
+  });
 
-beforeEach(() => {
-fetchSpy = vi.spyOn(globalThis, "fetch");
-});
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
-afterEach(() => {
-fetchSpy.mockRestore();
-});
+  it("renders nothing when auth is enabled", async () => {
+    mockedGet.mockResolvedValue({
+      mode: "local",
+      auth_enabled: true,
+      warnings: [],
+    });
 
-it("renders nothing when auth is enabled", async () => {
-fetchSpy.mockResolvedValue({
-ok: true,
-json: async () => ({
-mode: "local",
-auth_enabled: true,
-warnings: [],
-}),
-} as Response);
+    const { container } = render(<AuthWarningBanner />);
+    await waitFor(() => expect(container.firstChild).toBeNull());
+  });
 
-const { container } = render(<AuthWarningBanner />);
-await waitFor(() => expect(container.firstChild).toBeNull());
-});
+  it("renders warning banner when auth is disabled", async () => {
+    mockedGet.mockResolvedValue({
+      mode: "local",
+      auth_enabled: false,
+      warnings: ["No API key configured."],
+    });
 
-it("renders warning banner when auth is disabled", async () => {
-fetchSpy.mockResolvedValue({
-ok: true,
-json: async () => ({
-mode: "local",
-auth_enabled: false,
-warnings: ["No API key configured."],
-}),
-} as Response);
+    render(<AuthWarningBanner />);
+    await waitFor(() => expect(screen.getByText("Security Notice")).toBeInTheDocument());
+    expect(screen.getByText(/without authentication/)).toBeInTheDocument();
+  });
 
-render(<AuthWarningBanner />);
-await screen.findByText(/Security Notice/i);
-expect(screen.getByText(/without authentication/i)).toBeInTheDocument();
-});
+  it("renders critical warning when a CRITICAL warning is present", async () => {
+    mockedGet.mockResolvedValue({
+      mode: "local",
+      auth_enabled: true,
+      warnings: ["CRITICAL: key strength compromised"],
+    });
 
-it("shows critical warning for online mode without auth", async () => {
-fetchSpy.mockResolvedValue({
-ok: true,
-json: async () => ({
-mode: "online",
-auth_enabled: false,
-warnings: [
-"No API key configured.",
-"CRITICAL: running in online mode without authentication.",
-],
-}),
-} as Response);
+    render(<AuthWarningBanner />);
+    await waitFor(() => expect(screen.getByText("Security Notice")).toBeInTheDocument());
+    expect(screen.getByText(/CRITICAL: key strength compromised/)).toBeInTheDocument();
+  });
 
-render(<AuthWarningBanner />);
-await screen.findByText(/Security Notice/i);
-expect(screen.getByText(/online mode/)).toBeInTheDocument();
-expect(screen.getByText(/CRITICAL/)).toBeInTheDocument();
-});
+  it("renders nothing when auth-status request fails", async () => {
+    mockedGet.mockRejectedValue(new Error("401"));
+    const { container } = render(<AuthWarningBanner />);
+    await waitFor(() => expect(container.firstChild).toBeNull());
+  });
 });

@@ -155,6 +155,14 @@ export const api = {
   },
   health: () => apiFetch("/health") as Promise<{ status: string; version?: string }>,
   localKey: () => apiFetch("/local-key") as Promise<{ key: string }>,
+  authStatus: {
+    get: () =>
+      apiFetch("/auth-status") as Promise<{
+        mode: string;
+        auth_enabled: boolean;
+        warnings: string[];
+      }>,
+  },
 
   workspaces: {
     list: () => apiFetch("/workspaces") as Promise<import("./types").Workspace[]>,

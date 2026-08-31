@@ -9,10 +9,7 @@ export const layoutStyles = {
 
 	sidebar: {
 		width: 212,
-		background:
-			"linear-gradient(180deg, oklch(14% 0.009 210), oklch(11% 0.008 210))",
-		borderRight: "1px solid var(--border)",
-		display: "flex",
+                background: "var(--surface)",
 		flexDirection: "column" as const,
 		flexShrink: 0,
 		overflow: "hidden",
