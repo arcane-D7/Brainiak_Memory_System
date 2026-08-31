@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useDashboardStore } from "../stores/useDashboardStore";
 
 export const GlobalSearch = memo(function GlobalSearch() {
+  const navigate = useNavigate();
   const current = useDashboardStore((s) => s.currentWorkspace);
   const dataRevision = useDashboardStore((s) => s.dataRevision);
   const [q, setQ] = useState("");
@@ -21,11 +23,24 @@ export const GlobalSearch = memo(function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
-  const selectResult = useCallback((r: (typeof results)[number]) => {
-    setOpen(false);
-    // eslint-disable-next-line no-console
-    console.log("selected", r);
-  }, []);
+  const selectResult = useCallback(
+    (r: (typeof results)[number]) => {
+      setOpen(false);
+      if (!r) return;
+      if (r.kind === "file" && r.path) {
+        // Files land in the workspace graph focused via query param
+        navigate(`/graph?focus=${encodeURIComponent(r.path)}`);
+        return;
+      }
+      if (r.file) {
+        navigate(`/graph?focus=${encodeURIComponent(r.file)}${r.line ? `&line=${r.line}` : ""}`);
+        return;
+      }
+      // Symbols default to the graph too (closest exploration surface today)
+      navigate("/graph");
+    },
+    [navigate],
+  );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -119,7 +134,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
             left: 0,
             right: 0,
             zIndex: 999,
-            background: "oklch(13% 0.012 215)",
+            background: "var(--surface)",
             border: "1px solid var(--border)",
             borderRadius: 6,
             maxHeight: 240,
