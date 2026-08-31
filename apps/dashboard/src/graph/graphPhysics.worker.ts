@@ -71,11 +71,17 @@ self.onmessage = (e: MessageEvent) => {
       y: n.y ?? (Math.random() - 0.5) * 800,
     }));
     linkIndex = msg.links as Array<[number, number]>;
+    // Drop dangling edges — the backend graph can reference nodes that were
+    // filtered out client-side; d3-force throws "node not found" on those.
+    const n = nodes.length;
+    linkIndex = linkIndex.filter(([s, t]) => s < n && t < n && s !== t);
+    // IMPORTANT: set nodes BEFORE links — d3-force resolves index-based link
+    // endpoints against the current node array at assignment time.
+    simulation.nodes(nodes);
     const linkForce = simulation.force("link") as ReturnType<typeof forceLink<WorkerNode, WorkerLink>>;
     linkForce.links(
       linkIndex.map(([s, t]) => ({ source: s, target: t })),
     );
-    simulation.nodes(nodes);
     simulation.alpha(msg.alpha ?? 1).restart();
     running = true;
     return;
