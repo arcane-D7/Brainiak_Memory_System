@@ -270,6 +270,7 @@ const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl">(
 									nodes={g3nodes}
 									edges={g3edges}
 									height={580}
+									active={document.visibilityState !== "hidden"}
 									onSelect={(node) => {
 										if (node.file_path) {
 											setFilter(node.file_path);

@@ -37,6 +37,8 @@ interface Props {
   edges: G3Edge[];
   height: number;
   onSelect?: (node: G3Node) => void;
+  /** When false the graph is fully paused (parent tab not selected). */
+  active?: boolean;
 }
 
 /* ── Palette (matches Graph3D TYPE_COLOR + Obsidian's muted node look) ── */
@@ -89,7 +91,7 @@ function nodeTexture(rgb: number): Texture {
 }
 
 /* ── Component ── */
-export function GraphWebGL({ nodes, edges, height, onSelect }: Props) {
+export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application<Renderer> | null>(null);
   const positionsRef = useRef<Float32Array | null>(null);
@@ -108,6 +110,14 @@ export function GraphWebGL({ nodes, edges, height, onSelect }: Props) {
   onSelectRef.current = onSelect;
   const nodesRef = useRef<G3Node[]>(nodes);
   nodesRef.current = nodes;
+  /**
+   * Resource gate: when false the render ticker returns immediately and the
+   * physics worker is paused. Toggled by (a) page visibility, (b) the graph
+   * container leaving the viewport (IntersectionObserver), and (c) the
+   * parent switching to another graph tab.
+   */
+  const activeRef = useRef(true);
+  const workerRef = useRef<Worker | null>(null);
 
   // index for worker message: id → row
   const nodeIndex = useMemo(() => {
@@ -166,6 +176,7 @@ export function GraphWebGL({ nodes, edges, height, onSelect }: Props) {
             }
           };
           worker.onerror = () => setWorkerError(true);
+          workerRef.current = worker;
 
           const ids = nodes.map((n) => n.id);
           const links: Array<[number, number]> = [];
@@ -287,58 +298,100 @@ export function GraphWebGL({ nodes, edges, height, onSelect }: Props) {
         canvas.addEventListener("wheel", onWheel, { passive: false });
         canvas.addEventListener("click", onClick);
 
-        /* ── Render loop: positions → sprites/links ── */
+        /* ── Render loop: positions → sprites/links ──
+         *
+         * Viewport virtualization: the world transform (pan + zoom) defines a
+         * visible world-space rectangle each frame. Nodes outside it are
+         * SKIPPED entirely (position update only — sprite stays where it
+         * was, invisible offscreen), and links are only stroked when BOTH
+         * endpoints are in view. This keeps per-frame work proportional to
+         * what the user actually sees, not to the graph size.
+         *
+         * LOD: at low zoom, thin/low-degree links are culled so the dense
+         * core stays readable (same behavior as Obsidian's default view).
+         *
+         * Resource lifecycle: when `activeRef.current` is false (tab hidden,
+         * component scrolled offscreen, or the Classic/Table tab selected)
+         * the ticker returns immediately AND the physics worker is paused —
+         * zero GPU/CPU consumption while the graph is not on screen.
+         */
         let lastDrawnVersion = -1;
-        let renderTick = 0;
         const tick = () => {
+          if (!activeRef.current) return; // fully paused: no render, no culling work
           const pos = positionsRef.current;
-          if (pos) {
-            if (renderTick !== lastDrawnVersion) {
-              lastDrawnVersion = renderTick;
-            }
-            renderTick++;
-            // links
-            const g = linksGRef.current;
-            if (g) {
-              g.clear();
-              const dimAll = hoverIdxRef.current >= 0;
-              for (let li = 0; li < edges.length; li++) {
-                const [s, t] = linksRef.current[li] ?? [0, 0];
-                if (s === undefined || t === undefined) continue;
-                const sx = pos[s * 2];
-                const sy = pos[s * 2 + 1];
-                const tx = pos[t * 2];
-                const ty = pos[t * 2 + 1];
-                if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(tx) || !Number.isFinite(ty)) continue;
-                let alpha = 0.14;
-                let color = 0x64748b;
-                if (dimAll) {
-                  const h = hoverIdxRef.current;
-                  const adj = adjacencyRef.current.get(h);
-                  const lit = s === h || t === h || (adj !== undefined && (adj.has(s) || adj.has(t)));
-                  alpha = lit ? 0.55 : 0.03;
-                  color = lit ? 0x9ca3af : 0x334155;
-                }
-                g.moveTo(sx, sy).lineTo(tx, ty).stroke({ width: 1 / Math.sqrt(world.scale.x), color, alpha });
+          if (!pos) return;
+          const view = {
+            x: -world.x / world.scale.x,
+            y: -world.y / world.scale.y,
+            w: app.screen.width / world.scale.x,
+            h: app.screen.height / world.scale.y,
+          };
+          const margin = 60 / world.scale.x;
+          const inView = (x: number, y: number) =>
+            Number.isFinite(x) &&
+            Number.isFinite(y) &&
+            x >= view.x - margin &&
+            x <= view.x + view.w + margin &&
+            y >= view.y - margin &&
+            y <= view.y + view.h + margin;
+
+          // links
+          const g = linksGRef.current;
+          if (g) {
+            g.clear();
+            const zoom = world.scale.x;
+            // LOD: below this zoom only hubs (degree >= LOD_MIN_DEGREE) keep links
+            const lodActive = zoom < 0.5 && nodes.length > 5000;
+            const dimAll = hoverIdxRef.current >= 0;
+            for (let li = 0; li < edges.length; li++) {
+              const pair = linksRef.current[li];
+              if (!pair) continue;
+              const [s, t] = pair;
+              const sx = pos[s * 2];
+              const sy = pos[s * 2 + 1];
+              const tx = pos[t * 2];
+              const ty = pos[t * 2 + 1];
+              if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(tx) || !Number.isFinite(ty)) continue;
+              // viewport culling: skip links with both endpoints offscreen
+              if (!inView(sx, sy) && !inView(tx, ty)) continue;
+              if (lodActive) {
+                const dS = adjacencyRef.current.get(s)?.size ?? 0;
+                const dT = adjacencyRef.current.get(t)?.size ?? 0;
+                if (dS < 4 && dT < 4) continue;
               }
+              let alpha = 0.14;
+              let color = 0x64748b;
+              if (dimAll) {
+                const h = hoverIdxRef.current;
+                const adj = adjacencyRef.current.get(h);
+                const lit = s === h || t === h || (adj !== undefined && (adj.has(s) || adj.has(t)));
+                alpha = lit ? 0.55 : 0.03;
+                color = lit ? 0x9ca3af : 0x334155;
+              }
+              g.moveTo(sx, sy).lineTo(tx, ty).stroke({ width: 1 / Math.sqrt(zoom), color, alpha });
             }
-            // nodes
-            const sprites2 = spritesRef.current;
-            for (let i = 0; i < sprites2.length; i++) {
-              const sp = sprites2[i];
-              const x = pos[i * 2];
-              const y = pos[i * 2 + 1];
-              if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          }
+          // nodes: only reposition what is visible (virtualized)
+          const sprites2 = spritesRef.current;
+          const h = hoverIdxRef.current;
+          const hoverAdj = h >= 0 ? adjacencyRef.current.get(h) : undefined;
+          for (let i = 0; i < sprites2.length; i++) {
+            const sp = sprites2[i];
+            const x = pos[i * 2];
+            const y = pos[i * 2 + 1];
+            if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+            if (inView(x, y)) {
+              sp.visible = true;
               sp.x = x;
               sp.y = y;
-              const h = hoverIdxRef.current;
               if (h >= 0) {
-                const adj = adjacencyRef.current.get(h);
-                const lit = i === h || (adj !== undefined && adj.has(i));
+                const lit = i === h || (hoverAdj !== undefined && hoverAdj.has(i));
                 sp.alpha = lit ? 1 : 0.18;
               } else {
                 sp.alpha = 1;
               }
+            } else {
+              sp.visible = false; // cull: no GPU work for offscreen nodes
             }
           }
         };
@@ -396,6 +449,63 @@ export function GraphWebGL({ nodes, edges, height, onSelect }: Props) {
     world.x = (app.screen.width - w * scale) / 2 - minX * scale;
     world.y = (app.screen.height - h * scale) / 2 - minY * scale;
   }, [settled, nodes.length]);
+
+  /* ── Resource lifecycle ────────────────────────────────────────────────
+   * The graph only consumes CPU/GPU while it is actually on screen:
+   *  - document.hidden (tab minimized/switched) → pause
+   *  - container scrolled out of the viewport → pause
+   *  - parent switched to Classic/Table tab (active=false prop) → pause
+   * Pausing stops the render ticker AND sends "stop" to the physics worker.
+   * Resuming reheatsthe simulation slightly so the layout is still fresh.
+   */
+  useEffect(() => {
+    activeRef.current = active && !document.hidden;
+    const worker = workerRef.current;
+    if (!worker) return;
+    if (activeRef.current) {
+      worker.postMessage({ type: "reheat", alpha: 0.15 });
+    } else {
+      worker.postMessage({ type: "stop" });
+    }
+  }, [active, settled]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      const nowActive = active && !document.hidden;
+      activeRef.current = nowActive;
+      const worker = workerRef.current;
+      if (!worker) return;
+      if (nowActive) {
+        worker.postMessage({ type: "reheat", alpha: 0.15 });
+      } else {
+        worker.postMessage({ type: "stop" });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [active]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const onScreen = entries.some((entry) => entry.isIntersecting);
+        const nowActive = active && onScreen && !document.hidden;
+        activeRef.current = nowActive;
+        const worker = workerRef.current;
+        if (!worker) return;
+        if (nowActive) {
+          worker.postMessage({ type: "reheat", alpha: 0.1 });
+        } else {
+          worker.postMessage({ type: "stop" });
+        }
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(container);
+    return () => io.disconnect();
+  }, [active]);
 
   // legend data: every type present, Obsidian-style
   useEffect(() => {
