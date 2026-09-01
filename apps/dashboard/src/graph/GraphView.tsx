@@ -75,82 +75,6 @@ function rgbToHex([r, g, b]: [number, number, number]): number {
   return ((Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255)) >>> 0;
 }
 
-/* ── Worker source (inline blob → no bundler worker plumbing) ──
- * d3-force streams positions back. Throttles itself: at big graphs it runs
- * ticks at ~30Hz and skips alpha decay while the main thread is hidden. */
-const WORKER_SRC = `
-import { forceSimulation, forceManyBody, forceLink, forceCenter, forceCollide } from "d3-force";
-let sim = null;
-let nodes = [];
-let running = false;
-let timer = null;
-let frameGate = 0;
-
-function post(alpha) {
-  const n = nodes.length;
-  const pos = new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) {
-    pos[i*2] = nodes[i].x ?? 0;
-    pos[i*2+1] = nodes[i].y ?? 0;
-  }
-  self.postMessage({ type: "tick", positions: pos, alpha }, [pos.buffer]);
-}
-
-function ensureSim(links) {
-  sim = forceSimulation(nodes)
-    .force("charge", forceManyBody().strength(-24).distanceMax(500))
-    .force("link", forceLink(links).distance(46).strength(0.4))
-    .force("center", forceCenter(0, 0))
-    .force("collide", forceCollide().radius(5))
-    .alphaDecay(0.022)
-    .velocityDecay(0.4)
-    .stop();
-  sim.on("tick", () => {
-    const now = performance.now();
-    const minFrame = nodes.length > 8000 ? 33 : 16; // throttle big graphs to ~30Hz
-    if (now - frameGate < minFrame) return;
-    frameGate = now;
-    post(sim.alpha());
-  });
-  sim.on("end", () => { running = false; post(0); self.postMessage({ type: "done" }); });
-}
-
-self.onmessage = (e) => {
-  const msg = e.data;
-  if (msg.type === "load") {
-    if (timer) { clearTimeout(timer); timer = null; }
-    nodes = msg.nodes.map((n, i) => ({ id: n.id, x: 0, y: 0 }));
-    // deterministic spiral seed — stable layout between reloads
-    const golden = Math.PI * (3 - Math.sqrt(5));
-    for (let i = 0; i < nodes.length; i++) {
-      const r = 40 * Math.sqrt(i + 1);
-      nodes[i].x = Math.cos(i * golden) * r;
-      nodes[i].y = Math.sin(i * golden) * r;
-    }
-    const n = nodes.length;
-    const links = (msg.links || []).filter(([s, t]) => s < n && t < n && s !== t)
-      .map(([s, t]) => ({ source: s, target: t }));
-    if (sim) sim.stop();
-    ensureSim(links);
-    sim.nodes(nodes);
-    running = true;
-    // kick off in chunks so first paint arrives fast
-    sim.alpha(1);
-    timer = setTimeout(() => { sim.restart(); }, 30);
-    return;
-  }
-  if (msg.type === "reheat") {
-    if (sim && nodes.length) { sim.alpha(msg.alpha ?? 0.2).restart(); running = true; }
-    return;
-  }
-  if (msg.type === "stop") {
-    if (sim) sim.stop();
-    running = false;
-    return;
-  }
-};
-`;
-
 /* ── Component ── */
 export function GraphView({ nodes, edges, height, onSelect, active = true }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -369,11 +293,9 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
         };
         renderRef.current = renderOnce;
 
-        // physics → main thread
+        // physics → main thread (file worker; Vite bundles it with d3-force)
         try {
-          const blob = new Blob([WORKER_SRC], { type: "text/javascript" });
-          url = URL.createObjectURL(blob);
-          worker = new Worker(url, { type: "module" });
+          worker = new Worker(new URL("./graphPhysics.worker.ts", import.meta.url), { type: "module" });
           workerRef.current = worker;
           worker.onmessage = (e: MessageEvent) => {
             const msg = e.data;
@@ -383,7 +305,15 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
                 settledRef.current = true;
                 setSettled(true);
               }
-              needRender = true;
+              // During layout: cap main-thread redraws to ~12Hz. The physics
+              // worker ticks at 30Hz but drawing 34k links + syncing 42k
+              // particles costs more than 33ms, so a full redraw per tick
+              // would deadlock at 2fps. Interim ticks only update particles
+              // (cheap); links redraw on every Nth tick and on settle.
+              tickCount++;
+              const heavy = settledRef.current || tickCount % 3 === 0;
+              if (heavy) needRender = true;
+              else needLightRender = true;
             } else if (msg.type === "done") {
               settledRef.current = true;
               setSettled(true);
@@ -404,8 +334,34 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
         /* ticker: renders ONLY when physics pushed new positions */
         let fpsFrames = 0;
         let fpsLast = performance.now();
+        let tickCount = 0;
+        let needLightRender = false;
         const tick = () => {
           if (!activeRef.current) return;
+          if (needLightRender) {
+            // light path: particles only (no 34k-link stroke)
+            needLightRender = false;
+            const pos = positionsRef.current;
+            if (pos) {
+              const sprites2 = spritesRef.current;
+              const vis = visibleIdxRef.current;
+              for (let i = 0; i < sprites2.length; i++) {
+                if (!vis.has(i)) continue;
+                sprites2[i].x = pos[i * 2];
+                sprites2[i].y = pos[i * 2 + 1];
+              }
+              app.render();
+              fpsFrames++;
+              const now = performance.now();
+              if (now - fpsLast >= 1000) {
+                fpsRef.current.value = Math.round((fpsFrames * 1000) / (now - fpsLast));
+                fpsFrames = 0;
+                fpsLast = now;
+                setFps(fpsRef.current.value);
+              }
+            }
+            return;
+          }
           if (needRender) {
             needRender = false;
             renderOnce();
@@ -444,7 +400,7 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
           if (best !== hoverRef.current) {
             hoverRef.current = best;
             app.canvas.style.cursor = best >= 0 ? "pointer" : "grab";
-            needRender = true;
+            renderOnce(); // hover changes link/particle dimming → full redraw
           }
         };
 
@@ -459,7 +415,9 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
             world.y += e.offsetY - last.y;
             moved += Math.abs(e.offsetX - last.x) + Math.abs(e.offsetY - last.y);
             last = { x: e.offsetX, y: e.offsetY };
-            needRender = true;
+            // Transform-only: moving the world container is a GPU op.
+            // Redrawing 34k links here is what caused the 7fps pan.
+            app.render();
           } else {
             updateHover(e.offsetX, e.offsetY);
           }
@@ -477,7 +435,7 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
           world.x = e.offsetX - ((e.offsetX - world.x) * after) / before;
           world.y = e.offsetY - ((e.offsetY - world.y) * after) / before;
           world.scale.set(after);
-          needRender = true;
+          app.render(); // transform-only
         };
         const onClick = (e: MouseEvent) => {
           if (moved > 6) return;
@@ -485,7 +443,6 @@ export function GraphView({ nodes, edges, height, onSelect, active = true }: Pro
           const i = hoverRef.current;
           if (i >= 0 && onSelectRef.current) onSelectRef.current(nodes[i]);
           setFocusId(i >= 0 ? nodes[i].id : null);
-          needRender = true;
         };
         const onLeave = () => {
           dragging = false;
