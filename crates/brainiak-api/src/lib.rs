@@ -41,8 +41,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 use std::{collections::HashMap, num::NonZeroU32, path::PathBuf, sync::Arc};
-use tower_http::cors::CorsLayer;
 use tower_http::compression::CompressionLayer;
+use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 use crate::pool::DbPool;
