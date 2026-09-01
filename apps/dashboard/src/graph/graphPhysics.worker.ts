@@ -48,8 +48,16 @@ function postPositions(alpha: number): void {
   (self as unknown as Worker).postMessage({ type: "tick", positions, alpha }, transfer);
 }
 
+// Throttle position posts for large graphs (~30Hz) — the main thread only
+// renders when a new buffer arrives, so this caps both sides' work.
+let lastPost = 0;
+
 simulation.on("tick", () => {
   if (nodes.length === 0) return;
+  const now = performance.now();
+  const minFrame = nodes.length > 8000 ? 33 : 16;
+  if (now - lastPost < minFrame) return;
+  lastPost = now;
   postPositions(simulation.alpha());
 });
 
@@ -65,11 +73,16 @@ self.onmessage = (e: MessageEvent) => {
   const msg = e.data;
   if (msg.type === "load") {
     simulation.stop();
-    nodes = (msg.nodes as Array<{ id: string; x?: number; y?: number }>).map((n) => ({
-      id: n.id,
-      x: n.x ?? (Math.random() - 0.5) * 800,
-      y: n.y ?? (Math.random() - 0.5) * 800,
-    }));
+    nodes = (msg.nodes as Array<{ id: string; x?: number; y?: number }>).map((n, i) => {
+      // deterministic golden-angle spiral — stable layout between reloads
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      const r = 40 * Math.sqrt(i + 1);
+      return {
+        id: n.id,
+        x: n.x ?? Math.cos(i * golden) * r,
+        y: n.y ?? Math.sin(i * golden) * r,
+      };
+    });
     linkIndex = msg.links as Array<[number, number]>;
     // Drop dangling edges — the backend graph can reference nodes that were
     // filtered out client-side; d3-force throws "node not found" on those.
