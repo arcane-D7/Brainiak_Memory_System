@@ -42,6 +42,7 @@ use serde_json::{Value, json};
 use sha2::Digest as _;
 use std::{collections::HashMap, num::NonZeroU32, path::PathBuf, sync::Arc};
 use tower_http::cors::CorsLayer;
+use tower_http::compression::CompressionLayer;
 use uuid::Uuid;
 
 use crate::pool::DbPool;
@@ -4456,6 +4457,7 @@ pub fn build_router(state: SharedState) -> Router {
             state.clone(),
             auth_middleware,
         ))
+        .layer(CompressionLayer::new())
         .layer(cors)
         .with_state(state)
 }

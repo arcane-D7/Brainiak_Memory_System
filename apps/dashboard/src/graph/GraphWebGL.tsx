@@ -118,6 +118,8 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
    */
   const activeRef = useRef(true);
   const workerRef = useRef<Worker | null>(null);
+  /** True after the physics settles — render loop is frozen, input re-renders. */
+  const settledRef = useRef(false);
 
   // index for worker message: id → row
   const nodeIndex = useMemo(() => {
@@ -170,8 +172,12 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
             const msg = e.data;
             if (msg.type === "tick" && msg.positions) {
               positionsRef.current = msg.positions as Float32Array;
-              if (msg.alpha <= 0.02) setSettled(true);
+              if (msg.alpha <= 0.02) {
+                settledRef.current = true;
+                setSettled(true);
+              }
             } else if (msg.type === "done") {
+              settledRef.current = true;
               setSettled(true);
             }
           };
@@ -233,6 +239,7 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
             world.y += e.offsetY - last.y;
             moved += Math.abs(e.offsetX - last.x) + Math.abs(e.offsetY - last.y);
             last = { x: e.offsetX, y: e.offsetY };
+            if (settledRef.current) appRef.current?.render();
           } else {
             updateHover(e.offsetX, e.offsetY);
           }
@@ -250,6 +257,7 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
           world.x = e.offsetX - ((e.offsetX - world.x) * after) / before;
           world.y = e.offsetY - ((e.offsetY - world.y) * after) / before;
           world.scale.set(after);
+          if (settledRef.current) appRef.current?.render();
         };
 
         const screenToWorld = (sx: number, sy: number): { x: number; y: number } => ({
@@ -277,6 +285,7 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
           if (best !== hoverIdxRef.current) {
             hoverIdxRef.current = best;
             app.canvas.style.cursor = best >= 0 ? "pointer" : "grab";
+            if (settledRef.current) appRef.current?.render(); // redraw hover dimming
           }
         };
 
@@ -397,6 +406,11 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
         };
         app.ticker.add(tick);
 
+        // Performance contract: once the physics settles, the ticker is removed
+        // and the worker goes idle. Redraws happen only on real input events
+        // (pan/zoom/hover), never on a hot loop — this is the single biggest
+        // fix for the "extremely laggy" feel of the full-graph view.
+
         /* ── Resize ── */
         const ro = new ResizeObserver(() => {
           if (!containerRef.current) return;
@@ -427,7 +441,9 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
     // eslint-disable-next-line react-hooks/exhaustive-deps -- graph data intentionally stable per mount; worker drives updates
   }, [nodes, edges, height, nodeIndex]);
 
-  // zoom-to-fit once the simulation settles
+  // zoom-to-fit once the simulation settles, then FREEZE the render loop:
+  // after settle the graph is static — remove the ticker, stop the worker,
+  // and re-render only on user input (pan/zoom/hover handlers call render).
   useEffect(() => {
     if (!settled) return;
     const world = worldRef.current;
@@ -448,6 +464,11 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
     world.scale.set(scale);
     world.x = (app.screen.width - w * scale) / 2 - minX * scale;
     world.y = (app.screen.height - h * scale) / 2 - minY * scale;
+
+    // Layout is done and static — stop the hot loop entirely. Pan/zoom/hover
+    // handlers each trigger their own single render from here on.
+    app.ticker.stop();
+    app.render();
   }, [settled, nodes.length]);
 
   /* ── Resource lifecycle ────────────────────────────────────────────────
@@ -461,11 +482,14 @@ export function GraphWebGL({ nodes, edges, height, onSelect, active = true }: Pr
   useEffect(() => {
     activeRef.current = active && !document.hidden;
     const worker = workerRef.current;
-    if (!worker) return;
+    const app = appRef.current;
     if (activeRef.current) {
-      worker.postMessage({ type: "reheat", alpha: 0.15 });
+      if (worker) worker.postMessage({ type: "reheat", alpha: 0.15 });
+      // resuming: if the simulation re-runs, the ticker must come back
+      settledRef.current = false;
+      app?.ticker.start();
     } else {
-      worker.postMessage({ type: "stop" });
+      if (worker) worker.postMessage({ type: "stop" });
     }
   }, [active, settled]);
 
