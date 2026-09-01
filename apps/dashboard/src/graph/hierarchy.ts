@@ -117,7 +117,6 @@ export function buildLevel(
       });
     }
     for (const dir of topFolders) {
-      const sub = folderChildren.get(dir)!;
       const total = countDescendants(dir, folderChildren);
       hNodes.push({
         id: idOfFolder(dir),
@@ -132,14 +131,34 @@ export function buildLevel(
         hEdges.push({ source: "root:ws", target: idOfFolder(dir), kind: "contains", weight: 1 });
       }
     }
-    for (const fid of rootFiles) {
-      const f = fileById.get(fid)!;
+    // Root-level files: collapse into ONE aggregate node unless there are few
+    // of them — dumping thousands of file nodes on screen is what made the
+    // old view unusable.
+    if (rootFiles.size > 12) {
+      let symbolTotal = 0;
+      for (const fid of rootFiles) symbolTotal += countFileSymbols(fid, nodes, edges);
       hNodes.push({
-        id: fid, label: f.label, node_type: "file", file_path: f.file_path,
-        agg: "file", childCount: countFileSymbols(fid, nodes, edges), expandPath: undefined,
+        id: "dir:(root-files)",
+        label: `root files ×${rootFiles.size}`,
+        node_type: "folder",
+        file_path: "(root)",
+        agg: "folder",
+        childCount: rootFiles.size + symbolTotal,
+        expandPath: "(root)",
       });
       if (workspace) {
-        hEdges.push({ source: "root:ws", target: fid, kind: "contains", weight: 1 });
+        hEdges.push({ source: "root:ws", target: "dir:(root-files)", kind: "contains", weight: 1 });
+      }
+    } else {
+      for (const fid of rootFiles) {
+        const f = fileById.get(fid)!;
+        hNodes.push({
+          id: fid, label: f.label, node_type: "file", file_path: f.file_path,
+          agg: "file", childCount: countFileSymbols(fid, nodes, edges),
+        });
+        if (workspace) {
+          hEdges.push({ source: "root:ws", target: fid, kind: "contains", weight: 1 });
+        }
       }
     }
     // memory types aggregated
@@ -161,43 +180,102 @@ export function buildLevel(
     return { nodes: hNodes, edges: hEdges, trail };
   }
 
-  /* ── FOLDER LEVEL: subfolders + files of this folder ── */
-  const sub = folderChildren.get(rootPath) ?? { files: new Set<string>(), subdirs: new Set<string>() };
+  /* ── FOLDER LEVEL: subfolders + files of this folder ──
+   * Files are bucketed alphabetically when there are too many: a folder with
+   * 15k loose files shows 1 hub + 26 letter-buckets, not 15k nodes. Clicking
+   * a bucket drills into that letter's slice. This keeps every level in the
+   * low hundreds of nodes — the whole point of the organic view. */
+  const isBucket = rootPath.includes("#");
+  const [bucketBase, bucketLetter] = isBucket
+    ? [rootPath.split("#")[0], rootPath.split("#")[1]]
+    : [rootPath, null];
+
+  const sub = isBucket
+    ? {
+        files: new Set(
+          [...(folderChildren.get(bucketBase)?.files ?? [])].filter((fid) => {
+            const label = fileById.get(fid)?.label ?? fid;
+            const first = label[0]?.toLowerCase() ?? "#";
+            const bucket = /[a-z]/.test(first) ? first : "#";
+            return bucket === bucketLetter;
+          }),
+        ),
+        subdirs: new Set<string>(),
+      }
+    : (folderChildren.get(rootPath) ?? { files: new Set<string>(), subdirs: new Set<string>() });
   const parentId = idOfFolder(rootPath);
 
   hNodes.push({
     id: parentId,
-    label: rootPath === "(root)" ? "(root)" : baseName(rootPath),
+    label: isBucket
+      ? `${bucketBase === "(root)" ? "root" : baseName(bucketBase)} — "${bucketLetter}" files`
+      : rootPath === "(root)"
+        ? "(root)"
+        : baseName(rootPath),
     node_type: "folder",
     file_path: rootPath,
     agg: "folder",
-    childCount: countDescendants(rootPath, folderChildren),
+    childCount: isBucket ? sub.files.size : countDescendants(rootPath, folderChildren),
     expandPath: rootPath,
   });
 
-  for (const dir of sub.subdirs) {
-    hNodes.push({
-      id: idOfFolder(dir),
-      label: baseName(dir),
-      node_type: "folder",
-      file_path: dir,
-      agg: "folder",
-      childCount: countDescendants(dir, folderChildren),
-      expandPath: dir,
-    });
-    hEdges.push({ source: parentId, target: idOfFolder(dir), kind: "contains", weight: 1 });
+  if (!isBucket) {
+    for (const dir of sub.subdirs) {
+      hNodes.push({
+        id: idOfFolder(dir),
+        label: baseName(dir),
+        node_type: "folder",
+        file_path: dir,
+        agg: "folder",
+        childCount: countDescendants(dir, folderChildren),
+        expandPath: dir,
+      });
+      hEdges.push({ source: parentId, target: idOfFolder(dir), kind: "contains", weight: 1 });
+    }
   }
-  for (const fid of sub.files) {
-    const f = fileById.get(fid)!;
-    hNodes.push({
-      id: fid,
-      label: f.label,
-      node_type: "file",
-      file_path: f.file_path,
-      agg: "file",
-      childCount: countFileSymbols(fid, nodes, edges),
-    });
-    hEdges.push({ source: parentId, target: fid, kind: "contains", weight: 1 });
+
+  const FILE_LIMIT = 80;
+  const files = [...sub.files].sort((a, b) =>
+    (fileById.get(a)?.label ?? "").localeCompare(fileById.get(b)?.label ?? ""),
+  );
+  if (files.length > FILE_LIMIT) {
+    // alphabetical buckets a-z (+ others)
+    const buckets = new Map<string, Set<string>>();
+    for (const fid of files) {
+      const label = fileById.get(fid)?.label ?? fid;
+      const first = label[0]?.toLowerCase() ?? "#";
+      const bucket = /[a-z]/.test(first) ? first : "#";
+      if (!buckets.has(bucket)) buckets.set(bucket, new Set());
+      buckets.get(bucket)!.add(fid);
+    }
+    for (const [letter, fids] of buckets) {
+      let symbolTotal = 0;
+      for (const fid of fids) symbolTotal += countFileSymbols(fid, nodes, edges);
+      const bucketPath = rootPath === "(root)" ? `(root)#${letter}` : `${rootPath}#${letter}`;
+      hNodes.push({
+        id: idOfFolder(bucketPath),
+        label: `${letter}… ×${fids.size}`,
+        node_type: "folder",
+        file_path: bucketPath,
+        agg: "folder",
+        childCount: fids.size + symbolTotal,
+        expandPath: bucketPath,
+      });
+      hEdges.push({ source: parentId, target: idOfFolder(bucketPath), kind: "contains", weight: 1 });
+    }
+  } else {
+    for (const fid of files) {
+      const f = fileById.get(fid)!;
+      hNodes.push({
+        id: fid,
+        label: f.label,
+        node_type: "file",
+        file_path: f.file_path,
+        agg: "file",
+        childCount: countFileSymbols(fid, nodes, edges),
+      });
+      hEdges.push({ source: parentId, target: fid, kind: "contains", weight: 1 });
+    }
   }
 
   // Cross-folder connections (imports/tests between this folder and others)
