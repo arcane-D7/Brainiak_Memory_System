@@ -3,9 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
-import type { G3Edge, G3Node } from "../Graph3D";
-import { Graph3D } from "../Graph3D";
+import type { G3Edge, G3Node } from "../graph/GraphWebGL";
 import { GraphWebGL } from "../graph/GraphWebGL";
+import { GraphExplorer } from "../graph/GraphExplorer";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useDashboardStore } from "../stores/useDashboardStore";
 import type { GraphData } from "../types";
@@ -115,9 +115,9 @@ export default function GraphPage() {
 	const [filter, setFilter] = usePersistedState("brainiak:graph:filter", "");
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
-const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl">(
+const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl" | "explorer">(
 				"brainiak:graph:viewTab",
-				"webgl",
+				"explorer",
 	);
 
 	// Auto-load the graph when wsId changes
@@ -172,7 +172,7 @@ const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl">(
 		weight: 1,
 	}));
 
-		const GTab = ({ id, label }: { id: "table" | "3d" | "webgl"; label: string }) => (
+		const GTab = ({ id, label }: { id: "table" | "webgl" | "explorer"; label: string }) => (
 		<button
 			type="button"
 			onClick={() => setViewTab(id)}
@@ -248,10 +248,33 @@ const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl">(
 							marginBottom: 16,
 						}}
 					>
-						<GTab id="webgl" label="Force Graph" />
-						<GTab id="3d" label="Classic" />
+						<GTab id="explorer" label="Explore" />
+						<GTab id="webgl" label="Full graph" />
 						<GTab id="table" label="Table" />
 					</div>
+
+{viewTab === "explorer" && (
+						<div
+							className="card"
+							style={{ padding: 0, overflow: "hidden", borderRadius: 8 }}
+						>
+							{g3nodes.length === 0 ? (
+								<GraphEmptyState
+									wsId={wsId}
+									onRebuilt={() => {
+										void load();
+									}}
+								/>
+							) : (
+								<GraphExplorer
+									nodes={g3nodes}
+									edges={g3edges}
+									workspaceLabel={wsId || null}
+									height={580}
+								/>
+							)}
+						</div>
+					)}
 
 					{viewTab === "webgl" && (
 						<div
@@ -270,35 +293,12 @@ const [viewTab, setViewTab] = usePersistedState<"table" | "3d" | "webgl">(
 									nodes={g3nodes}
 									edges={g3edges}
 									height={580}
-									active={document.visibilityState !== "hidden"}
+									active={viewTab === "webgl" && document.visibilityState !== "hidden"}
 									onSelect={(node) => {
 										if (node.file_path) {
 											setFilter(node.file_path);
 										}
 									}}
-								/>
-							)}
-						</div>
-					)}
-
-					{viewTab === "3d" && (
-						<div
-							className="card"
-							style={{ padding: 0, overflow: "hidden", borderRadius: 8 }}
-						>
-							{g3nodes.length === 0 ? (
-								<GraphEmptyState
-									wsId={wsId}
-									onRebuilt={() => {
-										void load();
-									}}
-								/>
-							) : (
-								<Graph3D
-									nodes={g3nodes}
-									edges={g3edges}
-									filter={filter}
-									height={580}
 								/>
 							)}
 						</div>
