@@ -77,6 +77,18 @@ pub struct AppState {
     >,
     pub model_progress: ModelProgressBus,
     pub model_operations: Arc<tokio::sync::Mutex<HashMap<String, Value>>>,
+    /// Serialized `GET /graph/{ws}` responses keyed by workspace id.
+    /// The graph endpoint serializes 10k+ nodes/edges per call; serving the
+    /// cached JSON makes repeat dashboard loads instant. Invalidated by
+    /// `invalidate_graph_cache` whenever the graph tables are rebuilt.
+    pub graph_cache: Arc<std::sync::Mutex<HashMap<String, CachedGraph>>>,
+}
+
+/// Cached graph payload for one workspace, with an explicit generation id.
+#[derive(Clone)]
+pub struct CachedGraph {
+    pub generation: u64,
+    pub body: Value,
 }
 
 /// Shared application state — `Arc<AppState>` is `Sync` because `DbPool` is `Sync`.
@@ -109,6 +121,7 @@ impl AppState {
             stack_managers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             model_progress: ModelProgressBus::default(),
             model_operations: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            graph_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         })
     }
 
@@ -2715,19 +2728,39 @@ async fn get_graph(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
+    // Serve the cached payload when present — serializing 10k+ nodes/edges is
+    // the dominant cost of this endpoint, and the cache is invalidated by
+    // `invalidate_graph_cache` whenever the graph tables change.
+    if let Some(cached) = state
+        .graph_cache
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(&id).cloned())
+    {
+        return Ok(Json(cached.body));
+    }
+
     let storage = state.get_storage()?;
     let nodes = storage.query_graph_nodes(&id, None)?;
     let edges = storage.query_graph_edges(&id, None)?;
+
+    // O(N + E) edge-count via a hash map — the previous `edges.iter().filter`
+    // inside the node loop was O(N × E) (~1.5 billion comparisons at 42k
+    // nodes / 35k edges), which alone made this endpoint take minutes.
+    let mut degree: HashMap<&str, usize> = HashMap::with_capacity(nodes.len());
+    for edge in &edges {
+        *degree.entry(edge.source_id.as_str()).or_insert(0) += 1;
+    }
+
     let nodes_json: Vec<Value> = nodes
         .iter()
         .map(|n| {
-            let edge_count = edges.iter().filter(|e| e.source_id == n.id).count();
             json!({
                 "id": n.id,
                 "label": n.label,
                 "kind": n.kind,
                 "path": n.path,
-                "edge_count": edge_count,
+                "edge_count": degree.get(n.id.as_str()).copied().unwrap_or(0),
             })
         })
         .collect();
@@ -2742,11 +2775,38 @@ async fn get_graph(
             })
         })
         .collect();
-    Ok(Json(serde_json::json!({
+    let body = serde_json::json!({
         "workspace_id": id,
         "nodes": nodes_json,
         "edges": edges_json,
-    })))
+    });
+
+    if let Ok(mut cache) = state.graph_cache.lock() {
+        let generation = cache.get(&id).map(|c| c.generation).unwrap_or(0) + 1;
+        cache.insert(
+            id.clone(),
+            CachedGraph {
+                generation,
+                body: body.clone(),
+            },
+        );
+    }
+
+    Ok(Json(body))
+}
+
+/// Drop the cached graph payload for a workspace (or all of them when `id` is
+/// `None`). Called after graph rebuilds so the dashboard never serves a stale
+/// graph.
+pub fn invalidate_graph_cache(state: &SharedState, id: Option<&str>) {
+    if let Ok(mut cache) = state.graph_cache.lock() {
+        match id {
+            Some(id) => {
+                cache.remove(id);
+            }
+            None => cache.clear(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3684,6 +3744,8 @@ async fn ops_rebuild_graph(
             storage.upsert_graph_edge(&stored).unwrap_or(());
         }
     }
+
+    invalidate_graph_cache(&state, Some(&workspace_id));
 
     Ok(Json(serde_json::json!({
         "ok": true,
