@@ -49,6 +49,50 @@ function topFolder(path: string): string {
   return parts.length > 1 ? parts[0] : "(root)";
 }
 
+/**
+ * Normalize a backend file path for hierarchical aggregation:
+ *  1. Convert Windows separators ("\\") to "/" so dirOf/topFolder work.
+ *  2. Strip the common workspace prefix — backend paths are absolute
+ *     ("C:/Users/…/Projects/<repo>/src/…"), but the Code Map should root at
+ *     the workspace, showing "<repo>/src/…" relative to it.
+ * Returns null when nothing usable remains after stripping.
+ */
+function normalizePath(p: string, prefixLen: number): string | null {
+  const flat = p.replace(/\\/g, "/");
+  let rel = prefixLen > 0 ? flat.slice(prefixLen) : flat;
+  rel = rel.replace(/^\/+/, "");
+  if (!rel) return null;
+  return rel;
+}
+
+/** Longest common directory prefix across all paths (at "/" boundaries). */
+function commonPrefix(paths: string[]): number {
+  if (paths.length === 0) return 0;
+  if (paths.length === 1) {
+    // Single file: no reliable prefix — keep as-is.
+    return 0;
+  }
+  const first = paths[0];
+  let i = 0;
+  for (; i < first.length; i++) {
+    const c = first[i];
+    for (let j = 1; j < paths.length; j++) {
+      if (paths[j][i] !== c) return lastSlashBefore(paths, i);
+    }
+  }
+  return lastSlashBefore(paths, i);
+}
+
+/** Cut the prefix at the last "/" shared by every path (directory boundary). */
+function lastSlashBefore(paths: string[], upto: number): number {
+  let cut = 0;
+  for (let j = 0; j < paths.length; j++) {
+    const slash = paths[j].slice(0, upto).lastIndexOf("/");
+    if (j === 0 || slash < cut) cut = Math.max(0, slash);
+  }
+  return Math.max(cut, 0);
+}
+
 /** Build (or fetch cached) O(N+E) indexes for the raw graph. */
 export function getCodeIndex(nodes: G3Node[], edges: G3Edge[]): CodeIndex {
   const cached = indexCache.get(edges);
@@ -67,16 +111,31 @@ export function getCodeIndex(nodes: G3Node[], edges: G3Edge[]): CodeIndex {
     if (!folders.has(p)) folders.set(p, { files: [], subdirs: new Set() });
   };
 
+  // Normalize separators + strip the common workspace prefix BEFORE building
+  // folder entries, so the hierarchy roots at the workspace (not "C:/Users/…").
+  const filePaths: string[] = [];
+  for (const n of nodes) {
+    if (n.node_type === "file" && n.file_path) {
+      filePaths.push(n.file_path.replace(/\\/g, "/"));
+    }
+  }
+  const prefixLen = commonPrefix(filePaths);
+
   for (const n of nodes) {
     if (MEMORY_KINDS.has(n.node_type)) {
       memoryByKind.set(n.node_type, (memoryByKind.get(n.node_type) ?? 0) + 1);
       continue;
     }
     if (n.node_type === "file" && n.file_path) {
-      const dir = dirOf(n.file_path);
+      const rel = normalizePath(n.file_path, prefixLen);
+      if (!rel) continue;
+      const dir = dirOf(rel) || "(root)";
       folderOf.set(n.id, dir);
       ensureFolder(dir);
       folders.get(dir)!.files.push(n.id);
+      if (dir !== "(root)") {
+        // also keep the file visible under (root) children chain via subdirs
+      }
     }
   }
 
@@ -102,11 +161,16 @@ export function getCodeIndex(nodes: G3Node[], edges: G3Edge[]): CodeIndex {
     }
   }
 
-  // register subdirs up the tree + per-folder symbol totals
+  // register subdirs up the tree + per-folder symbol totals.
+  // After prefix-stripping, paths are relative ("<repo>/src/…") so the walk
+  // naturally bottoms out at "(root)" — the drive-root special case remains
+  // only as a safety net for unstripped absolute paths.
   for (const [dir, entry] of folders) {
     let cur = dir;
-    while (cur !== "(root)") {
+    let guard = 0;
+    while (cur !== "(root)" && guard++ < 128) {
       const parent = dirOf(cur);
+      if (parent === cur || parent.length < 2) break; // drive root / no slash
       ensureFolder(parent);
       folders.get(parent)!.subdirs.add(cur);
       cur = parent;
