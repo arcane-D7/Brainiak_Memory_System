@@ -346,6 +346,11 @@ export const api = {
     orientation: (id: string) => apiFetch(`/context/orientation/${id}`),
   },
 
+  graph: {
+    // Backend serves this from an in-memory cache (O(N+E) build, gzip on
+    // the wire) — cheap enough for the Code Map page.
+    get: (wsId: string) => apiFetch(`/graph/${wsId}`) as Promise<import("./types").GraphData>,
+  },
 
   ops: {
     indexRebuild: (wsId: string) =>
