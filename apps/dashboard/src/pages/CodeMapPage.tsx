@@ -127,6 +127,31 @@ export default function CodeMapPage() {
   };
 
   /* ── Tree rows (B): folders expanded in expandedDirs ── */
+  // Recursive memoized totals so folder rows match the treemap weights.
+  const totals = useMemo(() => {
+    const files = new Map<string, number>();
+    const symbols = new Map<string, number>();
+    const calc = (dir: string): { f: number; s: number } => {
+      const hitF = files.get(dir);
+      if (hitF !== undefined) return { f: hitF, s: symbols.get(dir) ?? 0 };
+      const sub = index.folders.get(dir);
+      if (!sub) return { f: 0, s: 0 };
+      let f = sub.files.length;
+      let s = 0;
+      for (const fid of sub.files) s += index.symbolsOfFile.get(fid)?.length ?? 0;
+      for (const d of sub.subdirs) {
+        const r = calc(d);
+        f += r.f;
+        s += r.s;
+      }
+      files.set(dir, f);
+      symbols.set(dir, s);
+      return { f, s };
+    };
+    for (const dir of index.folders.keys()) calc(dir);
+    return { files, symbols };
+  }, [index]);
+
   const treeRows = useMemo(() => {
     type Row = {
       id: string; depth: number; label: string; path: string;
@@ -140,12 +165,6 @@ export default function CodeMapPage() {
       const files = [...sub.files].sort((a, b) =>
         (index.byId.get(a)?.label ?? "").localeCompare(index.byId.get(b)?.label ?? ""),
       );
-      let symbolTotal = 0;
-      for (const d of dirs) {
-        const sub2 = index.folders.get(d);
-        symbolTotal += sub2 ? sub2.files.length : 0;
-      }
-      for (const fid of files) symbolTotal += index.symbolsOfFile.get(fid)?.length ?? 0;
 
       rows.push({
         id: `dir:${dir}`,
@@ -153,8 +172,8 @@ export default function CodeMapPage() {
         label: dir === "(root)" ? "(root)" : dir.split("/").pop() ?? dir,
         path: dir,
         kind: "folder",
-        files: sub.files.length,
-        symbols: symbolTotal,
+        files: totals.files.get(dir) ?? sub.files.length,
+        symbols: totals.symbols.get(dir) ?? 0,
         extLinks: index.extLinks.get(dir) ?? 0,
       });
 
@@ -162,16 +181,14 @@ export default function CodeMapPage() {
       for (const d of dirs) {
         const dsub = index.folders.get(d);
         if (!dsub) continue;
-        let dSymbols = dsub.files.length;
-        for (const fid of dsub.files) dSymbols += index.symbolsOfFile.get(fid)?.length ?? 0;
         rows.push({
           id: `dir:${d}`,
           depth: depth + 1,
           label: d.split("/").pop() ?? d,
           path: d,
           kind: "folder",
-          files: dsub.files.length,
-          symbols: dSymbols,
+          files: totals.files.get(d) ?? dsub.files.length,
+          symbols: totals.symbols.get(d) ?? 0,
           extLinks: index.extLinks.get(d) ?? 0,
         });
         if (expandedDirs.has(d)) walk(d, depth + 1);
