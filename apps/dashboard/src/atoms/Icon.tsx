@@ -8,7 +8,6 @@ export type IconName =
 	| "Subagents"
 	| "Context Pack"
 	| "Memory Browser"
-	| "Graph"
 	| "Backup"
 	| "Audit"
 	| "Projects"
@@ -38,8 +37,6 @@ const ICONS: Record<string, string> = {
 		'<path d="M8 1L15 4.5V11.5L8 15L1 11.5V4.5L8 1z"/><line x1="8" y1="1" x2="8" y2="15"/><path d="M1 4.5L8 8L15 4.5"/>',
 	"Memory Browser":
 		'<path d="M5 2C5 2 11 3.5 11 8S5 14 5 14"/><path d="M11 2C11 2 5 3.5 5 8S11 14 11 14"/><line x1="4.5" y1="8" x2="11.5" y2="8"/>',
-	Graph:
-		'<circle cx="8" cy="8" r="1.8"/><circle cx="2.5" cy="8" r="1.5"/><circle cx="13.5" cy="8" r="1.5"/><circle cx="5.5" cy="2.5" r="1.5"/><circle cx="10.5" cy="13.5" r="1.5"/><line x1="4" y1="8" x2="6.2" y2="8"/><line x1="9.8" y1="8" x2="12" y2="8"/><line x1="6.4" y1="3.1" x2="7.2" y2="6.3"/><line x1="8.8" y1="9.7" x2="9.6" y2="12.9"/>',
 	Backup:
 		'<rect x="1" y="3" width="14" height="3"/><path d="M2 6v7h12V6"/><line x1="6" y1="9.5" x2="10" y2="9.5"/>',
 	Audit:

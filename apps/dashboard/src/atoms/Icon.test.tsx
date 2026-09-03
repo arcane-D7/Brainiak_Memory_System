@@ -10,9 +10,9 @@ describe("Icons", () => {
 		expect(svg).toBeTruthy();
 	});
 
-	it("renders an SVG element for Graph icon", () => {
-		const GraphIcon = Icons.Graph;
-		render(<GraphIcon />);
+	it("renders an SVG element for Backup icon", () => {
+		const BackupIcon = Icons.Backup;
+		render(<BackupIcon />);
 		const svg = document.querySelector("svg");
 		expect(svg).toBeTruthy();
 	});
@@ -21,7 +21,7 @@ describe("Icons", () => {
 		const { container: c1 } = render(<Icons.Overview />);
 		const svg1 = c1.querySelector("svg")?.innerHTML;
 
-		const { container: c2 } = render(<Icons.Graph />);
+		const { container: c2 } = render(<Icons.Backup />);
 		const svg2 = c2.querySelector("svg")?.innerHTML;
 
 		expect(svg1).not.toBe(svg2);
@@ -35,7 +35,7 @@ describe("Icons", () => {
 			"Subagents",
 			"Context Pack",
 			"Memory Browser",
-			"Graph",
+			"Backup",
 			"Backup",
 			"Audit",
 			"Projects",

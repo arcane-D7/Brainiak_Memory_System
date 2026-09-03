@@ -346,9 +346,6 @@ export const api = {
     orientation: (id: string) => apiFetch(`/context/orientation/${id}`),
   },
 
-  graph: {
-    get: (wsId: string) => apiFetch(`/graph/${wsId}`) as Promise<import("./types").GraphData>,
-  },
 
   ops: {
     indexRebuild: (wsId: string) =>

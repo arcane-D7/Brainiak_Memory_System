@@ -29,15 +29,15 @@ export const GlobalSearch = memo(function GlobalSearch() {
       if (!r) return;
       if (r.kind === "file" && r.path) {
         // Files land in the workspace graph focused via query param
-        navigate(`/graph?focus=${encodeURIComponent(r.path)}`);
+        navigate(`/knowledge?q=${encodeURIComponent(r.path)}`);
         return;
       }
       if (r.file) {
-        navigate(`/graph?focus=${encodeURIComponent(r.file)}${r.line ? `&line=${r.line}` : ""}`);
+        navigate(`/knowledge?q=${encodeURIComponent(r.file)}`);
         return;
       }
       // Symbols default to the graph too (closest exploration surface today)
-      navigate("/graph");
+      navigate(`/knowledge?q=${encodeURIComponent(r.name ?? "")}`);
     },
     [navigate],
   );
