@@ -21,7 +21,7 @@ const ModelManagementPage = lazy(() => import("./pages/ModelManagementPage"));
 const SubagentsPage = lazy(() => import("./pages/SubagentsPage"));
 const ContextPackPage = lazy(() => import("./pages/ContextPackPage"));
 const MemoryBrowserPage = lazy(() => import("./pages/MemoryBrowserPage"));
-const GraphPage = lazy(() => import("./pages/GraphPage"));
+const GatewayMetricsPage = lazy(() => import("./pages/GatewayMetricsPage"));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
 const ConversationsPage = lazy(() => import("./pages/ConversationsPage"));
 const SkillsPage = lazy(() => import("./pages/SkillsPage"));
@@ -34,8 +34,6 @@ const AuditPage = lazy(() => import("./pages/AuditPage"));
 const SecurityPage = lazy(() => import("./pages/SecurityPage"));
 const PolicyPage = lazy(() => import("./pages/PolicyPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
-const GatewayMetricsPage = lazy(() => import("./pages/GatewayMetricsPage"));
-
 const PageFallback = memo(function PageFallback() {
   return (
     <div style={{ padding: 40, textAlign: "center", color: "var(--t3)" }}>
@@ -104,7 +102,6 @@ function AppLayout() {
             <Route path="/subagents" element={<SubagentsPage />} />
             <Route path="/context-pack" element={<ContextPackPage />} />
             <Route path="/memory" element={<MemoryBrowserPage />} />
-            <Route path="/graph" element={<GraphPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/conversations" element={<ConversationsPage />} />
             <Route path="/skills" element={<SkillsPage />} />

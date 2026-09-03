@@ -10,7 +10,6 @@ export type NavPage =
   | "Subagents"
   | "Context Pack"
   | "Memory Browser"
-  | "Graph"
   | "Projects"
   | "Conversations"
   | "Skills"
