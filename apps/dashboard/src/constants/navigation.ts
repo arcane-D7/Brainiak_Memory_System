@@ -6,6 +6,7 @@ export type NavPage =
         | "Subagents"
         | "Context Pack"
         | "Memory Browser"
+        | "Code Map"
         | "Projects"
         | "Conversations"
         | "Skills"
@@ -36,6 +37,7 @@ export const NAV_SECTIONS = [
                 pages: [
                         "Context Pack",
                         "Memory Browser",
+                        "Code Map",
                         "Projects",
                         "Conversations",
                         "Skills",

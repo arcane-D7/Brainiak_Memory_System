@@ -8,6 +8,7 @@ export type IconName =
 	| "Subagents"
 	| "Context Pack"
 	| "Memory Browser"
+        | "Code Map"
 	| "Backup"
 	| "Audit"
 	| "Projects"

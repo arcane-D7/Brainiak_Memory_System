@@ -15,6 +15,7 @@ function navPageToPath(label: NavPage): string {
 		Subagents: "/subagents",
 		"Context Pack": "/context-pack",
 		"Memory Browser": "/memory",
+			"Code Map": "/codemap",
 		Projects: "/projects",
 		Conversations: "/conversations",
 		Skills: "/skills",
