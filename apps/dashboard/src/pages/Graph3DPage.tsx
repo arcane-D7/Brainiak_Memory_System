@@ -119,6 +119,12 @@ export default function Graph3DPage() {
     clusters: Array<{ name: string; count: number }>;
     nodes: Array<{ id: string; label: string; kind: string }>;
     edgePairs: Array<[number, number]>;
+    /** visible node index → original index (for highlight lookups) */
+    visToOrig: Int32Array | null;
+    /** per visible node: neighbor set in VISIBLE space (null = none) */
+    visNeighbors: Array<Set<number> | null> | null;
+    /** original per-node colors (pre-highlight) in visible order */
+    baseColors: Float32Array | null;
   } | null>(null);
   /** mirror of hover state for use inside the scene-closure poll */
   const hoverIdRef = useRef<string | null>(null);
@@ -152,6 +158,14 @@ export default function Graph3DPage() {
     pointerNdc: THREE.Vector2 | null;
     /** poll handle for continuous hover re-raycast */
     hoverPoll: number | null;
+    /** hovered visible index (matches nodeInfos space) — drives red highlight */
+    highlightIdx: number;
+    /** visible node index → original index (for highlight lookups) */
+    visToOrig: Int32Array | null;
+    /** per visible node: neighbor set in visible space */
+    visNeighbors: Array<Set<number> | null> | null;
+    /** original per-node colors (pre-highlight) in visible order */
+    baseColors: Float32Array | null;
     cleanup: () => void;
   } | null>(null);
 
@@ -261,6 +275,10 @@ export default function Graph3DPage() {
     state.intro = null;
     state.pointerNdc = null;
     state.hoverPoll = null;
+    state.highlightIdx = -1;
+    state.visToOrig = null;
+    state.visNeighbors = null;
+    state.baseColors = null;
     sceneRef.current = state;
 
     // render loop: ALWAYS on (needed for continuous idle rotation + hover
@@ -386,7 +404,7 @@ export default function Graph3DPage() {
       if (cancelled || ev.data.type !== "layout-done") return;
       const { positions, edges, nodeCluster, simMs, clusters } = ev.data;
       setLayoutMs(simMs);
-      layoutRef.current = { positions, edges, nodeCluster, clusters, nodes, edgePairs };
+      layoutRef.current = { positions, edges, nodeCluster, clusters, nodes, edgePairs, visToOrig: null, visNeighbors: null, baseColors: null };
       setClusterLegend(clusters ?? []);
       // scene effect may mount after this reply in React StrictMode remounts —
       // retry briefly instead of dropping the layout
@@ -573,6 +591,38 @@ export default function Graph3DPage() {
     state.positions = vPositions;
     state.invIdx = invIdx;
     state.edgeIndex = [];
+    state.baseColors = colors.slice();
+    state.highlightIdx = -1;
+    // visibility remap + neighbor sets in visible space for hover highlight
+    {
+      const visToOrig = new Int32Array(visibleCount);
+      let vi2 = 0;
+      for (let i = 0; i < n; i++) {
+        if (remap[i] >= 0) visToOrig[vi2++] = i;
+      }
+      const origNeighbors: Array<Set<number> | null> = new Array(n).fill(null);
+      for (const [s, t] of edgePairs) {
+        if (s < n && t < n) {
+          if (!origNeighbors[s]) origNeighbors[s] = new Set();
+          if (!origNeighbors[t]) origNeighbors[t] = new Set();
+          origNeighbors[s]!.add(t);
+          origNeighbors[t]!.add(s);
+        }
+      }
+      const visNeighbors: Array<Set<number> | null> = new Array(visibleCount).fill(null);
+      for (let v = 0; v < visibleCount; v++) {
+        const set = origNeighbors[visToOrig[v]];
+        if (!set) continue;
+        const visSet = new Set<number>();
+        for (const o of set) {
+          const vo = remap[o];
+          if (vo >= 0) visSet.add(vo);
+        }
+        visNeighbors[v] = visSet;
+      }
+      state.visToOrig = visToOrig;
+      state.visNeighbors = visNeighbors;
+    }
     setStats({ nodes: visibleCount, edges: linePosArr.length / 6 });
     state.needsRender = true;
   }
@@ -588,6 +638,45 @@ export default function Graph3DPage() {
       t0: performance.now(),
       dur: 1600,
     };
+    state.needsRender = true;
+  }
+
+  /* ── hover highlight: red node + neighbors, dimmed rest ── */
+  const RED: [number, number, number] = [1.0, 0.22, 0.18];
+  function applyHighlight(state: NonNullable<typeof sceneRef.current>, visIdx: number) {
+    if (state.highlightIdx === visIdx) return; // nothing changed
+    state.highlightIdx = visIdx;
+    const colors = state.points?.geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
+    const base = state.baseColors;
+    const neighbors = state.visNeighbors;
+    if (!colors || !base) return;
+    const arr = colors.array as Float32Array;
+    const count = arr.length / 3;
+    if (visIdx < 0) {
+      // restore all
+      for (let i = 0; i < count * 3; i++) arr[i] = base[i];
+    } else {
+      const related = neighbors?.[visIdx];
+      for (let i = 0; i < count; i++) {
+        if (i === visIdx) {
+          // hovered node: saturated red
+          arr[i * 3] = RED[0];
+          arr[i * 3 + 1] = RED[1];
+          arr[i * 3 + 2] = RED[2];
+        } else if (related?.has(i)) {
+          // direct neighbor: warm red-orange
+          arr[i * 3] = 1.0;
+          arr[i * 3 + 1] = 0.45;
+          arr[i * 3 + 2] = 0.3;
+        } else {
+          // everyone else: dim hard (additive blending stacks overlap, so go low)
+          arr[i * 3] = base[i * 3] * 0.05;
+          arr[i * 3 + 1] = base[i * 3 + 1] * 0.05;
+          arr[i * 3 + 2] = base[i * 3 + 2] * 0.05;
+        }
+      }
+    }
+    colors.needsUpdate = true;
     state.needsRender = true;
   }
 
@@ -649,9 +738,15 @@ export default function Graph3DPage() {
     if (!mount || !state) return;
     const el = state.renderer.domElement;
 
-    // visual highlight: brighten the hovered point via material size pulse
+    // visual highlight: enlarge the hovered point + red-tint neighbors, dim rest
     const pm = state.points?.material as THREE.PointsMaterial | undefined;
     if (pm) pm.size = hover ? 6.5 : 4.2;
+    if (hover) {
+      const visIdx = state.nodeInfos.findIndex((n) => n?.id === hover.id);
+      applyHighlight(state, visIdx);
+    } else {
+      applyHighlight(state, -1);
+    }
 
     const onMove = (ev: PointerEvent) => {
       const rect = el.getBoundingClientRect();
