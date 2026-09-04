@@ -1321,14 +1321,23 @@ fn main() -> Result<()> {
                     let base_str = base.to_str().ok_or_else(|| anyhow!("invalid base dir"))?;
                     match transport.as_str() {
                         "http" => {
-                            // Resolve api_key from env:VAR if needed
-                            let resolved_key = api_key.as_deref().map(|k| {
-                                if let Some(var) = k.strip_prefix("env:") {
-                                    std::env::var(var).unwrap_or_else(|_| k.to_string())
-                                } else {
-                                    k.to_string()
-                                }
-                            });
+                            // Resolve api_key from env:VAR if needed.
+                            // SEC: a missing env var must abort — silently falling back
+                            // to the literal "env:VARNAME" string used it as the bearer key.
+                            let resolved_key = api_key
+                                .as_deref()
+                                .map(|k| {
+                                    if let Some(var) = k.strip_prefix("env:") {
+                                        std::env::var(var).map_err(|_| {
+                                            anyhow!(
+                                                "environment variable '{var}' (from '{k}') is not set"
+                                            )
+                                        })
+                                    } else {
+                                        Ok(k.to_string())
+                                    }
+                                })
+                                .transpose()?;
                             let auth_mode = brainiak_core::AuthMode::resolve(
                                 Some(mode.as_str()),
                                 std::env::var("BRAINIAK_MODE").ok().as_deref(),

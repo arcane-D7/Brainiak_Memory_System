@@ -534,11 +534,36 @@ async fn auth_status(State(state): State<SharedState>) -> Json<Value> {
 // ---------------------------------------------------------------------------
 // Local-key bootstrap (no auth required — server only binds to 127.0.0.1
 // so every caller is already a local process with equivalent access)
+//
+// SEC hardening: cross-origin browser requests are rejected unless the Origin
+// is a loopback HTTP origin — this blocks DNS-rebinding pages and remote sites
+// from silently reading the key. Same-origin/no-Origin (Tauri, curl) passes.
 // ---------------------------------------------------------------------------
 
-async fn local_key(State(state): State<SharedState>) -> Json<Value> {
+async fn local_key(
+    State(state): State<SharedState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    // Reject browser cross-origin calls: an Origin header that is present but
+    // not a loopback HTTP(S) origin means a foreign site is attempting to read
+    // the key (DNS rebinding / drive-by). Local dashboards either omit Origin
+    // (Tauri/curl) or send http://localhost:*/http://127.0.0.1:*.
+    if let Some(origin) = headers.get(axum::http::header::ORIGIN) {
+        let origin = origin
+            .to_str()
+            .map_err(|_| ApiError(anyhow::anyhow!("invalid origin")))?;
+        let loopback = origin.starts_with("http://localhost:")
+            || origin.starts_with("http://127.0.0.1:")
+            || origin.starts_with("https://localhost:")
+            || origin.starts_with("https://127.0.0.1:");
+        if !loopback {
+            return Err(ApiError(anyhow::anyhow!(
+                "cross-origin local-key access is not allowed"
+            )));
+        }
+    }
     let key = state.api_key.clone();
-    Json(json!({ "key": key }))
+    Ok(Json(json!({ "key": key })))
 }
 
 // ---------------------------------------------------------------------------
@@ -2250,18 +2275,32 @@ async fn export_audit_csv(
         q.date_from.as_deref(),
         q.date_to.as_deref(),
     )?;
-    Ok(Response::builder()
+    // SEC: sanitize filename parts — user-controlled date params could contain
+    // CR/LF, which makes Response::builder().unwrap() panic the handler.
+    let safe = |s: &str| {
+        let cleaned: String = s
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        if cleaned.is_empty() {
+            "all".to_string()
+        } else {
+            cleaned
+        }
+    };
+    let filename = format!(
+        "audit-{}-{}.csv",
+        safe(q.date_from.as_deref().unwrap_or("all")),
+        safe(q.date_to.as_deref().unwrap_or("all")),
+    );
+    Response::builder()
         .header("content-type", "text/csv; charset=utf-8")
         .header(
             "content-disposition",
-            format!(
-                "attachment; filename=\"audit-{}-{}.csv\"",
-                q.date_from.as_deref().unwrap_or("all"),
-                q.date_to.as_deref().unwrap_or("all"),
-            ),
+            format!("attachment; filename=\"{filename}\""),
         )
         .body(Body::from(csv))
-        .unwrap())
+        .map_err(|e| ApiError(anyhow::anyhow!("failed to build response: {e}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -2946,6 +2985,14 @@ async fn restore_backup(
 ) -> ApiResult<Value> {
     let backup_dir = state.base_dir.join("backups");
     let backup_file = if let Some(ref backup_id) = req.backup_id {
+        // SEC: backup_id is interpolated into a filesystem path — reject anything
+        // that is not a plain UUID (blocks traversal like "..\..\secrets\x").
+        let is_uuid = uuid::Uuid::parse_str(backup_id).is_ok();
+        if !is_uuid {
+            return Err(ApiError(anyhow::anyhow!(
+                "invalid backup_id: expected UUID"
+            )));
+        }
         backup_dir.join(format!("{backup_id}.json"))
     } else {
         backup_dir.join(format!("{id}_latest.json"))
