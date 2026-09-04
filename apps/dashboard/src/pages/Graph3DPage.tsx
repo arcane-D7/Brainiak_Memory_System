@@ -696,6 +696,21 @@ export default function Graph3DPage() {
   const kindLabel = (kind: string) =>
     kind === "file" ? "file" : kind === "symbol" ? "symbol" : kind === "episode" ? "episode" : kind === "fact" ? "fact" : kind === "workspace" ? "workspace" : kind;
 
+  /** Search term that scopes Memory Browser to this node's context: the file
+   *  basename for files (memories often mention the filename), the label
+   *  otherwise. */
+  const memoryQueryFor = (n: NodeInfo): string => {
+    if (n.kind === "file" && n.label) {
+      // backend labels may be absolute paths with either separator
+      const i = Math.max(n.label.lastIndexOf("/"), n.label.lastIndexOf("\\"));
+      const base = i >= 0 ? n.label.slice(i + 1) : n.label;
+      // strip extension — "auth.service" matches better than "auth.service.ts"
+      const dot = base.lastIndexOf(".");
+      return dot > 0 ? base.slice(0, dot) : base;
+    }
+    return n.label;
+  };
+
   return (
     <div className="page">
       <PageHead prefix="sys.07" title="Code Galaxy" />
@@ -884,9 +899,9 @@ export default function Graph3DPage() {
                   type="button"
                   className="btn"
                   style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                  onClick={() => navigate("/memory")}
+                  onClick={() => navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(hover))}`)}
                 >
-                  Memory Browser →
+                  memories about this →
                 </button>
                 <button
                   type="button"
@@ -955,9 +970,9 @@ export default function Graph3DPage() {
                     type="button"
                     className="btn"
                     style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                    onClick={() => navigate("/memory")}
+                    onClick={() => navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(selected))}`)}
                   >
-                    Memory Browser →
+                    memories about this →
                   </button>
                 )}
                 <button

@@ -4,8 +4,8 @@ import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
-import { usePersistedState } from "../hooks/usePersistedState";
 import { useWorkspaceSelector } from "../hooks/useWorkspaceSelector";
+import { useDashboardStore } from "../stores/useDashboardStore";
 
 type RawEpisode = {
 	id: string;
@@ -22,8 +22,24 @@ type RawEpisode = {
 export default function MemoryBrowserPage() {
 	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:mb:wsId");
 	const [searchParams] = useSearchParams();
+	// follow the global workspace selector so galaxy deep-links keep context
+	const globalWs = useDashboardStore((s) => s.currentWorkspace);
+	useEffect(() => {
+		if (globalWs && workspaces.some((w) => w.id === globalWs) && globalWs !== wsId) {
+			setWsId(globalWs);
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [globalWs, workspaces.length]);
 	const [episodes, setEpisodes] = useState<RawEpisode[]>([]);
-	const [query, setQuery] = usePersistedState("brainiak:mb:query", searchParams.get("q") ?? "");
+	// URL ?q= wins over the persisted value so galaxy deep-links always apply
+	const [query, setQuery] = useState(searchParams.get("q") ?? "");
+	useEffect(() => {
+		try {
+			localStorage.setItem("brainiak:mb:query", JSON.stringify(query));
+		} catch {
+			// storage full or private mode
+		}
+	}, [query]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [expandedId, setExpandedId] = useState<string | null>(null);
