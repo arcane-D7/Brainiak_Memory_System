@@ -3,7 +3,8 @@
  *
  * Powers two lightweight visualizations (zero physics, zero animation loops):
  *   A. Squarified treemap — rectangles sized by symbol count, click to drill.
- *   B. Folder tree — virtualized rows with connectivity sparklines.
+ *   B. Insight analytics — language composition + coupling hotspots, plus a
+ *      level donut rendered by the page from folderChildren weights.
  *
  * Everything derives from indexes built ONCE per raw graph via O(N+E) passes
  * (WeakMap-memoized on the edges array). Every subsequent query is a Map
@@ -15,6 +16,8 @@ import type { G3Edge, G3Node } from "./GraphTypes";
 
 export interface CodeIndex {
   byId: Map<string, G3Node>;
+  /** node id → display label (file nodes get the relative basename, not the backend's absolute path) */
+  labels: Map<string, string>;
   /** file id → symbol node ids attached to it */
   symbolsOfFile: Map<string, string[]>;
   /** file id → folder path */
@@ -99,7 +102,18 @@ export function getCodeIndex(nodes: G3Node[], edges: G3Edge[]): CodeIndex {
   if (cached) return cached;
 
   const byId = new Map<string, G3Node>();
-  for (const n of nodes) byId.set(n.id, n);
+  const labels = new Map<string, string>();
+  for (const n of nodes) {
+    byId.set(n.id, n);
+    // Backend sets label = absolute path for file nodes. Prefer the relative
+    // basename derived from the normalized path so labels stay readable.
+    if (n.node_type === "file" && n.file_path) {
+      const rel = normalizePath(n.file_path, 0);
+      labels.set(n.id, rel ? baseName(rel) : n.label);
+    } else {
+      labels.set(n.id, n.label);
+    }
+  }
 
   const symbolsOfFile = new Map<string, string[]>();
   const folderOf = new Map<string, string>();
@@ -181,6 +195,7 @@ export function getCodeIndex(nodes: G3Node[], edges: G3Edge[]): CodeIndex {
 
   const index: CodeIndex = {
     byId,
+    labels,
     symbolsOfFile,
     folderOf,
     folders,
@@ -254,12 +269,12 @@ export function folderChildren(
 
   const FILE_LIMIT = 60;
   const files = [...sub.files].sort((a, b) =>
-    (index.byId.get(a)?.label ?? "").localeCompare(index.byId.get(b)?.label ?? ""),
+    (index.labels.get(a) ?? "").localeCompare(index.labels.get(b) ?? ""),
   );
   if (files.length > FILE_LIMIT) {
     const buckets = new Map<string, string[]>();
     for (const fid of files) {
-      const label = index.byId.get(fid)?.label ?? fid;
+      const label = index.labels.get(fid) ?? fid;
       const first = label[0]?.toLowerCase() ?? "#";
       const bucket = /[a-z0-9]/.test(first) ? first : "#";
       if (!buckets.has(bucket)) buckets.set(bucket, []);
@@ -284,7 +299,7 @@ export function folderChildren(
       out.push({
         kind: "file",
         id: fid,
-        label: f.label,
+        label: index.labels.get(fid) ?? f.label,
         path: f.file_path ?? fid,
         weight: index.symbolsOfFile.get(fid)?.length ?? 0,
         childCount: index.symbolsOfFile.get(fid)?.length ?? 0,
@@ -303,18 +318,18 @@ export function isBucketPath(p: string): boolean {
 export function bucketFiles(bucketPath: string, index: CodeIndex): FolderEntry[] {
   const [base, letter] = bucketPath.split("#");
   const files = (index.folders.get(base)?.files ?? []).filter((fid) => {
-    const label = index.byId.get(fid)?.label ?? fid;
+    const label = index.labels.get(fid) ?? fid;
     const first = label[0]?.toLowerCase() ?? "#";
     return (/[a-z0-9]/.test(first) ? first : "#") === letter;
   });
   return files
-    .sort((a, b) => (index.byId.get(a)?.label ?? "").localeCompare(index.byId.get(b)?.label ?? ""))
+    .sort((a, b) => (index.labels.get(a) ?? "").localeCompare(index.labels.get(b) ?? ""))
     .map((fid) => {
       const f = index.byId.get(fid)!;
       return {
         kind: "file" as const,
         id: fid,
-        label: f.label,
+        label: index.labels.get(fid) ?? f.label,
         path: f.file_path ?? fid,
         weight: index.symbolsOfFile.get(fid)?.length ?? 0,
         childCount: index.symbolsOfFile.get(fid)?.length ?? 0,
@@ -416,49 +431,99 @@ export function squarify(
   return rects;
 }
 
-/* ── B. Folder tree (with sparkline data per row) ── */
+/* ── B. Language composition + coupling hotspots (side panel) ── */
 
-export interface TreeRow {
-  id: string;
-  depth: number;
-  label: string;
-  path: string;
-  kind: "folder" | "file";
-  files: number;
+export interface LangSlice {
+  ext: string;
+  count: number;
   symbols: number;
-  extLinks: number;
-  hasChildren: boolean;
 }
 
-/** Flatten the folder tree for a virtualized list. */
-export function flattenTree(index: CodeIndex, rootPath = "(root)"): TreeRow[] {
-  const rows: TreeRow[] = [];
-  const walk = (dir: string, depth: number): number => {
+/** File count + symbol count per extension, optionally scoped to a subtree. */
+export function languageComposition(
+  index: CodeIndex,
+  rootPath = "(root)",
+): LangSlice[] {
+  const acc = new Map<string, { count: number; symbols: number }>();
+  const addFolder = (dir: string, stack: Set<string> = new Set()) => {
     const sub = index.folders.get(dir);
-    if (!sub) return 0;
-    let symbolTotal = 0;
-    const dirs = [...sub.subdirs].sort();
-    const files = [...sub.files].sort((a, b) =>
-      (index.byId.get(a)?.label ?? "").localeCompare(index.byId.get(b)?.label ?? ""),
-    );
-    for (const d of dirs) symbolTotal += walk(d, depth + 1);
-    for (const fid of files) symbolTotal += index.symbolsOfFile.get(fid)?.length ?? 0;
-
-    rows.push({
-      id: `dir:${dir}`,
-      depth,
-      label: dir === "(root)" ? "(root)" : baseName(dir),
-      path: dir,
-      kind: "folder",
-      files: sub.files.length,
-      symbols: symbolTotal,
-      extLinks: index.extLinks.get(dir) ?? 0,
-      hasChildren: dirs.length > 0 || files.length > 0,
-    });
-    return symbolTotal;
+    if (!sub || stack.has(dir)) return;
+    stack.add(dir);
+    for (const fid of sub.files) {
+      const label = index.byId.get(fid)?.label ?? "";
+      const i = label.lastIndexOf(".");
+      const ext = i > 0 ? label.slice(i + 1).toLowerCase() : "other";
+      const hit = acc.get(ext) ?? { count: 0, symbols: 0 };
+      hit.count += 1;
+      hit.symbols += index.symbolsOfFile.get(fid)?.length ?? 0;
+      acc.set(ext, hit);
+    }
+    for (const d of sub.subdirs) addFolder(d, stack);
+    stack.delete(dir);
   };
-  walk(rootPath, 0);
-  return rows;
+  addFolder(rootPath);
+  return [...acc.entries()]
+    .map(([ext, { count, symbols }]) => ({ ext, count, symbols }))
+    .sort((a, b) => b.count - a.count);
+}
+
+export interface Hotspot {
+  path: string;
+  label: string;
+  /** recursive file count */
+  files: number;
+  /** recursive symbol count */
+  symbols: number;
+  /** file↔file links crossing folder boundaries touching this subtree */
+  extLinks: number;
+}
+
+/**
+ * Coupling hotspots: top folders by external-link density. extLinks is
+ * collected per *direct* folder of the file that owns the link — we roll it
+ * up recursively per hotspot folder via ancestors of the direct folder.
+ */
+export function hotspots(index: CodeIndex, limit = 6, rootPath = "(root)"): Hotspot[] {
+  // Roll extLinks up: each direct folder contributes to all its ancestors.
+  const rolled = new Map<string, number>();
+  for (const [dir, links] of index.extLinks) {
+    let cur = dir;
+    let guard = 0;
+    while (cur !== rootPath && cur !== "(root)" && guard++ < 128) {
+      rolled.set(cur, (rolled.get(cur) ?? 0) + links);
+      const parent = dirOf(cur);
+      if (parent === cur || parent.length < 2) break;
+      cur = parent;
+    }
+  }
+  const out: Hotspot[] = [];
+  for (const [dir, links] of rolled) {
+    if (!dir.startsWith(rootPath === "(root)" ? "" : rootPath)) continue;
+    const sub = index.folders.get(dir);
+    if (!sub) continue;
+    const s = subStats(index, dir);
+    if (s.files === 0) continue;
+    out.push({ path: dir, label: baseName(dir), files: s.files, symbols: s.symbols, extLinks: links });
+  }
+  return out.sort((a, b) => b.extLinks - a.extLinks).slice(0, limit);
+}
+
+function subStats(index: CodeIndex, dir: string): { files: number; symbols: number } {
+  let files = 0;
+  let symbols = 0;
+  const stack = [dir];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    const sub = index.folders.get(cur);
+    if (!sub) continue;
+    files += sub.files.length;
+    for (const fid of sub.files) symbols += index.symbolsOfFile.get(fid)?.length ?? 0;
+    for (const d of sub.subdirs) stack.push(d);
+  }
+  return { files, symbols };
 }
 
 /* ── Memory summary (for the treemap side panel) ── */

@@ -1,9 +1,10 @@
 /**
- * Code Map — two lightweight, physics-free views over the workspace graph:
+ * Code Map — lightweight, physics-free views over the workspace graph:
  *
- *   A. Treemap (left/full) — squarified rectangles sized by symbol count.
- *      SVG static, rendered once per level; hover tooltips, click to drill.
- *   B. Folder tree (side panel) — rows with file/symbol/ext-link sparklines.
+ *   A. Treemap — squarified SVG rectangles sized by symbol count,
+ *      rendered once per level; hover tooltip, click to drill.
+ *   B. Insight panel — level donut (current drill level), language
+ *      composition bars and coupling hotspots. Pure HTML/SVG, no loops.
  *
  * Both derive from the same O(N+E) index. No canvas loops, no physics —
  * the page costs nothing while idle.
@@ -16,7 +17,9 @@ import {
   buildTrail,
   folderChildren,
   getCodeIndex,
+  hotspots,
   isBucketPath,
+  languageComposition,
   memorySummary,
   squarify,
   type FolderEntry,
@@ -34,6 +37,7 @@ const EXT_COLOR: Record<string, string> = {
 };
 const FALLBACK_COLOR = "#64748b";
 const FOLDER_COLOR = "#3d6b8a";
+const DONUT_PALETTE = ["#5ec4e8", "#f0a35e", "#5fcf8f", "#b78cfa", "#e88fb0", "#e8d55e", "#8fa4b3", "#94a3b8"];
 
 function extColor(label: string, kind: "folder" | "file"): string {
   if (kind === "folder") return FOLDER_COLOR;
@@ -41,6 +45,8 @@ function extColor(label: string, kind: "folder" | "file"): string {
   const ext = i > 0 ? label.slice(i + 1).toLowerCase() : "";
   return EXT_COLOR[ext] ?? FALLBACK_COLOR;
 }
+
+const MONO = "'JetBrains Mono',monospace";
 
 export default function CodeMapPage() {
   // Unified workspace selection (same as the sidebar)
@@ -58,7 +64,6 @@ export default function CodeMapPage() {
   // drill state
   const [path, setPath] = useState<string>("(root)");
   const [hover, setHover] = useState<TreemapRect | null>(null);
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!wsId) return;
@@ -110,6 +115,39 @@ export default function CodeMapPage() {
   const trail = useMemo(() => buildTrail(path, wsId), [path, wsId]);
 
   const memSummary = useMemo(() => memorySummary(index), [index]);
+  const langComp = useMemo(() => languageComposition(index, path), [index, path]);
+  const hotspotList = useMemo(() => hotspots(index, 6), [index]);
+  const hoveredId = hover?.id ?? null;
+
+  /* ── Level donut: share of each entry at the current drill level ── */
+  const donut = useMemo(() => {
+    const items = entries
+      .filter((e) => e.weight > 0)
+      .sort((a, b) => b.weight - a.weight)
+      .slice(0, 8);
+    const total = entries.reduce((s, e) => s + Math.max(e.weight, 0), 0);
+    if (total <= 0 || items.length === 0) return null;
+    const R = 62;
+    const SW = 16;
+    const C = 2 * Math.PI * R;
+    let offset = 0;
+    const arcs = items.map((e, i) => {
+      const frac = e.weight / total;
+      const len = Math.max(frac * C - 2, 1.5); // 2px gap between arcs
+      const arc = {
+        id: e.id,
+        label: e.label,
+        frac,
+        dash: `${len} ${C - len}`,
+        dashOffset: -offset,
+        color: e.kind === "folder" ? DONUT_PALETTE[i % DONUT_PALETTE.length] : extColor(e.label, "file"),
+        active: hoveredId === e.id,
+      };
+      offset += frac * C;
+      return arc;
+    });
+    return { arcs, total, R, SW };
+  }, [entries, hoveredId]);
 
   const goUp = () => {
     if (path === "(root)") return;
@@ -126,102 +164,8 @@ export default function CodeMapPage() {
     // files: no deeper level — tooltip already shows the details
   };
 
-  /* ── Tree rows (B): folders expanded in expandedDirs ── */
-  // Recursive memoized totals so folder rows match the treemap weights.
-  const totals = useMemo(() => {
-    const files = new Map<string, number>();
-    const symbols = new Map<string, number>();
-    const calc = (dir: string): { f: number; s: number } => {
-      const hitF = files.get(dir);
-      if (hitF !== undefined) return { f: hitF, s: symbols.get(dir) ?? 0 };
-      const sub = index.folders.get(dir);
-      if (!sub) return { f: 0, s: 0 };
-      let f = sub.files.length;
-      let s = 0;
-      for (const fid of sub.files) s += index.symbolsOfFile.get(fid)?.length ?? 0;
-      for (const d of sub.subdirs) {
-        const r = calc(d);
-        f += r.f;
-        s += r.s;
-      }
-      files.set(dir, f);
-      symbols.set(dir, s);
-      return { f, s };
-    };
-    for (const dir of index.folders.keys()) calc(dir);
-    return { files, symbols };
-  }, [index]);
-
-  const treeRows = useMemo(() => {
-    type Row = {
-      id: string; depth: number; label: string; path: string;
-      kind: "folder" | "file"; files: number; symbols: number; extLinks: number;
-    };
-    const rows: Row[] = [];
-    const walk = (dir: string, depth: number) => {
-      const sub = index.folders.get(dir);
-      if (!sub) return;
-      const dirs = [...sub.subdirs].sort();
-      const files = [...sub.files].sort((a, b) =>
-        (index.byId.get(a)?.label ?? "").localeCompare(index.byId.get(b)?.label ?? ""),
-      );
-
-      rows.push({
-        id: `dir:${dir}`,
-        depth,
-        label: dir === "(root)" ? "(root)" : dir.split("/").pop() ?? dir,
-        path: dir,
-        kind: "folder",
-        files: totals.files.get(dir) ?? sub.files.length,
-        symbols: totals.symbols.get(dir) ?? 0,
-        extLinks: index.extLinks.get(dir) ?? 0,
-      });
-
-      if (!expandedDirs.has(dir)) return;
-      for (const d of dirs) {
-        const dsub = index.folders.get(d);
-        if (!dsub) continue;
-        rows.push({
-          id: `dir:${d}`,
-          depth: depth + 1,
-          label: d.split("/").pop() ?? d,
-          path: d,
-          kind: "folder",
-          files: totals.files.get(d) ?? dsub.files.length,
-          symbols: totals.symbols.get(d) ?? 0,
-          extLinks: index.extLinks.get(d) ?? 0,
-        });
-        if (expandedDirs.has(d)) walk(d, depth + 1);
-      }
-      for (const fid of files.slice(0, 50)) {
-        const f = index.byId.get(fid);
-        if (!f) continue;
-        rows.push({
-          id: fid,
-          depth: depth + 1,
-          label: f.label,
-          path: f.file_path ?? fid,
-          kind: "file",
-          files: 0,
-          symbols: index.symbolsOfFile.get(fid)?.length ?? 0,
-          extLinks: 0,
-        });
-      }
-    };
-    walk("(root)", 0);
-    return rows;
-  }, [index, expandedDirs]);
-
-  const toggleDir = (dir: string) => {
-    setExpandedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(dir)) next.delete(dir);
-      else next.add(dir);
-      return next;
-    });
-  };
-
-  const maxExt = Math.max(1, ...treeRows.map((r) => r.extLinks));
+  const maxLang = Math.max(1, ...langComp.map((l) => l.count));
+  const maxHotLinks = Math.max(1, ...hotspotList.map((h) => h.extLinks));
 
   return (
     <div className="page">
@@ -246,6 +190,9 @@ export default function CodeMapPage() {
               </option>
             ))}
           </select>
+          <button type="button" className="btn" onClick={goUp} disabled={path === "(root)"}>
+            ← Up
+          </button>
           <button type="button" className="btn" onClick={() => setPath("(root)")} disabled={path === "(root)"}>
             Reset view
           </button>
@@ -396,70 +343,141 @@ export default function CodeMapPage() {
             </div>
           </div>
 
-          {/* ── B. FOLDER TREE ── */}
-          <div className="card" style={{ padding: 0, maxHeight: TREEMAP_H, overflowY: "auto" }}>
-            <div
-              style={{
-                position: "sticky",
-                top: 0,
-                background: "var(--surface)",
-                padding: "10px 14px",
-                borderBottom: "1px solid var(--border)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <span className="card-title" style={{ marginBottom: 0 }}>Folder tree</span>
-              <span style={{ fontSize: "0.65rem", color: "var(--t3)", fontFamily: "'JetBrains Mono',monospace" }}>
-                files · syms · links
-              </span>
-            </div>
-            <div style={{ padding: "6px 0" }}>
-              {treeRows.map((row) => {
-                const isExpanded = expandedDirs.has(row.path);
-                return (
-                  <div
-                    key={row.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "3px 10px 3px",
-                      paddingLeft: 10 + row.depth * 14,
-                      fontSize: "0.74rem",
-                      fontFamily: "'JetBrains Mono',monospace",
-                      color: row.kind === "folder" ? "var(--t1)" : "var(--t2)",
-                      cursor: row.kind === "folder" ? "pointer" : "default",
-                      borderLeft: `2px solid ${row.path === path ? "var(--gold)" : "transparent"}`,
-                      background: row.path === path ? "var(--accent-lo)" : "transparent",
-                    }}
-                    onClick={() => {
-                      if (row.kind === "folder") {
-                        toggleDir(row.path);
-                        setPath(row.path);
-                      }
-                    }}
-                  >
-                    <span style={{ color: "var(--t3)", width: 10, flexShrink: 0 }}>
-                      {row.kind === "folder" ? (isExpanded ? "▾" : "▸") : ""}
+          {/* ── B. INSIGHT PANEL ── */}
+          <div style={{ display: "grid", gap: 12 }}>
+            {/* Level donut — share of each child at the current level */}
+            {donut && (
+              <div className="card" style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "14px 12px 12px" }}>
+                <span className="card-title" style={{ alignSelf: "flex-start", marginBottom: 4 }}>Level share</span>
+                <div style={{ position: "relative", width: 164, height: 164 }}>
+                  <svg viewBox="0 0 164 164" width={164} height={164} role="img" aria-label="Level share donut">
+                    <g transform="rotate(-90 82 82)">
+                      {donut.arcs.map((a) => (
+                        <circle
+                          key={a.id}
+                          cx={82}
+                          cy={82}
+                          r={donut.R}
+                          fill="none"
+                          stroke={a.color}
+                          strokeWidth={a.active ? donut.SW + 4 : donut.SW}
+                          strokeDasharray={a.dash}
+                          strokeDashoffset={a.dashOffset}
+                          opacity={hoveredId && !a.active ? 0.25 : 0.95}
+                          style={{ cursor: "pointer", transition: "stroke-width .12s, opacity .12s" }}
+                          onMouseEnter={() => {
+                            const rect = rects.find((r) => r.id === a.id);
+                            if (rect) setHover(rect);
+                          }}
+                          onMouseLeave={() => setHover(null)}
+                          onClick={() => {
+                            const entry = entries.find((e) => e.id === a.id);
+                            if (entry) drill(entry);
+                          }}
+                        />
+                      ))}
+                    </g>
+                    <text x={82} y={79} textAnchor="middle" fill="var(--t1)" fontSize={14} fontFamily={MONO} fontWeight={700}>
+                      {donut.total > 9999 ? `${(donut.total / 1000).toFixed(1)}k` : donut.total.toLocaleString()}
+                    </text>
+                    <text x={82} y={95} textAnchor="middle" fill="var(--t3)" fontSize={9} fontFamily={MONO}>
+                      total weight
+                    </text>
+                  </svg>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", justifyContent: "center", marginTop: 8, fontSize: "0.68rem", fontFamily: MONO }}>
+                  {donut.arcs.map((a) => (
+                    <span
+                      key={a.id}
+                      style={{
+                        display: "inline-flex", gap: 5, alignItems: "center", color: "var(--t2)",
+                        cursor: "pointer", opacity: hoveredId && !a.active ? 0.45 : 1, transition: "opacity .12s",
+                      }}
+                      onMouseEnter={() => {
+                        const rect = rects.find((r) => r.id === a.id);
+                        if (rect) setHover(rect);
+                      }}
+                      onMouseLeave={() => setHover(null)}
+                      onClick={() => {
+                        const entry = entries.find((e) => e.id === a.id);
+                        if (entry) drill(entry);
+                      }}
+                    >
+                      <span style={{ width: 8, height: 8, borderRadius: 2, background: a.color, display: "inline-block" }} />
+                      {a.label.length > 14 ? `${a.label.slice(0, 13)}…` : a.label}
+                      <span style={{ color: "var(--t3)" }}>{(a.frac * 100).toFixed(0)}%</span>
                     </span>
-                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {row.kind === "folder" ? "📁 " : "📄 "}{row.label}
-                    </span>
-                    {/* sparkline: files | symbols | ext links */}
-                    <span style={{ display: "flex", gap: 3, flexShrink: 0, alignItems: "flex-end", height: 14 }}>
-                      <SparkBar value={row.files} max={20} color="var(--cyan)" />
-                      <SparkBar value={row.symbols} max={Math.max(maxExt, 30)} color="var(--accent)" />
-                      <SparkBar value={row.extLinks} max={maxExt} color="var(--amber)" />
-                    </span>
-                    <span style={{ color: "var(--t3)", width: 52, textAlign: "right", flexShrink: 0, fontSize: "0.68rem" }}>
-                      {row.files}·{row.symbols}·{row.extLinks}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Language composition — recursive from the current level */}
+            {langComp.length > 0 && (
+              <div className="card" style={{ padding: "14px 12px" }}>
+                <span className="card-title">Languages</span>
+                <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+                  {langComp.slice(0, 7).map((l) => (
+                    <div key={l.ext} style={{ display: "grid", gridTemplateColumns: "42px 1fr auto", gap: 8, alignItems: "center", fontSize: "0.7rem", fontFamily: MONO }}>
+                      <span style={{ color: "var(--t2)" }}>{l.ext}</span>
+                      <div style={{ height: 8, borderRadius: 4, background: "rgba(255,255,255,.06)", overflow: "hidden" }}>
+                        <div
+                          style={{
+                            width: `${(l.count / maxLang) * 100}%`,
+                            height: "100%",
+                            borderRadius: 4,
+                            background: `linear-gradient(90deg, ${extColor(`x.${l.ext}`, "file")}, ${extColor(`x.${l.ext}`, "file")}55)`,
+                          }}
+                        />
+                      </div>
+                      <span style={{ color: "var(--t3)", textAlign: "right", whiteSpace: "nowrap" }}>
+                        {l.count.toLocaleString()}
+                        <span style={{ opacity: 0.6 }}> · {l.symbols.toLocaleString()} sym</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Coupling hotspots — top folders by cross-folder links */}
+            {hotspotList.length > 0 && (
+              <div className="card" style={{ padding: "14px 12px" }}>
+                <span className="card-title">Coupling hotspots</span>
+                <div style={{ fontSize: "0.64rem", color: "var(--t3)", marginTop: 2, fontFamily: MONO }}>
+                  most cross-folder links — click to inspect
+                </div>
+                <div style={{ display: "grid", gap: 9, marginTop: 10 }}>
+                  {hotspotList.map((h) => (
+                    <div
+                      key={h.path}
+                      style={{ display: "grid", gridTemplateColumns: "1fr 70px", gap: 10, alignItems: "center", cursor: "pointer" }}
+                      onClick={() => setPath(h.path)}
+                      title={`${h.path} — ${h.files} files · ${h.symbols} symbols · ${h.extLinks} external links`}
+                    >
+                      <div style={{ overflow: "hidden" }}>
+                        <div style={{ fontSize: "0.72rem", color: "var(--t1)", fontFamily: MONO, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {h.label}
+                        </div>
+                        <div style={{ fontSize: "0.62rem", color: "var(--t3)", fontFamily: MONO }}>
+                          {h.files.toLocaleString()} files · {h.symbols.toLocaleString()} sym
+                        </div>
+                      </div>
+                      <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,.06)", overflow: "hidden" }}>
+                        <div
+                          style={{
+                            width: `${(h.extLinks / maxHotLinks) * 100}%`,
+                            height: "100%",
+                            borderRadius: 3,
+                            background: "linear-gradient(90deg, var(--amber), rgba(240,163,94,.4))",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -483,20 +501,3 @@ export default function CodeMapPage() {
 
 const TREEMAP_W = 920;
 const TREEMAP_H = 560;
-
-function SparkBar({ value, max, color }: { value: number; max: number; color: string }) {
-  const h = Math.max(2, Math.min((value / Math.max(max, 1)) * 14, 14));
-  return (
-    <span
-      style={{
-        display: "inline-block",
-        width: 4,
-        height: h,
-        background: color,
-        opacity: value > 0 ? 0.9 : 0.15,
-        borderRadius: 1,
-      }}
-      aria-hidden="true"
-    />
-  );
-}
