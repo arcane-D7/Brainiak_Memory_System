@@ -49,6 +49,7 @@ type LayoutDone = {
   type: "layout-done";
   positions: Float32Array;
   edges: Uint32Array;
+  nodeCluster: Uint32Array;
   simMs: number;
   clusters: Array<{ name: string; count: number }>;
 };
@@ -70,6 +71,21 @@ interface NodeInfo {
   kind: string;
 }
 
+/** Filter state driving which nodes are rendered. */
+interface FilterState {
+  /** show symbol nodes (26k+ dust) — OFF by default for performance */
+  symbols: boolean;
+  /** show memory nodes (episodes/facts/workspaces) */
+  memory: boolean;
+  /** selected cluster names; empty = all */
+  clusters: Set<string>;
+}
+
+const DEFAULT_FILTERS: FilterState = { symbols: false, memory: true, clusters: new Set() };
+
+/** Above this many visible nodes, activating more requires user consent. */
+const HEAVY_THRESHOLD = 25000;
+
 const MONO = "'JetBrains Mono',monospace";
 
 export default function Graph3DPage() {
@@ -88,6 +104,19 @@ export default function Graph3DPage() {
   const [hover, setHover] = useState<NodeInfo | null>(null);
   const [selected, setSelected] = useState<NodeInfo | null>(null);
   const [stats, setStats] = useState<{ nodes: number; edges: number } | null>(null);
+  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [showHeavyWarning, setShowHeavyWarning] = useState(false);
+  const [pendingHeavy, setPendingHeavy] = useState<FilterState | null>(null);
+  // layout result kept outside scene so filters can rebuild cheaply
+  const layoutRef = useRef<{
+    positions: Float32Array;
+    edges: Uint32Array;
+    nodeCluster: Uint32Array;
+    clusters: Array<{ name: string; count: number }>;
+    nodes: Array<{ id: string; label: string; kind: string }>;
+    edgePairs: Array<[number, number]>;
+  } | null>(null);
+  const [animating, setAnimating] = useState(false);
 
   // Latest-data handles for the render loop
   const sceneRef = useRef<{
@@ -263,10 +292,12 @@ export default function Graph3DPage() {
 
     worker.onmessage = (ev: MessageEvent<LayoutDone>) => {
       if (cancelled || ev.data.type !== "layout-done") return;
-      const { positions, edges, simMs, clusters } = ev.data;
+      const { positions, edges, nodeCluster, simMs, clusters } = ev.data;
       setLayoutMs(simMs);
+      layoutRef.current = { positions, edges, nodeCluster, clusters, nodes, edgePairs };
       setClusterLegend(clusters ?? []);
-      buildScene(positions, edges, nodes, edgePairs);
+      buildScene(positions, edges, nodeCluster, clusters, nodes, filters);
+      startIntroAnimation();
       worker.terminate();
     };
     worker.onerror = (e) => {
@@ -289,12 +320,14 @@ export default function Graph3DPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph]);
 
-  /* ── build THREE objects from static layout ── */
+  /* ── build THREE objects from static layout, honoring filters ── */
   function buildScene(
     positions: Float32Array,
     edges: Uint32Array,
+    nodeCluster: Uint32Array,
+    clusters: Array<{ name: string; count: number }>,
     nodes: Array<{ id: string; label: string; kind: string }>,
-    edgePairs: Array<[number, number]>,
+    f: FilterState,
   ) {
     const state = sceneRef.current;
     if (!state) return;
@@ -313,46 +346,66 @@ export default function Graph3DPage() {
     }
 
     const n = nodes.length;
+    const clusterIndexOf = new Map(clusters.map((c, i) => [c.name, i]));
 
-    // normalize scale into ~[-400, 400]
-    let maxR = 1;
+    // visibility mask from filters
+    const visible = new Uint8Array(n);
+    let visibleCount = 0;
     for (let i = 0; i < n; i++) {
-      const x = positions[i * 3];
-      const y = positions[i * 3 + 1];
-      const z = positions[i * 3 + 2];
-      const r = Math.sqrt(x * x + y * y + z * z);
-      if (r > maxR) maxR = r;
+      const kind = nodes[i].kind;
+      let ok: boolean;
+      if (kind === "symbol") ok = f.symbols;
+      else if (kind === "file") ok = true;
+      else ok = f.memory;
+      if (ok && kind === "file" && f.clusters.size > 0) {
+        const ci = nodeCluster[i];
+        ok = ci !== 0xffffffff && f.clusters.has(clusters[ci]?.name ?? "");
+      }
+      if (ok) {
+        visible[i] = 1;
+        visibleCount++;
+      }
     }
-    const scale = 400 / maxR;
-    for (let i = 0; i < n * 3; i++) positions[i] *= scale;
 
-    // node colors + sizes
-    const colors = new Float32Array(n * 3);
-    const sizes = new Float32Array(n);
+    // compact positions for visible nodes only
+    const vPositions = new Float32Array(visibleCount * 3);
+    const remap = new Int32Array(n).fill(-1);
+    let vi = 0;
+    for (let i = 0; i < n; i++) {
+      if (!visible[i]) continue;
+      remap[i] = vi;
+      vPositions[vi * 3] = positions[i * 3];
+      vPositions[vi * 3 + 1] = positions[i * 3 + 1];
+      vPositions[vi * 3 + 2] = positions[i * 3 + 2];
+      vi++;
+    }
+
+    // node colors
+    const colors = new Float32Array(visibleCount * 3);
     const nodeInfos: NodeInfo[] = [];
     const invIdx = new Map<string, number[]>();
     for (let i = 0; i < n; i++) {
+      const v = remap[i];
+      if (v < 0) continue;
       const node = nodes[i];
       const c = colorFor(node.kind, node.label);
-      colors[i * 3] = c[0];
-      colors[i * 3 + 1] = c[1];
-      colors[i * 3 + 2] = c[2];
-      sizes[i] = node.kind === "file" ? 7 : node.kind === "symbol" ? 3 : 9;
-      nodeInfos.push({ id: node.id, label: node.label, kind: node.kind });
+      colors[v * 3] = c[0];
+      colors[v * 3 + 1] = c[1];
+      colors[v * 3 + 2] = c[2];
+      nodeInfos[v] = { id: node.id, label: node.label, kind: node.kind };
       if (node.kind === "file" && node.label) {
         const base = node.label.includes("/") ? "" : node.label;
         if (base) {
           const arr = invIdx.get(base.toLowerCase());
-          if (arr) arr.push(i);
-          else invIdx.set(base.toLowerCase(), [i]);
+          if (arr) arr.push(v);
+          else invIdx.set(base.toLowerCase(), [v]);
         }
       }
     }
 
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("position", new THREE.BufferAttribute(vPositions, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
 
     const points = new THREE.Points(
       geo,
@@ -368,14 +421,18 @@ export default function Graph3DPage() {
     );
     scene.add(points);
 
-    // edges as faint filaments
-    const linePos = new Float32Array(edges.length * 3);
-    for (let i = 0; i < edges.length; i++) {
-      const ni = edges[i];
-      linePos[i * 3] = positions[ni * 3];
-      linePos[i * 3 + 1] = positions[ni * 3 + 1];
-      linePos[i * 3 + 2] = positions[ni * 3 + 2];
+    // edges as faint filaments — only between visible endpoints
+    const linePosArr: number[] = [];
+    for (let i = 0; i < edges.length; i += 2) {
+      const a = remap[edges[i]];
+      const b = remap[edges[i + 1]];
+      if (a < 0 || b < 0) continue;
+      linePosArr.push(
+        vPositions[a * 3], vPositions[a * 3 + 1], vPositions[a * 3 + 2],
+        vPositions[b * 3], vPositions[b * 3 + 1], vPositions[b * 3 + 2],
+      );
     }
+    const linePos = new Float32Array(linePosArr);
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
     const lines = new THREE.LineSegments(
@@ -387,12 +444,81 @@ export default function Graph3DPage() {
     state.points = points;
     state.lines = lines;
     state.nodeInfos = nodeInfos;
-    state.positions = positions;
+    state.positions = vPositions;
     state.invIdx = invIdx;
-    state.edgeIndex = edges.length > 0 ? Array.from({ length: edges.length / 2 }, (_, i) => [edges[i * 2], edges[i * 2 + 1]] as [number, number]) : [];
-    setStats({ nodes: n, edges: state.edgeIndex.length });
+    state.edgeIndex = [];
+    setStats({ nodes: visibleCount, edges: linePosArr.length / 6 });
     state.needsRender = true;
   }
+
+  /* ── intro animation: camera fly-in + material fade (runs once, ~1.6s) ── */
+  function startIntroAnimation() {
+    const state = sceneRef.current;
+    if (!state) return;
+    setAnimating(true);
+
+    const camFrom = new THREE.Vector3(900, 700, 2600);
+    const camTo = new THREE.Vector3(180, 220, 1050);
+    const pointsMat = state.points?.material as THREE.PointsMaterial | undefined;
+    const linesMat = state.lines?.material as THREE.LineBasicMaterial | undefined;
+    const DURATION = 1600;
+    const t0 = performance.now();
+    const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+
+    const step = () => {
+      const t = Math.min((performance.now() - t0) / DURATION, 1);
+      const e = easeOut(t);
+      state.camera.position.lerpVectors(camFrom, camTo, e);
+      state.needsRender = true;
+      if (pointsMat) pointsMat.opacity = 0.78 * e;
+      if (linesMat) linesMat.opacity = 0.08 * e;
+      if (t < 1) {
+        requestAnimationFrame(step);
+      } else {
+        setAnimating(false);
+      }
+    };
+    requestAnimationFrame(step);
+  }
+
+  /* ── filter application with heavy-graph consent gate ── */
+  const estimateVisible = (f: FilterState): number => {
+    const L = layoutRef.current;
+    if (!L) return 0;
+    let count = 0;
+    const clusterOk = f.clusters.size === 0 ? () => true : (ci: number) => ci !== 0xffffffff && f.clusters.has(L.clusters[ci]?.name ?? "");
+    for (let i = 0; i < L.nodes.length; i++) {
+      const kind = L.nodes[i].kind;
+      if (kind === "symbol") { if (f.symbols) count++; }
+      else if (kind === "file") { if (clusterOk(L.nodeCluster[i])) count++; }
+      else if (f.memory) count++;
+    }
+    return count;
+  };
+
+  const applyFilters = (next: FilterState) => {
+    const visible = estimateVisible(next);
+    const currentVisible = stats?.nodes ?? 0;
+    // warn when the change would push us above the threshold from below
+    if (visible > HEAVY_THRESHOLD && currentVisible <= HEAVY_THRESHOLD) {
+      setPendingHeavy(next);
+      setShowHeavyWarning(true);
+      return;
+    }
+    setFilters(next);
+    const L = layoutRef.current;
+    if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, next);
+  };
+
+  const confirmHeavy = () => {
+    if (pendingHeavy) {
+      setFilters(pendingHeavy);
+      const L = layoutRef.current;
+      if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, pendingHeavy);
+    }
+    setShowHeavyWarning(false);
+    setPendingHeavy(null);
+  };
 
   /* ── hover: raycast the points cloud on pointer move (cheap, no loop) ── */
   useEffect(() => {
@@ -448,6 +574,7 @@ export default function Graph3DPage() {
               setWsId(e.target.value);
               setSelected(null);
               setHover(null);
+              setFilters(DEFAULT_FILTERS);
             }}
             aria-label="Select workspace"
           >
@@ -471,8 +598,104 @@ export default function Graph3DPage() {
             drag rotate · wheel zoom · right-drag pan
           </span>
         </div>
+
+        {/* Filters */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px", marginTop: 12, alignItems: "center" }}>
+          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: "0.72rem", fontFamily: MONO, cursor: "pointer", color: "var(--t2)" }}>
+            <input
+              type="checkbox"
+              checked={filters.symbols}
+              onChange={(e) => applyFilters({ ...filters, symbols: e.target.checked })}
+            />
+            symbols
+          </label>
+          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: "0.72rem", fontFamily: MONO, cursor: "pointer", color: "var(--t2)" }}>
+            <input
+              type="checkbox"
+              checked={filters.memory}
+              onChange={(e) => applyFilters({ ...filters, memory: e.target.checked })}
+            />
+            memory
+          </label>
+          <span style={{ fontSize: "0.68rem", color: "var(--t3)", fontFamily: MONO }}>clusters:</span>
+          {clusterLegend.slice(0, 6).map((c) => (
+            <label
+              key={c.name}
+              style={{
+                display: "inline-flex", gap: 5, alignItems: "center", fontSize: "0.7rem", fontFamily: MONO,
+                cursor: "pointer", color: filters.clusters.size === 0 || filters.clusters.has(c.name) ? "var(--t1)" : "var(--t3)",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={filters.clusters.size === 0 || filters.clusters.has(c.name)}
+                onChange={(e) => {
+                  const next = new Set(filters.clusters);
+                  // empty set = all shown; first uncheck switches to explicit selection
+                  if (filters.clusters.size === 0) {
+                    for (const cl of clusterLegend) next.add(cl.name);
+                  }
+                  if (e.target.checked) next.add(c.name);
+                  else next.delete(c.name);
+                  applyFilters({ ...filters, clusters: next });
+                }}
+              />
+              {c.name.length > 18 ? `${c.name.slice(0, 17)}…` : c.name}
+            </label>
+          ))}
+          {(filters.symbols !== DEFAULT_FILTERS.symbols || filters.clusters.size > 0 || !filters.memory) && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "2px 10px", fontSize: "0.7rem" }}
+              onClick={() => applyFilters({ ...DEFAULT_FILTERS, clusters: new Set() })}
+            >
+              reset filters
+            </button>
+          )}
+        </div>
         {error && <div className="msg-err" style={{ marginTop: 8 }}>{error}</div>}
       </div>
+
+      {/* heavy-graph consent modal */}
+      {showHeavyWarning && (
+        <div
+          style={{
+            position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center",
+            background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)",
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Heavy graph warning"
+        >
+          <div
+            style={{
+              background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 10,
+              padding: "22px 26px", maxWidth: 440, boxShadow: "0 16px 60px rgba(0,0,0,.6)", fontFamily: MONO,
+            }}
+          >
+            <div style={{ color: "var(--amber)", fontWeight: 700, fontSize: "0.9rem", marginBottom: 10 }}>
+              ⚠ Heavy graph ahead
+            </div>
+            <div style={{ color: "var(--t2)", fontSize: "0.78rem", lineHeight: 1.55, marginBottom: 14 }}>
+              Your filter selection would render{" "}
+              <span style={{ color: "var(--gold)", fontWeight: 700 }}>
+                {pendingHeavy ? estimateVisible(pendingHeavy).toLocaleString() : "?"} nodes
+              </span>{" "}
+              at once. Large graphs may consume significant GPU & memory and feel less responsive
+              on modest hardware.
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button type="button" className="btn" onClick={() => { setShowHeavyWarning(false); setPendingHeavy(null); }}>
+                Cancel
+              </button>
+              <button type="button" className="btn" style={{ borderColor: "var(--amber)", color: "var(--amber)" }} onClick={confirmHeavy}>
+                Render anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3D canvas */}
       <div
