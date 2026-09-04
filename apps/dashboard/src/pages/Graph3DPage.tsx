@@ -282,8 +282,9 @@ export default function Graph3DPage() {
         if (lm) lm.opacity = 0.08 * e;
         if (t >= 1) state.intro = null;
         state.needsRender = true;
-      } else if (state.autoRotate && !state.pointerDown) {
-        // gentle idle rotation around the galaxy's Y axis
+      } else if (state.autoRotate && !state.pointerDown && !hoverIdRef.current) {
+        // gentle idle rotation around the galaxy's Y axis — paused while a
+        // node is hovered so the tooltip stays readable over its star
         const group = state.points;
         const lines = state.lines;
         if (group) group.rotation.y += state.rotSpeed * dt;
