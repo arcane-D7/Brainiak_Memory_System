@@ -158,8 +158,9 @@ pub fn preview_patch_tool(request: &ToolRequest) -> Result<ToolResponse> {
         }
     };
 
-    // Generate staging_id
-    let staging_id = format!("staging-{}", chrono::Utc::now().timestamp_millis());
+    // Generate staging_id — SEC: cryptographically random (timestamp is guessable,
+    // letting a local attacker pre-create staging dirs)
+    let staging_id = format!("staging-{}", uuid::Uuid::new_v4());
     let staging_path = staging_dir(&request.workspace_id, &staging_id)?;
     fs::create_dir_all(&staging_path)?;
 

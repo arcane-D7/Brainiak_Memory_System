@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
-use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig, tls::PinningVerifier};
+use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -380,8 +380,6 @@ pub fn resolve_secret(secret_ref: &str) -> Result<String> {
 pub struct OpenAiCompatibleClient {
     pub config: RemoteModelProviderConfig,
     http: reqwest::Client,
-    #[allow(dead_code)]
-    pinning_verifier: PinningVerifier,
 }
 
 impl OpenAiCompatibleClient {
@@ -391,7 +389,8 @@ impl OpenAiCompatibleClient {
         // Certificate pinning integration:
         // When `certificate_pins` are configured, build a client that only
         // trusts the pinned certificates via build_pinned_client().
-        // When `verify_tls` is false, accept self-signed certs (dev only).
+        // When `verify_tls` is false, accept self-signed certs (dev only) —
+        // SEC: loud warning so the misconfiguration is not silent.
         let http = if !config.certificate_pins.is_empty() {
             let pinned = brainiak_core::tls::build_pinned_client(&config.certificate_pins)?;
             eprintln!(
@@ -400,16 +399,18 @@ impl OpenAiCompatibleClient {
             );
             pinned
         } else {
+            if !config.verify_tls {
+                eprintln!(
+                    "brainiak-models: WARNING — TLS verification DISABLED for provider '{}'. \
+                     All certificate validation is bypassed; do not use in production.",
+                    config.id
+                );
+            }
             builder
                 .danger_accept_invalid_certs(!config.verify_tls)
                 .build()?
         };
-        let pinning_verifier = PinningVerifier::new(&config.certificate_pins);
-        Ok(Self {
-            config,
-            http,
-            pinning_verifier,
-        })
+        Ok(Self { config, http })
     }
 
     fn api_key(&self) -> Option<String> {
@@ -723,9 +724,19 @@ impl ModelClient for OpenAiCompatibleClient {
         let mut byte_stream = resp.bytes_stream();
         let mut buf = Vec::<u8>::new();
         let mut full_content = String::new();
+        // SEC: cap buffered stream data — a malicious provider streaming bytes
+        // without newlines could otherwise grow the buffer unbounded (OOM).
+        const MAX_STREAM_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
+        let mut total_streamed: usize = 0;
 
         while let Some(chunk) = byte_stream.next().await {
             let chunk = chunk.map_err(|e| anyhow!("stream read error: {e}"))?;
+            total_streamed = total_streamed.saturating_add(chunk.len());
+            if total_streamed > MAX_STREAM_BYTES {
+                return Err(anyhow!(
+                    "stream exceeded {MAX_STREAM_BYTES} byte limit — aborting"
+                ));
+            }
             buf.extend_from_slice(&chunk);
             // Process all complete lines in the buffer
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
