@@ -76,19 +76,22 @@ function AppLayout() {
           style={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            padding: "6px 20px 6px 0",
+            gap: 12,
+            padding: "6px 0",
             borderBottom: "1px solid var(--border)",
             marginBottom: 4,
           }}
         >
-          <GlobalSearch />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GlobalSearch />
+          </div>
           <ThemeToggle />
           <div
             style={{
               fontSize: "0.68rem",
               color: "var(--t3)",
               fontFamily: "'JetBrains Mono', monospace",
+              whiteSpace: "nowrap",
             }}
           >
             {current ? `ws: ${current}` : "no workspace"}

@@ -1,60 +1,46 @@
 import React, { useEffect, useState } from "react";
 
-type Theme = "dark" | "light" | "system";
+type Theme = "dark" | "light";
 
 export const ThemeToggle: React.FC = () => {
 	const [theme, setThemeState] = useState<Theme>(() => {
-		return (localStorage.getItem("brainiak-theme") as Theme) || "dark";
+		const stored = localStorage.getItem("brainiak-theme");
+		return stored === "light" ? "light" : "dark";
 	});
 
 	useEffect(() => {
 		const root = document.documentElement;
-		if (theme === "dark") {
-			root.classList.remove("light");
-			root.classList.add("dark");
-		} else if (theme === "light") {
-			root.classList.remove("dark");
-			root.classList.add("light");
-		} else {
-			// system
-			const prefersDark = window.matchMedia(
-				"(prefers-color-scheme: dark)",
-			).matches;
-			root.classList.toggle("dark", prefersDark);
-			root.classList.toggle("light", !prefersDark);
-		}
+		// design system: dark is the default token set; `.light` overrides it.
+		root.classList.toggle("light", theme === "light");
 		localStorage.setItem("brainiak-theme", theme);
 	}, [theme]);
-
-	const cycle = () => {
-		setThemeState((prev) => {
-			if (prev === "dark") return "light";
-			if (prev === "light") return "system";
-			return "dark";
-		});
-	};
 
 	const icons: Record<Theme, string> = {
 		dark: "🌙",
 		light: "☀️",
-		system: "🖥️",
 	};
 
 	return (
 		<button
 			type="button"
-			onClick={cycle}
+			onClick={() => setThemeState((p) => (p === "dark" ? "light" : "dark"))}
 			title={`Theme: ${theme}`}
 			aria-label={`Switch theme (currently ${theme})`}
 			style={{
-				background: "none",
-				border: "none",
+				display: "inline-flex",
+				alignItems: "center",
+				justifyContent: "center",
+				width: 32,
+				height: 32,
+				flexShrink: 0,
+				background: "var(--surface-hi)",
+				border: "1px solid var(--border)",
+				borderRadius: 6,
 				cursor: "pointer",
-				fontSize: "1rem",
-				padding: "4px 8px",
-				borderRadius: 4,
+				fontSize: "0.95rem",
+				lineHeight: 1,
 				color: "var(--t2)",
-				transition: "color 0.15s",
+				transition: "border-color .15s, color .15s",
 			}}
 		>
 			{icons[theme]}
