@@ -33,9 +33,11 @@ export interface LayoutResponse {
   positions: Float32Array;
   /** edge endpoint indices, 2 per edge */
   edges: Uint32Array;
+  /** node index → cluster index (0xFFFFFFFF = not a file node) */
+  nodeCluster: Uint32Array;
   /** wall-clock ms spent building the layout */
   simMs: number;
-  /** top clusters (for the legend) */
+  /** all clusters (name + file count) for the filter UI */
   clusters: Array<{ name: string; count: number }>;
 }
 
@@ -61,6 +63,7 @@ self.onmessage = (ev: MessageEvent<LayoutRequest>) => {
       type: "layout-done",
       positions: new Float32Array(0),
       edges: new Uint32Array(0),
+      nodeCluster: new Uint32Array(0),
       simMs: 0,
       clusters: [],
     };
@@ -115,6 +118,8 @@ self.onmessage = (ev: MessageEvent<LayoutRequest>) => {
   const R_CLUSTER = 430;
   const positions = new Float32Array(n * 3);
   const clusterSummary: Array<{ name: string; count: number }> = [];
+  // node → cluster index; 0xFFFFFFFF marks non-file nodes
+  const nodeCluster = new Uint32Array(n).fill(0xffffffff);
 
   clusterNames.forEach((name, ci) => {
     const members = clusters.get(name)!;
@@ -129,6 +134,7 @@ self.onmessage = (ev: MessageEvent<LayoutRequest>) => {
     const cr = 55 + Math.cbrt(members.length) * 42;
 
     members.forEach((nodeIdx) => {
+      nodeCluster[nodeIdx] = ci;
       const a = hashCode(ids[nodeIdx]) * Math.PI * 2;
       const b = Math.acos(2 * hashCode(ids[nodeIdx] + ":b") - 1);
       const rr = cr * Math.cbrt(hashCode(ids[nodeIdx] + ":r"));
@@ -188,8 +194,9 @@ self.onmessage = (ev: MessageEvent<LayoutRequest>) => {
     type: "layout-done",
     positions,
     edges,
+    nodeCluster,
     simMs: Math.round(performance.now() - t0),
-    clusters: clusterSummary.slice(0, 10),
+    clusters: clusterSummary,
   };
-  self.postMessage(done, { transfer: [positions.buffer, edges.buffer] });
+  self.postMessage(done, { transfer: [positions.buffer, edges.buffer, nodeCluster.buffer] });
 };
