@@ -15,6 +15,7 @@
  * node + its direct links; clicking a file shows its details in a card.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { api } from "../api";
@@ -94,6 +95,7 @@ export default function Graph3DPage() {
   const workspaces = useDashboardStore((s) => s.workspaces);
   const wsId = currentWorkspace;
   const setWsId = setCurrentWorkspace;
+  const navigate = useNavigate();
 
   const mountRef = useRef<HTMLDivElement>(null);
   const [graph, setGraph] = useState<GraphData | null>(null);
@@ -116,8 +118,13 @@ export default function Graph3DPage() {
     nodes: Array<{ id: string; label: string; kind: string }>;
     edgePairs: Array<[number, number]>;
   } | null>(null);
-  const [animating, setAnimating] = useState(false);
-
+  /** mirror of hover state for use inside the scene-closure poll */
+  const hoverIdRef = useRef<string | null>(null);
+  /** mirror of filters for worker reply closures */
+  const filtersRef = useRef<FilterState>(DEFAULT_FILTERS);
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
   // Latest-data handles for the render loop
   const sceneRef = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -133,6 +140,16 @@ export default function Graph3DPage() {
     raf: number;
     needsRender: boolean;
     raycaster: THREE.Raycaster;
+    // idle rotation + interaction state
+    autoRotate: boolean;
+    pointerDown: boolean;
+    rotSpeed: number;
+    wheelResume: number | null;
+    intro: { from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number } | null;
+    /** last cursor position in NDC — kept for re-raycast while rotating */
+    pointerNdc: THREE.Vector2 | null;
+    /** poll handle for continuous hover re-raycast */
+    hoverPoll: number | null;
     cleanup: () => void;
   } | null>(null);
 
@@ -235,20 +252,68 @@ export default function Graph3DPage() {
     state.needsRender = true;
     state.raycaster = new THREE.Raycaster();
     state.raycaster.params.Points = { threshold: 6 };
+    state.autoRotate = true;
+    state.pointerDown = false;
+    state.rotSpeed = 0.06; // rad/s — a full turn every ~105s
+    state.wheelResume = null;
+    state.intro = null;
+    state.pointerNdc = null;
+    state.hoverPoll = null;
     sceneRef.current = state;
 
-    // render-on-demand: only draw when something changed (camera/hover/data)
-    const invalidate = () => {
-      state.needsRender = true;
-    };
+    // render loop: ALWAYS on (needed for continuous idle rotation + hover
+    // feedback), but cheap — the scene is 2 draw calls; damping + rotation
+    // are the only per-frame work. User interaction pauses auto-rotation.
+    let lastFrame = performance.now();
     const tick = () => {
       state.raf = requestAnimationFrame(tick);
-      if (controls.update()) invalidate();
+      const now = performance.now();
+      const dt = Math.min((now - lastFrame) / 1000, 0.1); // clamp tab-switch jumps
+      lastFrame = now;
+
+      if (state.intro) {
+        // intro fly-in overrides rotation
+        const t = Math.min((now - state.intro.t0) / state.intro.dur, 1);
+        const e = 1 - Math.pow(1 - t, 3);
+        state.camera.position.lerpVectors(state.intro.from, state.intro.to, e);
+        const pm = state.points?.material as THREE.PointsMaterial | undefined;
+        const lm = state.lines?.material as THREE.LineBasicMaterial | undefined;
+        if (pm) pm.opacity = 0.78 * e;
+        if (lm) lm.opacity = 0.08 * e;
+        if (t >= 1) state.intro = null;
+        state.needsRender = true;
+      } else if (state.autoRotate && !state.pointerDown) {
+        // gentle idle rotation around the galaxy's Y axis
+        const group = state.points;
+        const lines = state.lines;
+        if (group) group.rotation.y += state.rotSpeed * dt;
+        if (lines) lines.rotation.y += state.rotSpeed * dt;
+        state.needsRender = true;
+      }
+
+      if (controls.update()) state.needsRender = true;
       if (!state.needsRender) return;
       state.needsRender = false;
       renderer.render(scene, camera);
     };
     tick();
+
+    // continuous re-raycast: while the galaxy rotates under a stationary
+    // cursor, keep hit-testing so hover follows the stars, not the mouse.
+    state.hoverPoll = window.setInterval(() => {
+      const ndc = state.pointerNdc;
+      if (!ndc || state.pointerDown || state.intro) return;
+      state.raycaster.setFromCamera(ndc, state.camera);
+      if (!state.points) return;
+      const hits = state.raycaster.intersectObject(state.points, false);
+      const info = hits.length > 0 && hits[0].index !== undefined ? state.nodeInfos[hits[0].index] ?? null : null;
+      if ((info?.id ?? null) !== (hoverIdRef.current ?? null)) {
+        hoverIdRef.current = info?.id ?? null;
+        setHover(info);
+        state.renderer.domElement.style.cursor = info ? "pointer" : "grab";
+        state.needsRender = true;
+      }
+    }, 120);
 
     const onResize = () => {
       const w = mount.clientWidth || width;
@@ -256,13 +321,37 @@ export default function Graph3DPage() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      invalidate();
     };
     window.addEventListener("resize", onResize);
 
+    // pause auto-rotation while the user interacts
+    const dom = renderer.domElement;
+    const onPointerDown = () => {
+      state.pointerDown = true;
+    };
+    const onPointerUp = () => {
+      state.pointerDown = false;
+    };
+    const onWheel = () => {
+      // wheel zoom: brief pause so zoom is precise
+      state.autoRotate = false;
+      if (state.wheelResume) clearTimeout(state.wheelResume);
+      state.wheelResume = window.setTimeout(() => {
+        state.autoRotate = true;
+      }, 2500);
+    };
+    dom.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+    dom.addEventListener("wheel", onWheel, { passive: true });
+
     state.cleanup = () => {
       cancelAnimationFrame(state.raf);
+      if (state.hoverPoll) clearInterval(state.hoverPoll);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("pointerup", onPointerUp);
+      dom.removeEventListener("pointerdown", onPointerDown);
+      dom.removeEventListener("wheel", onWheel);
+      if (state.wheelResume) clearTimeout(state.wheelResume);
       controls.dispose();
       renderer.dispose();
       scene.traverse((obj) => {
@@ -296,8 +385,18 @@ export default function Graph3DPage() {
       setLayoutMs(simMs);
       layoutRef.current = { positions, edges, nodeCluster, clusters, nodes, edgePairs };
       setClusterLegend(clusters ?? []);
-      buildScene(positions, edges, nodeCluster, clusters, nodes, filters);
-      startIntroAnimation();
+      // scene effect may mount after this reply in React StrictMode remounts —
+      // retry briefly instead of dropping the layout
+      const tryBuild = (attempt: number) => {
+        if (cancelled) return;
+        if (sceneRef.current || attempt > 40) {
+          buildScene(positions, edges, nodeCluster, clusters, nodes, filtersRef.current);
+          startIntroAnimation();
+        } else {
+          setTimeout(() => tryBuild(attempt + 1), 50);
+        }
+      };
+      tryBuild(0);
       worker.terminate();
     };
     worker.onerror = (e) => {
@@ -452,33 +551,17 @@ export default function Graph3DPage() {
   }
 
   /* ── intro animation: camera fly-in + material fade (runs once, ~1.6s) ── */
+  // Driven by the main render loop via state.intro — no separate rAF chain.
   function startIntroAnimation() {
     const state = sceneRef.current;
     if (!state) return;
-    setAnimating(true);
-
-    const camFrom = new THREE.Vector3(900, 700, 2600);
-    const camTo = new THREE.Vector3(180, 220, 1050);
-    const pointsMat = state.points?.material as THREE.PointsMaterial | undefined;
-    const linesMat = state.lines?.material as THREE.LineBasicMaterial | undefined;
-    const DURATION = 1600;
-    const t0 = performance.now();
-    const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
-
-    const step = () => {
-      const t = Math.min((performance.now() - t0) / DURATION, 1);
-      const e = easeOut(t);
-      state.camera.position.lerpVectors(camFrom, camTo, e);
-      state.needsRender = true;
-      if (pointsMat) pointsMat.opacity = 0.78 * e;
-      if (linesMat) linesMat.opacity = 0.08 * e;
-      if (t < 1) {
-        requestAnimationFrame(step);
-      } else {
-        setAnimating(false);
-      }
+    state.intro = {
+      from: new THREE.Vector3(900, 700, 2600),
+      to: new THREE.Vector3(180, 220, 1050),
+      t0: performance.now(),
+      dur: 1600,
     };
-    requestAnimationFrame(step);
+    state.needsRender = true;
   }
 
   /* ── filter application with heavy-graph consent gate ── */
@@ -520,12 +603,17 @@ export default function Graph3DPage() {
     setPendingHeavy(null);
   };
 
-  /* ── hover: raycast the points cloud on pointer move (cheap, no loop) ── */
+  /* ── hover: raycast on pointer move + visual highlight of hovered node ── */
   useEffect(() => {
+    hoverIdRef.current = hover?.id ?? null;
     const mount = mountRef.current;
     const state = sceneRef.current;
     if (!mount || !state) return;
     const el = state.renderer.domElement;
+
+    // visual highlight: brighten the hovered point via material size pulse
+    const pm = state.points?.material as THREE.PointsMaterial | undefined;
+    if (pm) pm.size = hover ? 6.5 : 4.2;
 
     const onMove = (ev: PointerEvent) => {
       const rect = el.getBoundingClientRect();
@@ -536,22 +624,33 @@ export default function Graph3DPage() {
       state.raycaster.setFromCamera(ndc, state.camera);
       if (!state.points) return;
       const hits = state.raycaster.intersectObject(state.points, false);
+      const prev = hover?.id ?? null;
+      let next: NodeInfo | null = null;
       if (hits.length > 0 && hits[0].index !== undefined) {
-        const info = state.nodeInfos[hits[0].index];
-        setHover(info ?? null);
-        el.style.cursor = info ? "pointer" : "grab";
-      } else {
-        setHover(null);
-        el.style.cursor = "grab";
+        next = state.nodeInfos[hits[0].index] ?? null;
       }
+      if ((next?.id ?? null) !== prev) {
+        setHover(next);
+        el.style.cursor = next ? "pointer" : "grab";
+      }
+      // remember cursor NDC for continuous re-raycast while the galaxy rotates
+      state.pointerNdc = ndc;
+      state.needsRender = true;
+    };
+    const onLeave = () => {
+      setHover(null);
+      state.pointerNdc = null;
+      state.needsRender = true;
     };
     const onClick = () => {
       if (hover) setSelected(hover);
     };
     el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
     el.addEventListener("click", onClick);
     return () => {
       el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
       el.removeEventListener("click", onClick);
     };
   }, [hover, graph]);
@@ -713,17 +812,54 @@ export default function Graph3DPage() {
             computing galaxy…
           </div>
         )}
-        {/* hover chip */}
+        {/* hover tooltip with actions */}
         {hover && !selected && (
           <div
             style={{
-              position: "absolute", top: 12, left: 12, padding: "8px 12px",
+              position: "absolute", top: 12, left: 12, padding: "10px 14px",
               background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 6,
-              fontSize: "0.72rem", fontFamily: MONO, pointerEvents: "none", maxWidth: 360,
+              fontSize: "0.72rem", fontFamily: MONO, maxWidth: 400,
+              boxShadow: "0 8px 30px rgba(0,0,0,.5)",
             }}
           >
-            <span style={{ color: "var(--gold)" }}>{hover.label.length > 44 ? `${hover.label.slice(0, 43)}…` : hover.label}</span>
-            <span style={{ color: "var(--t3)" }}> · {kindLabel(hover.kind)}</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 14, alignItems: "baseline" }}>
+              <span style={{ color: "var(--gold)", fontWeight: 600 }}>
+                {hover.label.length > 44 ? `${hover.label.slice(0, 43)}…` : hover.label}
+              </span>
+              <span style={{ color: "var(--t3)", flexShrink: 0 }}>{kindLabel(hover.kind)}</span>
+            </div>
+            {hover.kind === "memory" && (
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                  onClick={() => navigate(`/memory?q=${encodeURIComponent(hover.label)}`)}
+                >
+                  open in Memory Browser →
+                </button>
+              </div>
+            )}
+            {hover.kind !== "memory" && (
+              <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                  onClick={() => navigate("/memory")}
+                >
+                  Memory Browser →
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                  onClick={() => setSelected(hover)}
+                >
+                  details
+                </button>
+              </div>
+            )}
           </div>
         )}
         {/* selection card */}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
@@ -20,8 +21,9 @@ type RawEpisode = {
 
 export default function MemoryBrowserPage() {
 	const { workspaces, wsId, setWsId } = useWorkspaceSelector("brainiak:mb:wsId");
+	const [searchParams] = useSearchParams();
 	const [episodes, setEpisodes] = useState<RawEpisode[]>([]);
-	const [query, setQuery] = usePersistedState("brainiak:mb:query", "");
+	const [query, setQuery] = usePersistedState("brainiak:mb:query", searchParams.get("q") ?? "");
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [expandedId, setExpandedId] = useState<string | null>(null);
