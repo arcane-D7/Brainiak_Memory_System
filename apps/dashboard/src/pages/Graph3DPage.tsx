@@ -80,9 +80,11 @@ interface FilterState {
   memory: boolean;
   /** selected cluster names; empty = all */
   clusters: Set<string>;
+  /** when set, only this node + its direct neighbors are visible */
+  isolateNodeId: string | null;
 }
 
-const DEFAULT_FILTERS: FilterState = { symbols: false, memory: true, clusters: new Set() };
+const DEFAULT_FILTERS: FilterState = { symbols: false, memory: true, clusters: new Set(), isolateNodeId: null };
 
 /** Above this many visible nodes, activating more requires user consent. */
 const HEAVY_THRESHOLD = 25000;
@@ -391,7 +393,7 @@ export default function Graph3DPage() {
       const tryBuild = (attempt: number) => {
         if (cancelled) return;
         if (sceneRef.current || attempt > 40) {
-          buildScene(positions, edges, nodeCluster, clusters, nodes, filtersRef.current);
+          buildScene(positions, edges, nodeCluster, clusters, nodes, filtersRef.current, edgePairs);
           startIntroAnimation();
         } else {
           setTimeout(() => tryBuild(attempt + 1), 50);
@@ -428,6 +430,7 @@ export default function Graph3DPage() {
     clusters: Array<{ name: string; count: number }>,
     nodes: Array<{ id: string; label: string; kind: string }>,
     f: FilterState,
+    edgePairs: Array<[number, number]> = [],
   ) {
     const state = sceneRef.current;
     if (!state) return;
@@ -448,6 +451,24 @@ export default function Graph3DPage() {
     const n = nodes.length;
     const clusterIndexOf = new Map(clusters.map((c, i) => [c.name, i]));
 
+    // neighbor sets for isolate mode (node index → connected indices)
+    let neighborOf: Map<number, Set<number>> | null = null;
+    let isolateIdx = -1;
+    if (f.isolateNodeId) {
+      isolateIdx = nodes.findIndex((nd) => nd.id === f.isolateNodeId);
+      if (isolateIdx >= 0) {
+        neighborOf = new Map();
+        for (const [s, t] of edgePairs) {
+          if (s < n && t < n) {
+            if (!neighborOf.has(s)) neighborOf.set(s, new Set());
+            if (!neighborOf.has(t)) neighborOf.set(t, new Set());
+            neighborOf.get(s)!.add(t);
+            neighborOf.get(t)!.add(s);
+          }
+        }
+      }
+    }
+
     // visibility mask from filters
     const visible = new Uint8Array(n);
     let visibleCount = 0;
@@ -460,6 +481,11 @@ export default function Graph3DPage() {
       if (ok && kind === "file" && f.clusters.size > 0) {
         const ci = nodeCluster[i];
         ok = ci !== 0xffffffff && f.clusters.has(clusters[ci]?.name ?? "");
+      }
+      if (ok && isolateIdx >= 0 && neighborOf) {
+        // isolate mode: keep only the node itself + direct neighbors;
+        // isolate overrides kind filters so the context is always visible
+        ok = i === isolateIdx || neighborOf.get(isolateIdx)?.has(i) === true;
       }
       if (ok) {
         visible[i] = 1;
@@ -569,6 +595,17 @@ export default function Graph3DPage() {
   const estimateVisible = (f: FilterState): number => {
     const L = layoutRef.current;
     if (!L) return 0;
+    // isolate mode: node + direct neighbors only (bounded, no warning needed)
+    if (f.isolateNodeId) {
+      const idx = L.nodes.findIndex((nd) => nd.id === f.isolateNodeId);
+      if (idx < 0) return 0;
+      let count = 1;
+      for (const [s, t] of L.edgePairs) {
+        if (s === idx && t < L.nodes.length) count++;
+        else if (t === idx && s < L.nodes.length) count++;
+      }
+      return count;
+    }
     let count = 0;
     const clusterOk = f.clusters.size === 0 ? () => true : (ci: number) => ci !== 0xffffffff && f.clusters.has(L.clusters[ci]?.name ?? "");
     for (let i = 0; i < L.nodes.length; i++) {
@@ -591,14 +628,14 @@ export default function Graph3DPage() {
     }
     setFilters(next);
     const L = layoutRef.current;
-    if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, next);
+    if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, next, L.edgePairs);
   };
 
   const confirmHeavy = () => {
     if (pendingHeavy) {
       setFilters(pendingHeavy);
       const L = layoutRef.current;
-      if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, pendingHeavy);
+      if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, pendingHeavy, L.edgePairs);
     }
     setShowHeavyWarning(false);
     setPendingHeavy(null);
@@ -743,7 +780,7 @@ export default function Graph3DPage() {
               {c.name.length > 18 ? `${c.name.slice(0, 17)}…` : c.name}
             </label>
           ))}
-          {(filters.symbols !== DEFAULT_FILTERS.symbols || filters.clusters.size > 0 || !filters.memory) && (
+          {(filters.symbols !== DEFAULT_FILTERS.symbols || filters.clusters.size > 0 || !filters.memory || filters.isolateNodeId) && (
             <button
               type="button"
               className="btn"
@@ -859,34 +896,87 @@ export default function Graph3DPage() {
                 >
                   details
                 </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                  onClick={() => {
+                    // select + isolate in one action: the pinned card appears
+                    // with the "show everything" escape hatch
+                    setSelected(hover);
+                    applyFilters({ ...filters, isolateNodeId: hover.id });
+                  }}
+                >
+                  isolate
+                </button>
               </div>
             )}
           </div>
         )}
-        {/* selection card */}
-        {selected && (
-          <div
-            style={{
-              position: "absolute", top: 12, left: 12, padding: "10px 14px", maxWidth: 420,
-              background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 6,
-              fontFamily: MONO, boxShadow: "0 8px 30px rgba(0,0,0,.5)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
-              <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.8rem" }}>
-                {selected.label.length > 46 ? `${selected.label.slice(0, 45)}…` : selected.label}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                style={{ background: "none", border: "none", color: "var(--t3)", cursor: "pointer", font: "inherit" }}
-              >
-                ✕
-              </button>
+        {/* selection card — pinned on click, keeps action buttons visible */}
+        {selected && (() => {
+          const isolated = filters.isolateNodeId === selected.id;
+          return (
+            <div
+              style={{
+                position: "absolute", top: 12, left: 12, padding: "10px 14px", maxWidth: 420,
+                background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 6,
+                fontFamily: MONO, boxShadow: "0 8px 30px rgba(0,0,0,.5)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
+                <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.8rem" }}>
+                  {selected.label.length > 46 ? `${selected.label.slice(0, 45)}…` : selected.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filters.isolateNodeId) applyFilters({ ...filters, isolateNodeId: null });
+                    setSelected(null);
+                  }}
+                  style={{ background: "none", border: "none", color: "var(--t3)", cursor: "pointer", font: "inherit" }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div style={{ color: "var(--cyan)", fontSize: "0.7rem", marginTop: 4 }}>{kindLabel(selected.kind)}</div>
+              <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                {selected.kind === "memory" ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                    onClick={() => navigate(`/memory?q=${encodeURIComponent(selected.label)}`)}
+                  >
+                    open in Memory Browser →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                    onClick={() => navigate("/memory")}
+                  >
+                    Memory Browser →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    padding: "3px 10px", fontSize: "0.68rem",
+                    ...(isolated ? { borderColor: "var(--amber)", color: "var(--amber)" } : {}),
+                  }}
+                  onClick={() =>
+                    applyFilters({ ...filters, isolateNodeId: isolated ? null : selected.id })
+                  }
+                >
+                  {isolated ? "show everything" : "isolate connections"}
+                </button>
+              </div>
             </div>
-            <div style={{ color: "var(--cyan)", fontSize: "0.7rem", marginTop: 4 }}>{kindLabel(selected.kind)}</div>
-          </div>
-        )}
+          );
+        })()}
         {/* legend: kind colors + top clusters */}
         <div
           style={{
