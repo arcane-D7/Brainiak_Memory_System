@@ -61,6 +61,28 @@ pub fn bm25_rank(query: &str, docs: &impl AsRef<[Doc]>) -> Vec<(String, f32)> {
 
     // Tokenize all documents once.
     let tokenized: Vec<Vec<String>> = docs.iter().map(|d| tokenize(&d.text)).collect();
+    bm25_rank_tokenized(&query_terms, docs, &tokenized)
+}
+
+/// Tokenize a batch of documents once, so repeated queries over the same
+/// corpus avoid re-tokenizing every document (the dominant cost at scale).
+pub fn tokenize_docs(docs: &[Doc]) -> Vec<Vec<String>> {
+    docs.iter().map(|d| tokenize(&d.text)).collect()
+}
+
+/// BM25 scoring over pre-tokenized documents. `query_terms` must be the
+/// tokenized query; `tokenized` must align 1:1 with `docs`.
+pub fn bm25_rank_tokenized(
+    query_terms: &[String],
+    docs: &[Doc],
+    tokenized: &[Vec<String>],
+) -> Vec<(String, f32)> {
+    if docs.is_empty() || tokenized.len() != docs.len() {
+        return vec![];
+    }
+    if query_terms.is_empty() {
+        return vec![];
+    }
 
     // Document lengths and average document length.
     let doc_lengths: Vec<usize> = tokenized.iter().map(|t| t.len()).collect();
@@ -70,7 +92,7 @@ pub fn bm25_rank(query: &str, docs: &impl AsRef<[Doc]>) -> Vec<(String, f32)> {
 
     // Number of documents containing each query term (for IDF).
     let mut doc_freq: HashMap<&str, usize> = HashMap::new();
-    for tokens in &tokenized {
+    for tokens in tokenized {
         let unique: std::collections::HashSet<&str> = tokens.iter().map(String::as_str).collect();
         for t in unique {
             *doc_freq.entry(t).or_default() += 1;
