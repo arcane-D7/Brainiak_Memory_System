@@ -103,6 +103,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
           className="field"
           style={{ width: 220, fontSize: "0.76rem", padding: "4px 10px" }}
           placeholder="Search symbols, files…"
+          aria-label="Search symbols and files"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
@@ -117,6 +118,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
         <select
           className="field"
           style={{ width: "auto", fontSize: "0.7rem", padding: "3px 6px" }}
+          aria-label="Search result type"
           value={mode}
           onChange={(e) => setMode(e.target.value as "all" | "symbol" | "file")}
         >
@@ -128,6 +130,9 @@ export const GlobalSearch = memo(function GlobalSearch() {
       </div>
       {open && results.length > 0 && (
         <div
+          role="listbox"
+          aria-label="Search results"
+          aria-activedescendant={highlightedIndex >= 0 ? `search-result-${highlightedIndex}` : undefined}
           style={{
             position: "absolute",
             top: "100%",

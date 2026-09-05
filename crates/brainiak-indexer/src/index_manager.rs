@@ -88,6 +88,8 @@ pub struct IndexManager {
     migration_path: Option<PathBuf>,
     invalidation_hook: RwLock<Option<Arc<dyn Fn() + Send + Sync>>>,
     graph_update_hook: RwLock<Option<GraphUpdateHook>>,
+    /// Signals the background reconcile worker that new changes are pending.
+    reconcile_sender: RwLock<Option<mpsc::Sender<()>>>,
 }
 
 impl IndexManager {
@@ -194,6 +196,7 @@ impl IndexManager {
             ann_store,
             invalidation_hook: RwLock::new(None),
             graph_update_hook: RwLock::new(None),
+            reconcile_sender: RwLock::new(None),
         };
         if let Some(store) = manager.ann_store.clone() {
             manager.ann_sender = Some(start_ann_worker(manager.state.clone(), store));
@@ -228,7 +231,32 @@ impl IndexManager {
                 }
             })?);
         }
+        // Start the background reconcile worker so queued changes are applied
+        // incrementally (per-file) without a full rebuild.
+        self.start_reconcile_worker();
         Ok(())
+    }
+
+    /// Spawn a background worker that drains `pending` and applies each change
+    /// via `reconcile_pending` (per-file incremental update). Debounced so a
+    /// burst of filesystem events coalesces into a single reconcile pass.
+    fn start_reconcile_worker(self: &Arc<Self>) {
+        let (tx, rx) = mpsc::channel::<()>();
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            // Debounce: wait for a quiet window before reconciling.
+            while rx.recv().is_ok() {
+                // Drain any further signals that arrived during the quiet window.
+                while rx.try_recv().is_ok() {}
+                std::thread::sleep(Duration::from_millis(400));
+                if let Some(manager) = weak.upgrade() {
+                    let _ = manager.reconcile_pending();
+                }
+            }
+        });
+        if let Ok(mut sender) = self.reconcile_sender.write() {
+            *sender = Some(tx);
+        }
     }
 
     /// Install a callback for consumers that maintain derived search caches.
@@ -343,6 +371,13 @@ impl IndexManager {
             state.status.graph_error = None;
         }
         self.notify_invalidation();
+        // Wake the background reconcile worker so the change is applied
+        // incrementally (per-file) rather than waiting for a full rebuild.
+        if let Ok(sender) = self.reconcile_sender.read()
+            && let Some(sender) = sender.as_ref()
+        {
+            let _ = sender.send(());
+        }
         Ok(())
     }
 

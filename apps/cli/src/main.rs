@@ -2828,14 +2828,10 @@ fn main() -> Result<()> {
             }
         }
         Commands::ApiKey => {
-            match storage.get_config("api_key")? {
-                Some(key) => println!("{key}"),
-                None => {
-                    // Key not yet created — initialise it (same logic as first API start).
-                    let key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
-                    println!("{key}");
-                }
-            }
+            // Read the encrypted key (migrates legacy plaintext on first run).
+            let base_dir = brainiak_home()?;
+            let key = brainiak_api::load_or_create_api_key(&storage, &base_dir)?;
+            println!("{key}");
         }
         Commands::Sync { command } => {
             use brainiak_sync::{SyncConfig, create_sync_provider, schema_template};

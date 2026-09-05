@@ -176,7 +176,7 @@ fn start_api_server() -> anyhow::Result<String> {
         .to_string();
 
     let storage = brainiak_storage::Storage::open(&db_str)?;
-    let api_key = brainiak_api::AppState::load_or_create_api_key(&storage)?;
+    let api_key = brainiak_api::load_or_create_api_key(&storage, &base)?;
 
     // ── Port cleanup: wait for TIME_WAIT to clear ─────────────────────────
     if !is_port_available(API_PORT) {
@@ -242,7 +242,7 @@ fn get_api_key() -> String {
     let db_str = db_path.to_string_lossy().into_owned();
     brainiak_storage::Storage::open(&db_str)
         .ok()
-        .and_then(|s| brainiak_api::AppState::load_or_create_api_key(&s).ok())
+        .and_then(|s| brainiak_api::load_or_create_api_key(&s, &base).ok())
         .unwrap_or_default()
 }
 
