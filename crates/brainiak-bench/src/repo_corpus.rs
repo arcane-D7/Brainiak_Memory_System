@@ -331,6 +331,7 @@ mod tests {
             file_embeddings: StdHashMap::new(),
             symbol_embeddings: StdHashMap::new(),
             symbol_index: StdHashMap::new(),
+            symbol_references: StdHashMap::new(),
             vector_manifest: None,
         }
     }

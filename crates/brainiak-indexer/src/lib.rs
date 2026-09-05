@@ -58,6 +58,11 @@ pub struct IndexOutput {
     /// Key = symbol name (lowercase), Value = indices into `symbols` Vec.
     #[serde(default)]
     pub symbol_index: HashMap<String, Vec<usize>>,
+    /// Pre-computed text references per symbol name (lowercase). Built once at
+    /// index time so `find_symbol_references` is an O(1) lookup instead of a
+    /// full text scan of every file on disk per call.
+    #[serde(default)]
+    pub symbol_references: HashMap<String, Vec<SymbolReference>>,
     /// Identity of the embedding role that produced the stored vectors.
     #[serde(default)]
     pub vector_manifest: Option<brainiak_models::VectorSpaceManifest>,
@@ -300,6 +305,9 @@ pub fn build_index_with_options(roots: &[String], opts: &IndexOptions) -> Result
         let key = sym.name.to_lowercase();
         output.symbol_index.entry(key).or_default().push(i);
     }
+
+    // Pre-compute text references so find_symbol_references is an O(1) lookup.
+    build_symbol_references(&mut output);
 
     Ok(output)
 }
@@ -756,6 +764,18 @@ pub struct SymbolReference {
 /// - Imports: look at import statements that reference the symbol or its module.
 /// - Text scan: scan all indexed files for word-boundary matches of the symbol name.
 pub fn find_symbol_references(symbol_name: &str, index: &IndexOutput) -> Vec<SymbolReference> {
+    // Fast path: pre-computed text references (built once at index time).
+    if let Some(refs) = index.symbol_references.get(&symbol_name.to_lowercase()) {
+        return refs.clone();
+    }
+
+    // Fallback: legacy on-demand scan (for indexes built before this field).
+    find_symbol_references_scan(symbol_name, index)
+}
+
+/// On-demand text scan (legacy path). Kept for indexes without the
+/// pre-computed `symbol_references` map.
+fn find_symbol_references_scan(symbol_name: &str, index: &IndexOutput) -> Vec<SymbolReference> {
     let mut results: Vec<SymbolReference> = Vec::new();
     let mut defining_files: std::collections::HashSet<String> = std::collections::HashSet::new();
 
@@ -871,6 +891,78 @@ pub fn find_symbol_references(symbol_name: &str, index: &IndexOutput) -> Vec<Sym
     });
 
     results
+}
+
+/// Build the `symbol_references` map once at index time by scanning each file
+/// a single time. This makes `find_symbol_references` an O(1) lookup instead
+/// of re-reading every file on disk per call.
+fn build_symbol_references(index: &mut IndexOutput) {
+    let mut map: HashMap<String, Vec<SymbolReference>> = HashMap::new();
+    const MAX_TEXT_REFS_PER_SYMBOL: usize = 50;
+
+    // Build a symbol-name → SymbolInfo lookup (lowercased) so we can find
+    // candidates by token instead of scanning every symbol per line.
+    let mut by_name: HashMap<String, &SymbolInfo> = HashMap::new();
+    for sym in &index.symbols {
+        by_name.entry(sym.name.to_lowercase()).or_insert(sym);
+    }
+
+    for file_info in &index.file_infos {
+        if file_info.size_bytes > 1_048_576 {
+            continue; // skip large files to avoid memory spikes
+        }
+        let Ok(content) = std::fs::read_to_string(&file_info.path) else {
+            continue;
+        };
+        for (line_num, line) in content.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with("*") {
+                continue;
+            }
+            // Tokenize the line and look up each token in the symbol table.
+            // This is O(tokens) per line instead of O(symbols) — the dominant
+            // cost at 17k symbols × tens of thousands of lines.
+            for token in tokenize_line(trimmed) {
+                let Some(sym) = by_name.get(&token) else {
+                    continue;
+                };
+                if sym.file == file_info.path {
+                    continue; // definitions handled separately
+                }
+                let entry = map.entry(token).or_default();
+                if entry.len() >= MAX_TEXT_REFS_PER_SYMBOL {
+                    continue;
+                }
+                let column = line.find(&sym.name).map(|p| p + 1).unwrap_or(0);
+                entry.push(SymbolReference {
+                    file: file_info.path.clone(),
+                    line: line_num + 1,
+                    column,
+                    kind: ReferenceKind::Reference,
+                    symbol: sym.name.clone(),
+                });
+            }
+        }
+    }
+    index.symbol_references = map;
+}
+
+/// Split a line into candidate identifier tokens (lowercased). Keeps only
+/// alphanumeric/underscore runs — enough to match symbol names.
+fn tokenize_line(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    for ch in line.chars() {
+        if ch.is_alphanumeric() || ch == '_' {
+            current.push(ch.to_ascii_lowercase());
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
 }
 
 /// Check if a line contains a word-boundary match of the given symbol name.
@@ -1595,6 +1687,9 @@ pub fn update_index_for_file(
         let key = sym.name.to_lowercase();
         index.symbol_index.entry(key).or_default().push(i);
     }
+
+    // Rebuild pre-computed text references so find_symbol_references stays O(1).
+    build_symbol_references(index);
 
     Ok(())
 }

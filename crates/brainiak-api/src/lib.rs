@@ -109,7 +109,7 @@ impl AppState {
             .map_err(|e| anyhow::anyhow!("failed to create pool: {e}"))?;
         // Get a connection to load/create the API key
         let storage = pool.get().map_err(|e| anyhow::anyhow!("pool error: {e}"))?;
-        let api_key = Self::load_or_create_api_key(&storage)?;
+        let api_key = load_or_create_api_key(&storage, &base_dir)?;
         let rate_limiter = Arc::new(RateLimiter::keyed(Quota::per_minute(
             NonZeroU32::new(RATE_LIMIT_PER_MINUTE)
                 .expect("RATE_LIMIT_PER_MINUTE is a non-zero const"),
@@ -134,16 +134,6 @@ impl AppState {
         self.pool
             .get()
             .map_err(|e| brainiak_storage::StorageError::ConnectionFailed(e.to_string()))
-    }
-
-    /// Returns the API key. On first call, generates and persists a new key.
-    pub fn load_or_create_api_key(storage: &Storage) -> Result<String> {
-        if let Some(key) = storage.get_config("api_key")? {
-            return Ok(key);
-        }
-        let key = generate_api_key();
-        storage.put_config("api_key", &key)?;
-        Ok(key)
     }
 }
 
@@ -195,6 +185,112 @@ fn generate_api_key() -> String {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Load (or create) the encryption key used to protect the global API key at
+/// rest. Stored as a base64 32-byte key in `~/.brainiak/secrets/api.key` with
+/// owner-only permissions — never inside SQLite (mirrors backup.key).
+fn load_or_create_api_encryption_key(base_dir: &std::path::Path) -> Result<[u8; 32]> {
+    let key_path = base_dir.join("secrets").join("api.key");
+    if key_path.exists() {
+        let b64 = std::fs::read_to_string(&key_path)?.trim().to_string();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|e| anyhow::anyhow!("invalid api.key: {e}"))?;
+        let arr: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("api.key must be 32 bytes"))?;
+        return Ok(arr);
+    }
+    let mut key = [0u8; 32];
+    rand::rng().fill_bytes(&mut key);
+    if let Some(parent) = key_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(
+        &key_path,
+        base64::engine::general_purpose::STANDARD.encode(key),
+    )?;
+    // Restrict to owner-only on all platforms.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("icacls")
+            .args([
+                key_path.to_string_lossy().to_string(),
+                "/inheritance:r".to_string(),
+                "/grant:r".to_string(),
+                format!("{}:R", whoami()),
+            ])
+            .status();
+    }
+    Ok(key)
+}
+
+#[cfg(windows)]
+fn whoami() -> String {
+    std::env::var("USERNAME").unwrap_or_else(|_| "Users".to_string())
+}
+
+/// Load or create the global API key, storing it ENCRYPTED at rest.
+///
+/// The key is encrypted with AES-256-GCM using a key derived from
+/// `~/.brainiak/secrets/api.key` (owner-only). The ciphertext + nonce are
+/// stored in `app_config` under `api_key_enc` / `api_key_nonce`. This closes
+/// V-HIGH-002: a filesystem read of `auth.db` no longer exposes the key.
+pub fn load_or_create_api_key(storage: &Storage, base_dir: &std::path::Path) -> Result<String> {
+    // Fast path: already encrypted.
+    if let Some(enc) = storage.get_config("api_key_enc")? {
+        let nonce_b64 = storage
+            .get_config("api_key_nonce")?
+            .ok_or_else(|| anyhow::anyhow!("api_key_nonce missing"))?;
+        let key = load_or_create_api_encryption_key(base_dir)?;
+        let nonce = base64::engine::general_purpose::STANDARD
+            .decode(nonce_b64)
+            .map_err(|e| anyhow::anyhow!("invalid nonce: {e}"))?;
+        let ciphertext = base64::engine::general_purpose::STANDARD
+            .decode(enc)
+            .map_err(|e| anyhow::anyhow!("invalid ciphertext: {e}"))?;
+        return brainiak_core::crypto::decrypt(&key, &nonce, &ciphertext)
+            .map_err(|e| anyhow::anyhow!("failed to decrypt api key: {e}"));
+    }
+
+    // Legacy plaintext migration: if a plaintext key exists, encrypt it in place.
+    if let Some(plain) = storage.get_config("api_key")? {
+        let key = load_or_create_api_encryption_key(base_dir)?;
+        let (nonce, ciphertext) = brainiak_core::crypto::encrypt(&key, &plain)
+            .map_err(|e| anyhow::anyhow!("failed to encrypt api key: {e}"))?;
+        storage.put_config(
+            "api_key_enc",
+            &base64::engine::general_purpose::STANDARD.encode(ciphertext),
+        )?;
+        storage.put_config(
+            "api_key_nonce",
+            &base64::engine::general_purpose::STANDARD.encode(nonce),
+        )?;
+        // Remove the plaintext row so it is no longer readable.
+        storage.delete_config("api_key")?;
+        return Ok(plain);
+    }
+
+    // Fresh key: generate, encrypt, store.
+    let key = generate_api_key();
+    let enc_key = load_or_create_api_encryption_key(base_dir)?;
+    let (nonce, ciphertext) = brainiak_core::crypto::encrypt(&enc_key, &key)
+        .map_err(|e| anyhow::anyhow!("failed to encrypt api key: {e}"))?;
+    storage.put_config(
+        "api_key_enc",
+        &base64::engine::general_purpose::STANDARD.encode(ciphertext),
+    )?;
+    storage.put_config(
+        "api_key_nonce",
+        &base64::engine::general_purpose::STANDARD.encode(nonce),
+    )?;
+    Ok(key)
 }
 
 /// Constant-time string comparison to prevent timing attacks.

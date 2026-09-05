@@ -1199,6 +1199,13 @@ impl Storage {
         }
     }
 
+    /// Remove a config row (used to purge plaintext secrets after migration).
+    pub fn delete_config(&self, key: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM app_config WHERE key=?1", params![key])?;
+        Ok(())
+    }
+
     // --- Embedding provider configuration ---
 
     /// Get the provider ID configured for computing embeddings.

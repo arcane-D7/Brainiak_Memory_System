@@ -901,6 +901,7 @@ mod tests {
             file_embeddings: HashMap::new(),
             symbol_embeddings: HashMap::new(),
             symbol_index: HashMap::new(),
+            symbol_references: HashMap::new(),
             vector_manifest: None,
         })
     }
@@ -920,6 +921,7 @@ mod tests {
             file_embeddings: HashMap::new(),
             symbol_embeddings: HashMap::new(),
             symbol_index,
+            symbol_references: HashMap::new(),
             vector_manifest: None,
         })
     }
