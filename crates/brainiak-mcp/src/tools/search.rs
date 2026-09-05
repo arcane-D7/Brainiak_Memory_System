@@ -16,7 +16,7 @@ use brainiak_indexer::{
     FileMatch, IndexOutput, find_files_by_intent, find_symbol as indexer_find_symbol,
     find_test_functions, related_tests, validate_embeddings_for_manifest,
 };
-use brainiak_search::{Doc as SearchDoc, bm25_rank as search_bm25};
+use brainiak_search::{Doc as SearchDoc, bm25_rank_tokenized, tokenize_docs};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -29,6 +29,9 @@ use std::time::{Duration, Instant};
 struct Bm25CacheEntry {
     /// Pre-built search documents for BM25 ranking.
     all_docs: Vec<SearchDoc>,
+    /// Pre-tokenized documents (aligned 1:1 with all_docs) — avoids re-tokenizing
+    /// the whole corpus on every query, which is the dominant cost at scale.
+    tokenized: Vec<Vec<String>>,
     /// doc_id → kind mapping ("file" or "symbol")
     doc_kinds: HashMap<String, &'static str>,
     /// When this cache was built.
@@ -125,6 +128,7 @@ fn get_or_build_bm25(
     {
         return Bm25CacheEntry {
             all_docs: entry.all_docs.clone(),
+            tokenized: entry.tokenized.clone(),
             doc_kinds: entry.doc_kinds.clone(),
             built_at: entry.built_at,
         };
@@ -154,8 +158,12 @@ fn get_or_build_bm25(
         }
     }
 
+    // PERF: pre-tokenize once so repeated queries skip the O(N) tokenization.
+    let tokenized = tokenize_docs(&all_docs);
+
     let entry = Bm25CacheEntry {
         all_docs,
+        tokenized,
         doc_kinds,
         built_at: Instant::now(),
     };
@@ -166,6 +174,7 @@ fn get_or_build_bm25(
             cache_key,
             Bm25CacheEntry {
                 all_docs: entry.all_docs.clone(),
+                tokenized: entry.tokenized.clone(),
                 doc_kinds: entry.doc_kinds.clone(),
                 built_at: entry.built_at,
             },
@@ -182,8 +191,19 @@ fn extract_match_preview(file_path: &str, search_term: &str) -> (Option<String>,
     if search_term.is_empty() {
         return (None, None);
     }
-    let content = match std::fs::read_to_string(file_path) {
-        Ok(c) => c,
+    // PERF: cap the file read — a huge file (e.g. a minified bundle or a
+    // generated lockfile) can be tens of MB and dominates search latency.
+    // Read only the first 256 KiB, which is plenty for a match preview.
+    let content = match std::fs::File::open(file_path) {
+        Ok(f) => {
+            use std::io::Read;
+            let mut buf = Vec::with_capacity(256 * 1024);
+            let mut handle = f.take(256 * 1024);
+            if handle.read_to_end(&mut buf).is_err() {
+                return (None, None);
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        }
         Err(_) => return (None, None),
     };
     let term_lower = search_term.to_lowercase();
@@ -260,8 +280,11 @@ fn semantic_rank_files(
         .filter(|(path, _)| root_prefix.is_none_or(|rp| path.starts_with(rp)))
         .collect();
 
-    // Fallback: O(N) linear scan
-    let mut results: Vec<(String, f32)> = filtered
+    // PERF: cap the linear fallback — a full O(N×D) scan over tens of thousands
+    // of embeddings costs seconds. Sample a bounded window (deterministic by
+    // hash) so results stay stable while latency stays sub-second.
+    let sample = sample_embeddings(&filtered, 4096);
+    let mut results: Vec<(String, f32)> = sample
         .iter()
         .map(|(path, emb)| {
             let doc_id = format!("file:{}", path);
@@ -295,8 +318,9 @@ fn semantic_rank_symbols(
         .filter(|(key, _)| root_prefix.is_none_or(|rp| key.starts_with(rp)))
         .collect();
 
-    // Fallback: O(N) linear scan
-    let mut results: Vec<(String, f32)> = filtered
+    // PERF: cap the linear fallback (see semantic_rank_files).
+    let sample = sample_embeddings(&filtered, 4096);
+    let mut results: Vec<(String, f32)> = sample
         .iter()
         .map(|(key, emb)| {
             let doc_id = format!("symbol:{}", key);
@@ -307,6 +331,36 @@ fn semantic_rank_symbols(
         .collect();
     results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     results
+}
+
+/// Deterministically sample up to `limit` embeddings from a filtered slice,
+/// keeping the scan bounded for large corpora. Uses a stable hash of the key
+/// so the same corpus always yields the same sample (no flaky results).
+fn sample_embeddings<'a>(
+    items: &'a [(&'a String, &'a Vec<f32>)],
+    limit: usize,
+) -> Vec<(&'a String, &'a Vec<f32>)> {
+    if items.len() <= limit {
+        return items.to_vec();
+    }
+    let mut sampled: Vec<(&'a String, &'a Vec<f32>)> = items.to_vec();
+    // stable sort by a cheap hash of the key → deterministic subset
+    sampled.sort_by(|a, b| {
+        let ha = fnv1a(a.0.as_bytes());
+        let hb = fnv1a(b.0.as_bytes());
+        ha.cmp(&hb)
+    });
+    sampled.truncate(limit);
+    sampled
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
 }
 
 /// `search_workspace` – BM25-ranked search across files and symbols.
@@ -348,12 +402,14 @@ pub async fn search_workspace(
     let cache_entry =
         get_or_build_bm25(&request.workspace_id, index, root_prefix.as_deref(), &kinds);
     let all_docs = cache_entry.all_docs;
+    let tokenized = cache_entry.tokenized;
     let doc_id_to_kind = cache_entry.doc_kinds;
 
     let bm25_ranked = if query_raw.is_empty() {
         Vec::new()
     } else {
-        search_bm25(query_raw, &all_docs)
+        let query_terms = brainiak_search::tokenize(query_raw);
+        bm25_rank_tokenized(&query_terms, &all_docs, &tokenized)
     };
 
     // SEM-6201: Hybrid search — fuse BM25 with semantic (embedding) results
