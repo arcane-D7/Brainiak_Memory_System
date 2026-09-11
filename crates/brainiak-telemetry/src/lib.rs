@@ -13,6 +13,8 @@ use std::time::Instant;
 use tracing_subscriber::{EnvFilter, fmt};
 use uuid::Uuid;
 
+pub mod crash;
+
 static TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// Enable or disable telemetry collection.

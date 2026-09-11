@@ -30,6 +30,7 @@ brainiak-policy = { path = "../../crates/brainiak-policy" }
 brainiak-search = { path = "../../crates/brainiak-search" }
 brainiak-storage = { path = "../../crates/brainiak-storage" }
 brainiak-subagents = { path = "../../crates/brainiak-subagents" }
+brainiak-telemetry = { path = "../../crates/brainiak-telemetry" }
 chrono.workspace = true
 clap.workspace = true
 dirs.workspace = true

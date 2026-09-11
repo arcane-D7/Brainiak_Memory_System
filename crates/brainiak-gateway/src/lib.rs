@@ -445,6 +445,11 @@ impl IntoResponse for GatewayError {
         let status = self.status_code();
         let error_type = self.error_type();
         let message = self.message().to_string();
+        // Opt-in crash reporting: only server-side failures (5xx) are reported.
+        // Client errors (4xx) are expected traffic and never leave the machine.
+        if status.is_server_error() {
+            brainiak_telemetry::crash::report_error(&format!("gateway_{error_type}"), &message);
+        }
         let body = json!({ "error": { "message": message, "type": error_type } });
         (status, Json(body)).into_response()
     }
@@ -576,6 +581,10 @@ fn resolve_bind_addr(addr: &str) -> Result<SocketAddr> {
 /// The gateway binds to `127.0.0.1` by default. Binding to `0.0.0.0`
 /// requires passing a full `0.0.0.0:<port>` address.
 pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
+    // Panic hook is installed unconditionally; it only sends when the user
+    // opted in AND an endpoint is configured (see brainiak-telemetry::crash).
+    brainiak_telemetry::crash::install_panic_hook();
+
     let bind_addr = resolve_bind_addr(addr)?;
 
     eprintln!("brainiak-gateway: listening on http://{bind_addr}");

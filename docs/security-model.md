@@ -9,6 +9,28 @@ Brainiak is local-first, but local-first does not mean network-free. Data can le
 - Workspace indexes: `~/.brainiak/workspaces/<id>/`.
 - Gateway telemetry storage: normally `~/.brainiak/gateway.db`.
 
+## Crash reporting (opt-in only)
+
+Crash reporting is **disabled by default**. When the user explicitly opts in
+(`brainiak telemetry --enabled true` or the prompt during `brainiak init`),
+the following is collected and sent to the Brainiak backend endpoint
+(configured via `BRAINIAK_CRASH_ENDPOINT`; without an endpoint nothing is sent):
+
+**What is sent:**
+- Panic messages (type, message, code location)
+- Gateway 5xx error types and messages (client 4xx errors are never reported)
+- OS family/name/version, CPU architecture and model, core count, total RAM
+- Brainiak version
+
+**What is never sent:**
+- Memory content, workspace files, or indexes
+- API keys, tokens, or any credentials
+- Workspace names, project names, or file paths
+
+Reports are a plain JSON body posted to the operator-configured endpoint; the
+client embeds no vendor SDK and no endpoint URL. The payload is vendor-neutral
+so the backend can forward to Sentry/GlitchTip or store directly.
+
 ## API authentication
 
 The REST API generates a random 32-byte URL-safe Bearer key and stores it in SQLite. Constant-time comparison is used. The default server binds to `127.0.0.1:7747`; do not expose it directly to an untrusted network.
