@@ -25,10 +25,22 @@ import type { GraphData } from "../types";
 
 /* ── palette by extension ── */
 const EXT_COLOR: Record<string, [number, number, number]> = {
-  ts: [0.37, 0.77, 0.91], tsx: [0.37, 0.77, 0.91], js: [0.56, 0.64, 0.7], jsx: [0.56, 0.64, 0.7],
-  rs: [0.94, 0.64, 0.37], py: [0.37, 0.81, 0.56], go: [0.37, 0.81, 0.56], md: [0.72, 0.55, 0.98],
-  json: [0.58, 0.64, 0.72], toml: [0.58, 0.64, 0.72], yml: [0.58, 0.64, 0.72], yaml: [0.58, 0.64, 0.72],
-  css: [0.91, 0.56, 0.69], html: [0.91, 0.84, 0.37], sql: [0.94, 0.64, 0.37], sh: [0.56, 0.64, 0.7],
+  ts: [0.37, 0.77, 0.91],
+  tsx: [0.37, 0.77, 0.91],
+  js: [0.56, 0.64, 0.7],
+  jsx: [0.56, 0.64, 0.7],
+  rs: [0.94, 0.64, 0.37],
+  py: [0.37, 0.81, 0.56],
+  go: [0.37, 0.81, 0.56],
+  md: [0.72, 0.55, 0.98],
+  json: [0.58, 0.64, 0.72],
+  toml: [0.58, 0.64, 0.72],
+  yml: [0.58, 0.64, 0.72],
+  yaml: [0.58, 0.64, 0.72],
+  css: [0.91, 0.56, 0.69],
+  html: [0.91, 0.84, 0.37],
+  sql: [0.94, 0.64, 0.37],
+  sh: [0.56, 0.64, 0.7],
 };
 const FALLBACK: [number, number, number] = [0.45, 0.5, 0.58];
 const FOLDER_BLUE: [number, number, number] = [0.24, 0.42, 0.54];
@@ -84,7 +96,12 @@ interface FilterState {
   isolateNodeId: string | null;
 }
 
-const DEFAULT_FILTERS: FilterState = { symbols: false, memory: true, clusters: new Set(), isolateNodeId: null };
+const DEFAULT_FILTERS: FilterState = {
+  symbols: false,
+  memory: true,
+  clusters: new Set(),
+  isolateNodeId: null,
+};
 
 /** Above this many visible nodes, activating more requires user consent. */
 const HEAVY_THRESHOLD = 25000;
@@ -219,7 +236,11 @@ export default function Graph3DPage() {
     const width = mount.clientWidth || 800;
     const height = mount.clientHeight || 520;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.setClearColor(0x06090f, 1);
@@ -249,7 +270,13 @@ export default function Graph3DPage() {
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
     const stars = new THREE.Points(
       starGeo,
-      new THREE.PointsMaterial({ color: 0x2a3a4f, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.55 }),
+      new THREE.PointsMaterial({
+        color: 0x2a3a4f,
+        size: 2.2,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: 0.55,
+      }),
     );
     const scene = new THREE.Scene();
     scene.add(stars);
@@ -327,7 +354,10 @@ export default function Graph3DPage() {
       state.raycaster.setFromCamera(ndc, state.camera);
       if (!state.points) return;
       const hits = state.raycaster.intersectObject(state.points, false);
-      const info = hits.length > 0 && hits[0].index !== undefined ? state.nodeInfos[hits[0].index] ?? null : null;
+      const info =
+        hits.length > 0 && hits[0].index !== undefined
+          ? (state.nodeInfos[hits[0].index] ?? null)
+          : null;
       if ((info?.id ?? null) !== (hoverIdRef.current ?? null)) {
         hoverIdRef.current = info?.id ?? null;
         setHover(info);
@@ -404,7 +434,17 @@ export default function Graph3DPage() {
       if (cancelled || ev.data.type !== "layout-done") return;
       const { positions, edges, nodeCluster, simMs, clusters } = ev.data;
       setLayoutMs(simMs);
-      layoutRef.current = { positions, edges, nodeCluster, clusters, nodes, edgePairs, visToOrig: null, visNeighbors: null, baseColors: null };
+      layoutRef.current = {
+        positions,
+        edges,
+        nodeCluster,
+        clusters,
+        nodes,
+        edgePairs,
+        visToOrig: null,
+        visNeighbors: null,
+        baseColors: null,
+      };
       setClusterLegend(clusters ?? []);
       // scene effect may mount after this reply in React StrictMode remounts —
       // retry briefly instead of dropping the layout
@@ -572,8 +612,12 @@ export default function Graph3DPage() {
       const b = remap[edges[i + 1]];
       if (a < 0 || b < 0) continue;
       linePosArr.push(
-        vPositions[a * 3], vPositions[a * 3 + 1], vPositions[a * 3 + 2],
-        vPositions[b * 3], vPositions[b * 3 + 1], vPositions[b * 3 + 2],
+        vPositions[a * 3],
+        vPositions[a * 3 + 1],
+        vPositions[a * 3 + 2],
+        vPositions[b * 3],
+        vPositions[b * 3 + 1],
+        vPositions[b * 3 + 2],
       );
     }
     const linePos = new Float32Array(linePosArr);
@@ -581,7 +625,13 @@ export default function Graph3DPage() {
     lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
     const lines = new THREE.LineSegments(
       lineGeo,
-      new THREE.LineBasicMaterial({ color: 0x223449, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.LineBasicMaterial({
+        color: 0x223449,
+        transparent: true,
+        opacity: 0.08,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
     );
     scene.add(lines);
 
@@ -646,7 +696,9 @@ export default function Graph3DPage() {
   function applyHighlight(state: NonNullable<typeof sceneRef.current>, visIdx: number) {
     if (state.highlightIdx === visIdx) return; // nothing changed
     state.highlightIdx = visIdx;
-    const colors = state.points?.geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
+    const colors = state.points?.geometry.getAttribute("color") as
+      | THREE.BufferAttribute
+      | undefined;
     const base = state.baseColors;
     const neighbors = state.visNeighbors;
     if (!colors || !base) return;
@@ -696,12 +748,17 @@ export default function Graph3DPage() {
       return count;
     }
     let count = 0;
-    const clusterOk = f.clusters.size === 0 ? () => true : (ci: number) => ci !== 0xffffffff && f.clusters.has(L.clusters[ci]?.name ?? "");
+    const clusterOk =
+      f.clusters.size === 0
+        ? () => true
+        : (ci: number) => ci !== 0xffffffff && f.clusters.has(L.clusters[ci]?.name ?? "");
     for (let i = 0; i < L.nodes.length; i++) {
       const kind = L.nodes[i].kind;
-      if (kind === "symbol") { if (f.symbols) count++; }
-      else if (kind === "file") { if (clusterOk(L.nodeCluster[i])) count++; }
-      else if (f.memory) count++;
+      if (kind === "symbol") {
+        if (f.symbols) count++;
+      } else if (kind === "file") {
+        if (clusterOk(L.nodeCluster[i])) count++;
+      } else if (f.memory) count++;
     }
     return count;
   };
@@ -724,7 +781,16 @@ export default function Graph3DPage() {
     if (pendingHeavy) {
       setFilters(pendingHeavy);
       const L = layoutRef.current;
-      if (L) buildScene(L.positions, L.edges, L.nodeCluster, L.clusters, L.nodes, pendingHeavy, L.edgePairs);
+      if (L)
+        buildScene(
+          L.positions,
+          L.edges,
+          L.nodeCluster,
+          L.clusters,
+          L.nodes,
+          pendingHeavy,
+          L.edgePairs,
+        );
     }
     setShowHeavyWarning(false);
     setPendingHeavy(null);
@@ -789,7 +855,17 @@ export default function Graph3DPage() {
   }, [hover, graph]);
 
   const kindLabel = (kind: string) =>
-    kind === "file" ? "file" : kind === "symbol" ? "symbol" : kind === "episode" ? "episode" : kind === "fact" ? "fact" : kind === "workspace" ? "workspace" : kind;
+    kind === "file"
+      ? "file"
+      : kind === "symbol"
+        ? "symbol"
+        : kind === "episode"
+          ? "episode"
+          : kind === "fact"
+            ? "fact"
+            : kind === "workspace"
+              ? "workspace"
+              : kind;
 
   /** Search term that scopes Memory Browser to this node's context: the file
    *  basename for files (memories often mention the filename), the label
@@ -847,8 +923,26 @@ export default function Graph3DPage() {
         </div>
 
         {/* Filters */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px", marginTop: 12, alignItems: "center" }}>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: "0.72rem", fontFamily: MONO, cursor: "pointer", color: "var(--t2)" }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "8px 18px",
+            marginTop: 12,
+            alignItems: "center",
+          }}
+        >
+          <label
+            style={{
+              display: "inline-flex",
+              gap: 6,
+              alignItems: "center",
+              fontSize: "0.72rem",
+              fontFamily: MONO,
+              cursor: "pointer",
+              color: "var(--t2)",
+            }}
+          >
             <input
               type="checkbox"
               checked={filters.symbols}
@@ -856,7 +950,17 @@ export default function Graph3DPage() {
             />
             symbols
           </label>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: "0.72rem", fontFamily: MONO, cursor: "pointer", color: "var(--t2)" }}>
+          <label
+            style={{
+              display: "inline-flex",
+              gap: 6,
+              alignItems: "center",
+              fontSize: "0.72rem",
+              fontFamily: MONO,
+              cursor: "pointer",
+              color: "var(--t2)",
+            }}
+          >
             <input
               type="checkbox"
               checked={filters.memory}
@@ -864,13 +968,23 @@ export default function Graph3DPage() {
             />
             memory
           </label>
-          <span style={{ fontSize: "0.68rem", color: "var(--t3)", fontFamily: MONO }}>clusters:</span>
+          <span style={{ fontSize: "0.68rem", color: "var(--t3)", fontFamily: MONO }}>
+            clusters:
+          </span>
           {clusterLegend.slice(0, 6).map((c) => (
             <label
               key={c.name}
               style={{
-                display: "inline-flex", gap: 5, alignItems: "center", fontSize: "0.7rem", fontFamily: MONO,
-                cursor: "pointer", color: filters.clusters.size === 0 || filters.clusters.has(c.name) ? "var(--t1)" : "var(--t3)",
+                display: "inline-flex",
+                gap: 5,
+                alignItems: "center",
+                fontSize: "0.7rem",
+                fontFamily: MONO,
+                cursor: "pointer",
+                color:
+                  filters.clusters.size === 0 || filters.clusters.has(c.name)
+                    ? "var(--t1)"
+                    : "var(--t3)",
               }}
             >
               <input
@@ -890,7 +1004,10 @@ export default function Graph3DPage() {
               {c.name.length > 18 ? `${c.name.slice(0, 17)}…` : c.name}
             </label>
           ))}
-          {(filters.symbols !== DEFAULT_FILTERS.symbols || filters.clusters.size > 0 || !filters.memory || filters.isolateNodeId) && (
+          {(filters.symbols !== DEFAULT_FILTERS.symbols ||
+            filters.clusters.size > 0 ||
+            !filters.memory ||
+            filters.isolateNodeId) && (
             <button
               type="button"
               className="btn"
@@ -901,15 +1018,24 @@ export default function Graph3DPage() {
             </button>
           )}
         </div>
-        {error && <div className="msg-err" style={{ marginTop: 8 }}>{error}</div>}
+        {error && (
+          <div className="msg-err" style={{ marginTop: 8 }}>
+            {error}
+          </div>
+        )}
       </div>
 
       {/* heavy-graph consent modal */}
       {showHeavyWarning && (
         <div
           style={{
-            position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center",
-            background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)",
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            display: "grid",
+            placeItems: "center",
+            background: "rgba(0,0,0,.55)",
+            backdropFilter: "blur(3px)",
           }}
           role="dialog"
           aria-modal="true"
@@ -917,26 +1043,57 @@ export default function Graph3DPage() {
         >
           <div
             style={{
-              background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 10,
-              padding: "22px 26px", maxWidth: 440, boxShadow: "0 16px 60px rgba(0,0,0,.6)", fontFamily: MONO,
+              background: "var(--surface)",
+              border: "1px solid var(--border-hi)",
+              borderRadius: 10,
+              padding: "22px 26px",
+              maxWidth: 440,
+              boxShadow: "0 16px 60px rgba(0,0,0,.6)",
+              fontFamily: MONO,
             }}
           >
-            <div style={{ color: "var(--amber)", fontWeight: 700, fontSize: "0.9rem", marginBottom: 10 }}>
+            <div
+              style={{
+                color: "var(--amber)",
+                fontWeight: 700,
+                fontSize: "0.9rem",
+                marginBottom: 10,
+              }}
+            >
               ⚠ Heavy graph ahead
             </div>
-            <div style={{ color: "var(--t2)", fontSize: "0.78rem", lineHeight: 1.55, marginBottom: 14 }}>
+            <div
+              style={{
+                color: "var(--t2)",
+                fontSize: "0.78rem",
+                lineHeight: 1.55,
+                marginBottom: 14,
+              }}
+            >
               Your filter selection would render{" "}
               <span style={{ color: "var(--gold)", fontWeight: 700 }}>
                 {pendingHeavy ? estimateVisible(pendingHeavy).toLocaleString() : "?"} nodes
               </span>{" "}
-              at once. Large graphs may consume significant GPU & memory and feel less responsive
-              on modest hardware.
+              at once. Large graphs may consume significant GPU & memory and feel less responsive on
+              modest hardware.
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => { setShowHeavyWarning(false); setPendingHeavy(null); }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setShowHeavyWarning(false);
+                  setPendingHeavy(null);
+                }}
+              >
                 Cancel
               </button>
-              <button type="button" className="btn" style={{ borderColor: "var(--amber)", color: "var(--amber)" }} onClick={confirmHeavy}>
+              <button
+                type="button"
+                className="btn"
+                style={{ borderColor: "var(--amber)", color: "var(--amber)" }}
+                onClick={confirmHeavy}
+              >
                 Render anyway
               </button>
             </div>
@@ -947,14 +1104,26 @@ export default function Graph3DPage() {
       {/* 3D canvas */}
       <div
         className="card"
-        style={{ padding: 0, position: "relative", height: 560, overflow: "hidden", borderRadius: 8 }}
+        style={{
+          padding: 0,
+          position: "relative",
+          height: 560,
+          overflow: "hidden",
+          borderRadius: 8,
+        }}
       >
         <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
         {loading && (
           <div
             style={{
-              position: "absolute", inset: 0, display: "grid", placeItems: "center",
-              background: "rgba(6,9,15,.72)", color: "var(--t2)", fontFamily: MONO, fontSize: "0.85rem",
+              position: "absolute",
+              inset: 0,
+              display: "grid",
+              placeItems: "center",
+              background: "rgba(6,9,15,.72)",
+              color: "var(--t2)",
+              fontFamily: MONO,
+              fontSize: "0.85rem",
             }}
           >
             computing galaxy…
@@ -964,13 +1133,27 @@ export default function Graph3DPage() {
         {hover && !selected && (
           <div
             style={{
-              position: "absolute", top: 12, left: 12, padding: "10px 14px",
-              background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 6,
-              fontSize: "0.72rem", fontFamily: MONO, maxWidth: 400,
+              position: "absolute",
+              top: 12,
+              left: 12,
+              padding: "10px 14px",
+              background: "var(--surface)",
+              border: "1px solid var(--border-hi)",
+              borderRadius: 6,
+              fontSize: "0.72rem",
+              fontFamily: MONO,
+              maxWidth: 400,
               boxShadow: "0 8px 30px rgba(0,0,0,.5)",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 14, alignItems: "baseline" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 14,
+                alignItems: "baseline",
+              }}
+            >
               <span style={{ color: "var(--gold)", fontWeight: 600 }}>
                 {hover.label.length > 44 ? `${hover.label.slice(0, 43)}…` : hover.label}
               </span>
@@ -1024,88 +1207,153 @@ export default function Graph3DPage() {
           </div>
         )}
         {/* selection card — pinned on click, keeps action buttons visible */}
-        {selected && (() => {
-          const isolated = filters.isolateNodeId === selected.id;
-          return (
-            <div
-              style={{
-                position: "absolute", top: 12, left: 12, padding: "10px 14px", maxWidth: 420,
-                background: "var(--surface)", border: "1px solid var(--border-hi)", borderRadius: 6,
-                fontFamily: MONO, boxShadow: "0 8px 30px rgba(0,0,0,.5)",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
-                <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.8rem" }}>
-                  {selected.label.length > 46 ? `${selected.label.slice(0, 45)}…` : selected.label}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (filters.isolateNodeId) applyFilters({ ...filters, isolateNodeId: null });
-                    setSelected(null);
-                  }}
-                  style={{ background: "none", border: "none", color: "var(--t3)", cursor: "pointer", font: "inherit" }}
-                >
-                  ✕
-                </button>
-              </div>
-              <div style={{ color: "var(--cyan)", fontSize: "0.7rem", marginTop: 4 }}>{kindLabel(selected.kind)}</div>
-              <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                {selected.kind === "memory" ? (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                    onClick={() => navigate(`/memory?q=${encodeURIComponent(selected.label)}`)}
-                  >
-                    open in Memory Browser →
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                    onClick={() => navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(selected))}`)}
-                  >
-                    memories about this →
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn"
+        {selected &&
+          (() => {
+            const isolated = filters.isolateNodeId === selected.id;
+            return (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 12,
+                  left: 12,
+                  padding: "10px 14px",
+                  maxWidth: 420,
+                  background: "var(--surface)",
+                  border: "1px solid var(--border-hi)",
+                  borderRadius: 6,
+                  fontFamily: MONO,
+                  boxShadow: "0 8px 30px rgba(0,0,0,.5)",
+                }}
+              >
+                <div
                   style={{
-                    padding: "3px 10px", fontSize: "0.68rem",
-                    ...(isolated ? { borderColor: "var(--amber)", color: "var(--amber)" } : {}),
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    alignItems: "baseline",
                   }}
-                  onClick={() =>
-                    applyFilters({ ...filters, isolateNodeId: isolated ? null : selected.id })
-                  }
                 >
-                  {isolated ? "show everything" : "isolate connections"}
-                </button>
+                  <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.8rem" }}>
+                    {selected.label.length > 46
+                      ? `${selected.label.slice(0, 45)}…`
+                      : selected.label}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (filters.isolateNodeId) applyFilters({ ...filters, isolateNodeId: null });
+                      setSelected(null);
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "var(--t3)",
+                      cursor: "pointer",
+                      font: "inherit",
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div style={{ color: "var(--cyan)", fontSize: "0.7rem", marginTop: 4 }}>
+                  {kindLabel(selected.kind)}
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  {selected.kind === "memory" ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                      onClick={() => navigate(`/memory?q=${encodeURIComponent(selected.label)}`)}
+                    >
+                      open in Memory Browser →
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: "3px 10px", fontSize: "0.68rem" }}
+                      onClick={() =>
+                        navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(selected))}`)
+                      }
+                    >
+                      memories about this →
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      padding: "3px 10px",
+                      fontSize: "0.68rem",
+                      ...(isolated ? { borderColor: "var(--amber)", color: "var(--amber)" } : {}),
+                    }}
+                    onClick={() =>
+                      applyFilters({ ...filters, isolateNodeId: isolated ? null : selected.id })
+                    }
+                  >
+                    {isolated ? "show everything" : "isolate connections"}
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
         {/* legend: kind colors + top clusters */}
         <div
           style={{
-            position: "absolute", bottom: 10, left: 12, right: 12, display: "flex", gap: "6px 14px", flexWrap: "wrap",
-            fontSize: "0.65rem", fontFamily: MONO, color: "var(--t3)", pointerEvents: "none",
+            position: "absolute",
+            bottom: 10,
+            left: 12,
+            right: 12,
+            display: "flex",
+            gap: "6px 14px",
+            flexWrap: "wrap",
+            fontSize: "0.65rem",
+            fontFamily: MONO,
+            color: "var(--t3)",
+            pointerEvents: "none",
           }}
         >
           <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#5ec4e8", display: "inline-block" }} />files (hue = language)
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: "#5ec4e8",
+                display: "inline-block",
+              }}
+            />
+            files (hue = language)
           </span>
           <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#3d6b8a", display: "inline-block" }} />symbols
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: "#3d6b8a",
+                display: "inline-block",
+              }}
+            />
+            symbols
           </span>
           <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#f0b84a", display: "inline-block" }} />memory
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: "#f0b84a",
+                display: "inline-block",
+              }}
+            />
+            memory
           </span>
           {clusterLegend.slice(0, 6).map((c) => (
             <span key={c.name} style={{ color: "var(--t2)" }}>
-              ★ {c.name.length > 22 ? `${c.name.slice(0, 21)}…` : c.name} ({c.count.toLocaleString()})
+              ★ {c.name.length > 22 ? `${c.name.slice(0, 21)}…` : c.name} (
+              {c.count.toLocaleString()})
             </span>
           ))}
         </div>

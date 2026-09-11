@@ -17,12 +17,14 @@ the following is collected and sent to the Brainiak backend endpoint
 (configured via `BRAINIAK_CRASH_ENDPOINT`; without an endpoint nothing is sent):
 
 **What is sent:**
+
 - Panic messages (type, message, code location)
 - Gateway 5xx error types and messages (client 4xx errors are never reported)
 - OS family/name/version, CPU architecture and model, core count, total RAM
 - Brainiak version
 
 **What is never sent:**
+
 - Memory content, workspace files, or indexes
 - API keys, tokens, or any credentials
 - Workspace names, project names, or file paths

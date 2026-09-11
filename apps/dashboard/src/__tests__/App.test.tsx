@@ -50,8 +50,13 @@ vi.mock("../api", () => ({
   API_BASE: "/api/v1",
   api: {
     health: vi.fn(),
-    authStatus: { get: vi.fn().mockResolvedValue({ mode: "local", auth_enabled: true, warnings: [] }) },
-    search: { symbol: vi.fn().mockResolvedValue({ matches: [] }), files: vi.fn().mockResolvedValue({ files: [] }) },
+    authStatus: {
+      get: vi.fn().mockResolvedValue({ mode: "local", auth_enabled: true, warnings: [] }),
+    },
+    search: {
+      symbol: vi.fn().mockResolvedValue({ matches: [] }),
+      files: vi.fn().mockResolvedValue({ files: [] }),
+    },
     workspaces: { list: vi.fn().mockResolvedValue([]) },
   },
 }));
