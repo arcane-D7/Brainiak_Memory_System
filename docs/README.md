@@ -8,6 +8,8 @@ This directory contains the current documentation for the Brainiak Memory System
 - [CLI reference](cli-reference.md) — current commands and important options.
 - [REST API reference](rest-api-reference.md) — the Axum management API at `127.0.0.1:7747`.
 - [MCP tools](mcp-tools.md) — public tools, transport, authentication, and patch safety.
+- [Installing on new PCs](install-smartscreen.md) — SmartScreen/ASR workarounds and code-signing path.
+- [Agent self-install prompt](self-install-prompt.md) — copy-paste prompt that makes a coding agent install and configure Brainiak end-to-end.
 
 ## Product surfaces
 
