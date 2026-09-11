@@ -61,6 +61,22 @@ Depois valide de novo: `where.exe brainiak-desktop` deve encontrar o binário,
 e `brainiak dashboard` abre a interface.
 Alternativa (só o app desktop, sem CLI/Terminal no PATH): https://brainiak-landing.vercel.app/downloads/brainiak-desktop-0.3.0-x64_en-US.msi
 
+### Se `brainiak dashboard` falhar com "Access is denied"
+Em máquinas corporativas, o Defender ASR (regra 01443614-cd74-433a-b99e-2ecdc07bfc25,
+"Block executables by prevalence") pode bloquear o brainiak-desktop.exe POR HASH —
+o Unblock-File NÃO resolve (o bloqueio não vem do Mark-of-the-Web).
+Diagnostique:
+  Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1121} -MaxEvents 10 |
+    Where-Object { $_.Message -match 'brainiak' } | Select-Object TimeCreated, Message
+Se houver evento 1121 citando brainiak-desktop:
+  1. Informe ao usuário: "O bloqueio é da política de segurança corporativa (ASR por hash),
+     não do Brainiak. A CLI funciona porque o hash dela já tem prevalência; o desktop é
+     binário novo e está bloqueado."
+  2. Gere o pedido para o IT com: SHA256 do binário (Get-FileHash), GUID da regra
+     (01443614-cd74-433a-b99e-2ecdc07bfc25) e a evidência do evento 1121.
+  3. Continue o setup sem o dashboard nativo — API (:7747) e MCP (:7748) funcionam 100%
+     sem ele. Você pode verificar o estado via REST: GET http://127.0.0.1:7747/api/v1/health
+
 ## ETAPA 8 — Workspace
 Pergunte ao usuário: "Qual pasta de projeto você quer indexar?"
 Com a resposta:
