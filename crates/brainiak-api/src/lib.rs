@@ -43,6 +43,8 @@ use sha2::Digest as _;
 use std::{collections::HashMap, num::NonZeroU32, path::PathBuf, sync::Arc};
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_status::SetStatus;
 use uuid::Uuid;
 
 use crate::pool::DbPool;
@@ -4383,7 +4385,7 @@ pub fn build_router(state: SharedState) -> Router {
             axum::http::header::CONTENT_TYPE,
         ]);
 
-    Router::new()
+    let router = Router::new()
         // Health and local-key bootstrap (public — not behind auth)
         .route("/api/v1/health", get(health))
         .route("/api/v1/auth-status", get(auth_status))
@@ -4602,7 +4604,46 @@ pub fn build_router(state: SharedState) -> Router {
         ))
         .layer(CompressionLayer::new())
         .layer(cors)
-        .with_state(state)
+        .with_state(state);
+
+    // Dashboard SPA fallback (only when static assets are present).
+    // Registered after state extraction: ServeDir is stateless.
+    let mut router = router;
+    if let Some(serve_dir) = dashboard_fallback() {
+        router = router.fallback_service(serve_dir);
+    }
+    router
+}
+/// Returns a fallback service that serves the bundled dashboard SPA when the
+/// static assets are available next to the running binary (or in
+/// `~/.brainiak/dashboard`). This lets the CLI-only install (`brainiak.exe`)
+/// expose the full dashboard in a browser, without requiring the Tauri
+/// desktop binary — useful on machines where Defender ASR blocks unsigned
+/// desktop executables by hash but allow-lists the CLI.
+fn dashboard_fallback() -> Option<ServeDir<SetStatus<ServeFile>>> {
+    let candidates = [
+        // 1. Next to the running binary (e.g. ~/.cargo/bin/dashboard/)
+        std::env::current_exe().ok()?.parent()?.join("dashboard"),
+        // 2. Standard data dir
+        dirs::home_dir()?.join(".brainiak").join("dashboard"),
+    ];
+    for dir in candidates {
+        let index = dir.join("index.html");
+        if index.is_file() {
+            eprintln!(
+                "brainiak-api: dashboard found at {} — serving UI at http://127.0.0.1:7747/",
+                dir.display()
+            );
+            // SPA fallback: unknown paths render index.html (client-side routing).
+            // index.html is served without auth; API routes stay protected.
+            return Some(
+                ServeDir::new(&dir)
+                    .append_index_html_on_directories(true)
+                    .not_found_service(ServeFile::new(index)),
+            );
+        }
+    }
+    None
 }
 
 /// Start the API server on the given address.
