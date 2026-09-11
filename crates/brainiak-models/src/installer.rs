@@ -340,6 +340,7 @@ mod tests {
                 path: path.to_string(),
                 sha256: hex_sha256(bytes),
                 size_bytes: bytes.len() as u64,
+                source_url: None,
             }],
             download: ResourceEstimate {
                 bytes: bytes.len() as u64,
@@ -359,6 +360,7 @@ mod tests {
             },
             smoke_test: None,
             test_levels: vec![],
+            setup_hint: None,
         }
     }
 

@@ -34,6 +34,7 @@ use clap::{Parser, Subcommand};
 use dirs::home_dir;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -229,6 +230,15 @@ enum Commands {
     SmokeTest,
     /// Pre-release validation: doctor + smoke-test + storage consistency checks
     ReleaseCheck,
+    /// Check for a newer Brainiak release on the download site (and optionally install)
+    Update {
+        /// Download and install the new version (default: check only)
+        #[arg(long, default_value_t = false)]
+        install: bool,
+        /// Include pre-release versions when checking
+        #[arg(long, default_value_t = false)]
+        prerelease: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -858,6 +868,15 @@ enum ModelCommands {
         #[arg(long, default_value_t = false)]
         stream: bool,
     },
+    /// Show the Brainiak model catalog (embedding/reranker recipes + setup hints)
+    Catalog {
+        /// Filter by model id or capability (e.g. "qwen", "embedding", "reranker")
+        #[arg(long)]
+        filter: Option<String>,
+        /// Output raw JSON
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -909,6 +928,40 @@ fn brainiak_home() -> Result<PathBuf> {
         return Err(anyhow!("could not resolve home"));
     };
     Ok(home.join(".brainiak"))
+}
+
+/// Compare two semver-ish strings ("0.3.1" vs "0.3.0"). Returns true when
+/// `latest` is strictly newer than `current`. Non-numeric suffixes are ignored.
+fn is_version_newer(latest: &str, current: &str) -> bool {
+    let parse = |v: &str| -> Vec<u64> {
+        v.trim_start_matches('v')
+            .split('.')
+            .map(|p| {
+                p.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+            })
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    let l = parse(latest);
+    let c = parse(current);
+    for i in 0..l.len().max(c.len()) {
+        let li = l.get(i).copied().unwrap_or(0);
+        let ci = c.get(i).copied().unwrap_or(0);
+        if li != ci {
+            return li > ci;
+        }
+    }
+    false
+}
+
+fn format_bytes(n: usize) -> String {
+    if n >= 1024 * 1024 {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} KB", n as f64 / 1024.0)
+    }
 }
 
 fn ensure_layout(base: &std::path::Path) -> Result<()> {
@@ -1993,6 +2046,77 @@ fn main() -> Result<()> {
                             println!("{}", serde_json::to_string_pretty(&response.tool_calls)?);
                         } else {
                             println!("{}", response.raw);
+                        }
+                    }
+                }
+                ModelCommands::Catalog { filter, json } => {
+                    let catalog = brainiak_models::default_model_catalog();
+                    let needle = filter.as_deref().unwrap_or("").to_lowercase();
+                    let entries: Vec<_> = catalog
+                        .entries
+                        .into_iter()
+                        .filter(|entry| {
+                            needle.is_empty()
+                                || entry.descriptor.id.contains(&needle)
+                                || entry
+                                    .descriptor
+                                    .capabilities
+                                    .iter()
+                                    .any(|c| format!("{c:?}").to_lowercase().contains(&needle))
+                                || entry.recipes.iter().any(|r| r.id.contains(&needle))
+                        })
+                        .collect();
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "catalog_revision": catalog.catalog_revision,
+                                "entries": entries,
+                            }))?
+                        );
+                        return Ok(());
+                    }
+                    println!(
+                        "Brainiak model catalog — revision {}",
+                        catalog.catalog_revision
+                    );
+                    for entry in entries {
+                        let d = &entry.descriptor;
+                        println!();
+                        println!("{}  ({}, {})", d.id, d.display_name, d.publisher);
+                        println!(
+                            "  capabilities: {}",
+                            entry
+                                .descriptor
+                                .capabilities
+                                .iter()
+                                .map(|c| format!("{c:?}").to_lowercase())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                        for recipe in &entry.recipes {
+                            println!("  recipe: {}  format: {:?}", recipe.id, recipe.format);
+                            println!("    runtime: {}", recipe.runtime.name);
+                            for artifact in &recipe.artifacts {
+                                if let Some(url) = &artifact.source_url {
+                                    println!("    download: {url}");
+                                }
+                                println!(
+                                    "    artifact: {} ({} MB)",
+                                    artifact.path,
+                                    artifact.size_bytes / (1024 * 1024)
+                                );
+                                if artifact.sha256 != brainiak_models::FIXTURE_SHA256_PUBLIC {
+                                    println!("    sha256: {}", artifact.sha256);
+                                } else {
+                                    println!(
+                                        "    sha256: record at download time (see setup hint)"
+                                    );
+                                }
+                            }
+                            if let Some(hint) = &recipe.setup_hint {
+                                println!("    setup: {hint}");
+                            }
                         }
                     }
                 }
@@ -3083,6 +3207,121 @@ fn main() -> Result<()> {
                 println!("doctor: all checks passed");
             } else {
                 println!("doctor: some checks failed — see warnings above");
+            }
+        }
+        Commands::Update {
+            install,
+            prerelease,
+        } => {
+            const UPDATE_MANIFEST_URL: &str =
+                "https://brainiak-landing.vercel.app/downloads/latest.json";
+            let current = env!("CARGO_PKG_VERSION");
+
+            println!("current version: {current}");
+            println!("checking: {UPDATE_MANIFEST_URL}");
+
+            let rt = tokio::runtime::Runtime::new()?;
+            let manifest: serde_json::Value = match rt.block_on(async {
+                let client = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(15))
+                    .build()
+                    .ok()?;
+                let text = client
+                    .get(UPDATE_MANIFEST_URL)
+                    .send()
+                    .await
+                    .ok()?
+                    .text()
+                    .await
+                    .ok()?;
+                serde_json::from_str(&text).ok()
+            }) {
+                Some(m) => m,
+                None => {
+                    println!(
+                        "update: could not fetch update manifest (offline or site unreachable)"
+                    );
+                    return Ok(());
+                }
+            };
+
+            let latest = manifest["version"].as_str().unwrap_or_default();
+            let channel = manifest["channel"].as_str().unwrap_or("stable");
+            if latest.is_empty() {
+                println!("update: manifest missing 'version' field");
+                return Ok(());
+            }
+            if channel != "stable" && !prerelease {
+                println!("update: latest channel is '{channel}' — use --prerelease to include");
+                return Ok(());
+            }
+
+            let newer = is_version_newer(latest, current);
+            if !newer {
+                println!("update: you are up to date ({current})");
+                return Ok(());
+            }
+
+            let exe_url = manifest["cli_exe_url"].as_str().unwrap_or_default();
+            let exe_sha = manifest["cli_exe_sha256"].as_str().unwrap_or_default();
+            println!("latest version:  {latest}");
+            if let Some(notes) = manifest["release_notes"].as_str() {
+                println!("notes: {notes}");
+            }
+            if !install {
+                println!("update: run `brainiak update --install` to download and install");
+                return Ok(());
+            }
+            if exe_url.is_empty() || exe_sha.len() != 64 {
+                println!("update: manifest missing valid cli_exe_url/cli_exe_sha256");
+                return Ok(());
+            }
+
+            // Download to temp, verify hash, replace the running binary.
+            let tmp_dir = std::env::temp_dir().join("brainiak-update");
+            fs::create_dir_all(&tmp_dir)?;
+            let tmp_exe = tmp_dir.join("brainiak.new.exe");
+            println!("downloading {exe_url} ...");
+            let bytes: Vec<u8> = rt.block_on(async {
+                let client = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(300))
+                    .build()?;
+                let resp = client.get(exe_url).send().await?;
+                let status = resp.status();
+                if !status.is_success() {
+                    anyhow::bail!("download failed with HTTP {status}");
+                }
+                Ok(resp.bytes().await?.to_vec())
+            })?;
+            let mut hasher = sha2::Sha256::new();
+            hasher.update(&bytes);
+            let hash_hex = format!("{:x}", hasher.finalize());
+            if !hash_hex.eq_ignore_ascii_case(exe_sha) {
+                fs::remove_file(&tmp_exe).ok();
+                anyhow::bail!(
+                    "SHA-256 mismatch: expected {exe_sha}, got {hash_hex} — aborting update"
+                );
+            }
+            fs::write(&tmp_exe, &bytes)?;
+            println!("integrity verified ({})", format_bytes(bytes.len()));
+
+            // Windows: cannot replace a running exe — rename current out, move new in.
+            let current_exe = std::env::current_exe()?;
+            let backup = current_exe.with_extension("exe.bak");
+            fs::rename(&current_exe, &backup)?;
+            match fs::rename(&tmp_exe, &current_exe) {
+                Ok(()) => {
+                    fs::remove_file(&backup).ok();
+                    println!("update: installed {latest} -> {}", current_exe.display());
+                    println!(
+                        "update: restart any running brainiak services to use the new version"
+                    );
+                }
+                Err(e) => {
+                    // Roll back
+                    fs::rename(&backup, &current_exe).ok();
+                    anyhow::bail!("could not replace binary ({e}); previous version restored");
+                }
             }
         }
         Commands::SmokeTest => {

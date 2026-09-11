@@ -10,6 +10,10 @@ use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 const CATALOG_REVISION: &str = "brainiak-2026-08-27";
 const FIXTURE_SHA256: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
+/// Public sentinel for "hash not yet pinned to an upstream revision".
+/// Callers can compare against this to detect placeholder integrity data.
+pub const FIXTURE_SHA256_PUBLIC: &str = FIXTURE_SHA256;
+
 struct DescriptorSpec<'a> {
     id: &'a str,
     display_name: &'a str,
@@ -55,6 +59,14 @@ struct LocalRecipeSpec<'a> {
     installed_bytes: u64,
     peak_ram_bytes: u64,
     hardware: HardwareRequirements,
+    /// Upstream download URL for the artifact (Hugging Face resolve, etc).
+    source_url: &'a str,
+    /// SHA-256 of the upstream artifact when known. When unknown (upstream
+    /// revisions change), the catalog carries the URL and instructs the user
+    /// to record the hash at download time.
+    source_sha256: Option<&'a str>,
+    /// How-to guidance for agents/users to obtain and serve this artifact.
+    setup_hint: &'a str,
 }
 
 fn local_recipe(spec: LocalRecipeSpec<'_>) -> ModelRecipe {
@@ -74,8 +86,12 @@ fn local_recipe(spec: LocalRecipeSpec<'_>) -> ModelRecipe {
             .collect(),
         artifacts: vec![ArtifactFile {
             path: spec.artifact_path.to_string(),
-            sha256: FIXTURE_SHA256.to_string(),
+            sha256: spec
+                .source_sha256
+                .map(str::to_string)
+                .unwrap_or_else(|| FIXTURE_SHA256.to_string()),
             size_bytes: spec.installed_bytes,
+            source_url: Some(spec.source_url.to_string()),
         }],
         download: ResourceEstimate {
             bytes: spec.download_bytes,
@@ -92,6 +108,7 @@ fn local_recipe(spec: LocalRecipeSpec<'_>) -> ModelRecipe {
         hardware: spec.hardware,
         smoke_test: Some("tokenize, load, embed, validate_output, unload".to_string()),
         test_levels: vec![ModelTestLevel::UpstreamTested],
+        setup_hint: Some(spec.setup_hint.to_string()),
     }
 }
 
@@ -125,6 +142,13 @@ fn remote_recipe(id: &str, model_id: &str) -> ModelRecipe {
         },
         smoke_test: Some("health_check, embed, validate_output".to_string()),
         test_levels: vec![ModelTestLevel::UpstreamTested],
+        setup_hint: Some(
+            "Register the provider with `brainiak model add --id <id> --base-url <url> \
+             --api-key-env <ENV_VAR> --default-model <model>` (or via the REST API \
+             POST /api/v1/providers). Works with Ollama, llama.cpp server, LM Studio, \
+             OpenRouter or any OpenAI-compatible /v1/embeddings endpoint."
+                .to_string(),
+        ),
     }
 }
 
@@ -205,6 +229,12 @@ pub fn default_model_catalog() -> ModelCatalog {
                             operating_systems: vec!["windows".to_string(), "linux".to_string()],
                             architectures: vec!["x86_64".to_string()],
                         },
+                        source_url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B",
+                        source_sha256: None,
+                        setup_hint: "Export the model to OpenVINO IR from the HF repo \
+                                     (optimum-cli export openvino --model Qwen/Qwen3-Embedding-0.6B \
+                                     ./qwen3-embedding-ov) and load with OpenVINO GenAI. \
+                                     NPU recipe: requires Intel Core Ultra / OpenVINO 2024.4+.",
                     }),
                     local_recipe(LocalRecipeSpec {
                         id: "qwen3-embedding-0.6b-onnx-int8",
@@ -222,6 +252,11 @@ pub fn default_model_catalog() -> ModelCatalog {
                             minimum_ram_bytes: Some(2 * 1024 * 1024 * 1024),
                             ..Default::default()
                         },
+                        source_url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B",
+                        source_sha256: None,
+                        setup_hint: "Export to ONNX from the HF repo (optimum-cli export onnx \
+                                     --model Qwen/Qwen3-Embedding-0.6B ./qwen3-onnx) and \
+                                     quantize to int8 with onnxruntime quantization tools.",
                     }),
                     local_recipe(LocalRecipeSpec {
                         id: "qwen3-embedding-0.6b-gguf-q4-k-m",
@@ -239,6 +274,12 @@ pub fn default_model_catalog() -> ModelCatalog {
                             minimum_ram_bytes: Some(1024 * 1024 * 1024),
                             ..Default::default()
                         },
+                        source_url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-Q4_K_M.gguf",
+                        source_sha256: None,
+                        setup_hint: "Download the GGUF from the source_url, then serve \
+                                     embeddings with llama.cpp: `llama-server --embedding \
+                                     --model <file> --port 8080`. Register the provider \
+                                     with brainiak model add --base-url http://127.0.0.1:8080/v1.",
                     }),
                     local_recipe(LocalRecipeSpec {
                         id: "qwen3-embedding-0.6b-gguf-q8-0",
@@ -256,6 +297,12 @@ pub fn default_model_catalog() -> ModelCatalog {
                             minimum_ram_bytes: Some(1024 * 1024 * 1024),
                             ..Default::default()
                         },
+                        source_url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-Q8_0.gguf",
+                        source_sha256: None,
+                        setup_hint: "Download the GGUF from the source_url (higher quality \
+                                     than Q4_K_M), then serve with `llama-server --embedding \
+                                     --model <file> --port 8080`. Register the provider \
+                                     with brainiak model add --base-url http://127.0.0.1:8080/v1.",
                     }),
                 ],
             },
@@ -276,6 +323,11 @@ pub fn default_model_catalog() -> ModelCatalog {
                         minimum_ram_bytes: Some(512 * 1024 * 1024),
                         ..Default::default()
                     },
+                    source_url: "https://huggingface.co/minishlab/potion-base-8M",
+                    source_sha256: None,
+                    setup_hint: "Static embedding distillation — fastest CPU option. \
+                                 Download the ONNX from the source_url; no GPU or NPU \
+                                 required. Lowest quality of the embedding recipes.",
                 })],
             },
             ModelCatalogEntry {
@@ -303,6 +355,10 @@ pub fn default_model_catalog() -> ModelCatalog {
                         minimum_ram_bytes: Some(2 * 1024 * 1024 * 1024),
                         ..Default::default()
                     },
+                    source_url: "https://huggingface.co/BAAI/bge-reranker-v2-m3",
+                    source_sha256: None,
+                    setup_hint: "Export to ONNX from the HF repo (optimum-cli export onnx \
+                                 --model BAAI/bge-reranker-v2-m3) and quantize to int8.",
                 })],
             },
         ],
@@ -366,6 +422,7 @@ pub fn remote_recipe_from_provider(
         },
         smoke_test: Some("health_check, role_request, validate_output".to_string()),
         test_levels: vec![],
+        setup_hint: None,
     };
     Ok((descriptor, recipe))
 }

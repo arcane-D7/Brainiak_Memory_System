@@ -566,6 +566,7 @@ mod tests {
                 path: "model.onnx".to_string(),
                 sha256: "a".repeat(64),
                 size_bytes: 1,
+                source_url: None,
             }],
             download: ResourceEstimate {
                 bytes: 1,
@@ -585,6 +586,7 @@ mod tests {
             },
             smoke_test: None,
             test_levels: vec![],
+            setup_hint: None,
         }
     }
 

@@ -47,6 +47,21 @@ Caso não exista nesta versão, valide manualmente:
   - porta 7748 responde (MCP)
   - diretório ~/.brainiak existe com auth.db
 
+## ETAPA 6b — Verificar atualizações
+Execute `brainiak update` (só checa; com --install baixa e instala).
+Se houver versão nova, informe o usuário antes de instalar.
+
+## ETAPA 6c — Modelo de embedding (se o usuário pedir)
+Liste as receitas disponíveis com:
+  brainiak model catalog --filter embedding
+Cada receita inclui `download:` (URL do artefato) e `setup:` (passo a passo).
+Fluxo mais simples (GGUF + llama.cpp):
+  1. Baixe o GGUF da URL `download:` do recipe qwen3-embedding-0.6b-gguf-q4-k-m
+  2. Sirva com: llama-server --embedding --model <arquivo> --port 8080
+  3. Registre: brainiak model add --id embeddings --base-url http://127.0.0.1:8080/v1
+Alternativa sem download: qualquer endpoint OpenAI-compatible (Ollama em
+http://127.0.0.1:11434/v1, LM Studio, OpenRouter etc) — registre com `brainiak model add`.
+
 ## ETAPA 7 — Dashboard (navegador — não requer o desktop)
 O dashboard web já vem com a instalação do install.ps1 (pasta dashboard/ ao lado do brainiak.exe).
 Como `brainiak api` já está rodando (ETAPA 3), valide:
