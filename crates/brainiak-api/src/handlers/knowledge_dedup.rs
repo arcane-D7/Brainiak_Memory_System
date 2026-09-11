@@ -1,0 +1,123 @@
+//! knowledge_dedup handlers — extracted from lib.rs (modularity audit 2026-09-11).
+
+use super::super::*;
+// ---------------------------------------------------------------------------
+// Knowledge deduplication
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub(crate) struct DedupQuery {
+    #[serde(default)]
+    workspace: Option<String>,
+}
+
+pub(crate) async fn find_knowledge_duplicates(
+    State(state): State<SharedState>,
+    Query(q): Query<DedupQuery>,
+) -> ApiResult<Value> {
+    let db_path = {
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let ws_id = q.workspace.as_deref().unwrap_or("global");
+    let groups = find_duplicate_facts_db(&db_path, ws_id)?;
+    let groups_json: Vec<Value> = groups
+        .into_iter()
+        .map(|facts| {
+            let ids: Vec<String> = facts.iter().map(|f| f.id.clone()).collect();
+            let items: Vec<Value> = facts.into_iter().map(|f| {
+                json!({
+                    "id": f.id,
+                    "fact": f.fact,
+                    "themes": f.themes,
+                    "category": f.category,
+                    "confidence": f.confidence,
+                })
+            }).collect();
+            json!({
+                "fact_text": items.first().map(|i| i["fact"].as_str().unwrap_or("").to_string()).unwrap_or_default(),
+                "ids": ids,
+                "items": items,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "workspace_id": ws_id,
+        "duplicate_groups": groups_json,
+        "group_count": groups_json.len(),
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct MergeDedupBody {
+    workspace: Option<String>,
+    keep_id: String,
+    merge_ids: Vec<String>,
+}
+
+pub(crate) async fn merge_knowledge_duplicates(
+    State(state): State<SharedState>,
+    Json(body): Json<MergeDedupBody>,
+) -> ApiResult<Value> {
+    let db_path = {
+        state
+            .base_dir
+            .join("auth.db")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let ws_id = body.workspace.as_deref().unwrap_or("global");
+    merge_duplicate_facts_db(&db_path, ws_id, &body.keep_id, &body.merge_ids)?;
+    Ok(Json(json!({"ok": true, "merged": body.merge_ids.len()})))
+}
+
+pub(crate) async fn ops_doctor(State(state): State<SharedState>) -> ApiResult<Value> {
+    let storage = state.get_storage()?;
+    let workspaces = storage.list_workspaces().unwrap_or_default();
+    let mut checks = Vec::new();
+
+    // Check API key
+    checks.push(json!({ "check": "api_key", "ok": true, "detail": "API key present" }));
+
+    // Check each workspace
+    for ws in &workspaces {
+        let index_path = state
+            .base_dir
+            .join("workspaces")
+            .join(&ws.id)
+            .join("index.json");
+        let has_index = index_path.exists();
+        checks.push(json!({
+            "check": format!("workspace.{}.index", ws.id),
+            "ok": has_index,
+            "detail": if has_index { "index.json present" } else { "no index — run ops/index" }
+        }));
+    }
+
+    // Check backup dir
+    let backup_dir = state.base_dir.join("backups");
+    checks.push(json!({
+        "check": "backup_dir",
+        "ok": backup_dir.exists(),
+        "detail": if backup_dir.exists() { "backup dir exists" } else { "no backups yet" }
+    }));
+
+    // Count providers
+    let provider_count = storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
+    checks.push(json!({
+        "check": "model_providers",
+        "ok": provider_count > 0,
+        "detail": format!("{provider_count} provider(s) registered")
+    }));
+
+    let all_ok = checks.iter().all(|c| c["ok"].as_bool().unwrap_or(false));
+
+    Ok(Json(json!({
+        "status": if all_ok { "healthy" } else { "degraded" },
+        "checks": checks,
+        "workspace_count": workspaces.len(),
+    })))
+}
