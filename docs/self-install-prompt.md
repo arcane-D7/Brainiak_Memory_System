@@ -50,6 +50,11 @@ Caso não exista nesta versão, valide manualmente:
 ## ETAPA 6b — Verificar atualizações
 Execute `brainiak update` (só checa; com --install baixa e instala).
 Se houver versão nova, informe o usuário antes de instalar.
+### Opt-in de crash reporting (pergunte ao usuário)
+Pergunte: "Você quer ativar relatórios anônimos de falhas para ajudar a melhorar o Brainiak?"
+Explique: envia apenas panics e erros 5xx do gateway, com versão do SO, modelo da CPU, RAM e versão do Brainiak. NUNCA conteúdo de memória, arquivos do workspace ou chaves de API. Desativado por padrão.
+Se o usuário aceitar: brainiak telemetry --enabled true
+Se recusar ou não responder: não faça nada (já está desativado).
 
 ## ETAPA 6c — Modelo de embedding (se o usuário pedir)
 Liste as receitas disponíveis com:

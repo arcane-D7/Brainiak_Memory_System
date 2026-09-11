@@ -6,8 +6,17 @@ edition = "2024"
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+
+# Optional: richer hardware snapshot for crash reports. The reporter compiles
+# and works without it (falls back to os/arch from std::env::consts).
+sysinfo = { version = "0.35", optional = true, default-features = false, features = ["system"] }
+
+[features]
+default = ["sysinfo-hw"]
+sysinfo-hw = ["dep:sysinfo"]

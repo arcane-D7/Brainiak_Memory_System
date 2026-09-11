@@ -230,6 +230,12 @@ enum Commands {
     SmokeTest,
     /// Pre-release validation: doctor + smoke-test + storage consistency checks
     ReleaseCheck,
+    /// Crash-reporting opt-in: show status, enable or disable
+    Telemetry {
+        /// Enable (true) or disable (false) crash reporting. Omit to show status only.
+        #[arg(long)]
+        enabled: Option<bool>,
+    },
     /// Check for a newer Brainiak release on the download site (and optionally install)
     Update {
         /// Download and install the new version (default: check only)
@@ -930,6 +936,27 @@ fn brainiak_home() -> Result<PathBuf> {
     Ok(home.join(".brainiak"))
 }
 
+/// Bootstrap opt-in crash reporting from persisted settings + env.
+/// Called by long-running services (api, gateway) before serving traffic.
+fn bootstrap_crash_reporting() {
+    let db = brainiak_home()
+        .ok()
+        .map(|base| base.join("auth.db"))
+        .unwrap_or_default();
+    let enabled = Storage::open(db.to_str().unwrap_or(""))
+        .ok()
+        .and_then(|s| s.get_telemetry_enabled().ok())
+        .unwrap_or(false);
+    brainiak_telemetry::crash::set_crash_reporting_enabled(enabled);
+    // Endpoint is never hardcoded; the operator sets it via env or config.
+    if let Ok(url) = std::env::var("BRAINIAK_CRASH_ENDPOINT") {
+        brainiak_telemetry::crash::set_crash_reporting_endpoint(&url);
+    }
+    if enabled {
+        brainiak_telemetry::crash::install_panic_hook();
+    }
+}
+
 /// Compare two semver-ish strings ("0.3.1" vs "0.3.0"). Returns true when
 /// `latest` is strictly newer than `current`. Non-numeric suffixes are ignored.
 fn is_version_newer(latest: &str, current: &str) -> bool {
@@ -1188,6 +1215,34 @@ fn main() -> Result<()> {
                     );
                 }
                 println!("Brainiak initialized at {}", base.display());
+
+                // ── Opt-in crash reporting prompt ─────────────────────────────
+                // Default is disabled. The user decides interactively (skipped
+                // when stdin is not a TTY, e.g. scripted installs).
+                if !storage.get_telemetry_enabled().unwrap_or(false)
+                    && std::io::IsTerminal::is_terminal(&std::io::stdin())
+                {
+                    println!();
+                    println!("Help improve Brainiak (optional):");
+                    println!("  Send anonymous crash reports (panics + gateway errors) with");
+                    println!("  OS version, CPU model, RAM and Brainiak version. Never memory");
+                    println!("  content, workspace files, or API keys. Disabled by default.");
+                    print!("  Enable crash reporting? [y/N] ");
+                    use std::io::Write;
+                    std::io::stdout().flush().ok();
+                    let mut answer = String::new();
+                    if std::io::stdin().read_line(&mut answer).is_ok()
+                        && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+                    {
+                        storage.set_telemetry_enabled(true)?;
+                        brainiak_telemetry::crash::set_crash_reporting_enabled(true);
+                        println!("telemetry: enabled — thank you for improving Brainiak!");
+                    } else {
+                        println!(
+                            "telemetry: disabled (change later with `brainiak telemetry --enabled true`)"
+                        );
+                    }
+                }
             }
 
             // ── Optional: write .vscode/mcp.json in CWD ──────────────────────────
@@ -2755,6 +2810,9 @@ fn main() -> Result<()> {
             }
         }
         Commands::Api { addr, mode } => {
+            // Opt-in crash reporting bootstrap (silent no-op when disabled).
+            bootstrap_crash_reporting();
+
             let auth_mode = brainiak_core::AuthMode::resolve(
                 Some(&mode),
                 std::env::var("BRAINIAK_MODE").ok().as_deref(),
@@ -2878,6 +2936,11 @@ fn main() -> Result<()> {
                         GatewayState::with_config(provider_config, gateway_config)
                     };
                     let shared_state = std::sync::Arc::new(state);
+
+                    // Opt-in crash reporting bootstrap: only active when the
+                    // user enabled telemetry AND an endpoint is configured
+                    // (env var or future config file). Silent no-op otherwise.
+                    bootstrap_crash_reporting();
 
                     // Run gateway server and wait for Ctrl+C
                     let rt = tokio::runtime::Runtime::new()?;
@@ -3209,6 +3272,41 @@ fn main() -> Result<()> {
                 println!("doctor: some checks failed — see warnings above");
             }
         }
+        Commands::Telemetry { enabled } => match enabled {
+            Some(value) => {
+                storage.set_telemetry_enabled(value)?;
+                brainiak_telemetry::crash::set_crash_reporting_enabled(value);
+                if value {
+                    println!("telemetry: enabled — thank you for improving Brainiak!");
+                    println!("  Crash reports (panic + gateway 5xx errors) include OS version,");
+                    println!(
+                        "  CPU model, RAM and Brainiak version. Never memory content or keys."
+                    );
+                    if std::env::var("BRAINIAK_CRASH_ENDPOINT")
+                        .unwrap_or_default()
+                        .trim()
+                        .is_empty()
+                    {
+                        println!(
+                            "  note: reports activate once the backend endpoint is configured by your build/distribution."
+                        );
+                    }
+                } else {
+                    println!("telemetry: disabled — no data leaves this machine.");
+                }
+            }
+            None => {
+                let current = storage.get_telemetry_enabled()?;
+                println!(
+                    "telemetry: {}",
+                    if current { "enabled" } else { "disabled" }
+                );
+                println!("  what: crash reports (panics + gateway 5xx errors)");
+                println!("  payload: OS version, CPU model, RAM, Brainiak version, error message");
+                println!("  never: memory content, workspace files, API keys");
+                println!("  toggle: brainiak telemetry --enabled true|false");
+            }
+        },
         Commands::Update {
             install,
             prerelease,

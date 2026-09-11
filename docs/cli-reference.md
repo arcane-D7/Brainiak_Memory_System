@@ -133,3 +133,19 @@ swaps it atomically (with rollback on failure). `brainiak model catalog`
 prints each recipe's `download` URL and `setup` hint so agents and users can
 obtain embedding/reranker artifacts (Qwen3 GGUF via llama.cpp, ONNX, OpenVINO)
 or register any OpenAI-compatible provider with `brainiak model add`.
+
+### Telemetry and crash reporting (opt-in)
+
+```bash
+# Show status, payload description and how to toggle
+brainiak telemetry
+
+# Enable / disable crash reporting (disabled by default)
+brainiak telemetry --enabled true
+brainiak telemetry --enabled false
+```
+
+Crash reporting sends panic messages and gateway 5xx errors with an OS/CPU/RAM
+snapshot and the Brainiak version — never memory content or credentials. The
+destination endpoint is operator-configured via `BRAINIAK_CRASH_ENDPOINT`; with
+no endpoint set, reports are silently dropped. See `docs/security-model.md`.
