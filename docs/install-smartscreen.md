@@ -61,6 +61,50 @@ Unblock-File -Path "$env:USERPROFILE\Downloads\brainiak-desktop-setup.exe"
 
 ---
 
+## ASR corporativo: "Access is denied" mesmo sem MotW
+
+Em máquinas gerenciadas por empresa (Intune/GPO), o **Defender Exploit Guard ASR**
+pode bloquear o `brainiak-desktop.exe` com `Access is denied` mesmo com ACL correta
+e sem Mark-of-the-Web. Isso acontece pela regra
+**"Block executable files unless they meet a prevalence, age, or trusted list criterion"**
+(GUID `01443614-cd74-433a-b99e-2ecdc07bfc25`): o filtro avalia o **hash** do binário
+e nega `FILE_EXECUTE`/`FILE_READ_DATA` no `CreateProcess`, independentemente das permissões NTFS.
+
+### Como confirmar que é ASR (diagnóstico)
+
+```powershell
+# 1. Procurar o evento de bloqueio (regra 01443614 = prevalence block)
+Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1121} -MaxEvents 10 |
+  Where-Object { $_.Message -match 'brainiak' } |
+  Select-Object TimeCreated, Message
+
+# 2. Listar regras ASR ativas
+Get-MpPreference | Select-Object -ExpandProperty AttackSurfaceReductionRules_Ids
+
+# 3. Teste definitivo: copiar o binário para uma máquina SEM política corporativa.
+#    Se executar lá, o bloqueio é 100% política do Defender (não é bug do app).
+```
+
+Assinatura clássica de bloqueio ASR por hash: **ACLs idênticas entre dois binários
+na mesma pasta, um executa e o outro nega leitura+execução, com evento 1121 no log.**
+
+### Como resolver
+
+1. **Exceção por hash no Defender/Intune (pedido ao IT)** — forneça:
+   - O hash SHA256: `Get-FileHash brainiak-desktop.exe -Algorithm SHA256`
+   - O GUID da regra: `01443614-cd74-433a-b99e-2ecdc07bfc25`
+   - A evidência: CLI executa, desktop nega com evento 1121, mesmas ACLs/pasta/usuário
+2. **Code-signing Authenticode** — binário assinado com reputação é aceito pela
+   trusted list da regra (ver seção abaixo; Azure Trusted Signing é o caminho recomendado).
+3. **Não funciona**: `Unblock-File`, remover MotW, ACL, env var — o bloqueio é no
+   filtro do kernel, não no arquivo.
+
+> **Nota**: a CLI (`brainiak.exe`) pode funcionar normalmente na mesma máquina se o
+> hash dela já atingiu prevalência ou está na lista de exceções — o ASR avalia cada
+> binário isoladamente.
+
+---
+
 ## Por que o SmartScreen bloqueia? (explicação técnica)
 
 O filtro **SmartScreen** checa duas coisas:
