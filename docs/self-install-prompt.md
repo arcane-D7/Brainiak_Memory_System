@@ -51,14 +51,15 @@ Caso não exista nesta versão, valide manualmente:
 O dashboard nativo requer o brainiak-desktop. Verifique se existe:
   where.exe brainiak-desktop
 Se existir, execute `brainiak dashboard` (abre o app nativo com o dashboard).
-Se NÃO existir, baixe e instale o app desktop diretamente (inclui backend + CLI + Terminal + dashboard):
+Se NÃO existir, baixe e instale o instalador FULL (tudo-em-um: backend + CLI + Terminal + dashboard, tudo no PATH):
   Invoke-WebRequest -Uri "https://brainiak-landing.vercel.app/downloads/brainiak-desktop-setup-v0.3.0-x64-setup.exe" -OutFile "$env:TEMP\brainiak-desktop-setup.exe"
   (Opcional, verifique integridade: SHA256 esperado = 84AA7C4E14B83BCA941DFCDFACA7B97CDF4A6A2F5E11E449F076320DEACE3585)
   Unblock-File "$env:TEMP\brainiak-desktop-setup.exe"
   Start-Process "$env:TEMP\brainiak-desktop-setup.exe" -ArgumentList "/S" -Wait
+O instalador silencioso (/S) instala automaticamente CLI + Terminal + desktop (modo full).
 Depois valide de novo: `where.exe brainiak-desktop` deve encontrar o binário,
 e `brainiak dashboard` abre a interface.
-Alternativa MSI (instalador Windows): https://brainiak-landing.vercel.app/downloads/brainiak-desktop-0.3.0-x64_en-US.msi
+Alternativa (só o app desktop, sem CLI/Terminal no PATH): https://brainiak-landing.vercel.app/downloads/brainiak-desktop-0.3.0-x64_en-US.msi
 
 ## ETAPA 8 — Workspace
 Pergunte ao usuário: "Qual pasta de projeto você quer indexar?"
