@@ -47,35 +47,21 @@ Caso não exista nesta versão, valide manualmente:
   - porta 7748 responde (MCP)
   - diretório ~/.brainiak existe com auth.db
 
-## ETAPA 7 — Dashboard (app desktop)
-O dashboard nativo requer o brainiak-desktop. Verifique se existe:
-  where.exe brainiak-desktop
-Se existir, execute `brainiak dashboard` (abre o app nativo com o dashboard).
-Se NÃO existir, baixe e instale o instalador FULL (tudo-em-um: backend + CLI + Terminal + dashboard, tudo no PATH):
-  Invoke-WebRequest -Uri "https://brainiak-landing.vercel.app/downloads/brainiak-desktop-setup-v0.3.0-x64-setup.exe" -OutFile "$env:TEMP\brainiak-desktop-setup.exe"
-  (Opcional, verifique integridade: SHA256 esperado = 84AA7C4E14B83BCA941DFCDFACA7B97CDF4A6A2F5E11E449F076320DEACE3585)
-  Unblock-File "$env:TEMP\brainiak-desktop-setup.exe"
-  Start-Process "$env:TEMP\brainiak-desktop-setup.exe" -ArgumentList "/S" -Wait
-O instalador silencioso (/S) instala automaticamente CLI + Terminal + desktop (modo full).
-Depois valide de novo: `where.exe brainiak-desktop` deve encontrar o binário,
-e `brainiak dashboard` abre a interface.
-Alternativa (só o app desktop, sem CLI/Terminal no PATH): https://brainiak-landing.vercel.app/downloads/brainiak-desktop-0.3.0-x64_en-US.msi
-
-### Se `brainiak dashboard` falhar com "Access is denied"
-Em máquinas corporativas, o Defender ASR (regra 01443614-cd74-433a-b99e-2ecdc07bfc25,
-"Block executables by prevalence") pode bloquear o brainiak-desktop.exe POR HASH —
-o Unblock-File NÃO resolve (o bloqueio não vem do Mark-of-the-Web).
-Diagnostique:
-  Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1121} -MaxEvents 10 |
-    Where-Object { $_.Message -match 'brainiak' } | Select-Object TimeCreated, Message
-Se houver evento 1121 citando brainiak-desktop:
-  1. Informe ao usuário: "O bloqueio é da política de segurança corporativa (ASR por hash),
-     não do Brainiak. A CLI funciona porque o hash dela já tem prevalência; o desktop é
-     binário novo e está bloqueado."
-  2. Gere o pedido para o IT com: SHA256 do binário (Get-FileHash), GUID da regra
-     (01443614-cd74-433a-b99e-2ecdc07bfc25) e a evidência do evento 1121.
-  3. Continue o setup sem o dashboard nativo — API (:7747) e MCP (:7748) funcionam 100%
-     sem ele. Você pode verificar o estado via REST: GET http://127.0.0.1:7747/api/v1/health
+## ETAPA 7 — Dashboard (navegador — não requer o desktop)
+O dashboard web já vem com a instalação do install.ps1 (pasta dashboard/ ao lado do brainiak.exe).
+Como `brainiak api` já está rodando (ETAPA 3), valide:
+  GET http://127.0.0.1:7747/  → deve retornar HTML (a SPA do dashboard)
+Se retornar HTML, informe ao usuário:
+  "O dashboard está pronto! Abra http://127.0.0.1:7747 no seu navegador."
+Se NÃO retornar HTML (pasta dashboard ausente), baixe manualmente:
+  Invoke-WebRequest -Uri "https://brainiak-landing.vercel.app/downloads/brainiak-dashboard-v0.3.0.zip" -OutFile "$env:TEMP\brainiak-dash.zip"
+  (SHA256 esperado = 772857353A3DB90EC19D4CC7ED5B244CA69669282DAC8F869AEA54B05E792C18)
+  $dest = Join-Path $env:LOCALAPPDATA "Programs\brainiak\dashboard"
+  Expand-Archive -Path "$env:TEMP\brainiak-dash.zip" -DestinationPath $dest -Force
+Depois reinicie `brainiak api` e valide de novo.
+(NOTA: este dashboard via navegador NÃO é afetado pelo bloqueio ASR do brainiak-desktop.exe —
+ o ASR bloqueia executáveis por hash, não páginas servidas pelo CLI que já está liberado.
+ O app desktop nativo (Tauri) continua disponível via MSI/NSIS para quem puder instalá-lo.)
 
 ## ETAPA 8 — Workspace
 Pergunte ao usuário: "Qual pasta de projeto você quer indexar?"

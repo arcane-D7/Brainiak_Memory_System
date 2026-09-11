@@ -474,7 +474,7 @@ fn import_single_vscode_chat_session(
                 .and_then(|t| t.as_str())
                 .map(|s| s.chars().take(80).collect::<String>())
         })
-        .unwrap_or_else(|| format!("Chat {}", &session_id.chars().take(8).collect::<String>()));
+        .unwrap_or_else(|| format!("Chat {}", session_id.chars().take(8).collect::<String>()));
 
     let mut messages: Vec<ConversationMessage> = Vec::new();
     let mut last_ts = creation_ts;
