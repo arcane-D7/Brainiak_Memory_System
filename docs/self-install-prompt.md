@@ -90,7 +90,7 @@ Adicione ao settings do VS Code (mcp.json) a entrada:
 {
   "mcpServers": {
     "brainiak": {
-      "url": "http://127.0.0.1:7748/mcp",
+      "url": "http://127.0.0.1:7748/mcp/rpc",
       "headers": { "Authorization": "Bearer <CHAVE_DA_ETAPA_4>" }
     }
   }

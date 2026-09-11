@@ -1,6 +1,6 @@
 # Brainiak Memory System
 
-**Local-first context gateway and memory system for coding agents.** Current workspace version: `0.3.0` (build metadata: build `5`, last built `2026-07-07`). The project is experimental; public interfaces and storage schemas may change.
+**Local-first context gateway and memory system for coding agents.** Current workspace version: `0.3.0` (build metadata: build `8`, last built `2026-08-26`). The project is experimental; public interfaces and storage schemas may change.
 
 Brainiak indexes local workspaces, records workspace-scoped memory, prepares ranked context packs, applies file and tool policies, and exposes those capabilities through an MCP server, REST API, dashboard, desktop app, and local AI gateway.
 
