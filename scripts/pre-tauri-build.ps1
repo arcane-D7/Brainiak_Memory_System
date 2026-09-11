@@ -19,6 +19,13 @@
 $ErrorActionPreference = "Stop"
 $script:Root = Split-Path -Parent $PSScriptRoot
 
+# Ensure cargo is on PATH when invoked by Tauri's beforeBuildCommand
+# (Tauri spawns pwsh without inheriting the parent shell's PATH additions).
+$cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+if ((Test-Path $cargoBin) -and -not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $env:PATH = "$cargoBin;$env:PATH"
+}
+
 Write-Host "=== Brainiak Tauri Pre-Build ===" -ForegroundColor Cyan
 
 # ── 1. Build dashboard frontend ──────────────────────────────────────────────
