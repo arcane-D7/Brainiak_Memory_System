@@ -47,14 +47,18 @@ Caso não exista nesta versão, valide manualmente:
   - porta 7748 responde (MCP)
   - diretório ~/.brainiak existe com auth.db
 
-## ETAPA 7 — Abrir o Dashboard
-O dashboard web embutido requer o brainiak-desktop. Verifique se existe:
+## ETAPA 7 — Dashboard (app desktop)
+O dashboard nativo requer o brainiak-desktop. Verifique se existe:
   where.exe brainiak-desktop
 Se existir, execute `brainiak dashboard` (abre o app nativo com o dashboard).
-Se NÃO existir, informe ao usuário: "O dashboard nativo não está instalado.
-Instale o pacote desktop (MSI/NSIS) da página de downloads
-https://brainiak-landing.vercel.app para ter a interface visual. O backend
-(MCP + API) já está 100% funcional sem ele."
+Se NÃO existir, baixe e instale o app desktop diretamente (inclui backend + CLI + Terminal + dashboard):
+  Invoke-WebRequest -Uri "https://brainiak-landing.vercel.app/downloads/brainiak-desktop-setup-v0.3.0-x64-setup.exe" -OutFile "$env:TEMP\brainiak-desktop-setup.exe"
+  (Opcional, verifique integridade: SHA256 esperado = 84AA7C4E14B83BCA941DFCDFACA7B97CDF4A6A2F5E11E449F076320DEACE3585)
+  Unblock-File "$env:TEMP\brainiak-desktop-setup.exe"
+  Start-Process "$env:TEMP\brainiak-desktop-setup.exe" -ArgumentList "/S" -Wait
+Depois valide de novo: `where.exe brainiak-desktop` deve encontrar o binário,
+e `brainiak dashboard` abre a interface.
+Alternativa MSI (instalador Windows): https://brainiak-landing.vercel.app/downloads/brainiak-desktop-0.3.0-x64_en-US.msi
 
 ## ETAPA 8 — Workspace
 Pergunte ao usuário: "Qual pasta de projeto você quer indexar?"
