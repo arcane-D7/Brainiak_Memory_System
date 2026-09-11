@@ -112,17 +112,17 @@ chave API (só os primeiros 8 caracteres), workspace criado e status do MCP.
 
 ## O que o Agent fará automaticamente
 
-| Etapa | Ação | Resultado |
-|---|---|---|
-| 1 | `irm \| iex` | binário instalado + SmartScreen desbloqueado |
-| 2 | `--version` | confirma instalação |
-| 3 | `brainiak api` | REST API na :7747 |
-| 4 | `brainiak api-key` | chave Bearer (criptografada em repouso) |
-| 5 | `brainiak mcp start` | MCP server na :7748 |
-| 6 | doctor / checks | validação de saúde |
-| 7 | dashboard | app nativo ou instrução de upgrade |
-| 8 | workspace create | indexação do projeto do usuário |
-| 9 | mcp.json | integração com o IDE |
+| Etapa | Ação                 | Resultado                                    |
+| ----- | -------------------- | -------------------------------------------- |
+| 1     | `irm \| iex`         | binário instalado + SmartScreen desbloqueado |
+| 2     | `--version`          | confirma instalação                          |
+| 3     | `brainiak api`       | REST API na :7747                            |
+| 4     | `brainiak api-key`   | chave Bearer (criptografada em repouso)      |
+| 5     | `brainiak mcp start` | MCP server na :7748                          |
+| 6     | doctor / checks      | validação de saúde                           |
+| 7     | dashboard            | app nativo ou instrução de upgrade           |
+| 8     | workspace create     | indexação do projeto do usuário              |
+| 9     | mcp.json             | integração com o IDE                         |
 
 ## Notas importantes
 

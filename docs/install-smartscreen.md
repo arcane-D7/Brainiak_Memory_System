@@ -1,8 +1,8 @@
 # Instalando o Brainiak em outros PCs — SmartScreen & ASR
 
-> **Problema:** o Windows marca binários baixados da internet com *Mark-of-the-Web*
+> **Problema:** o Windows marca binários baixados da internet com _Mark-of-the-Web_
 > (MotW) e o SmartScreen/ASR bloqueia executáveis **não assinados** ou com pouca
-> *reputation*. O Brainiak hoje **não é assinado com Authenticode**, então qualquer
+> _reputation_. O Brainiak hoje **não é assinado com Authenticode**, então qualquer
 > distribuição por download dispara o aviso "Windows protected your PC".
 
 ---
@@ -16,6 +16,7 @@ irm https://brainiak-landing.vercel.app/install.ps1 | iex
 ```
 
 O que ele faz:
+
 1. Baixa o `brainiak.exe` do site oficial
 2. Verifica o hash SHA-256 (integridade — prova que o binário não foi tamperado)
 3. Instala em `%LOCALAPPDATA%\Programs\brainiak`
@@ -36,7 +37,7 @@ scoop install brainiak
 
 > O bucket está hospedado no próprio site — a URL acima funciona como bucket Git
 > ou pode ser apontada diretamente ao JSON via `scoop install
-> https://brainiak-landing.vercel.app/scoop/brainiak.json` (instalação direta).
+https://brainiak-landing.vercel.app/scoop/brainiak.json` (instalação direta).
 
 ## Opção 3: unblock manual (para quem baixou o .exe direto)
 
@@ -119,11 +120,11 @@ Sem certificado, **todo binário novo** dispara o aviso — não é um bug do Br
 
 Para eliminar os avisos permanentemente:
 
-| Opção | Custo | Efeito |
-|---|---|---|
-| **Certificado OV** (ex.: Sectigo, DigiCert) | ~$200-400/ano | Assina; reputation cresce com downloads |
-| **Certificado EV** | ~$300-600/ano | Reputation instantânea (SmartScreen não alerta desde o 1º download) |
-| **Azure Trusted Signing** | ~$10/mês | Assinatura gerenciada pela Microsoft; integra com GitHub Actions |
+| Opção                                       | Custo         | Efeito                                                              |
+| ------------------------------------------- | ------------- | ------------------------------------------------------------------- |
+| **Certificado OV** (ex.: Sectigo, DigiCert) | ~$200-400/ano | Assina; reputation cresce com downloads                             |
+| **Certificado EV**                          | ~$300-600/ano | Reputation instantânea (SmartScreen não alerta desde o 1º download) |
+| **Azure Trusted Signing**                   | ~$10/mês      | Assinatura gerenciada pela Microsoft; integra com GitHub Actions    |
 
 Com certificado em mãos, o GitHub Actions assinaria assim (Azure Trusted Signing):
 

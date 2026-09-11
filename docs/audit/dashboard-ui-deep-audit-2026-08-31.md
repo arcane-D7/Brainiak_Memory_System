@@ -17,16 +17,16 @@ implementation plan to replace the current Canvas2D renderer.
 
 ## 1. Verdict summary
 
-| Area | Verdict |
-|---|---|
-| API alignment (frontend ↔ backend) | ✅ **~99% aligned** — 1 mismatch, 1 caveat |
-| Routing / pages | ✅ 21 pages, all render, lazy-loaded |
-| Theme system | ⚠️ works for tokens, **broken for chrome** (light mode is half-dark) |
-| Graph visualization | ⚠️ renders (42k nodes OK) but **empty-state UX is broken** |
-| Icon system | ✅ complete (21/21 nav icons) |
-| State management | ⚠️ works but `dataRevision` remount is blunt |
-| i18n | ❌ scaffolded, not implemented (zero strings) |
-| a11y / polish | ⚠️ several gaps (modal focus, undefined vars) |
+| Area                               | Verdict                                                              |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| API alignment (frontend ↔ backend) | ✅ **~99% aligned** — 1 mismatch, 1 caveat                           |
+| Routing / pages                    | ✅ 21 pages, all render, lazy-loaded                                 |
+| Theme system                       | ⚠️ works for tokens, **broken for chrome** (light mode is half-dark) |
+| Graph visualization                | ⚠️ renders (42k nodes OK) but **empty-state UX is broken**           |
+| Icon system                        | ✅ complete (21/21 nav icons)                                        |
+| State management                   | ⚠️ works but `dataRevision` remount is blunt                         |
+| i18n                               | ❌ scaffolded, not implemented (zero strings)                        |
+| a11y / polish                      | ⚠️ several gaps (modal focus, undefined vars)                        |
 
 ---
 
@@ -45,7 +45,7 @@ implementation plan to replace the current Canvas2D renderer.
    workspace" concepts — a UX bug in itself.
 2. `brainiak-test` graph is genuinely empty: index status returns
    `freshness: "pending"`, `stale_reason: "filesystem changes await
-   reconciliation"`, `pending_files: 357`. The graph is only built for fresh
+reconciliation"`, `pending_files: 357`. The graph is only built for fresh
    indexes (needs `POST /api/v1/ops/graph/{ws}` after index reconciliation).
 3. The **3D view has no empty state**: with `nodes: []` only the gradient
    canvas renders. The "No nodes. Run brainiak index rebuild…" message
@@ -60,6 +60,7 @@ full force-graph in perf mode (42,386 nodes · 34,667 edges) — see screenshot
 captured during this audit.
 
 **Fixes needed (frontend):**
+
 - Unify workspace selection: the page selector should follow the global one
   (or both should be the same component/store field).
 - Add an empty-state to the 3D view: when `nodes.length === 0`, render the
@@ -87,6 +88,7 @@ template string injected in `src/main.tsx`. Tokens are oklch
 system and toggles `.light`/`.dark` classes on `<html>`.
 
 ### What works
+
 - All 16 token variables are remapped for light theme.
 - Token-driven surfaces (body bg, text) flip correctly (verified live:
   body `oklch(0.97…)` in light).
@@ -94,6 +96,7 @@ system and toggles `.light`/`.dark` classes on `<html>`.
   `prefers-color-scheme`.
 
 ### What is broken ⚠️
+
 1. **Sidebar stays dark in light mode** — `layoutStyles.ts` hardcodes a dark
    gradient (`oklch(14% …) → oklch(11% …)`) outside the token system.
    Verified live: light body + dark sidebar.
@@ -152,6 +155,7 @@ router (`crates/brainiak-api/src/lib.rs` `build_router`, L4180–4388).
 **All match in method + path shape + params**, except:
 
 ### 5.1 Mismatch ❌
+
 - **`POST /api/v1/techstack` does not exist.** The backend only registers
   `GET /api/v1/techstack` (collection) and `GET+POST /api/v1/techstack/{ws}`.
   The frontend's `techstack.save` POSTs to `/techstack/{ws}` — which **does
@@ -160,6 +164,7 @@ router (`crates/brainiak-api/src/lib.rs` `build_router`, L4180–4388).
   needed.** (Correction to the route-inventory pass: frontend is aligned.)
 
 ### 5.2 Caveat ⚠️ (will 400 if misused)
+
 - **`DELETE /api/v1/models/{id}`** requires `recipe_id` **and** `request_id`
   **and** `confirm=true` (backend guard at `delete_model`, L1964–1975).
   Frontend `api.models.remove` sends `recipe_id` + `confirm` —
@@ -167,6 +172,7 @@ router (`crates/brainiak-api/src/lib.rs` `build_router`, L4180–4388).
   Fix: generate a `request_id` (uuid) in the frontend call.
 
 ### 5.3 Auth edge ⚠️
+
 - `GET /api/v1/auth-status` requires Bearer auth (only `health` and
   `local-key` are public). `AuthWarningBanner` fetches it with **raw
   `fetch`** (no header) → always 401 in authed mode; the banner logic then
@@ -175,16 +181,19 @@ router (`crates/brainiak-api/src/lib.rs` `build_router`, L4180–4388).
   Bearer header + 401 retry) and cache the result.
 
 ### 5.4 Delete-path asymmetry (works, but inconsistent)
+
 Reads use feature namespaces; deletes use `/workspaces/{ws}/…`:
+
 - `memory.list` GET `/memory/{ws}/episodes` vs `memory.delete` DELETE
   `/workspaces/{ws}/memory/episodes/{id}`
 - `conversations.list` GET `/conversations` vs `delete` DELETE
   `/workspaces/{ws}/conversations/{id}`
 - `knowledge.list` GET `/knowledge` vs `delete` DELETE
   `/workspaces/{ws}/memory/facts/{id}`
-Backend supports both shapes — cosmetic/consistency issue only.
+  Backend supports both shapes — cosmetic/consistency issue only.
 
 ### 5.5 Backend routes the frontend never calls (16)
+
 `/version`, `GET /workspaces/{id}`, `POST+DELETE /workspaces/{id}/api-key`,
 `GET /providers/{id}`, `models/benchmarks/record`,
 `models/benchmarks/{run_id}/status`, `models/{id}/recipes/{recipe_id}/artifacts`,
@@ -195,6 +204,7 @@ Not bugs — but `audit/export` (CSV) would be a cheap win for the Audit page,
 and `conversations/sources` would enrich the Conversations page filters.
 
 ### 5.6 Process model (important for "Gateway Metrics" page)
+
 `brainiak api` serves **only** `/api/v1` on :7747. The gateway
 (`/health`, `/v1/*`, `/dashboard`, `/metrics/*`, `/request-log`,
 `/tool-events`, `/routing-decisions`) is a **separate process**
@@ -205,6 +215,7 @@ page should show a "gateway offline" state instead of raw errors
 (`gatewayFetch` also lacks `apiFetch`'s 401-retry/auth — inconsistent).
 
 ### 5.7 Other API-layer notes
+
 - `api.audit.list` interpolates `wsId` without `encodeURIComponent` (ids are
   safe today; still fix).
 - `apiFetch` bumps `dataRevision` on every persisted mutation → `App.tsx`
@@ -268,25 +279,25 @@ page should show a "gateway offline" state instead of raw errors
 
 ## 8. Priority fix list
 
-| P | Item | Where |
-|---|---|---|
-| P0 | Model remove missing `request_id` → 400 | `api.ts` `models.remove` |
-| P0 | Graph empty-state + unified workspace selector + index-status/rebuild action | `GraphPage.tsx`, `useWorkspaceSelector` vs store |
-| P1 | Light theme: tokenize sidebar/fields/cards/tables/snippets/buttons; dedupe `.light`; add `--err/--warn/--ok` | `main.tsx`, `layoutStyles.ts`, `SecurityPage` |
-| P1 | `AuthWarningBanner` → `apiFetch` (kills per-page 401 noise) | `AuthWarningBanner.tsx` |
-| P1 | GlobalSearch result click does nothing | `GlobalSearch.tsx` |
-| P2 | Graph3D: memoize graphData (no remount on interaction), full legend, Escape/role=dialog, dark-lock cleanup | `Graph3D.tsx` |
-| P2 | Gateway Metrics offline state; `gatewayFetch` 401 parity | `api.ts`, `GatewayMetricsPage` |
-| P2 | Single-source `NavPage` + route paths; drop duplicate page persistence | navigation/store/App/Sidebar |
-| P3 | Icon test 16→21; typed `Icons`; remove dead deps (`next-themes`, `useBreakpoint`, `ThemeProvider`, dup ErrorBoundary) | various |
-| P3 | Audit list `encodeURIComponent`; audit CSV export wired to `/audit/export` | `api.ts`, `AuditPage` |
+| P   | Item                                                                                                                  | Where                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| P0  | Model remove missing `request_id` → 400                                                                               | `api.ts` `models.remove`                         |
+| P0  | Graph empty-state + unified workspace selector + index-status/rebuild action                                          | `GraphPage.tsx`, `useWorkspaceSelector` vs store |
+| P1  | Light theme: tokenize sidebar/fields/cards/tables/snippets/buttons; dedupe `.light`; add `--err/--warn/--ok`          | `main.tsx`, `layoutStyles.ts`, `SecurityPage`    |
+| P1  | `AuthWarningBanner` → `apiFetch` (kills per-page 401 noise)                                                           | `AuthWarningBanner.tsx`                          |
+| P1  | GlobalSearch result click does nothing                                                                                | `GlobalSearch.tsx`                               |
+| P2  | Graph3D: memoize graphData (no remount on interaction), full legend, Escape/role=dialog, dark-lock cleanup            | `Graph3D.tsx`                                    |
+| P2  | Gateway Metrics offline state; `gatewayFetch` 401 parity                                                              | `api.ts`, `GatewayMetricsPage`                   |
+| P2  | Single-source `NavPage` + route paths; drop duplicate page persistence                                                | navigation/store/App/Sidebar                     |
+| P3  | Icon test 16→21; typed `Icons`; remove dead deps (`next-themes`, `useBreakpoint`, `ThemeProvider`, dup ErrorBoundary) | various                                          |
+| P3  | Audit list `encodeURIComponent`; audit CSV export wired to `/audit/export`                                            | `api.ts`, `AuditPage`                            |
 
 ---
 
-*Audit artifacts: live screenshot of the rendered 42k-node graph captured
+_Audit artifacts: live screenshot of the rendered 42k-node graph captured
 during this session; network capture proving the workspace-selector
 mismatch (`/api/v1/graph/brainiak-test` fetched while UI showed
-"projects").*
+"projects")._
 
 ---
 
@@ -320,14 +331,15 @@ phrasing) so every surface teaches the ecosystem model.
 42,386 nodes / 34,667 edges (~15 MB JSON) via **force-graph (Canvas2D)**
 with d3-force on the main thread. Every node is a fake-3D radial-gradient
 sphere painted per frame, every edge a per-frame stroke, physics + painting
-+ React all on one thread. Result: heavy, locked-feeling interaction.
+
+- React all on one thread. Result: heavy, locked-feeling interaction.
 
 ### 10.1 What Obsidian actually does (researched, cited)
 
 1. **Renderer = Pixi.js (WebGL).** Confirmed by an Obsidian Team moderator
-   (forum: "Understanding the Graph View core"): *"Pixi.js is doing the
+   (forum: "Understanding the Graph View core"): _"Pixi.js is doing the
    rendering, everything else is custom; it used to be done with D3, but
-   that was not performant enough."* The lesson is not "use Pixi" — it is
+   that was not performant enough."_ The lesson is not "use Pixi" — it is
    **decouple physics from rendering and move rendering to the GPU**.
 2. **d3 was the bottleneck, not the idea.** Obsidian kept the force model
    but replaced the renderer. Our equivalent bottleneck is Canvas2D's
@@ -342,7 +354,7 @@ sphere painted per frame, every edge a per-frame stroke, physics + painting
    interactive framerates.
 4. **Level-of-detail & progressive disclosure**: Obsidian renders labels
    only when zoomed in, fades small nodes, and offers force/orphan filters.
-   Data richness comes from *on-demand detail*, not from drawing
+   Data richness comes from _on-demand detail_, not from drawing
    everything always.
 5. **GPU picking** via color-indexed hit maps (render nodes to an offscreen
    buffer where each node = unique color; read one pixel on click) — O(1)
@@ -350,17 +362,18 @@ sphere painted per frame, every edge a per-frame stroke, physics + painting
 
 ### 10.2 Recommended architecture for Brainiak (keep data richness)
 
-| Layer | Choice | Why |
-|---|---|---|
-| Renderer | **WebGL batched sprites** — `@react-three/fiber` (Points/instanced mesh) or PixiJS `ParticleContainer` | thousands of nodes = 1–2 draw calls; GPU zoom/pan is a matrix op, not a re-stroke |
-| Physics | **d3-force in a Web Worker** | simulation never blocks the UI; identical layout quality |
-| Transfer | Worker receives the raw graph, posts back only **x/y positions per tick** (Float32Array, transferable) | main thread never touches the 15 MB JSON; zero-copy handoff |
-| LOD | labels above a zoom threshold; nodes fade by `edge_count` percentile; orphan-hiding toggle | Obsidian-style richness on demand |
-| Picking | color-index GPU picking (or R3F raycast) | O(1) hover at 100k nodes |
-| Progressive load | render first ~5k nodes immediately, stream the rest | instant first paint on big workspaces |
-| Fallback | keep the current Canvas2D path behind a capability check | WebView2 supports WebGL2, but belt-and-suspenders |
+| Layer            | Choice                                                                                                 | Why                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Renderer         | **WebGL batched sprites** — `@react-three/fiber` (Points/instanced mesh) or PixiJS `ParticleContainer` | thousands of nodes = 1–2 draw calls; GPU zoom/pan is a matrix op, not a re-stroke |
+| Physics          | **d3-force in a Web Worker**                                                                           | simulation never blocks the UI; identical layout quality                          |
+| Transfer         | Worker receives the raw graph, posts back only **x/y positions per tick** (Float32Array, transferable) | main thread never touches the 15 MB JSON; zero-copy handoff                       |
+| LOD              | labels above a zoom threshold; nodes fade by `edge_count` percentile; orphan-hiding toggle             | Obsidian-style richness on demand                                                 |
+| Picking          | color-index GPU picking (or R3F raycast)                                                               | O(1) hover at 100k nodes                                                          |
+| Progressive load | render first ~5k nodes immediately, stream the rest                                                    | instant first paint on big workspaces                                             |
+| Fallback         | keep the current Canvas2D path behind a capability check                                               | WebView2 supports WebGL2, but belt-and-suspenders                                 |
 
 **Incremental migration path (no big-bang):**
+
 1. **P0 quick wins on the current renderer** (hours): flat circles instead
    of radial gradients above ~2k nodes; disable per-frame link width
    effects; stop the engine after settle (`cooldownTicks` tuning);
@@ -381,6 +394,7 @@ sphere painted per frame, every edge a per-frame stroke, physics + painting
 `projects` workspace, with the same node/edge counts as today.
 
 ### 10.3 References
+
 - Obsidian forum — "Understanding the Graph View core" (Pixi.js rendering;
   D3 deemed not performant enough): forum.obsidian.md/t/understanding-the-graph-view-core/41020
 - Horak et al. 2018 — "Comparing Rendering Performance of Common Web

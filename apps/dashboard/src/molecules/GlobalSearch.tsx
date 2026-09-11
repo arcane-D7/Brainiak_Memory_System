@@ -132,7 +132,9 @@ export const GlobalSearch = memo(function GlobalSearch() {
         <div
           role="listbox"
           aria-label="Search results"
-          aria-activedescendant={highlightedIndex >= 0 ? `search-result-${highlightedIndex}` : undefined}
+          aria-activedescendant={
+            highlightedIndex >= 0 ? `search-result-${highlightedIndex}` : undefined
+          }
           style={{
             position: "absolute",
             top: "100%",

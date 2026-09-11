@@ -113,7 +113,9 @@ self.onmessage = (ev: MessageEvent<LayoutRequest>) => {
   }
 
   // ── 2. clusters on a golden-angle sphere ──
-  const clusterNames = [...clusters.keys()].sort((a, b) => clusters.get(b)!.length - clusters.get(a)!.length);
+  const clusterNames = [...clusters.keys()].sort(
+    (a, b) => clusters.get(b)!.length - clusters.get(a)!.length,
+  );
   const GOLDEN = Math.PI * (3 - Math.sqrt(5));
   const R_CLUSTER = 430;
   const positions = new Float32Array(n * 3);

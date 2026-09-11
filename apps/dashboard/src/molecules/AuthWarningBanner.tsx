@@ -52,12 +52,9 @@ export const AuthWarningBanner: React.FC = () => {
       <span role="img" aria-label="warning">
         {criticalWarning ? "🚨" : "⚠️"}
       </span>
-      <strong>Security Notice</strong> — running in{" "}
-      <strong>{status.mode}</strong> mode{" "}
+      <strong>Security Notice</strong> — running in <strong>{status.mode}</strong> mode{" "}
       {!status.auth_enabled && "without authentication"}.
-      {displayWarning && (
-        <span style={{ marginLeft: 8, opacity: 0.9 }}>{displayWarning}</span>
-      )}
+      {displayWarning && <span style={{ marginLeft: 8, opacity: 0.9 }}>{displayWarning}</span>}
     </div>
   );
 };
