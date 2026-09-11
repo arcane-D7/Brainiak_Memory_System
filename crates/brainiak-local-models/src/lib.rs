@@ -475,6 +475,7 @@ mod tests {
             hardware: brainiak_models::HardwareRequirements::default(),
             smoke_test: None,
             test_levels: vec![],
+            setup_hint: None,
         };
         let request = RuntimeLoadRequest {
             recipe,
@@ -503,6 +504,7 @@ mod tests {
                     path: "model.onnx".to_string(),
                     sha256: "a".repeat(64),
                     size_bytes: 1,
+                    source_url: None,
                 }],
                 download: brainiak_models::ResourceEstimate {
                     bytes: 1,
@@ -521,6 +523,7 @@ mod tests {
                     ..Default::default()
                 },
                 smoke_test: None,
+                setup_hint: None,
                 test_levels: vec![],
             },
             role: BrainiakRole::Embedding,

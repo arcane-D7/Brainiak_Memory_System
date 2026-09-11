@@ -111,3 +111,25 @@ brainiak release-check
 ```
 
 `brainiak dashboard` delegates to the desktop shell. The `--port` option is passed to that launcher, but the current embedded desktop API remains fixed at `127.0.0.1:7747`; browser development uses Vite directly on port `4173`.
+
+### Update and model catalog
+
+```bash
+# Check for a newer release on the download site (no changes made)
+brainiak update
+
+# Download, verify SHA-256 and replace the binary
+brainiak update --install
+
+# Show the model catalog (recipes, download URLs, setup hints)
+brainiak model catalog
+brainiak model catalog --filter embedding
+brainiak model catalog --filter qwen --json
+```
+
+`brainiak update` fetches `downloads/latest.json` from the landing site,
+compares semantic versions, verifies the SHA-256 of the downloaded binary and
+swaps it atomically (with rollback on failure). `brainiak model catalog`
+prints each recipe's `download` URL and `setup` hint so agents and users can
+obtain embedding/reranker artifacts (Qwen3 GGUF via llama.cpp, ONNX, OpenVINO)
+or register any OpenAI-compatible provider with `brainiak model add`.

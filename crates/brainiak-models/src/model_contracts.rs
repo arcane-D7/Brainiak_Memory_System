@@ -93,6 +93,11 @@ pub struct ArtifactFile {
     pub path: String,
     pub sha256: String,
     pub size_bytes: u64,
+    /// Optional upstream download location (e.g. Hugging Face resolve URL).
+    /// Catalog metadata only — Brainiak never auto-downloads from this field;
+    /// it exists so agents and users can fetch the artifact themselves.
+    #[serde(default)]
+    pub source_url: Option<String>,
 }
 
 /// Independent validation levels for a model or recipe.
@@ -196,6 +201,11 @@ pub struct ModelRecipe {
     pub smoke_test: Option<String>,
     #[serde(default)]
     pub test_levels: Vec<ModelTestLevel>,
+    /// Human/agent-readable guidance for obtaining and wiring up this recipe
+    /// when automated install is unavailable (e.g. ollama pull, llama.cpp server,
+    /// Hugging Face download with unknown-yet SHA-256).
+    #[serde(default)]
+    pub setup_hint: Option<String>,
 }
 
 impl ModelRecipe {
@@ -937,6 +947,7 @@ mod tests {
                 path: "model.bin".to_string(),
                 sha256: "a".repeat(64),
                 size_bytes: 1,
+                source_url: None,
             }],
             download: ResourceEstimate {
                 bytes: 0,
@@ -953,6 +964,7 @@ mod tests {
             hardware: HardwareRequirements::default(),
             smoke_test: None,
             test_levels: vec![],
+            setup_hint: None,
         };
         assert!(recipe.validate(&model).is_err());
     }
@@ -974,6 +986,7 @@ mod tests {
                 path: "model.onnx".to_string(),
                 sha256: "a".repeat(64),
                 size_bytes: 1,
+                source_url: None,
             }],
             download: ResourceEstimate {
                 bytes: 1,
@@ -993,6 +1006,7 @@ mod tests {
             },
             smoke_test: Some("load".to_string()),
             test_levels: vec![],
+            setup_hint: None,
         };
         let catalog = ModelCatalog {
             schema_version: 1,
@@ -1096,6 +1110,7 @@ mod tests {
                     path: path.to_string(),
                     sha256: "a".repeat(64),
                     size_bytes: 1,
+                    source_url: None,
                 }],
                 download: ResourceEstimate {
                     bytes: 1,
@@ -1115,6 +1130,7 @@ mod tests {
                 },
                 smoke_test: None,
                 test_levels: vec![],
+                setup_hint: None,
             };
             assert!(
                 recipe.validate(&model).is_err(),

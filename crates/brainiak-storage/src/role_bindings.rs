@@ -210,6 +210,7 @@ mod tests {
             hardware: brainiak_models::HardwareRequirements::default(),
             smoke_test: None,
             test_levels: vec![],
+            setup_hint: None,
         }
     }
 

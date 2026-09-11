@@ -923,6 +923,7 @@ mod tests {
                 },
                 smoke_test: None,
                 test_levels: vec![ModelTestLevel::UpstreamTested],
+                setup_hint: None,
             },
             role,
             install_root: "unused".into(),
