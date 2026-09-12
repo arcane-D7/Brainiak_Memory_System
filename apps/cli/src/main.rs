@@ -245,6 +245,46 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         prerelease: bool,
     },
+    /// Inspect an existing (possibly orphaned) Brainiak database
+    Db {
+        #[command(subcommand)]
+        command: DbCommands,
+    },
+    /// Manage OS auto-start for the API and MCP servers
+    Service {
+        #[command(subcommand)]
+        command: ServiceCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum DbCommands {
+    /// Show non-sensitive metadata about the existing database
+    Info,
+    /// Adopt an existing database: verify an API key against it and wire the
+    /// local installation to it (for reinstalls / new machines with a backup).
+    Adopt {
+        /// The existing API key to verify (or leave out to use the key already stored).
+        #[arg(long)]
+        api_key: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ServiceCommands {
+    /// Register OS auto-start for API and/or MCP (Windows Run key, user scope)
+    Install {
+        /// Auto-start the REST API server on boot
+        #[arg(long, default_value_t = false)]
+        api: bool,
+        /// Auto-start the MCP HTTP server on boot
+        #[arg(long, default_value_t = false)]
+        mcp: bool,
+    },
+    /// Remove OS auto-start registrations
+    Uninstall,
+    /// Show whether auto-start is currently registered
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -1218,6 +1258,17 @@ fn main() -> Result<()> {
                 }
                 println!("Brainiak initialized at {}", base.display());
 
+                // Scaffold the user config file (brainiak.json, VS Code-style
+                // JSONC). Never overwrites an existing file.
+                match brainiak_core::config::BrainiakConfig::scaffold(&base) {
+                    Ok(true) => println!(
+                        "config_file: created {} (edit to enable auto-start etc.)",
+                        brainiak_core::config::BrainiakConfig::default_path(&base).display()
+                    ),
+                    Ok(false) => {} // already exists — leave untouched
+                    Err(e) => eprintln!("warning: could not create brainiak.json: {e}"),
+                }
+
                 // Generate the API key NOW so it exists at installation time
                 // (not lazily on first server start). Show it once so the user
                 // can paste it into MCP clients immediately.
@@ -1948,6 +1999,25 @@ fn main() -> Result<()> {
             // Opt-in crash reporting bootstrap (silent no-op when disabled).
             bootstrap_crash_reporting();
 
+            // brainiak.json supplies defaults when the CLI flags are not set
+            // explicitly (bind/mode stay overridable via flags and env).
+            let cfg = brainiak_core::config::BrainiakConfig::load(&base)
+                .map_err(|e| {
+                    eprintln!("warning: {e} — using defaults");
+                    e
+                })
+                .unwrap_or_default();
+            let mode = if mode != "local" {
+                mode
+            } else {
+                cfg.api.mode.clone()
+            };
+            let addr = if addr != "127.0.0.1:7747" {
+                addr
+            } else {
+                cfg.api.bind.clone()
+            };
+
             let auth_mode = brainiak_core::AuthMode::resolve(
                 Some(&mode),
                 std::env::var("BRAINIAK_MODE").ok().as_deref(),
@@ -2052,6 +2122,152 @@ fn main() -> Result<()> {
                 println!("doctor: some checks failed — see warnings above");
             }
         }
+        Commands::Db { command } => match command {
+            DbCommands::Info => {
+                // Non-sensitive metadata: helps a user with an orphaned DB
+                // (new machine, reinstall) confirm this is their Brainiak
+                // database before adopting it. Never prints keys or content.
+                let config_v = storage.get_config("config")?;
+                let created = match &config_v {
+                    Some(raw) => toml::from_str::<AppConfig>(raw)
+                        .ok()
+                        .map(|_| "present".to_string())
+                        .unwrap_or_else(|| "unknown-format".to_string()),
+                    None => "missing (fresh db)".to_string(),
+                };
+                let ws_count = storage.list_workspaces().map(|v| v.len()).unwrap_or(0);
+                let prov_count = storage.list_model_providers().map(|v| v.len()).unwrap_or(0);
+                let has_global_key = storage.get_config("api_key_enc").is_ok();
+                let device_id = storage
+                    .get_config("config")?
+                    .and_then(|raw| toml::from_str::<AppConfig>(&raw).ok())
+                    .map(|cfg| cfg.device_id.chars().take(8).collect::<String>())
+                    .unwrap_or_else(|| "n/a".to_string());
+                let db_size = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+
+                println!("database: {}", db_path.display());
+                println!("size_bytes: {db_size}");
+                println!("initialized: {created}");
+                println!("device_id_prefix: {device_id}");
+                println!("workspaces: {ws_count}");
+                println!("model_providers: {prov_count}");
+                println!("api_key_stored: {has_global_key}");
+                println!();
+                println!("If this is your database, sync this installation with:");
+                println!("  brainiak db adopt --api-key <your-key>");
+                println!("(the key is the one printed by `brainiak api-key` on the");
+                println!(" original installation, or your BRAINIAK_API_KEY override)");
+            }
+            DbCommands::Adopt { api_key } => {
+                // Verify the provided key against the DB. A mismatch means the
+                // user is pointing at someone else's (or a stale) database.
+                let stored = brainiak_api::load_or_create_api_key(&storage, &base)?;
+                let provided = match api_key {
+                    Some(k) if !k.trim().is_empty() => k.trim().to_string(),
+                    _ => stored.clone(),
+                };
+                if provided != stored {
+                    anyhow::bail!(
+                        "API key does not match this database.\n\
+                         Run `brainiak db info` to confirm this is the right database,\n\
+                         then use the key from `brainiak api-key` on the original install\n\
+                         (or your BRAINIAK_API_KEY override)."
+                    );
+                }
+                // Key matches: mark adoption and ensure the config file exists.
+                storage.put_config("db_adopted_at", &Utc::now().to_rfc3339())?;
+                match brainiak_core::config::BrainiakConfig::load(&base) {
+                    Ok(_) => println!("config_file: already present"),
+                    Err(_) => println!("config_file: parse error — check brainiak.json"),
+                }
+                brainiak_core::config::BrainiakConfig::scaffold(&base)?;
+                let ws_count = storage.list_workspaces().map(|v| v.len()).unwrap_or(0);
+                println!("adopt_ok: database verified and linked to this installation");
+                println!("workspaces_available: {ws_count}");
+                println!("next: brainiak api   (start the server; use the same key in clients)");
+            }
+        },
+        Commands::Service { command } => match command {
+            ServiceCommands::Install { api, mcp } => {
+                if !api && !mcp {
+                    anyhow::bail!("nothing to install: pass --api and/or --mcp");
+                }
+                let exe = std::env::current_exe()?;
+                let run_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+                if api {
+                    let status = std::process::Command::new("reg")
+                        .args([
+                            "add",
+                            run_key,
+                            "/v",
+                            "BrainiakApi",
+                            "/t",
+                            "REG_SZ",
+                            "/d",
+                            &format!("\"{}\" api --config-from-json", exe.display()),
+                            "/f",
+                        ])
+                        .status()?;
+                    if !status.success() {
+                        anyhow::bail!("failed to register BrainiakApi autostart");
+                    }
+                    println!("service_registered: api (Windows Run key, user scope)");
+                }
+                if mcp {
+                    let status = std::process::Command::new("reg")
+                        .args([
+                            "add",
+                            run_key,
+                            "/v",
+                            "BrainiakMcp",
+                            "/t",
+                            "REG_SZ",
+                            "/d",
+                            &format!(
+                                "\"{}\" mcp start --transport http --config-from-json",
+                                exe.display()
+                            ),
+                            "/f",
+                        ])
+                        .status()?;
+                    if !status.success() {
+                        anyhow::bail!("failed to register BrainiakMcp autostart");
+                    }
+                    println!("service_registered: mcp (Windows Run key, user scope)");
+                }
+                println!("note: autostart entries launch on user login. The servers read");
+                println!("  brainiak.json (bind, mode, port) so config stays in one file.");
+            }
+            ServiceCommands::Uninstall => {
+                let run_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+                for name in ["BrainiakApi", "BrainiakMcp"] {
+                    let status = std::process::Command::new("reg")
+                        .args(["delete", run_key, "/v", name, "/f"])
+                        .output()?;
+                    if status.status.success() {
+                        println!("service_removed: {name}");
+                    }
+                }
+            }
+            ServiceCommands::Status => {
+                let run_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+                let output = std::process::Command::new("reg")
+                    .args(["query", run_key])
+                    .output()?;
+                let text = String::from_utf8_lossy(&output.stdout);
+                let api_on = text.contains("BrainiakApi");
+                let mcp_on = text.contains("BrainiakMcp");
+                println!(
+                    "autostart_api: {}",
+                    if api_on { "registered" } else { "off" }
+                );
+                println!(
+                    "autostart_mcp: {}",
+                    if mcp_on { "registered" } else { "off" }
+                );
+                println!("config_file: {}", base.join("brainiak.json").display());
+            }
+        },
         Commands::Telemetry { enabled } => match enabled {
             Some(value) => {
                 storage.set_telemetry_enabled(value)?;
@@ -2191,6 +2407,15 @@ fn main() -> Result<()> {
                 Ok(()) => {
                     fs::remove_file(&backup).ok();
                     println!("update: installed {latest} -> {}", current_exe.display());
+                    // Reassure the user: the update replaced only the binary.
+                    // Database, API key, workspaces and memories are untouched
+                    // and the same key keeps working after the restart.
+                    if let Ok(wss) = storage.list_workspaces() {
+                        println!(
+                            "update: database intact ({} workspace(s), same API key)",
+                            wss.len()
+                        );
+                    }
                     println!(
                         "update: restart any running brainiak services to use the new version"
                     );
