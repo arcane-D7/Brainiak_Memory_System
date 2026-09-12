@@ -245,6 +245,33 @@ fn whoami() -> String {
 /// stored in `app_config` under `api_key_enc` / `api_key_nonce`. This closes
 /// V-HIGH-002: a filesystem read of `auth.db` no longer exposes the key.
 pub fn load_or_create_api_key(storage: &Storage, base_dir: &std::path::Path) -> Result<String> {
+    // User-provided override: if BRAINIAK_API_KEY is set, it becomes THE key.
+    // This is the explicit "hardcoded key" path for power users and CI — the
+    // server rotates the stored key to match, so `brainiak api-key` returns
+    // the same value afterwards (single source of truth stays the DB).
+    if let Ok(custom) = std::env::var("BRAINIAK_API_KEY") {
+        let custom = custom.trim().to_string();
+        if !custom.is_empty() {
+            let enc_key = load_or_create_api_encryption_key(base_dir)?;
+            let (nonce, ciphertext) = brainiak_core::crypto::encrypt(&enc_key, &custom)
+                .map_err(|e| anyhow::anyhow!("failed to encrypt api key: {e}"))?;
+            storage.put_config(
+                "api_key_enc",
+                &base64::engine::general_purpose::STANDARD.encode(ciphertext),
+            )?;
+            storage.put_config(
+                "api_key_nonce",
+                &base64::engine::general_purpose::STANDARD.encode(nonce),
+            )?;
+            // Remove any legacy plaintext row.
+            storage.delete_config("api_key")?;
+            eprintln!(
+                "brainiak-api: using API key from BRAINIAK_API_KEY env override"
+            );
+            return Ok(custom);
+        }
+    }
+
     // Fast path: already encrypted.
     if let Some(enc) = storage.get_config("api_key_enc")? {
         let nonce_b64 = storage
@@ -358,8 +385,18 @@ async fn auth_middleware(
         return next.run(req).await;
     }
 
-    let body = json!({ "error": "unauthorized" });
-    (StatusCode::UNAUTHORIZED, Json(body)).into_response()
+    // Tell the user exactly how to fix the 401 instead of a bare "unauthorized".
+    let body = json!({
+        "error": "unauthorized",
+        "hint": "get your API key by running: brainiak api-key  (or set BRAINIAK_API_KEY before starting the server)",
+        "header_format": "Authorization: Bearer <key>"
+    });
+    (
+        StatusCode::UNAUTHORIZED,
+        [("WWW-Authenticate", "Bearer realm=\"brainiak\", charset=\"UTF-8\"")],
+        Json(body),
+    )
+        .into_response()
 }
 
 // ---------------------------------------------------------------------------
@@ -768,9 +805,43 @@ pub fn build_router(state: SharedState) -> Router {
     // Registered after state extraction: ServeDir is stateless.
     let mut router = router;
     if let Some(serve_dir) = dashboard_fallback() {
+        // Unknown /api/* paths get a JSON 404 with route hints (very common
+        // first-run mistake, e.g. /api/health instead of /api/v1/health);
+        // everything else falls through to the SPA (client-side routing).
+        router = router.route(
+            "/api/{*rest}",
+            get(api_not_found)
+                .post(api_not_found)
+                .put(api_not_found)
+                .delete(api_not_found),
+        );
         router = router.fallback_service(serve_dir);
+    } else {
+        // No dashboard bundled: unknown paths get a helpful 404 for /api/*
+        // (wrong route) and a plain 404 elsewhere.
+        router = router.fallback(api_not_found);
     }
     router
+}
+
+/// Fallback for unknown paths when the dashboard is not bundled.
+/// Distinguishes "wrong API route" (very common first-run mistake —
+/// e.g. /api/health instead of /api/v1/health) from other 404s.
+async fn api_not_found(req: Request<Body>) -> Response {
+    let path = req.uri().path().to_string();
+    let (status, body) = if path.starts_with("/api/") {
+        (
+            StatusCode::NOT_FOUND,
+            json!({
+                "error": "not found",
+                "path": path,
+                "hint": "common routes: /api/v1/health, /api/v1/workspaces, /api/v1/models/catalog, /api/v1/version (all /api/v1 routes need 'Authorization: Bearer <key>' — run: brainiak api-key)"
+            }),
+        )
+    } else {
+        (StatusCode::NOT_FOUND, json!({ "error": "not found", "path": path }))
+    };
+    (status, Json(body)).into_response()
 }
 /// Returns a fallback service that serves the bundled dashboard SPA when the
 /// static assets are available next to the running binary (or in
@@ -805,13 +876,20 @@ fn dashboard_fallback() -> Option<ServeDir<SetStatus<ServeFile>>> {
 }
 
 /// Start the API server on the given address.
-/// Prints the API key to stderr so the CLI operator can configure clients.
 pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
-    let _key = state.api_key.clone();
     eprintln!("brainiak-api: listening on http://{addr}");
     // SECURITY: API key is never printed to stderr (ARC-2401).
-    //          Retrieve it via the Tauri command layer or read auth.db.
-    eprintln!("brainiak-api: pass 'Authorization: Bearer <key>' on every request except /health");
+    //          Retrieve it via `brainiak api-key`, the local-key endpoint,
+    //          or the Tauri command layer.
+    eprintln!(
+        "brainiak-api: all /api/v1 routes require 'Authorization: Bearer <key>'"
+    );
+    eprintln!(
+        "brainiak-api: get your key with:  brainiak api-key"
+    );
+    eprintln!(
+        "brainiak-api: dashboard (no key needed): http://127.0.0.1:7747/"
+    );
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
