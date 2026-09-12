@@ -1218,6 +1218,26 @@ fn main() -> Result<()> {
                 }
                 println!("Brainiak initialized at {}", base.display());
 
+                // Generate the API key NOW so it exists at installation time
+                // (not lazily on first server start). Show it once so the user
+                // can paste it into MCP clients immediately.
+                match brainiak_api::load_or_create_api_key(&storage, &base) {
+                    Ok(key) => {
+                        println!();
+                        println!("  API key (auto-generated, required for REST/MCP access):");
+                        println!("    {key}");
+                        println!();
+                        println!("  Retrieve it again later with: brainiak api-key");
+                        println!(
+                            "  Or override it with the BRAINIAK_API_KEY environment variable."
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("warning: could not pre-generate API key: {e}");
+                        eprintln!("  It will be created on first `brainiak api` start.");
+                    }
+                }
+
                 // ── Opt-in crash reporting prompt ─────────────────────────────
                 // Default is disabled. The user decides interactively (skipped
                 // when stdin is not a TTY, e.g. scripted installs).
