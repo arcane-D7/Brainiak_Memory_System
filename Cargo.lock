@@ -584,7 +584,7 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "brainiak-agents"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-api"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -649,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-app-service"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "brainiak-backup",
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-ast"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-audit"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-auth"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-backup"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-bench"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -757,14 +757,14 @@ dependencies = [
 
 [[package]]
 name = "brainiak-bitnet"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "brainiak-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-conversations"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "brainiak-core",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "brainiak-api",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-gateway"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-git"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "git2",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-graph"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "brainiak-core",
@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-indexer"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-local-models"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ahash",
  "anyhow",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-mcp"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1011,7 +1011,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-memory"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "bincode",
@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-models"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-policy"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "brainiak-core",
  "serde",
@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-retrieval"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-sandbox"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "regex",
@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-search"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1099,7 +1099,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-storage"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "brainiak-core",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-subagents"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-sync"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1144,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-techstack"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "brainiak-core",
@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-terminal"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1189,7 +1189,7 @@ dependencies = [
 
 [[package]]
 name = "brainiak-tool-schema"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "serde_json",

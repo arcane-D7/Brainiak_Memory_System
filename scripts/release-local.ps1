@@ -97,10 +97,12 @@ if (-not $DryRun) {
     $meta | ConvertTo-Json | Set-Content $metaPath -Encoding utf8NoBOM
     $files += "build-meta.json"
 
-    # workspace Cargo.toml (version under [workspace.package])
+    # workspace Cargo.toml (version under [workspace.package]) — plain Replace
+    # (the current version string appears exactly once in [workspace.package])
     $wsCargo = Join-Path $repoRoot "Cargo.toml"
-    (Get-Content $wsCargo -Raw) -replace '(?m)^(version = ")[0-9.]+(")', "`$1$new`$2" |
-        Set-Content $wsCargo -NoNewline -Encoding utf8NoBOM
+    $wsText = Get-Content $wsCargo -Raw
+    $wsText = $wsText.Replace("version = `"$current`"", "version = `"$new`"")
+    Set-Content $wsCargo $wsText -NoNewline -Encoding utf8NoBOM
     $files += "Cargo.toml"
 
     # desktop Cargo.toml + package.json + tauri.conf.json inherit workspace version,
@@ -180,8 +182,18 @@ if ($SkipLanding) {
         $j.released = (Get-Date -Format "yyyy-MM-dd")
         $j.cli_exe_url = "https://brainiak-landing.vercel.app/downloads/brainiak-cli-x86_64-pc-windows-msvc-v$new.exe"
         $j.cli_exe_sha256 = $cliHash
-        $j.dashboard_zip_url = "https://brainiak-landing.vercel.app/downloads/brainiak-dashboard-v$new.zip"
-        $j.dashboard_zip_sha256 = $dashHash
+        # dashboard zip fields (add if absent — older manifests don't have them)
+        $dashUrl = "https://brainiak-landing.vercel.app/downloads/brainiak-dashboard-v$new.zip"
+        if ($j.PSObject.Properties["dashboard_zip_url"]) {
+            $j.dashboard_zip_url = $dashUrl
+        } else {
+            $j | Add-Member -NotePropertyName dashboard_zip_url -NotePropertyValue $dashUrl
+        }
+        if ($j.PSObject.Properties["dashboard_zip_sha256"]) {
+            $j.dashboard_zip_sha256 = $dashHash
+        } else {
+            $j | Add-Member -NotePropertyName dashboard_zip_sha256 -NotePropertyValue $dashHash
+        }
         $j | ConvertTo-Json -Depth 3 | Set-Content $lj -Encoding utf8NoBOM
 
         # install.ps1 + install-v2.ps1: version, cli hash, dash zip + dash hash
