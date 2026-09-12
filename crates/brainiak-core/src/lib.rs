@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod config;
 pub mod crypto;
 pub mod pii;
 pub mod tls;

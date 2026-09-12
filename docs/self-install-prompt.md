@@ -83,12 +83,36 @@ Depois reinicie `brainiak api` e valide de novo.
  o ASR bloqueia executáveis por hash, não páginas servidas pelo CLI que já está liberado.
  O app desktop nativo (Tauri) continua disponível via MSI/NSIS para quem puder instalá-lo.)
 
-## ETAPA 8 — Workspace
-Pergunte ao usuário: "Qual pasta de projeto você quer indexar?"
-Com a resposta:
+## ETAPA 8 — Configuração com o usuário (primeira conexão)
+Na PRIMEIRA conexão do sistema completo, pergunte ao usuário (de uma vez só):
+  1. "Qual pasta de projeto você quer indexar?"
+  2. "Quer que a API do Brainiak inicie sozinha quando ligar o computador? (auto-start)"
+  3. "Quer ativar relatórios anônimos de falhas? (padrão: não)"
+
+Com as respostas:
+
+a) Workspace (resposta 1):
   brainiak workspace create --id <nome-curto> --root <caminho-da-pasta>
   brainiak index rebuild --workspace <nome-curto>
 Reporte o resultado (files/symbols indexados).
+
+b) Auto-start (resposta 2):
+  Se SIM: brainiak service install --api
+  Se NÃO: não faça nada (padrão é off).
+  Verifique com: brainiak service status
+
+c) Telemetria (resposta 3):
+  Se SIM: brainiak telemetry --enabled true
+  Se NÃO: não faça nada (padrão é off).
+
+d) Tudo fica registrado em ~/.brainiak/brainiak.json (JSON com comentários,
+  estilo settings.json do VS Code). Mostre o arquivo ao usuário e explique
+  que ele pode editar manualmente — autoStartApi, autoStartMcp, bind, mode.
+
+e) Se já existia um DB órfão (reinstalação / máquina nova com backup),
+  rode `brainiak db info` e mostre ao usuário (workspaces, datas — nada
+  sensível). Pergunte: "Este é o seu banco anterior?" Se sim, peça a API key
+  antiga e rode: brainiak db adopt --api-key <chave-antiga>
 
 ## ETAPA 9 — Registrar MCP no VS Code
 Adicione ao settings do VS Code (mcp.json) a entrada:
@@ -103,6 +127,12 @@ Adicione ao settings do VS Code (mcp.json) a entrada:
 Crie o arquivo se não existir, em %APPDATA%\Code\User\mcp.json
 (ou o equivalente do VS Code variant que o usuário usa).
 Informe que é preciso reiniciar o VS Code para os tools aparecerem.
+
+IMPORTANTE (evita "MCP offline"): se o usuário respondeu SIM ao auto-start
+da API (Etapa 8b), diga ao usuário que o servidor sobe no login do Windows e
+fica disponível o tempo todo. Se respondeu NÃO, avise que o servidor só está
+online enquanto `brainiak api` estiver rodando — e que o VS Code pode mostrar
+o MCP offline depois de reiniciar a máquina se ele esquecer de subir o server.
 
 Ao final, imprima um resumo com: versão instalada, serviços ativos (portas),
 chave API (só os primeiros 8 caracteres), workspace criado e status do MCP.
@@ -126,9 +156,16 @@ chave API (só os primeiros 8 caracteres), workspace criado e status do MCP.
 
 ## Notas importantes
 
-- **Etapa 8 é interativa por design**: o agente precisa perguntar qual pasta
-  indexar — não dá para adivinhar.
+- **Etapa 8 é interativa por design**: o agente precisa perguntar a pasta do
+  workspace, auto-start e telemetria — nunca assuma as respostas.
 - **A chave da Etapa 4** é sensível. O prompt instrui o agente a imprimir só
   os primeiros 8 caracteres no resumo final.
 - **Se o usuário já tiver Brainiak**, o instalador é idempotente (sobrescreve
-  o binário, preserva workspaces e memórias em ~/.brainiak).
+  o binário, preserva workspaces e memórias em ~/.brainiak). Use
+  `brainiak db info` + `brainiak db adopt --api-key <chave>` para reconectar.
+- **brainiak.json** (`~/.brainiak/brainiak.json`) é o arquivo de config
+  editável manualmente (JSONC estilo VS Code): autoStartApi, autoStartMcp,
+  api.bind, api.mode, mcp.transport, mcp.port, telemetry.crashReports.
+- **Auto-start e consistência do MCP**: quando autoStartApi está ativo, o
+  servidor sobe no login do Windows e o MCP no VS Code não fica offline
+  entre reinícios. Quando desativado, o servidor existe só durante a sessão.

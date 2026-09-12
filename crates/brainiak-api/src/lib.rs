@@ -265,9 +265,7 @@ pub fn load_or_create_api_key(storage: &Storage, base_dir: &std::path::Path) -> 
             )?;
             // Remove any legacy plaintext row.
             storage.delete_config("api_key")?;
-            eprintln!(
-                "brainiak-api: using API key from BRAINIAK_API_KEY env override"
-            );
+            eprintln!("brainiak-api: using API key from BRAINIAK_API_KEY env override");
             return Ok(custom);
         }
     }
@@ -393,7 +391,10 @@ async fn auth_middleware(
     });
     (
         StatusCode::UNAUTHORIZED,
-        [("WWW-Authenticate", "Bearer realm=\"brainiak\", charset=\"UTF-8\"")],
+        [(
+            "WWW-Authenticate",
+            "Bearer realm=\"brainiak\", charset=\"UTF-8\"",
+        )],
         Json(body),
     )
         .into_response()
@@ -839,7 +840,10 @@ async fn api_not_found(req: Request<Body>) -> Response {
             }),
         )
     } else {
-        (StatusCode::NOT_FOUND, json!({ "error": "not found", "path": path }))
+        (
+            StatusCode::NOT_FOUND,
+            json!({ "error": "not found", "path": path }),
+        )
     };
     (status, Json(body)).into_response()
 }
@@ -881,15 +885,9 @@ pub async fn serve(state: SharedState, addr: &str) -> Result<()> {
     // SECURITY: API key is never printed to stderr (ARC-2401).
     //          Retrieve it via `brainiak api-key`, the local-key endpoint,
     //          or the Tauri command layer.
-    eprintln!(
-        "brainiak-api: all /api/v1 routes require 'Authorization: Bearer <key>'"
-    );
-    eprintln!(
-        "brainiak-api: get your key with:  brainiak api-key"
-    );
-    eprintln!(
-        "brainiak-api: dashboard (no key needed): http://127.0.0.1:7747/"
-    );
+    eprintln!("brainiak-api: all /api/v1 routes require 'Authorization: Bearer <key>'");
+    eprintln!("brainiak-api: get your key with:  brainiak api-key");
+    eprintln!("brainiak-api: dashboard (no key needed): http://127.0.0.1:7747/");
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
