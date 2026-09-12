@@ -10,6 +10,7 @@ This directory contains the current documentation for the Brainiak Memory System
 - [MCP tools](mcp-tools.md) — public tools, transport, authentication, and patch safety.
 - [Installing on new PCs](install-smartscreen.md) — SmartScreen/ASR workarounds and code-signing path.
 - [Agent self-install prompt](self-install-prompt.md) — copy-paste prompt that makes a coding agent install and configure Brainiak end-to-end.
+- [Harness expansion plan](harness-expansion-plan.md) — research + phased plan to evolve Brainiak into a complete agent harness (Context-as-a-Variable, self-improvement, adaptive thinking, Copilot integration).
 
 ## Product surfaces
 
