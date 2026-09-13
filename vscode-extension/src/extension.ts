@@ -9,6 +9,7 @@
  */
 
 import * as vscode from "vscode";
+import { registerBrainiakChatSessions } from "./chatSessions";
 
 // ---------------------------------------------------------------------------
 // API client
@@ -287,6 +288,10 @@ export function activate(context: vscode.ExtensionContext): void {
   if (typeof vscode.lm?.registerTool === "function") {
     context.subscriptions.push(...registerBrainiakTools(client));
   }
+
+  // Chat session picker mode (proposed API — registers alongside Local/
+  // Copilot CLI/Claude when the VS Code build supports it).
+  registerBrainiakChatSessions(context);
 
   // @brainiak participant.
   const participant = vscode.chat.createChatParticipant(
