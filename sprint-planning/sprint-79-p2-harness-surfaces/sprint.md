@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team + VS Code extension             |
 | **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W7 + W8 (TUI + Copilot) |
 | **Depends On**        | Sprint 76, Sprint 77, Sprint 78                    |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -62,7 +62,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W7           |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -90,7 +90,7 @@ hook never fails the loop).
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Harness plan W8-TUI       |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -119,7 +119,7 @@ two renderers.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W8-Copilot (tools mode) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -149,7 +149,7 @@ memory.
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Harness plan W8-Copilot (participant mode) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -180,7 +180,7 @@ Copilot Chat with its UX (file trees, buttons, follow-ups).
 | **Type**             | Docs                      |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan §8 surfaces  |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
