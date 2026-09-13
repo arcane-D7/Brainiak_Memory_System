@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-09-13
+**Last updated:** 2026-09-13 (sprint 80 added)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -88,6 +88,7 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  77 |    P1    | Harness memory: failure episodes, distillation, skill library, sessions |       6 | XL | ⏳ Planned | [sprint](sprint-77-p1-harness-memory/sprint.md)       |
 |  78 |    P1    | Harness intelligence: triage router, thinking matrix, streaming, metrics |       5 | XL | ⏳ Planned | [sprint](sprint-78-p1-harness-intelligence/sprint.md) |
 |  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ⏳ Planned | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
+|  80 |    P0    | Dependency vulnerability cleanup: js-yaml, vitest, audit gate |       5 | S/M  | ⏳ Planned | [sprint](sprint-80-p0-dependency-audit/sprint.md)     |
 
 ## Harness Coverage Matrix
 
