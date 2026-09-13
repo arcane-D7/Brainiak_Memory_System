@@ -274,6 +274,11 @@ impl ToolRegistry {
         self.handlers.keys().map(|s| s.as_str()).collect()
     }
 
+    /// Look up metadata for a tool by name (harness provider, S76-002).
+    pub fn meta_for(&self, name: &str) -> Option<&ToolMeta> {
+        self.meta.get(name)
+    }
+
     pub fn len(&self) -> usize {
         self.handlers.len()
     }

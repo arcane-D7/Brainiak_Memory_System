@@ -209,6 +209,9 @@ pub enum ModelProviderKind {
     Tgi,
     Vllm,
     CustomHttp,
+    /// Anthropic Messages API (S78-001: supports explicit thinking effort +
+    /// `cache_control` precise caching).
+    Anthropic,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

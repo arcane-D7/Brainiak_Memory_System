@@ -14,6 +14,7 @@ brainiak-bitnet = { path = "../brainiak-bitnet" }
 brainiak-core = { path = "../brainiak-core" }
 brainiak-git = { path = "../brainiak-git" }
 brainiak-graph = { path = "../brainiak-graph" }
+brainiak-harness = { path = "../brainiak-harness" }
 brainiak-indexer = { path = "../brainiak-indexer" }
 brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models = { path = "../brainiak-models" }
@@ -24,6 +25,7 @@ brainiak-search = { path = "../brainiak-search" }
 brainiak-storage = { path = "../brainiak-storage" }
 brainiak-subagents = { path = "../brainiak-subagents" }
 brainiak-ast = { path = "../brainiak-ast" }
+async-trait = { workspace = true }
 brainiak-tool-schema = { path = "../brainiak-tool-schema" }
 chrono.workspace = true
 dunce.workspace = true

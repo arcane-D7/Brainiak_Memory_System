@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 pub mod catalog;
 pub mod hardware;
@@ -151,6 +151,17 @@ pub trait ModelClient: Send + Sync {
             let _ = tx.send(content.clone()).await;
         }
         Ok(response)
+    }
+
+    /// Chat with an explicit thinking effort (S78-001).
+    ///
+    /// Providers with `ThinkingCapability::None` ignore the effort silently
+    /// (default behaviour: just call `chat`). Thinking-capable providers map
+    /// the effort to their native mechanism.
+    async fn chat_with_thinking(&self, request: ThinkingRequest) -> Result<ChatResponse> {
+        // Default: drop the effort parameter and call plain chat. This is
+        // exactly the "treated as default (no thinking)" degradation rule.
+        self.chat(request.base).await
     }
 }
 
@@ -792,6 +803,290 @@ impl ModelClient for OpenAiCompatibleClient {
 }
 
 // ---------------------------------------------------------------------------
+// Anthropic Messages API client (S78-001: thinking capability)
+// ---------------------------------------------------------------------------
+
+/// Thinking effort levels mapped per provider mechanism.
+/// Anthropic 4.6+: `output_config.effort` ("low" | "medium" | "high" | "max")
+/// with adaptive thinking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThinkingEffort {
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+impl ThinkingEffort {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ThinkingEffort::Low => "low",
+            ThinkingEffort::Medium => "medium",
+            ThinkingEffort::High => "high",
+            ThinkingEffort::Max => "max",
+        }
+    }
+}
+
+/// Per-provider thinking capability (S78-001).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThinkingCapability {
+    /// Provider accepts discrete effort levels.
+    EffortLevels,
+    /// Provider accepts an explicit token budget.
+    BudgetTokens { min: u32, max: u32 },
+    /// Provider has no thinking support — thinking params are silently
+    /// ignored; a CoT prompt fallback may apply (harness decision).
+    None,
+}
+
+/// Classify the thinking capability of a provider kind (S78-001).
+pub fn thinking_capability(kind: &ModelProviderKind) -> ThinkingCapability {
+    match kind {
+        // Anthropic 4.6+ adaptive thinking with output_config.effort.
+        ModelProviderKind::Anthropic => ThinkingCapability::EffortLevels,
+        // DeepSeek R1 family exposes reasoning effort on some gateways;
+        // the OpenAI-compatible path here has no portable effort field.
+        ModelProviderKind::OpenAiCompatible
+        | ModelProviderKind::NvidiaNim
+        | ModelProviderKind::OpenRouter
+        | ModelProviderKind::OllamaHttp
+        | ModelProviderKind::Tgi
+        | ModelProviderKind::Vllm
+        | ModelProviderKind::CustomHttp => ThinkingCapability::None,
+    }
+}
+
+/// Extended chat request carrying thinking configuration. Converted into
+/// provider-specific wire format by each client.
+#[derive(Debug, Clone, Default)]
+pub struct ThinkingRequest {
+    pub base: ChatRequest,
+    pub effort: Option<ThinkingEffort>,
+}
+
+pub struct AnthropicClient {
+    config: RemoteModelProviderConfig,
+    http: reqwest::Client,
+}
+
+impl AnthropicClient {
+    pub fn new(config: RemoteModelProviderConfig) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(120))
+            .build()?;
+        Ok(Self { config, http })
+    }
+
+    fn api_key(&self) -> Option<String> {
+        self.config
+            .api_key_secret_ref
+            .as_ref()
+            .and_then(|r| resolve_secret(r).ok())
+    }
+
+    fn messages_url(&self) -> String {
+        let path = if self.config.chat_path.is_empty() {
+            "/v1/messages"
+        } else {
+            self.config.chat_path.as_str()
+        };
+        format!("{}{}", self.config.base_url.trim_end_matches('/'), path)
+    }
+
+    /// Convert an OpenAI-style message list into Anthropic system + messages.
+    fn split_messages(messages: &[ChatMessage]) -> (String, Vec<Value>) {
+        let mut system = String::new();
+        let mut out: Vec<Value> = Vec::new();
+        for m in messages {
+            match m.role.as_str() {
+                "system" => {
+                    if !system.is_empty() {
+                        system.push_str("\n\n");
+                    }
+                    system.push_str(&m.content);
+                }
+                "user" => out.push(json!({"role": "user", "content": m.content})),
+                "assistant" => out.push(json!({"role": "assistant", "content": m.content})),
+                "tool" => {
+                    // Map tool result to a user turn with tool_result block.
+                    out.push(json!({
+                        "role": "user",
+                        "content": [{
+                            "type": "tool_result",
+                            "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                            "content": m.content,
+                        }]
+                    }));
+                }
+                _ => {}
+            }
+        }
+        (system, out)
+    }
+
+    fn build_body(&self, request: &ThinkingRequest) -> Value {
+        let (system, messages) = Self::split_messages(&request.base.messages);
+        let mut body = json!({
+            "model": request.base.model,
+            "max_tokens": request.base.max_tokens.unwrap_or(4096),
+            "messages": messages,
+        });
+        if !system.is_empty() {
+            body["system"] = json!(system);
+        }
+        if let Some(effort) = request.effort {
+            // Anthropic 4.6+ adaptive thinking via output_config.effort.
+            body["output_config"] = json!({ "effort": effort.as_str() });
+        }
+        if let Some(tools) = &request.base.tools {
+            let wire: Vec<Value> = tools
+                .iter()
+                .map(|t| {
+                    json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "input_schema": t.parameters,
+                    })
+                })
+                .collect();
+            body["tools"] = json!(wire);
+        }
+        body
+    }
+}
+
+#[async_trait]
+impl ModelClient for AnthropicClient {
+    async fn health_check(&self) -> Result<ProviderHealth> {
+        // The Messages API has no /health; a models listing or a 401 on an
+        // empty call is the cheapest probe. Treat any HTTP response as
+        // "reachable".
+        let resp = self
+            .http
+            .post(self.messages_url())
+            .header("x-api-key", self.api_key().unwrap_or_default())
+            .header("anthropic-version", "2023-06-01")
+            .json(&json!({"model": "probe", "max_tokens": 1, "messages": []}))
+            .send()
+            .await;
+        Ok(match resp {
+            Ok(r) => ProviderHealth {
+                ok: r.status().as_u16() < 500,
+                message: format!("anthropic endpoint responded {}", r.status()),
+            },
+            Err(e) => ProviderHealth {
+                ok: false,
+                message: format!("anthropic unreachable: {e}"),
+            },
+        })
+    }
+
+    async fn list_models(&self) -> Result<Vec<ModelInfo>> {
+        Ok(vec![ModelInfo {
+            id: "claude-opus-4-6".into(),
+            display_name: "Claude Opus 4.6".into(),
+            context_window: Some(200_000),
+            supports_tool_calls: true,
+            cost_tier: Some("premium".into()),
+        }])
+    }
+
+    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse> {
+        let thinking = ThinkingRequest {
+            base: request,
+            effort: None,
+        };
+        self.chat_with_thinking(thinking).await
+    }
+
+    async fn chat_with_thinking(&self, request: ThinkingRequest) -> Result<ChatResponse> {
+        let body = self.build_body(&request);
+        let resp = self
+            .http
+            .post(self.messages_url())
+            .header("x-api-key", self.api_key().unwrap_or_default())
+            .header("anthropic-version", "2023-06-01")
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
+        let val: Value = resp.json().await?;
+
+        // Anthropic content is a block array: text | tool_use | thinking.
+        let mut content = String::new();
+        let mut tool_calls = Vec::new();
+        let mut thinking_digest: Option<String> = None;
+        if let Some(blocks) = val.get("content").and_then(|c| c.as_array()) {
+            for block in blocks {
+                match block.get("type").and_then(|t| t.as_str()) {
+                    Some("text") => {
+                        if let Some(t) = block.get("text").and_then(|t| t.as_str()) {
+                            content.push_str(t);
+                        }
+                    }
+                    Some("thinking") => {
+                        // Capture a digest of the thinking block (kept short).
+                        if let Some(t) = block.get("thinking").and_then(|t| t.as_str()) {
+                            let digest: String = t.chars().take(256).collect();
+                            thinking_digest = Some(digest);
+                        }
+                    }
+                    Some("tool_use") => {
+                        tool_calls.push(ModelToolCall {
+                            id: block
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            name: block
+                                .get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            arguments: block
+                                .get("input")
+                                .map(|v| v.to_string())
+                                .unwrap_or_default(),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let usage = val.get("usage").map(|u| TokenUsage {
+            prompt_tokens: u
+                .get("input_tokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32,
+            completion_tokens: u
+                .get("output_tokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32,
+            total_tokens: u
+                .get("input_tokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0)
+                .saturating_add(u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0))
+                as u32,
+        });
+
+        Ok(ChatResponse {
+            content: if content.is_empty() {
+                None
+            } else {
+                Some(content)
+            },
+            tool_calls,
+            usage,
+            raw: json!({ "thinking_digest": thinking_digest }),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
 
@@ -806,6 +1101,8 @@ pub fn create_client(config: RemoteModelProviderConfig) -> Result<Box<dyn ModelC
         | ModelProviderKind::Tgi
         | ModelProviderKind::Vllm
         | ModelProviderKind::CustomHttp => Ok(Box::new(OpenAiCompatibleClient::new(config)?)),
+        // S78-001: Anthropic Messages API client (thinking effort mapping).
+        ModelProviderKind::Anthropic => Ok(Box::new(AnthropicClient::new(config)?)),
     }
 }
 

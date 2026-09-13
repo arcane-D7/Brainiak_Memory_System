@@ -11,6 +11,7 @@ pub use brainiak_tool_schema as tool_schema;
 
 pub mod cache;
 pub mod distributed_cache;
+pub mod harness_provider;
 pub mod kv_cache;
 pub mod metrics;
 pub mod pipeline;
