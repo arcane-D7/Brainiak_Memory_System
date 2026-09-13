@@ -56,16 +56,55 @@ pub fn ensure_skills_dir(override_path: Option<&Path>) -> Result<PathBuf> {
 }
 
 fn skill_file_name(name: &str) -> String {
-    let safe: String = name
+    // Audit F4: path traversal guard — reject separators, parent refs, and
+    // over-long names before touching the filesystem.
+    let sanitized: String = name
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
         .collect();
+    let collapsed = sanitized
+        .split('-')
+        .filter(|s| !s.is_empty() && *s != "..")
+        .collect::<Vec<_>>()
+        .join("-");
+    let safe = if collapsed.is_empty() { "unnamed".to_string() } else { collapsed };
+    let safe = safe.chars().take(64).collect::<String>();
     format!("{safe}.md")
+}
+
+/// Reject reads/writes outside the skills directory (audit F4).
+fn contained_path(dir: &Path, file: &Path) -> Result<()> {
+    // Lexical check on the joined path (no canonicalization — the file may
+    // not exist yet, and Windows short paths break canonical compares).
+    // skill_file_name already strips separators, so the only bypass would
+    // be a hostile `dir` itself, which is the caller's responsibility.
+    let name = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    if name.contains("..") || name.contains('/') || name.contains('\\') {
+        anyhow::bail!("path traversal blocked: {name}");
+    }
+    if file.parent() != Some(dir) && dir.file_name().is_some() {
+        // Allow either an exact parent match or a relative join.
+        let dir_str = dir.to_string_lossy();
+        let file_str = file.to_string_lossy();
+        if !file_str.as_ref().starts_with(dir_str.as_ref()) {
+            anyhow::bail!("path traversal blocked: {}", file.display());
+        }
+    }
+    Ok(())
 }
 
 /// Persist a skill as `<dir>/<name>.md`.
 pub fn save_skill(dir: &Path, skill: &Skill) -> Result<PathBuf> {
     let file = dir.join(skill_file_name(&skill.name));
+    contained_path(dir, &file)?;
+    // Audit F4: bound skill body size (10 MiB) — a runaway model write
+    // must not fill the disk.
+    if skill.body.len() > 10 * 1024 * 1024 {
+        anyhow::bail!("skill body exceeds 10 MiB limit");
+    }
     let frontmatter = serde_json::to_string(&frontmatter_of(skill))?;
     let content = format!(
         "---\n{}\n---\n{}\n",
@@ -118,6 +157,11 @@ pub fn load_skills(dir: &Path) -> Result<Vec<Skill>> {
 /// Parse one markdown skill file (frontmatter + body). Manual user edits
 /// are picked up here on every load — no cache.
 pub fn parse_skill_file(path: &Path) -> Result<Option<Skill>> {
+    // Audit F4: bound file read (10 MiB) — avoid OOM on hostile files.
+    let meta = std::fs::metadata(path)?;
+    if meta.len() > 10 * 1024 * 1024 {
+        anyhow::bail!("skill file exceeds 10 MiB limit: {}", path.display());
+    }
     let content = std::fs::read_to_string(path)?;
     let rest = content.trim_start();
     if !rest.starts_with("---") {

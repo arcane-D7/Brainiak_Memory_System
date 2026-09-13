@@ -872,6 +872,9 @@ pub struct AnthropicClient {
 }
 
 impl AnthropicClient {
+    /// Upper bound for `max_tokens` — caps runaway loop spend (audit F2).
+    const MAX_TOKENS_CAP: u32 = 32_768;
+
     pub fn new(config: RemoteModelProviderConfig) -> Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(120))
@@ -928,9 +931,14 @@ impl AnthropicClient {
 
     fn build_body(&self, request: &ThinkingRequest) -> Value {
         let (system, messages) = Self::split_messages(&request.base.messages);
+        let max_tokens = request
+            .base
+            .max_tokens
+            .unwrap_or(4096)
+            .min(Self::MAX_TOKENS_CAP);
         let mut body = json!({
             "model": request.base.model,
-            "max_tokens": request.base.max_tokens.unwrap_or(4096),
+            "max_tokens": max_tokens,
             "messages": messages,
         });
         if !system.is_empty() {
@@ -1084,11 +1092,136 @@ impl ModelClient for AnthropicClient {
             raw: json!({ "thinking_digest": thinking_digest }),
         })
     }
-}
 
-// ---------------------------------------------------------------------------
-// Factory
-// ---------------------------------------------------------------------------
+    /// Anthropic SSE streaming: emits text deltas and accumulates tool_use
+    /// blocks (audit F2 — tool calls must survive the streaming path).
+    async fn stream_chat(
+        &self,
+        request: ChatRequest,
+        tx: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<ChatResponse> {
+        use futures_util::StreamExt;
+
+        let thinking = ThinkingRequest { base: request, effort: None };
+        let body = self.build_body(&thinking);
+        let resp = self
+            .http
+            .post(self.messages_url())
+            .header("x-api-key", self.api_key().unwrap_or_default())
+            .header("anthropic-version", "2023-06-01")
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
+
+        let mut byte_stream = resp.bytes_stream();
+        let mut buf = Vec::<u8>::new();
+        let mut content = String::new();
+        let mut tool_calls = Vec::new();
+        let mut usage: Option<TokenUsage> = None;
+        const MAX_STREAM_BYTES: usize = 16 * 1024 * 1024;
+        let mut total_streamed: usize = 0;
+
+        while let Some(chunk) = byte_stream.next().await {
+            let chunk = chunk.map_err(|e| anyhow!("stream read error: {e}"))?;
+            total_streamed = total_streamed.saturating_add(chunk.len());
+            if total_streamed > MAX_STREAM_BYTES {
+                return Err(anyhow!("stream exceeded {MAX_STREAM_BYTES} byte limit — aborting"));
+            }
+            buf.extend_from_slice(&chunk);
+            while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
+                let line_owned = String::from_utf8_lossy(&line_bytes).to_string();
+                let line = line_owned.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let data = match line.strip_prefix("data: ") {
+                    Some(d) => d,
+                    None => continue,
+                };
+                let Ok(val) = serde_json::from_str::<Value>(data) else {
+                    continue;
+                };
+                match val.get("type").and_then(|t| t.as_str()) {
+                    Some("content_block_delta") => {
+                        let delta = val
+                            .get("delta")
+                            .and_then(|d| d.get("text"))
+                            .and_then(|t| t.as_str())
+                            .unwrap_or_default();
+                        if !delta.is_empty() {
+                            content.push_str(delta);
+                            let _ = tx.send(delta.to_string()).await;
+                        }
+                    }
+                    Some("content_block_start") => {
+                        if let Some(block) = val.get("content_block")
+                            && block.get("type").and_then(|t| t.as_str()) == Some("tool_use")
+                        {
+                            tool_calls.push(ModelToolCall {
+                                id: block
+                                    .get("id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                name: block
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                arguments: String::new(),
+                            });
+                        }
+                    }
+                    Some("content_block_delta_tool_use") => {
+                        let input = val
+                            .get("delta")
+                            .and_then(|d| d.get("partial_json"))
+                            .and_then(|t| t.as_str())
+                            .unwrap_or_default();
+                        if let Some(last_call) = tool_calls.last_mut() {
+                            last_call.arguments.push_str(input);
+                        }
+                    }
+                    Some("message_delta") => {
+                        if let Some(u) = val.get("usage") {
+                            usage = Some(TokenUsage {
+                                prompt_tokens: u
+                                    .get("input_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0) as u32,
+                                completion_tokens: u
+                                    .get("output_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0) as u32,
+                                total_tokens: u
+                                    .get("input_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    .saturating_add(
+                                        u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0)
+                                    ) as u32,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        Ok(ChatResponse {
+            content: if content.is_empty() {
+                None
+            } else {
+                Some(content)
+            },
+            tool_calls,
+            usage,
+            raw: Value::Null,
+        })
+    }
+}
 
 /// Creates a ModelClient from a provider config.
 /// NVIDIA NIM is treated as OpenAI-compatible (same API surface).

@@ -2267,9 +2267,21 @@ fn main() -> Result<()> {
                 }
             });
 
+            // Audit F9: index the real CWD so the harness reaches actual
+            // workspace content (an empty IndexOutput made every read/search
+            // tool useless). Failure falls back to an empty index — the run
+            // still works for non-indexed tools (terminal, files, memory).
+            let cwd = std::env::current_dir()?;
+            let index = match brainiak_indexer::build_index(&[cwd.to_string_lossy().to_string()]) {
+                Ok(idx) => std::sync::Arc::new(idx),
+                Err(e) => {
+                    eprintln!("run: workspace indexing failed ({e}) — using empty index");
+                    std::sync::Arc::new(brainiak_indexer::IndexOutput::default())
+                }
+            };
             let provider = std::sync::Arc::new(
                 brainiak_mcp::harness_provider::McpToolProvider::canonical(
-                    std::sync::Arc::new(brainiak_indexer::IndexOutput::default()),
+                    index,
                     storage_base.to_string_lossy().to_string(),
                 ),
             );

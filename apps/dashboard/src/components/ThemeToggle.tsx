@@ -5,7 +5,12 @@ type Theme = "dark" | "light";
 export const ThemeToggle: React.FC = () => {
   const [theme, setThemeState] = useState<Theme>(() => {
     const stored = localStorage.getItem("brainiak-theme");
-    return stored === "light" ? "light" : "dark";
+    if (stored === "light" || stored === "dark") return stored;
+    // Audit F10: honor the OS preference on first visit instead of
+    // defaulting everyone to dark.
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark";
   });
 
   useEffect(() => {

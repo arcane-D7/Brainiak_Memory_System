@@ -186,7 +186,28 @@ fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         s.to_string()
     } else {
-        format!("{}…", &s[..max])
+        // Audit F6: UTF-8-safe truncation — &s[..max] panics on a char
+        // boundary split (multi-byte CJK/emoji error messages).
+        let mut end = max;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}…", &s[..end])
+    }
+}
+
+#[cfg(test)]
+mod truncate_tests {
+    #[test]
+    fn truncate_is_utf8_safe() {
+        let s = "erro: falha no arquivo 日本語テキスト with emoji 😀😀😀";
+        let t = super::truncate(s, 20);
+        assert!(t.chars().count() <= 21);
+        // Multi-byte boundary: 5 bytes = 1 full emoji (4B) + start of next
+        // (rounded down to 4B boundary) — never a panic, never a split char.
+        let t2 = super::truncate("😀😀😀", 5);
+        assert!(t2.starts_with("😀"));
+        assert!(t2.ends_with('…'));
     }
 }
 

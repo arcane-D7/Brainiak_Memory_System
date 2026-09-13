@@ -14,16 +14,40 @@ use std::sync::Arc;
 pub struct McpToolProvider {
     registry: Arc<ToolRegistry>,
     index: Arc<brainiak_indexer::IndexOutput>,
+    /// Locked db_path — model-supplied `db_path` args are REJECTED
+    /// (audit F1: a prompt-injected model must not redirect storage).
     db_path: String,
+    /// Workspace policy enforced before every dispatch (audit F1).
+    policy: brainiak_policy::WorkspacePolicy,
+    /// Optional audit log sink path (opened lazily per call — rusqlite
+    /// Connection is not Sync).
+    audit_db_path: Option<String>,
 }
 
 impl McpToolProvider {
     /// Build a provider over the canonical registry (all 25+ tools).
+    ///
+    /// Loads the workspace policy from storage when available; falls back
+    /// to the permissive default for fresh installs (same behaviour as a
+    /// new workspace without an explicit policy row).
     pub fn canonical(index: Arc<brainiak_indexer::IndexOutput>, db_path: String) -> Self {
+        let auth_db = std::path::Path::new(&db_path)
+            .join("auth.db")
+            .to_string_lossy()
+            .to_string();
+        let storage = brainiak_storage::Storage::open(&auth_db).ok();
+        let policy = storage
+            .as_ref()
+            .and_then(|s| s.list_policies().ok())
+            .and_then(|rows| rows.first().cloned())
+            .and_then(|row| serde_json::from_value(row).ok())
+            .unwrap_or_default();
         Self {
             registry: Arc::new(crate::build_registry()),
             index,
             db_path,
+            policy,
+            audit_db_path: storage.map(|_| auth_db),
         }
     }
 
@@ -37,7 +61,15 @@ impl McpToolProvider {
             registry: Arc::new(registry),
             index,
             db_path,
+            policy: brainiak_policy::WorkspacePolicy::default(),
+            audit_db_path: None,
         }
+    }
+
+    /// Override the enforced policy (tests, CLI flags).
+    pub fn with_policy(mut self, policy: brainiak_policy::WorkspacePolicy) -> Self {
+        self.policy = policy;
+        self
     }
 }
 
@@ -65,13 +97,33 @@ impl ToolProvider for McpToolProvider {
         if !self.registry.names().contains(&request.tool.as_str()) {
             return Err(ToolProviderError::UnknownTool(request.tool.clone()));
         }
-        // db_path resolution parity with handle_tool: allow args override.
-        let db_path = request
-            .args
-            .get("db_path")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| self.db_path.clone());
+
+        // ── Policy gate (audit F1): same evaluation as brainiak-agents.
+        let decision =
+            brainiak_policy::evaluate_tool(&request.tool, &request.workspace_id, &self.policy);
+        match &decision.decision {
+            brainiak_core::PolicyDecisionKind::Deny { reason, .. } => {
+                return Err(ToolProviderError::Failed(format!(
+                    "policy denied tool '{}': {reason}",
+                    request.tool
+                )));
+            }
+            brainiak_core::PolicyDecisionKind::Ask { reason, .. } => {
+                // Harness runs are headless — Ask resolves to deny with a
+                // clear reason (approval flows are an MCP/API surface).
+                return Err(ToolProviderError::Failed(format!(
+                    "policy requires approval for '{}': {reason} — use the MCP server or dashboard for interactive approval",
+                    request.tool
+                )));
+            }
+            // Sandbox/Redact/LocalOnly/Allow all proceed — the MCP JSON-RPC
+            // path applies the same semantics at the handler layer.
+            _ => {}
+        }
+
+        // ── db_path lockdown (audit F1): the configured path always wins;
+        // model-supplied db_path args are ignored.
+        let db_path = self.db_path.clone();
         let resolved_pid = crate::resolve_project_id(
             &db_path,
             &request.workspace_id,
@@ -93,6 +145,27 @@ impl ToolProvider for McpToolProvider {
             .await;
 
         let duration_ms = started.elapsed().as_millis() as u64;
+        let outcome_status = match &result {
+            Some(Ok(r)) if r.ok => "success",
+            _ => "error",
+        };
+        // Audit event per harness tool call (audit F1) — best effort,
+        // opened lazily to keep the provider Send.
+        if let Some(db) = &self.audit_db_path
+            && let Ok(storage) = brainiak_storage::Storage::open(db)
+        {
+            let _ = storage.put_config(
+                &format!("harness_tool_event:{}", uuid::Uuid::new_v4().simple()),
+                &serde_json::json!({
+                    "tool": request.tool,
+                    "workspace_id": request.workspace_id,
+                    "status": outcome_status,
+                    "duration_ms": duration_ms,
+                    "timestamp": chrono::Utc::now().to_rfc3339(),
+                })
+                .to_string(),
+            );
+        }
         match result {
             Some(Ok(resp)) => Ok(ToolExecution {
                 response: resp,

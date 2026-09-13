@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
+import { EmptyState } from "../atoms/EmptyState";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { useFocusTrap } from "../hooks/useFocusTrap";
@@ -1242,27 +1243,11 @@ export default function KnowledgePage() {
 			{/* ── Facts list ── */}
 			<div>
 				{facts.length === 0 && !busy && (
-					<div
-						style={{
-							padding: "60px 20px",
-							textAlign: "center",
-							color: "var(--t3)",
-						}}
-					>
-						<div style={{ fontSize: "2.5rem", marginBottom: 12 }}>📚</div>
-						<div style={{ fontSize: "0.9rem", marginBottom: 6 }}>
-							No facts yet
-						</div>
-						<div style={{ fontSize: "0.72rem" }}>
-							Run <code>brainiak api</code> then{" "}
-							<code>POST /api/v1/ops/knowledge/populate/projects</code>
-						</div>
-						<div
-							style={{ fontSize: "0.72rem", marginTop: 4, color: "var(--t3)" }}
-						>
-							or click <b>+ Add Fact</b> to manually contribute knowledge.
-						</div>
-					</div>
+					<EmptyState
+						icon="📚"
+						title="No facts yet"
+						hint='Run "brainiak api" then POST /api/v1/ops/knowledge/populate/projects — or click + Add Fact to contribute knowledge manually.'
+					/>
 				)}
 				{facts.map(renderFact)}
 			</div>

@@ -16,6 +16,7 @@ import * as vscode from "vscode";
 
 class BrainiakClient {
   private endpoint: string;
+  /** Session-only — never persisted to disk (audit F3). */
   private apiKey: string | undefined;
 
   constructor() {
@@ -26,10 +27,28 @@ class BrainiakClient {
 
   private async key(): Promise<string> {
     if (this.apiKey) return this.apiKey;
-    this.apiKey =
-      vscode.workspace.getConfiguration("brainiak").get<string>("apiKey") ||
-      (await this.fetchLocalKey());
+    // Audit F3: the configured setting is the only persisted source; the
+    // loopback local-key fallback is restricted to 127.0.0.1/localhost so
+    // a remote endpoint cannot silently proxy the local key.
+    const configured = vscode.workspace
+      .getConfiguration("brainiak")
+      .get<string>("apiKey");
+    if (configured) {
+      this.apiKey = configured;
+    } else if (this.isLoopback()) {
+      this.apiKey = await this.fetchLocalKey();
+    }
     return this.apiKey ?? "";
+  }
+
+  /** True when the endpoint targets the local machine only. */
+  private isLoopback(): boolean {
+    try {
+      const url = new URL(this.endpoint);
+      return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(url.hostname);
+    } catch {
+      return false;
+    }
   }
 
   /** Served to loopback origins so the dashboard can bootstrap (S76 auth). */
