@@ -8,6 +8,10 @@
   "engines": {
     "vscode": "^1.99.0"
   },
+  "enabledApiProposals": [
+    "chatSessionsProvider"
+  ],
+  "enabledApiProposals": ["chatSessionsProvider2"],
   "categories": ["AI", "Chat", "Other"],
   "activationEvents": [],
   "main": "./dist/extension.js",
@@ -42,6 +46,22 @@
     ],
     "commands": [
       { "command": "brainiak.status", "title": "Brainiak: Show Server Status" }
+    ],
+    "chatSessions": [
+      {
+        "type": "brainiak",
+        "name": "brainiak",
+        "displayName": "Brainiak",
+        "icon": "$(sparkle)",
+        "welcomeTitle": "Brainiak Agent",
+        "welcomeMessage": "Run tasks with the Brainiak harness (memory, failure lessons, 25+ tools).",
+        "inputPlaceholder": "Run a task with the Brainiak harness",
+        "order": 4,
+        "capabilities": {
+          "supportsFileAttachments": false,
+          "supportsImageAttachments": false
+        }
+      }
     ]
   },
   "scripts": {
