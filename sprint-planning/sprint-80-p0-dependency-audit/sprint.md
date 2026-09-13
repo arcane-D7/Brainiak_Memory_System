@@ -12,7 +12,20 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | GitHub Dependabot alerts (2026-09-13) + local `cargo audit` / `pnpm audit` runs |
 | **Depends On**        | None (can run in parallel with sprint 76)           |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete (branch `feat/sprint-80-execution`, health check ALL PASS 2026-09-13) |
+
+## Execution Summary (2026-09-13)
+
+All 5 tickets implemented and committed on `feat/sprint-80-execution`:
+
+- `7f4042a` fix(s80-001,s80-002): js-yaml >= 4.3.2 override (pnpm-workspace.yaml — pnpm 11 ignores package.json overrides) + vitest 4.1.11 bump. `pnpm audit`: 0 vulnerabilities. Dashboard tests: 55 passed.
+- `df7f065` chore(s80-003): `audit.toml` explicit RustSec allowlist (11 advisories with justifications and exit conditions).
+- `24752a6` build(s80-004): AUDIT gate in health check (cargo audit + pnpm audit --audit-level high --prod; fails if cargo-audit missing).
+- `30556f4` docs(s80-005): triage note `audits/dependency-triage-2026-09-13.md`.
+
+Final health check: CHECK ✅ RUST-TEST ✅ (1607) CLIPPY ✅ AUDIT ✅ TSC ✅ DASH-TEST ✅ (67) BIOME ✅ AUDIT(JS) ✅ — 474s.
+
+Note: a stray `RUSTFLAGS` env var (macOS cross-compile flags) was found leaking into Windows builds and breaking `cargo check`; it must be cleared in the shell before running the health check.
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
