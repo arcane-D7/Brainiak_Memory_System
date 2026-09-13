@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Skeleton } from "../atoms/EmptyState";
 import { api } from "../api";
 import { PageHead } from "../atoms/PageHead";
 import { useDashboardStore } from "../stores/useDashboardStore";
@@ -22,12 +23,15 @@ export default function OverviewPage() {
 		graph_ready: boolean;
 		graph_error?: string;
 	} | null>(null);
+	// Audit F12: initial load for skeleton display.
+	const [initialLoad, setInitialLoad] = useState(true);
 
 	useEffect(() => {
 		api
 			.health()
 			.then(setHealth)
-			.catch(() => setHealth({ status: "unreachable" }));
+			.catch(() => setHealth({ status: "unreachable" }))
+			.finally(() => setInitialLoad(false));
 	}, []);
 
 	useEffect(() => {
@@ -92,6 +96,8 @@ export default function OverviewPage() {
 	return (
 		<div className="page">
 			<PageHead prefix="sys.01" title="System Status" />
+			{initialLoad && <Skeleton rows={4} height={56} />}
+			{!initialLoad && (
 			<div className="stat-strip">
 				<div className="stat-cell">
 					<div className="stat-label">API Server</div>
@@ -123,6 +129,7 @@ export default function OverviewPage() {
 					</div>
 				</div>
 			</div>
+			)}
 
 			{/* Quick Actions */}
 			<div className="card">

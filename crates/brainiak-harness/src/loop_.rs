@@ -54,6 +54,10 @@ pub struct HarnessConfig {
     pub session_id: String,
     /// CoT fallback for non-thinking providers: auto | always | never.
     pub cot_fallback: CotFallback,
+    /// Lifecycle hooks (audit F8: wire the S79-001 HookBus into the loop).
+    pub hooks: crate::hooks::HooksConfig,
+    /// Compaction config (audit F8: wire S77-005 into the loop).
+    pub compaction: crate::compaction::CompactionConfig,
 }
 
 impl Default for HarnessConfig {
@@ -68,6 +72,8 @@ impl Default for HarnessConfig {
             max_steps: 25,
             session_id: uuid::Uuid::new_v4().to_string(),
             cot_fallback: CotFallback::Auto,
+            hooks: crate::hooks::HooksConfig::default(),
+            compaction: crate::compaction::CompactionConfig::default(),
         }
     }
 }
@@ -133,6 +139,10 @@ impl HarnessLoop {
 
     /// Run one task to completion.
     pub async fn run(&mut self, task: &str) -> anyhow::Result<HarnessResult> {
+        let mut hook_bus = crate::hooks::HookBus::new(
+            self.config.hooks.clone(),
+            self.config.session_id.clone(),
+        );
         let _ = self
             .event_tx
             .send(HarnessEvent::TaskStarted {
@@ -216,6 +226,10 @@ impl HarnessLoop {
 
                 let result: Option<ChatResponse>;
                 let mut throttled = String::new();
+                // Audit F7: throttle window — batch deltas every ~100ms
+                // instead of one event per token (event spam floods the
+                // JSON output and the TUI renderer).
+                let mut window_start = tokio::time::Instant::now();
                 loop {
                     tokio::select! {
                         r = &mut stream_fut => {
@@ -224,7 +238,11 @@ impl HarnessLoop {
                         }
                         Some(delta) = rx.recv() => {
                             throttled.push_str(&delta);
-                            let _ = self.event_tx.send(HarnessEvent::StreamDelta { text: delta }).await;
+                            if window_start.elapsed() >= tokio::time::Duration::from_millis(100) {
+                                let batch = std::mem::take(&mut throttled);
+                                let _ = self.event_tx.send(HarnessEvent::StreamDelta { text: batch }).await;
+                                window_start = tokio::time::Instant::now();
+                            }
                         }
                     }
                 }
@@ -312,6 +330,12 @@ impl HarnessLoop {
 
                 let args: serde_json::Value =
                     serde_json::from_str(&tc.arguments).unwrap_or(serde_json::Value::Null);
+                let args_json = args.to_string();
+                // Audit F8: before-tool hook (failure-isolated).
+                let hook_outcome = hook_bus.on_before_tool(&tc.name, &args_json);
+                if let crate::hooks::HookOutcome::Failed(reason) = &hook_outcome {
+                    tracing::warn!(tool = %tc.name, reason, "on_before_tool hook failed (isolated)");
+                }
                 let _ = self
                     .event_tx
                     .send(HarnessEvent::ToolCallStarted {
@@ -332,14 +356,16 @@ impl HarnessLoop {
                 match self.provider.execute(req).await {
                     Ok(exec) => {
                         let ok = exec.response.ok;
+                        let status_str = if ok { "success" } else { "error" };
                         let _ = self
                             .event_tx
                             .send(HarnessEvent::ToolCallFinished {
                                 tool: tc.name.clone(),
-                                status: if ok { "success" } else { "error" }.to_string(),
+                                status: status_str.to_string(),
                                 duration_ms: exec.duration_ms,
                             })
                             .await;
+                        let _ = hook_bus.on_after_tool(&tc.name, &args_json, status_str);
                         ctx.push_message(ContextMessage {
                             role: "tool".into(),
                             content: exec.response.output.to_string(),
@@ -362,6 +388,8 @@ impl HarnessLoop {
                                 message: e.to_string(),
                             })
                             .await;
+                        let _ = hook_bus.on_after_tool(&tc.name, &args_json, "error");
+                        let _ = hook_bus.on_error(&e.to_string());
                         ctx.push_message(ContextMessage {
                             role: "tool".into(),
                             content: serde_json::json!({ "error": e.to_string() }).to_string(),
@@ -369,6 +397,30 @@ impl HarnessLoop {
                             tool_calls_json: None,
                         });
                     }
+                }
+            }
+
+            // Audit F8: compaction check each step (budget-triggered,
+            // failure/todo sections protected, S77-005).
+            let compaction = self.config.compaction.clone();
+            let model_ref: Option<&dyn ModelClient> = if compaction.enabled {
+                Some(self.model.as_ref())
+            } else {
+                None
+            };
+            match crate::compaction::maybe_compact(&mut ctx, &compaction, model_ref, "default").await {
+                Ok(outcome) if outcome.performed => {
+                    let _ = self
+                        .event_tx
+                        .send(HarnessEvent::CompactionApplied {
+                            messages_compacted: outcome.messages_compacted,
+                            tokens_saved: outcome.tokens_saved,
+                        })
+                        .await;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "compaction failed (isolated, loop continues)");
                 }
             }
             let _ = step;
@@ -388,6 +440,8 @@ impl HarnessLoop {
                 summary: summary.clone(),
             })
             .await;
+        // Audit F8: task-complete hook.
+        let _ = hook_bus.on_task_complete(&format!("{status:?}").to_lowercase());
 
         Ok(HarnessResult {
             status,
