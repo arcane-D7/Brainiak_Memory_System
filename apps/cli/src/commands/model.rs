@@ -44,7 +44,15 @@ pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: ModelComma
                 chat_path: String::new(),
                 embed_path: String::new(),
                 models_path: None,
-                api_key_secret_ref: api_key_env.map(|v| format!("env:{v}")),
+                // Accept a bare env var name (legacy) or a full secret_ref
+                // scheme (env:VAR / keychain:NAME) as given.
+                api_key_secret_ref: api_key_env.map(|v| {
+                    if v.starts_with("env:") || v.starts_with("keychain:") {
+                        v
+                    } else {
+                        format!("env:{v}")
+                    }
+                }),
                 default_model,
                 certificate_pins: vec![],
                 verify_tls: true,

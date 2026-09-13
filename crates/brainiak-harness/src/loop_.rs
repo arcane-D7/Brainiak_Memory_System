@@ -38,6 +38,9 @@ pub struct HarnessConfig {
     /// Triagem: `None` = skip triage entirely (single-model mode).
     /// `Some(model)` = triage with this model id.
     pub triage_model: Option<String>,
+    /// Execution model id (what the loop sends as `model`). When None,
+    /// falls back to the provider's default_model at request time.
+    pub model: Option<String>,
     /// Fixed effort override (skips triage when set).
     pub fixed_effort: Option<ThinkingEffort>,
     /// Cache mode (auto | anthropic | prefix).
@@ -64,6 +67,7 @@ impl Default for HarnessConfig {
     fn default() -> Self {
         Self {
             triage_model: None,
+            model: None,
             fixed_effort: None,
             cache_mode: CacheMode::Auto,
             provider_kind: ModelProviderKind::OpenAiCompatible,
@@ -461,11 +465,12 @@ impl HarnessLoop {
     }
 
     fn model_id(&self, _class: Option<EffortClass>) -> String {
-        // Effort → execution model mapping lives in brainiak.json in the
-        // full config path; the default is one model for all classes.
+        // Execution model: explicit config → provider default (resolved by
+        // the OpenAI-compatible layer as empty string = provider default).
         self.config
-            .triage_model
+            .model
             .clone()
+            .or_else(|| self.config.triage_model.clone())
             .unwrap_or_else(|| "default".into())
     }
 

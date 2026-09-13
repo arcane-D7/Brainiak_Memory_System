@@ -261,6 +261,9 @@ enum Commands {
         /// Max loop steps
         #[arg(long, default_value_t = 25)]
         max_steps: u32,
+        /// Model provider id to use (default: first configured)
+        #[arg(long)]
+        provider: Option<String>,
     },
     /// Manage harness sessions (list, report, resume metadata)
     Sessions {
@@ -1216,14 +1219,28 @@ mod commands;
 /// first enabled provider.
 fn load_default_model_client(
     storage: &Storage,
-) -> Result<std::sync::Arc<dyn brainiak_models::ModelClient>> {
+    provider_id: Option<&str>,
+) -> Result<(std::sync::Arc<dyn brainiak_models::ModelClient>, String)> {
     let providers = storage.list_model_providers()?;
-    let stored = providers
-        .first()
-        .ok_or_else(|| anyhow!("no model provider configured"))?;
+    let stored = match provider_id {
+        Some(id) => providers
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| anyhow!("provider '{id}' not found — run: brainiak model list"))?,
+        None => providers
+            .into_iter()
+            .find(|p| p.id != "test-ollama")
+            .or_else(|| None)
+            .ok_or_else(|| anyhow!("no model provider configured"))?,
+    };
+    let provider_id = stored.id.clone();
+    let default_model = stored.default_model.clone();
     let config =
-        stored_to_provider_config(stored).ok_or_else(|| anyhow!("provider config corrupted"))?;
-    Ok(std::sync::Arc::from(brainiak_models::create_client(config)?))
+        stored_to_provider_config(&stored).ok_or_else(|| anyhow!("provider config corrupted"))?;
+    Ok((
+        std::sync::Arc::from(brainiak_models::create_client(config)?),
+        default_model.unwrap_or(provider_id),
+    ))
 }
 
 fn truncate_str(s: &str, max: usize) -> &str {
@@ -2243,74 +2260,90 @@ fn main() -> Result<()> {
             task,
             json,
             max_steps,
+            provider: model_provider,
         } => {
-            let (tx, mut rx) = tokio::sync::mpsc::channel::<brainiak_harness::HarnessEvent>(128);
-            let printer = tokio::spawn(async move {
-                while let Some(event) = rx.recv().await {
-                    if json {
-                        println!("{}", serde_json::to_string(&event).unwrap_or_default());
-                    } else {
-                        eprintln!("[{}]", event.name());
-                        match &event {
-                            brainiak_harness::HarnessEvent::StreamDelta { text } => {
-                                print!("{text}");
+            // Audit F9 fix-up: the printer task must spawn inside the tokio
+            // runtime — build everything inside `block_on`.
+            let rt = tokio::runtime::Runtime::new()?;
+            let result = rt.block_on(async move {
+                let (tx, mut rx) =
+                    tokio::sync::mpsc::channel::<brainiak_harness::HarnessEvent>(128);
+                let printer = tokio::spawn(async move {
+                    while let Some(event) = rx.recv().await {
+                        if json {
+                            println!("{}", serde_json::to_string(&event).unwrap_or_default());
+                        } else {
+                            eprintln!("[{}]", event.name());
+                            match &event {
+                                brainiak_harness::HarnessEvent::StreamDelta { text } => {
+                                    print!("{text}");
+                                }
+                                brainiak_harness::HarnessEvent::TaskFinished {
+                                    status,
+                                    summary,
+                                } => {
+                                    println!("\n== {status:?}: {summary}");
+                                }
+                                _ => {}
                             }
-                            brainiak_harness::HarnessEvent::TaskFinished {
-                                status,
-                                summary,
-                            } => {
-                                println!("\n== {status:?}: {summary}");
-                            }
-                            _ => {}
                         }
                     }
-                }
-            });
+                });
 
-            // Audit F9: index the real CWD so the harness reaches actual
-            // workspace content (an empty IndexOutput made every read/search
-            // tool useless). Failure falls back to an empty index — the run
-            // still works for non-indexed tools (terminal, files, memory).
-            let cwd = std::env::current_dir()?;
-            let index = match brainiak_indexer::build_index(&[cwd.to_string_lossy().to_string()]) {
-                Ok(idx) => std::sync::Arc::new(idx),
-                Err(e) => {
-                    eprintln!("run: workspace indexing failed ({e}) — using empty index");
-                    std::sync::Arc::new(brainiak_indexer::IndexOutput::default())
-                }
-            };
-            let provider = std::sync::Arc::new(
-                brainiak_mcp::harness_provider::McpToolProvider::canonical(
-                    index,
-                    storage_base.to_string_lossy().to_string(),
-                ),
-            );
-            // Model client from the default configured provider; falls back
-            // to an error message when no provider is configured.
-            let model_client: std::sync::Arc<dyn brainiak_models::ModelClient> = match load_default_model_client(&storage) {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("run: no model provider configured ({e})");
-                    eprintln!("run: configure one with `brainiak model` first");
-                    return Ok(());
-                }
-            };
-            let config = brainiak_harness::HarnessConfig {
-                max_steps,
-                ..Default::default()
-            };
-            let rt = tokio::runtime::Runtime::new()?;
-            let (result, printer_handle) = rt.block_on(async move {
+                // Audit F9: index the real CWD so the harness reaches actual
+                // workspace content (an empty IndexOutput made every read/search
+                // tool useless). Failure falls back to an empty index — the run
+                // still works for non-indexed tools (terminal, files, memory).
+                let index = match tokio::task::spawn_blocking(|| {
+                    let cwd = std::env::current_dir()?;
+                    brainiak_indexer::build_index(&[cwd.to_string_lossy().to_string()])
+                })
+                .await
+                {
+                    Ok(Ok(idx)) => std::sync::Arc::new(idx),
+                    Ok(Err(e)) => {
+                        eprintln!("run: workspace indexing failed ({e}) — using empty index");
+                        std::sync::Arc::new(brainiak_indexer::IndexOutput::default())
+                    }
+                    Err(e) => {
+                        eprintln!("run: indexing task failed ({e}) — using empty index");
+                        std::sync::Arc::new(brainiak_indexer::IndexOutput::default())
+                    }
+                };
+                let provider = std::sync::Arc::new(
+                    brainiak_mcp::harness_provider::McpToolProvider::canonical(
+                        index,
+                        // db_path must be the auth.db FILE (tools open it
+                        // directly) — audit-fix: was passing the directory.
+                        storage_base.join("auth.db").to_string_lossy().to_string(),
+                    ),
+                );
+                // Model client from the selected (or first non-test)
+                // configured provider.
+                let (model_client, model_id) = match load_default_model_client(&storage, model_provider.as_deref()) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("run: {e}");
+                        eprintln!("run: configure one with `brainiak model add` first");
+                        return Ok(None);
+                    }
+                };
+                eprintln!("run: model={model_id}");
+                let config = brainiak_harness::HarnessConfig {
+                    max_steps,
+                    model: Some(model_id),
+                    ..Default::default()
+                };
                 let r = brainiak_harness::Harness::run_task(
                     &task, provider, model_client, config, tx,
                 )
                 .await;
-                // Drain the printer task inside the runtime context.
-                let ph = printer.await;
-                (r, ph)
+                let _ = printer.await;
+                r.map(Some)
             });
-            let _ = printer_handle;
-            let (status, output) = result?;
+            let Some((status, output)) = result? else {
+                return Ok(());
+            };
             if json {
                 println!(
                     "{{\"final_status\":\"{:?}\",\"summary\":{}}}",

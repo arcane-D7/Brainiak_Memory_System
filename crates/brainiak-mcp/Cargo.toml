@@ -16,9 +16,9 @@ brainiak-git = { path = "../brainiak-git" }
 brainiak-graph = { path = "../brainiak-graph" }
 brainiak-harness = { path = "../brainiak-harness" }
 brainiak-indexer = { path = "../brainiak-indexer" }
+brainiak-policy = { path = "../brainiak-policy" }
 brainiak-memory = { path = "../brainiak-memory" }
 brainiak-models = { path = "../brainiak-models" }
-brainiak-policy = { path = "../brainiak-policy" }
 brainiak-retrieval = { path = "../brainiak-retrieval" }
 brainiak-sandbox = { path = "../brainiak-sandbox" }
 brainiak-search = { path = "../brainiak-search" }
