@@ -107,6 +107,18 @@ Invoke-Gate -Name "RUST-TEST" -Block { cargo test --workspace 2>&1 }
 Write-Host "  Running cargo clippy..." -ForegroundColor Yellow
 Invoke-Gate -Name "CLIPPY" -Block { cargo clippy --workspace -- -D warnings 2>&1 }
 
+# ── Security Audit Gate (S80-004) ───────────────────────────────────────
+Write-Host ""
+Write-Host "  ── Security Audit ─────────────────────────" -ForegroundColor Magenta
+
+if (Get-Command cargo-audit -ErrorAction SilentlyContinue) {
+    Write-Host "  Running cargo audit..." -ForegroundColor Yellow
+    Invoke-Gate -Name "AUDIT" -Block { cargo audit 2>&1 }
+} else {
+    Write-Host "  cargo-audit is not installed. Install with: cargo install cargo-audit" -ForegroundColor Red
+    Invoke-Gate -Name "AUDIT" -Block { Write-Host "cargo-audit not installed. Install with: cargo install cargo-audit"; exit 1 }
+}
+
 # ── Dashboard Gates ─────────────────────────────────────────────────────
 Write-Host ""
 Write-Host "  ── Dashboard (TypeScript / React) ────────────" -ForegroundColor Magenta
@@ -123,6 +135,9 @@ if (Test-Path $dashboardDir) {
 
     Write-Host "  Running biome check..." -ForegroundColor Yellow
     Invoke-Gate -Name "BIOME" -Block { Push-Location $dashboardDir; npx biome check src 2>&1; Pop-Location }
+
+    Write-Host "  Running pnpm audit (JS dependencies)..." -ForegroundColor Yellow
+    Invoke-Gate -Name "AUDIT" -Block { Push-Location $dashboardDir; pnpm audit --audit-level high --prod 2>&1; Pop-Location }
 } else {
     Write-Host "  [SKIP] Dashboard not found at $dashboardDir" -ForegroundColor DarkYellow
 }
