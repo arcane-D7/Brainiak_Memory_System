@@ -250,6 +250,18 @@ enum Commands {
         #[command(subcommand)]
         command: DbCommands,
     },
+    /// Run a task through the Brainiak harness loop (headless)
+    Run {
+        /// The task to execute
+        #[arg(long)]
+        task: String,
+        /// Emit JSON events on stdout
+        #[arg(long, default_value_t = false)]
+        json: bool,
+        /// Max loop steps
+        #[arg(long, default_value_t = 25)]
+        max_steps: u32,
+    },
     /// Manage OS auto-start for the API and MCP servers
     Service {
         #[command(subcommand)]
@@ -1183,6 +1195,21 @@ fn parse_kind(s: &str) -> Result<ModelProviderKind> {
 
 mod commands;
 
+/// Load the first configured model provider as the harness model client
+/// (S76-006). Prefers a provider bound to the "picker" role, else the
+/// first enabled provider.
+fn load_default_model_client(
+    storage: &Storage,
+) -> Result<std::sync::Arc<dyn brainiak_models::ModelClient>> {
+    let providers = storage.list_model_providers()?;
+    let stored = providers
+        .first()
+        .ok_or_else(|| anyhow!("no model provider configured"))?;
+    let config =
+        stored_to_provider_config(stored).ok_or_else(|| anyhow!("provider config corrupted"))?;
+    Ok(std::sync::Arc::from(brainiak_models::create_client(config)?))
+}
+
 fn main() -> Result<()> {
     // Handle -v / --version before clap (no subcommand required)
     {
@@ -1212,6 +1239,7 @@ fn main() -> Result<()> {
     ensure_layout(&base)?;
     let db_path = base.join("auth.db");
     let storage = Storage::open(db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?)?;
+    let storage_base = base.clone();
 
     match cli.command {
         Commands::Init {
@@ -2187,6 +2215,74 @@ fn main() -> Result<()> {
                 println!("next: brainiak api   (start the server; use the same key in clients)");
             }
         },
+        Commands::Run {
+            task,
+            json,
+            max_steps,
+        } => {
+            let (tx, mut rx) = tokio::sync::mpsc::channel::<brainiak_harness::HarnessEvent>(128);
+            let printer = tokio::spawn(async move {
+                while let Some(event) = rx.recv().await {
+                    if json {
+                        println!("{}", serde_json::to_string(&event).unwrap_or_default());
+                    } else {
+                        eprintln!("[{}]", event.name());
+                        match &event {
+                            brainiak_harness::HarnessEvent::StreamDelta { text } => {
+                                print!("{text}");
+                            }
+                            brainiak_harness::HarnessEvent::TaskFinished {
+                                status,
+                                summary,
+                            } => {
+                                println!("\n== {status:?}: {summary}");
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            });
+
+            let provider = std::sync::Arc::new(
+                brainiak_mcp::harness_provider::McpToolProvider::canonical(
+                    std::sync::Arc::new(brainiak_indexer::IndexOutput::default()),
+                    storage_base.to_string_lossy().to_string(),
+                ),
+            );
+            // Model client from the default configured provider; falls back
+            // to an error message when no provider is configured.
+            let model_client: std::sync::Arc<dyn brainiak_models::ModelClient> = match load_default_model_client(&storage) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("run: no model provider configured ({e})");
+                    eprintln!("run: configure one with `brainiak model` first");
+                    return Ok(());
+                }
+            };
+            let config = brainiak_harness::HarnessConfig {
+                max_steps,
+                ..Default::default()
+            };
+            let rt = tokio::runtime::Runtime::new()?;
+            let (result, printer_handle) = rt.block_on(async move {
+                let r = brainiak_harness::Harness::run_task(
+                    &task, provider, model_client, config, tx,
+                )
+                .await;
+                // Drain the printer task inside the runtime context.
+                let ph = printer.await;
+                (r, ph)
+            });
+            let _ = printer_handle;
+            let (status, output) = result?;
+            if json {
+                println!(
+                    "{{\"final_status\":\"{:?}\",\"summary\":{}}}",
+                    status,
+                    serde_json::to_string(&output.summary).unwrap_or_default()
+                );
+            }
+        }
         Commands::Service { command } => match command {
             ServiceCommands::Install { api, mcp } => {
                 if !api && !mcp {

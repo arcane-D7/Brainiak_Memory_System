@@ -779,6 +779,7 @@ dependencies = [
  "brainiak-gateway",
  "brainiak-git",
  "brainiak-graph",
+ "brainiak-harness",
  "brainiak-indexer",
  "brainiak-mcp",
  "brainiak-memory",
@@ -922,6 +923,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "brainiak-harness"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "brainiak-core",
+ "brainiak-indexer",
+ "brainiak-memory",
+ "brainiak-models",
+ "brainiak-policy",
+ "brainiak-storage",
+ "chrono",
+ "futures-util",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "brainiak-indexer"
 version = "0.3.1"
 dependencies = [
@@ -971,6 +997,7 @@ name = "brainiak-mcp"
 version = "0.3.1"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum",
  "brainiak-app-service",
  "brainiak-ast",
@@ -980,6 +1007,7 @@ dependencies = [
  "brainiak-core",
  "brainiak-git",
  "brainiak-graph",
+ "brainiak-harness",
  "brainiak-indexer",
  "brainiak-memory",
  "brainiak-models",
