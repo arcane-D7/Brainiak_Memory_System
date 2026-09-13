@@ -9,7 +9,7 @@
     "vscode": "^1.99.0"
   },
   "enabledApiProposals": [
-    "chatSessionsProvider"
+    "chatSessionsProvider@3"
   ],
   "enabledApiProposals": ["chatSessionsProvider2"],
   "categories": ["AI", "Chat", "Other"],
