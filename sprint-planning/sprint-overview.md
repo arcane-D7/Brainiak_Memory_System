@@ -1,9 +1,9 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-08-29
+**Last updated:** 2026-09-13
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
-Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, and Sprints 67–75 use the current sprint-planning format.
+Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
 
 ## Sprint Summary Table
 
@@ -84,6 +84,27 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | ✅ Complete — health check passed; runtime certification continues in S74 | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
 |  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | ✅ Complete — full NPU/GPU/CPU certification matrix 2026-08-30       | [sprint](sprint-74-p1-model-certification/sprint.md)  |
 |  75 |    P1    | Model platform production hardening                          |       5 | XL     | 🔄 Active — privacy/recovery/audit done; clean-install validation open | [sprint](sprint-75-p1-model-hardening/sprint.md)      |
+|  76 |    P0    | Harness core: registry, MCP migration, context engine, cache, masking, headless run |       6 | XL | ⏳ Planned | [sprint](sprint-76-p0-harness-core/sprint.md)         |
+|  77 |    P1    | Harness memory: failure episodes, distillation, skill library, sessions |       6 | XL | ⏳ Planned | [sprint](sprint-77-p1-harness-memory/sprint.md)       |
+|  78 |    P1    | Harness intelligence: triage router, thinking matrix, streaming, metrics |       5 | XL | ⏳ Planned | [sprint](sprint-78-p1-harness-intelligence/sprint.md) |
+|  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ⏳ Planned | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
+
+## Harness Coverage Matrix
+
+Maps the gaps from [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md) (W1–W9) to harness sprints:
+
+| Harness plan gap                                                        | Sprint | Tickets                                   | Coverage |
+| ----------------------------------------------------------------------- | -----: | ----------------------------------------- | -------- |
+| W1 Tool registry + Context-as-a-Variable engine                          |     76 | S76-001, S76-003                          | Harness crate with token-budgeted context sections |
+| W2 MCP tools inside the loop                                             |     76 | S76-002                                   | Same 25 public tools via harness adapter |
+| W3 Thinking routing + triage (first prompt decides configuration)        |     78 | S78-001, S78-002                          | Triage call at low effort via picker model |
+| W4 Cache-friendly context policy                                         |     76 | S76-004                                   | Stable prefix, per-provider cache detection |
+| W5 Hybrid masking (project vs skill)                                     |     76 | S76-005                                   | Rewrite of context vs tool-layer masking |
+| W6 Headless run + failure episodes + skill library                       | 76, 77 | S76-006, S77-001–S77-003                  | JSON events, distillation with docs/web cross-reference, `~/.brainiak/skills/` |
+| W7 Hooks + session persistence/resume + compaction                       | 77, 79 | S77-004, S77-005, S79-001                 | SQLite sessions, protected compaction, lifecycle hooks |
+| W8-TUI streaming REPL                                                    |     79 | S79-002                                   | ratatui over the loop event stream |
+| W8-Copilot tools + `@brainiak` participant                               | 79 | S79-003, S79-004                          | LM Tools registration + full harness chat participant |
+| W9 Streaming loop + cost/effort metrics                                  |     78 | S78-003, S78-004, S78-005                 | stream_chat, token accounting, routing proof |
 
 ## Finding Coverage Matrix
 
