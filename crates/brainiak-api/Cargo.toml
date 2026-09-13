@@ -17,6 +17,7 @@ brainiak-core.workspace = true
 brainiak-conversations.workspace = true
 brainiak-bench = { path = "../brainiak-bench" }
 brainiak-graph.workspace = true
+brainiak-harness = { path = "../brainiak-harness" }
 brainiak-indexer.workspace = true
 brainiak-local-models = { path = "../brainiak-local-models" }
 brainiak-mcp.workspace = true
@@ -28,6 +29,8 @@ brainiak-telemetry.workspace = true
 brainiak-auth.workspace = true
 brainiak-subagents.workspace = true
 brainiak-techstack.workspace = true
+tracing.workspace = true
+rusqlite.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 rand.workspace = true

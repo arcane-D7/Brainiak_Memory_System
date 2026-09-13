@@ -27,27 +27,37 @@ pub struct McpToolProvider {
 impl McpToolProvider {
     /// Build a provider over the canonical registry (all 25+ tools).
     ///
-    /// Loads the workspace policy from storage when available; falls back
-    /// to the permissive default for fresh installs (same behaviour as a
-    /// new workspace without an explicit policy row).
+    /// `db_path` is the auth.db FILE path (the same convention the MCP
+    /// tools use). Loads the workspace policy from storage when available;
+    /// falls back to the permissive default for fresh installs.
     pub fn canonical(index: Arc<brainiak_indexer::IndexOutput>, db_path: String) -> Self {
-        let auth_db = std::path::Path::new(&db_path)
-            .join("auth.db")
-            .to_string_lossy()
-            .to_string();
-        let storage = brainiak_storage::Storage::open(&auth_db).ok();
-        let policy = storage
-            .as_ref()
-            .and_then(|s| s.list_policies().ok())
-            .and_then(|rows| rows.first().cloned())
-            .and_then(|row| serde_json::from_value(row).ok())
-            .unwrap_or_default();
+        // Audit fix: use the global storage pool — a raw Storage::open here
+        // runs migrate() (writes) against the auth.db the API server holds,
+        // deadlocking the handler when invoked from inside the server.
+        let storage = brainiak_storage::get_storage(&db_path).ok();
+        let storage_usable = storage.as_ref().map_or(false, |s| {
+            s.lock()
+                .map(|guard| guard.list_workspaces().is_ok())
+                .unwrap_or(false)
+        });
+        let policy = if storage_usable {
+            storage
+                .as_ref()
+                .and_then(|s| s.lock().ok())
+                .and_then(|guard| guard.list_policies().ok())
+                .and_then(|rows| rows.first().cloned())
+                .and_then(|row| serde_json::from_value(row).ok())
+                .unwrap_or_default()
+        } else {
+            brainiak_policy::WorkspacePolicy::default()
+        };
+        let audit_db_path = storage_usable.then(|| db_path.clone());
         Self {
             registry: Arc::new(crate::build_registry()),
             index,
             db_path,
             policy,
-            audit_db_path: storage.map(|_| auth_db),
+            audit_db_path,
         }
     }
 
@@ -149,12 +159,13 @@ impl ToolProvider for McpToolProvider {
             Some(Ok(r)) if r.ok => "success",
             _ => "error",
         };
-        // Audit event per harness tool call (audit F1) — best effort,
-        // opened lazily to keep the provider Send.
+        // Audit event per harness tool call (audit F1) — best effort via
+        // the storage pool (no raw open: same deadlock risk as canonical).
         if let Some(db) = &self.audit_db_path
-            && let Ok(storage) = brainiak_storage::Storage::open(db)
+            && let Ok(storage) = brainiak_storage::get_storage(db)
+            && let Ok(guard) = storage.lock()
         {
-            let _ = storage.put_config(
+            let _ = guard.put_config(
                 &format!("harness_tool_event:{}", uuid::Uuid::new_v4().simple()),
                 &serde_json::json!({
                     "tool": request.tool,

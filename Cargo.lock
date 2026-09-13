@@ -620,6 +620,7 @@ dependencies = [
  "brainiak-conversations",
  "brainiak-core",
  "brainiak-graph",
+ "brainiak-harness",
  "brainiak-indexer",
  "brainiak-local-models",
  "brainiak-mcp",
@@ -636,6 +637,7 @@ dependencies = [
  "r2d2",
  "rand 0.9.4",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",
@@ -643,6 +645,7 @@ dependencies = [
  "tokio",
  "tower",
  "tower-http",
+ "tracing",
  "uuid",
  "walkdir",
 ]

@@ -707,10 +707,17 @@ impl ModelClient for OpenAiCompatibleClient {
         use futures_util::StreamExt;
 
         request.stream = Some(true);
+        // Audit fix: apply the same default path as chat_url() — a provider
+        // registered with empty chat_path got a bare base_url here (404).
+        let path = if self.config.chat_path.is_empty() {
+            "/chat/completions"
+        } else {
+            self.config.chat_path.as_str()
+        };
         let url = format!(
             "{}{}",
             self.config.base_url.trim_end_matches('/'),
-            self.config.chat_path
+            path
         );
 
         let mut body = serde_json::json!({
@@ -724,6 +731,27 @@ impl ModelClient for OpenAiCompatibleClient {
         if let Some(m) = request.max_tokens {
             body["max_tokens"] = m.into();
         }
+        // Audit fix: stream_chat dropped `tools` entirely — the model never
+        // saw them, so tool-calling was impossible on the streaming path.
+        if let Some(tools) = &request.tools {
+            let oai_tools: Vec<Value> = tools
+                .iter()
+                .map(|t| {
+                    serde_json::json!({
+                        "type": "function",
+                        "function": {
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.parameters
+                        }
+                    })
+                })
+                .collect();
+            body["tools"] = serde_json::json!(oai_tools);
+            if let Some(tc) = &request.tool_choice {
+                body["tool_choice"] = serde_json::json!(tc);
+            }
+        }
 
         let resp = self
             .build_post_builder(&url)
@@ -735,6 +763,11 @@ impl ModelClient for OpenAiCompatibleClient {
         let mut byte_stream = resp.bytes_stream();
         let mut buf = Vec::<u8>::new();
         let mut full_content = String::new();
+        // Audit fix: accumulate streamed tool_calls (indexed by the stream's
+        // `index` field — OpenAI streams partial function arguments).
+        let mut stream_tool_calls: std::collections::BTreeMap<u32, ModelToolCall> =
+            std::collections::BTreeMap::new();
+        let mut usage: Option<TokenUsage> = None;
         // SEC: cap buffered stream data — a malicious provider streaming bytes
         // without newlines could otherwise grow the buffer unbounded (OOM).
         const MAX_STREAM_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
@@ -769,12 +802,63 @@ impl ModelClient for OpenAiCompatibleClient {
                         } else {
                             Some(full_content)
                         },
-                        tool_calls: vec![],
-                        usage: None,
+                        tool_calls: stream_tool_calls.into_values().collect(),
+                        usage,
                         raw: Value::Null,
                     });
                 }
                 if let Ok(val) = serde_json::from_str::<Value>(data) {
+                    // Accumulate streamed tool_call fragments.
+                    if let Some(tcs) = val
+                        .get("choices")
+                        .and_then(|c| c.get(0))
+                        .and_then(|c| c.get("delta"))
+                        .and_then(|d| d.get("tool_calls"))
+                        .and_then(|tc| tc.as_array())
+                    {
+                        for tc in tcs {
+                            let idx = tc.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as u32;
+                            let entry = stream_tool_calls.entry(idx).or_insert_with(|| ModelToolCall {
+                                id: tc
+                                    .get("id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                name: tc
+                                    .get("function")
+                                    .and_then(|f| f.get("name"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                arguments: String::new(),
+                            });
+                            if let Some(args) = tc
+                                .get("function")
+                                .and_then(|f| f.get("arguments"))
+                                .and_then(|v| v.as_str())
+                            {
+                                entry.arguments.push_str(args);
+                            }
+                            if let Some(id) = tc.get("id").and_then(|v| v.as_str()) {
+                                entry.id = id.to_string();
+                            }
+                            if let Some(name) =
+                                tc.get("function").and_then(|f| f.get("name")).and_then(|v| v.as_str())
+                            {
+                                entry.name = name.to_string();
+                            }
+                        }
+                    }
+                    if let Some(u) = val.get("usage") {
+                        usage = Some(TokenUsage {
+                            prompt_tokens: u.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                            completion_tokens: u
+                                .get("completion_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as u32,
+                            total_tokens: u.get("total_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                        });
+                    }
                     let delta = val
                         .get("choices")
                         .and_then(|c| c.get(0))
@@ -795,8 +879,8 @@ impl ModelClient for OpenAiCompatibleClient {
             } else {
                 Some(full_content)
             },
-            tool_calls: vec![],
-            usage: None,
+            tool_calls: stream_tool_calls.into_values().collect(),
+            usage,
             raw: Value::Null,
         })
     }
