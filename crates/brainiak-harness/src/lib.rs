@@ -7,10 +7,14 @@
 //! memory system — it never re-implements them.
 
 pub mod cache_policy;
+pub mod compaction;
 pub mod context;
+pub mod distillation;
 pub mod events;
 pub mod loop_;
 pub mod masking;
+pub mod memory_store;
+pub mod skills;
 pub mod tool_provider;
 
 pub use cache_policy::{CacheMode, CachePolicy, CacheStats};
