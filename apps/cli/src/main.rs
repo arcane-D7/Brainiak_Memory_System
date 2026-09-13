@@ -262,11 +262,27 @@ enum Commands {
         #[arg(long, default_value_t = 25)]
         max_steps: u32,
     },
+    /// Manage harness sessions (list, report, resume metadata)
+    Sessions {
+        #[command(subcommand)]
+        command: SessionsCommands,
+    },
     /// Manage OS auto-start for the API and MCP servers
     Service {
         #[command(subcommand)]
         command: ServiceCommands,
     },
+}
+
+#[derive(Subcommand)]
+enum SessionsCommands {
+    /// List recent harness sessions
+    List {
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+    /// Show metrics for one session
+    Report { session_id: String },
 }
 
 #[derive(Subcommand)]
@@ -1208,6 +1224,14 @@ fn load_default_model_client(
     let config =
         stored_to_provider_config(stored).ok_or_else(|| anyhow!("provider config corrupted"))?;
     Ok(std::sync::Arc::from(brainiak_models::create_client(config)?))
+}
+
+fn truncate_str(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        s
+    } else {
+        &s[..max]
+    }
 }
 
 fn main() -> Result<()> {
@@ -2283,6 +2307,53 @@ fn main() -> Result<()> {
                 );
             }
         }
+        Commands::Sessions { command } => match command {
+            SessionsCommands::List { limit } => {
+                let conn_path = base.join("auth.db");
+                let conn = rusqlite::Connection::open(&conn_path)?;
+                let sessions = brainiak_harness::memory_store::list_sessions(&conn, limit)?;
+                if sessions.is_empty() {
+                    println!("no harness sessions yet — run: brainiak run --task \"...\"");
+                }
+                for s in sessions {
+                    println!(
+                        "{}  [{}]  {}  (updated {})",
+                        &s.session_id[..8.min(s.session_id.len())],
+                        s.status,
+                        truncate_str(&s.task, 60),
+                        s.updated_at
+                    );
+                }
+            }
+            SessionsCommands::Report { session_id } => {
+                let conn_path = base.join("auth.db");
+                let conn = rusqlite::Connection::open(&conn_path)?;
+                let session =
+                    brainiak_harness::memory_store::get_session(&conn, &session_id)?
+                        .ok_or_else(|| anyhow!("session '{session_id}' not found"))?;
+                let events_json = brainiak_harness::memory_store::list_session_events(&conn, &session_id)?;
+                let events: Vec<brainiak_harness::HarnessEvent> = events_json
+                    .iter()
+                    .filter_map(|j| serde_json::from_str(j).ok())
+                    .collect();
+                let metrics = brainiak_harness::metrics::compute_session_metrics(&session_id, &events);
+                println!("session:       {}", session.session_id);
+                println!("task:          {}", session.task);
+                println!("status:        {}", session.status);
+                println!("prompt tokens: {}", metrics.total_prompt_tokens);
+                println!("output tokens: {}", metrics.total_completion_tokens);
+                println!("cache hit:     {:.1}%", metrics.cache_hit_rate * 100.0);
+                println!("tool calls:    {} (errors: {}, rate {:.1}%)", metrics.tool_calls, metrics.tool_errors, metrics.tool_error_rate * 100.0);
+                println!(
+                    "effort mix:    simple={} medium={} complex={} max={}",
+                    metrics.effort_mix.simple,
+                    metrics.effort_mix.medium,
+                    metrics.effort_mix.complex,
+                    metrics.effort_mix.max
+                );
+                println!("est. cost:     ${:.4}", metrics.estimated_cost_usd);
+            }
+        },
         Commands::Service { command } => match command {
             ServiceCommands::Install { api, mcp } => {
                 if !api && !mcp {

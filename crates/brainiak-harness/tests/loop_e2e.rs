@@ -7,7 +7,7 @@ use brainiak_core::ToolRequest;
 use brainiak_harness::tool_provider::{ToolExecution, ToolProvider, ToolProviderError, ToolSpec};
 use brainiak_harness::{HarnessConfig, HarnessEvent, HarnessLoop};
 use brainiak_models::{
-    ChatMessage, ChatRequest, ChatResponse, ModelClient, ModelInfo, ProviderHealth, TokenUsage,
+    ChatRequest, ChatResponse, ModelClient, ModelInfo, ProviderHealth, TokenUsage,
 };
 use serde_json::json;
 use std::sync::Mutex;
@@ -209,7 +209,7 @@ async fn max_steps_stop_condition() {
     let result = harness.run("endless").await.unwrap();
     assert_eq!(result.status, brainiak_harness::TaskStatus::MaxStepsReached);
     assert!(result.total_usage.steps <= 3);
-    while let Ok(_) = rx.try_recv() {}
+    while rx.try_recv().is_ok() {}
 }
 
 #[tokio::test]
