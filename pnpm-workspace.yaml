@@ -4,3 +4,5 @@ packages:
 allowBuilds:
   esbuild: false
   "@tauri-apps/cli": true
+overrides:
+  js-yaml: ^4.3.2
