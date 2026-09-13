@@ -11,6 +11,7 @@ This directory contains the current documentation for the Brainiak Memory System
 - [Installing on new PCs](install-smartscreen.md) — SmartScreen/ASR workarounds and code-signing path.
 - [Agent self-install prompt](self-install-prompt.md) — copy-paste prompt that makes a coding agent install and configure Brainiak end-to-end.
 - [Harness expansion plan](harness-expansion-plan.md) — research + phased plan to evolve Brainiak into a complete agent harness (Context-as-a-Variable, self-improvement, adaptive thinking, Copilot integration).
+- [Harness guide](harness.md) — the implemented harness: `brainiak run`, sessions, failure learning, skill library, thinking router, hooks, and the VS Code extension.
 
 ## Product surfaces
 
