@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W3 + W9 |
 | **Depends On**        | Sprint 76, Sprint 77                                |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -62,7 +62,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W3 + decision 4 (graceful degradation) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -91,7 +91,7 @@ chain-of-thought prompt fallback.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W3 + decision 1 (user picker model at low effort) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -122,7 +122,7 @@ never per step — so the KV cache stays stable for the whole session.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W9 (streaming) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -150,7 +150,7 @@ and Copilot extension.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan success metrics (§7) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -175,7 +175,7 @@ the numbers visible per session and aggregate.
 | **Type**             | Test                      |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W3 (routing proof) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 

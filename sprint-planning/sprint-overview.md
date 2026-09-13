@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-09-13 (sprint 80 added)
+**Last updated:** 2026-09-13 (sprints 76–80 implemented)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -84,10 +84,10 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  73 |    P1    | Model control plane and dashboard                            |       5 | XL     | ✅ Complete — health check passed; runtime certification continues in S74 | [sprint](sprint-73-p1-model-control-plane/sprint.md)  |
 |  74 |    P1    | Model benchmarks and device certification                    |       5 | XL     | ✅ Complete — full NPU/GPU/CPU certification matrix 2026-08-30       | [sprint](sprint-74-p1-model-certification/sprint.md)  |
 |  75 |    P1    | Model platform production hardening                          |       5 | XL     | 🔄 Active — privacy/recovery/audit done; clean-install validation open | [sprint](sprint-75-p1-model-hardening/sprint.md)      |
-|  76 |    P0    | Harness core: registry, MCP migration, context engine, cache, masking, headless run |       6 | XL | ⏳ Planned | [sprint](sprint-76-p0-harness-core/sprint.md)         |
-|  77 |    P1    | Harness memory: failure episodes, distillation, skill library, sessions |       6 | XL | ⏳ Planned | [sprint](sprint-77-p1-harness-memory/sprint.md)       |
-|  78 |    P1    | Harness intelligence: triage router, thinking matrix, streaming, metrics |       5 | XL | ⏳ Planned | [sprint](sprint-78-p1-harness-intelligence/sprint.md) |
-|  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ⏳ Planned | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
+|  76 |    P0    | Harness core: registry, MCP migration, context engine, cache, masking, headless run |       6 | XL | ✅ Complete — brainiak-harness crate + McpToolProvider + brainiak run | [sprint](sprint-76-p0-harness-core/sprint.md)         |
+|  77 |    P1    | Harness memory: failure episodes, distillation, skill library, sessions |       6 | XL | ✅ Complete — memory_store, distillation, skills, compaction + E2E | [sprint](sprint-77-p1-harness-memory/sprint.md)       |
+|  78 |    P1    | Harness intelligence: triage router, thinking matrix, streaming, metrics |       5 | XL | ✅ Complete — Anthropic client, triage in loop, metrics.rs, sessions cmd | [sprint](sprint-78-p1-harness-intelligence/sprint.md) |
+|  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ✅ Complete — hooks.rs, vscode-extension (LM tools + @brainiak), docs/harness.md | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
 |  80 |    P0    | Dependency vulnerability cleanup: js-yaml, vitest, audit gate |       5 | S/M  | ⏳ Planned | [sprint](sprint-80-p0-dependency-audit/sprint.md)     |
 
 ## Harness Coverage Matrix
