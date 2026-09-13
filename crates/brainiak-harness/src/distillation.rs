@@ -202,7 +202,7 @@ fn extract_json(text: &str) -> Option<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use brainiak_models::{ChatMessage, ChatRequest, ChatResponse, ModelInfo, ProviderHealth, TokenUsage};
+    use brainiak_models::{ChatRequest, ChatResponse, ModelInfo, ProviderHealth, TokenUsage};
     use serde_json::json;
     use std::sync::Mutex;
 

@@ -795,6 +795,7 @@ dependencies = [
  "dirs",
  "rand 0.9.4",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",

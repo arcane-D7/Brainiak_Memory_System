@@ -14,6 +14,7 @@ pub mod events;
 pub mod loop_;
 pub mod masking;
 pub mod memory_store;
+pub mod metrics;
 pub mod skills;
 pub mod tool_provider;
 
