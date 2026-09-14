@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod manifest;
 pub mod policy_consent;
 pub mod prompts;
+pub mod tool_modules;
 pub mod wasm_runtime;
 
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
@@ -20,4 +21,5 @@ pub use manifest::{
 };
 pub use policy_consent::{consent_key, is_plugin_enabled, set_plugin_enabled};
 pub use prompts::{list_prompts, load_prompt, prompts_dir, reset_prompt};
+pub use tool_modules::{ExecutionMode, ToolModule, builtin_tool_modules, package_builtin_modules};
 pub use wasm_runtime::{WasmRuntime, WasmRuntimeError, WasmToolAdapter};
