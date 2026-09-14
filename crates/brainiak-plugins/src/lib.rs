@@ -1,0 +1,21 @@
+//! Brainiak plugin architecture (Sprint 81).
+//!
+//! The host executable stays stable (fixed SHA-256 for Defender ASR hash
+//! reputation); tools, prompts, and CLI subcommands ship as external
+//! artifacts loaded at runtime:
+//!
+//! - WASM tool plugins (`~/.brainiak/plugins/*.wasm` + `manifest.json`)
+//! - Prompt packs (`~/.brainiak/prompts/*.md`)
+//! - External subcommands (`brainiak-*` executables)
+
+pub mod discovery;
+pub mod manifest;
+pub mod policy_consent;
+pub mod prompts;
+pub mod wasm_runtime;
+
+pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
+pub use manifest::{PluginManifest, PluginPermission, PluginToolDef};
+pub use policy_consent::{consent_key, is_plugin_enabled, set_plugin_enabled};
+pub use prompts::{list_prompts, load_prompt, prompts_dir, reset_prompt};
+pub use wasm_runtime::{WasmRuntime, WasmRuntimeError, WasmToolAdapter};

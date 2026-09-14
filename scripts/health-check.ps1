@@ -113,7 +113,13 @@ Write-Host "  ── Security Audit ──────────────�
 
 if (Get-Command cargo-audit -ErrorAction SilentlyContinue) {
     Write-Host "  Running cargo audit..." -ForegroundColor Yellow
-    Invoke-Gate -Name "AUDIT" -Block { cargo audit 2>&1 }
+    # Audit.toml ignores are applied via CLI flags: cargo-audit 0.22 reads
+    # ~/.cargo/audit.toml (global) by default and does not auto-load the
+    # repo-root audit.toml. Keep the list in sync with ./audit.toml.
+    $ignored = (Select-String -Path "audit.toml" -Pattern '^\s{4}"(RUSTSEC[^"]+)"' -AllMatches) |
+        ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } |
+        Sort-Object -Unique | ForEach-Object { "--ignore", $_ }
+    Invoke-Gate -Name "AUDIT" -Block { cargo audit @ignored 2>&1 }
 } else {
     Write-Host "  cargo-audit is not installed. Install with: cargo install cargo-audit" -ForegroundColor Red
     Invoke-Gate -Name "AUDIT" -Block { Write-Host "cargo-audit not installed. Install with: cargo install cargo-audit"; exit 1 }

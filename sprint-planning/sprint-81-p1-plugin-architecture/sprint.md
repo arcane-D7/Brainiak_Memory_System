@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | ASR reputation problem (ASRlog.md, 2026-09-14) + host/artifact split design discussion |
 | **Depends On**        | Sprint 76 (tool registry), Sprint 80 (audit gate)   |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                        |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -69,7 +69,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Host/artifact split — dynamic tool inventory |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete                 |
 
 #### Context
 
@@ -99,7 +99,7 @@ startup and on `brainiak plugins reload`.
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | WASM plugin execution (extism chosen over wasmtime for lighter deps) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete                 |
 
 #### Context
 
@@ -130,7 +130,7 @@ exactly like native ones.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Security — plugins must not bypass the policy engine |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete                 |
 
 #### Context
 
@@ -159,7 +159,7 @@ boundary. First activation of a plugin requires explicit user consent
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Host/artifact split — prompt content without rebuilds |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete                 |
 
 #### Context
 
@@ -187,7 +187,7 @@ rebuilds.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Host/artifact split — new CLI commands without rebuilds (git-style) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete                 |
 
 #### Context
 
@@ -214,7 +214,7 @@ subcommands fall through to this mechanism with a clear error when nothing match
 | **Type**             | Build                     |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | ASR prevalence — same artifact must ship everywhere, hash recorded |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete                 |
 
 #### Context
 
@@ -231,6 +231,19 @@ Also documents that one canonical build must be distributed.
 - [ ] docs/install-smartscreen.md updated: canonical-artifact rule (download, don't rebuild), 48h prevalence note, SignPath/Trusted Signing as the permanent fix path
 - [ ] ASRlog.md cross-referenced as evidence in the docs
 - [ ] Run the health check command successfully.
+
+## Execution Summary (2026-09-14)
+
+All 6 tickets implemented and verified on `main`:
+
+- **S81-001**: `crates/brainiak-plugins` — `PluginManifest` (TOML + sha256 integrity), `discover_plugins()` in `~/.brainiak/plugins/` (10 tests: manifest + discovery).
+- **S81-002**: `wasm_runtime.rs` — extism 1.30 `WasmRuntime` (memory_pages, timeout), `WasmToolAdapter` bridging WASM JSON→`ToolRegistry` (3 tests); `brainiak-mcp::plugin_tools::register_plugin_tools` wires enabled plugins into the registry.
+- **S81-003**: `policy_consent.rs` — consent stored in `auth.db` `app_config` as `plugin_consent:<name>`; plugins gated by policy (`plugin:<name>` action) + consent.
+- **S81-004**: `prompts.rs` — `load_prompt`/`list_prompts`/`reset_prompt` with frontmatter strip, `~/.brainiak/prompts/` overrides + 4 embedded builtin fallbacks (5 tests); `brainiak prompts list|reset` CLI.
+- **S81-005**: CLI `allow_external_subcommands` + `brainiak-*` PATH fallthrough (`run_external_subcommand`); `brainiak plugins list|enable|disable|reload`.
+- **S81-006**: doctor reports host binary SHA-256 + plugin inventory; health-check AUDIT gate now applies `audit.toml` ignores via CLI flags (cargo-audit 0.22 does not auto-load repo-root `audit.toml`); rustls pinned to 0.23.45.
+
+Health check: ALL CHECKS PASSED (CHECK, RUST-TEST 1684, CLIPPY, AUDIT, TSC, DASH-TEST 67, BIOME, JS AUDIT). 19 `brainiak-plugins` unit tests pass.
 
 ## Sprint Commit
 
