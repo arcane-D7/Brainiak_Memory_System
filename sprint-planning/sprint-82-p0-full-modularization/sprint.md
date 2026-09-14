@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Full Modularization — services to modules, empty shell |
+| Field                 | Value                                                                                                                                                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint Name**       | Full Modularization — services to modules, empty shell                                                                                                                                                                                                                        |
 | **Sprint Goal**       | Convert every Brainiak service crate into an installable module (WASM plugin, prompt pack, `brainiak-*` binary, or UI view extension) so the host shell ships as the smallest possible fixed-hash binary that loads 100% of its functionality from `~/.brainiak/` at runtime. |
-| **Duration Estimate** | ~6 weeks                                            |
-| **Priority**          | P0                                                  |
-| **Sprint Type**       | Architecture                                        |
-| **Primary Owner**     | Brainiak core team                                  |
-| **Source**            | User request 2026-09-14 ("todos os serviços devem se tornar módulos e o shell deve ser o mais simples e vazio possível") + Sprint 81 plugin infrastructure |
-| **Depends On**        | Sprint 81 (plugin manifest, WASM runtime, consent, prompts-as-files, CLI extension point) |
-| **Status**            | ⏳ Planned                                          |
+| **Duration Estimate** | ~6 weeks                                                                                                                                                                                                                                                                      |
+| **Priority**          | P0                                                                                                                                                                                                                                                                            |
+| **Sprint Type**       | Architecture                                                                                                                                                                                                                                                                  |
+| **Primary Owner**     | Brainiak core team                                                                                                                                                                                                                                                            |
+| **Source**            | User request 2026-09-14 ("todos os serviços devem se tornar módulos e o shell deve ser o mais simples e vazio possível") + Sprint 81 plugin infrastructure                                                                                                                    |
+| **Depends On**        | Sprint 81 (plugin manifest, WASM runtime, consent, prompts-as-files, CLI extension point)                                                                                                                                                                                     |
+| **Status**            | ⏳ Planned                                                                                                                                                                                                                                                                    |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -50,43 +50,43 @@ pwsh -File scripts/health-check.ps1
 Every row below must end the sprint as an installable module. "Stay" means
 host-resident by design (trust anchor / ABI surface only).
 
-| # | Current crate / surface | Module kind | Target ticket |
-| -: | ----------------------- | ----------- | ------------- |
-| 1 | `brainiak-tools` (25 ToolRegistry tools) | WASM tool plugins (`~/.brainiak/plugins/`) | S82-002 |
-| 2 | `brainiak-retrieval` | WASM plugin + prompt pack | S82-003 |
-| 3 | `brainiak-graph` | WASM plugin + UI view | S82-003 |
-| 4 | `brainiak-search` | WASM plugin | S82-003 |
-| 5 | `brainiak-sync` | `brainiak-sync` external binary | S82-004 |
-| 6 | `brainiak-backup` | `brainiak-backup` external binary | S82-004 |
-| 7 | `brainiak-sandbox` | `brainiak-sandbox` external binary | S82-004 |
-| 8 | `brainiak-terminal` | `brainiak-terminal` external binary | S82-004 |
-| 9 | `brainiak-indexer` | `brainiak-indexer` external binary | S82-004 |
-| 10 | `brainiak-ast` | WASM plugin (pure compute, no fs) | S82-005 |
-| 11 | `brainiak-conversations` | WASM plugin + UI view | S82-005 |
-| 12 | `brainiak-telemetry` | WASM plugin (opt-in consent) | S82-005 |
-| 13 | `brainiak-audit` | WASM plugin | S82-005 |
-| 14 | `brainiak-techstack` | WASM plugin | S82-005 |
-| 15 | `brainiak-subagents` + `brainiak-agents` | prompt packs + `brainiak-agent-*` binaries | S82-006 |
-| 16 | `brainiak-gateway` + `brainiak-models` + `brainiak-local-models` + `brainiak-bitnet` | provider driver modules | S82-007 |
-| 17 | `brainiak-harness` loop | stays (host core) + skills as prompt packs | S82-006 |
-| 18 | Dashboard pages (21 pages in `apps/dashboard/src/pages/`) | UI view extensions | S82-008 |
-| 19 | CLI subcommands (`apps/cli`) | thin dispatch to modules | S82-009 |
-| 20 | `brainiak-storage` + `brainiak-auth` + `brainiak-policy` + `brainiak-core` + `brainiak-api` | stay (trust anchor + ABI) | S82-001 |
-| 21 | `brainiak-mcp` + `brainiak-app-service` + `brainiak-git` + `brainiak-tool-schema` + `brainiak-memory` | WASM plugin or external binary per fit | S82-005 |
+|   # | Current crate / surface                                                                               | Module kind                                | Target ticket |
+| --: | ----------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------- |
+|   1 | `brainiak-tools` (25 ToolRegistry tools)                                                              | WASM tool plugins (`~/.brainiak/plugins/`) | S82-002       |
+|   2 | `brainiak-retrieval`                                                                                  | WASM plugin + prompt pack                  | S82-003       |
+|   3 | `brainiak-graph`                                                                                      | WASM plugin + UI view                      | S82-003       |
+|   4 | `brainiak-search`                                                                                     | WASM plugin                                | S82-003       |
+|   5 | `brainiak-sync`                                                                                       | `brainiak-sync` external binary            | S82-004       |
+|   6 | `brainiak-backup`                                                                                     | `brainiak-backup` external binary          | S82-004       |
+|   7 | `brainiak-sandbox`                                                                                    | `brainiak-sandbox` external binary         | S82-004       |
+|   8 | `brainiak-terminal`                                                                                   | `brainiak-terminal` external binary        | S82-004       |
+|   9 | `brainiak-indexer`                                                                                    | `brainiak-indexer` external binary         | S82-004       |
+|  10 | `brainiak-ast`                                                                                        | WASM plugin (pure compute, no fs)          | S82-005       |
+|  11 | `brainiak-conversations`                                                                              | WASM plugin + UI view                      | S82-005       |
+|  12 | `brainiak-telemetry`                                                                                  | WASM plugin (opt-in consent)               | S82-005       |
+|  13 | `brainiak-audit`                                                                                      | WASM plugin                                | S82-005       |
+|  14 | `brainiak-techstack`                                                                                  | WASM plugin                                | S82-005       |
+|  15 | `brainiak-subagents` + `brainiak-agents`                                                              | prompt packs + `brainiak-agent-*` binaries | S82-006       |
+|  16 | `brainiak-gateway` + `brainiak-models` + `brainiak-local-models` + `brainiak-bitnet`                  | provider driver modules                    | S82-007       |
+|  17 | `brainiak-harness` loop                                                                               | stays (host core) + skills as prompt packs | S82-006       |
+|  18 | Dashboard pages (21 pages in `apps/dashboard/src/pages/`)                                             | UI view extensions                         | S82-008       |
+|  19 | CLI subcommands (`apps/cli`)                                                                          | thin dispatch to modules                   | S82-009       |
+|  20 | `brainiak-storage` + `brainiak-auth` + `brainiak-policy` + `brainiak-core` + `brainiak-api`           | stay (trust anchor + ABI)                  | S82-001       |
+|  21 | `brainiak-mcp` + `brainiak-app-service` + `brainiak-git` + `brainiak-tool-schema` + `brainiak-memory` | WASM plugin or external binary per fit     | S82-005       |
 
 ## Tickets
 
 ### S82-001 — Shell boundary: freeze the trust anchor + plugin ABI v1
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-001                   |
+| Field                | Value                                                            |
+| -------------------- | ---------------------------------------------------------------- |
+| **Ticket ID**        | S82-001                                                          |
 | **Title**            | Define and freeze the minimal host: trust anchor + plugin ABI v1 |
-| **Priority**         | P0                        |
-| **Type**             | Architecture              |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | User request — "shell deve ser o mais simples e vazio possível" |
-| **Status**           | ⏳ Planned                 |
+| **Priority**         | P0                                                               |
+| **Type**             | Architecture                                                     |
+| **Estimated Effort** | M                                                                |
+| **Source Finding**   | User request — "shell deve ser o mais simples e vazio possível"  |
+| **Status**           | ⏳ Planned                                                       |
 
 #### Context
 
@@ -108,15 +108,15 @@ a non-allowlisted crate is linked into the host binaries.
 
 ### S82-002 — Migrate all 25 ToolRegistry tools to WASM plugins
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-002                   |
-| **Title**            | Ship every ToolRegistry tool as a signed WASM plugin |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
+| Field                | Value                                                        |
+| -------------------- | ------------------------------------------------------------ |
+| **Ticket ID**        | S82-002                                                      |
+| **Title**            | Ship every ToolRegistry tool as a signed WASM plugin         |
+| **Priority**         | P0                                                           |
+| **Type**             | Feature                                                      |
+| **Estimated Effort** | XL                                                           |
 | **Source Finding**   | Module inventory row 1 — tools are the highest-churn surface |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                   |
 
 #### Context
 
@@ -138,15 +138,15 @@ S82-010 removes them.
 
 ### S82-003 — Migrate retrieval, graph, search to modules
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-003                   |
+| Field                | Value                                                    |
+| -------------------- | -------------------------------------------------------- |
+| **Ticket ID**        | S82-003                                                  |
 | **Title**            | retrieval + graph + search as WASM plugins with UI views |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
-| **Source Finding**   | Module inventory rows 2–4 — heaviest domain logic |
-| **Status**           | ⏳ Planned                 |
+| **Priority**         | P0                                                       |
+| **Type**             | Feature                                                  |
+| **Estimated Effort** | XL                                                       |
+| **Source Finding**   | Module inventory rows 2–4 — heaviest domain logic        |
+| **Status**           | ⏳ Planned                                               |
 
 #### Context
 
@@ -167,15 +167,15 @@ proving the UI path end-to-end.
 
 ### S82-004 — Migrate process-shaped services to `brainiak-*` binaries
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-004                   |
+| Field                | Value                                                                    |
+| -------------------- | ------------------------------------------------------------------------ |
+| **Ticket ID**        | S82-004                                                                  |
 | **Title**            | sync, backup, sandbox, terminal, indexer as external subcommand binaries |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
-| **Source Finding**   | Module inventory rows 5–9 — services that already look like processes |
-| **Status**           | ⏳ Planned                 |
+| **Priority**         | P0                                                                       |
+| **Type**             | Feature                                                                  |
+| **Estimated Effort** | XL                                                                       |
+| **Source Finding**   | Module inventory rows 5–9 — services that already look like processes    |
+| **Status**           | ⏳ Planned                                                               |
 
 #### Context
 
@@ -197,15 +197,15 @@ versions.
 
 ### S82-005 — Migrate pure-compute and utility crates to WASM plugins
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-005                   |
+| Field                | Value                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Ticket ID**        | S82-005                                                                                                       |
 | **Title**            | ast, conversations, telemetry, audit, techstack, mcp extras, memory, git, tool-schema, app-service as plugins |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
-| **Source Finding**   | Module inventory rows 10, 11–14, 21 |
-| **Status**           | ⏳ Planned                 |
+| **Priority**         | P1                                                                                                            |
+| **Type**             | Feature                                                                                                       |
+| **Estimated Effort** | XL                                                                                                            |
+| **Source Finding**   | Module inventory rows 10, 11–14, 21                                                                           |
+| **Status**           | ⏳ Planned                                                                                                    |
 
 #### Context
 
@@ -225,15 +225,15 @@ for ast+techstack) following the S82-002 pattern.
 
 ### S82-006 — Migrate agents, subagents, harness skills to prompt packs + agent binaries
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-006                   |
-| **Title**            | Agent system as installable prompt packs and brainiak-agent-* binaries |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
-| **Source Finding**   | Module inventory rows 15, 17 |
-| **Status**           | ⏳ Planned                 |
+| Field                | Value                                                                   |
+| -------------------- | ----------------------------------------------------------------------- |
+| **Ticket ID**        | S82-006                                                                 |
+| **Title**            | Agent system as installable prompt packs and brainiak-agent-\* binaries |
+| **Priority**         | P1                                                                      |
+| **Type**             | Feature                                                                 |
+| **Estimated Effort** | L                                                                       |
+| **Source Finding**   | Module inventory rows 15, 17                                            |
+| **Status**           | ⏳ Planned                                                              |
 
 #### Context
 
@@ -253,15 +253,15 @@ of its skills from packs — no builtin skill content remains compiled in.
 
 ### S82-007 — Migrate model providers to driver modules
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-007                   |
-| **Title**            | gateway, models, local-models, bitnet as provider driver modules |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
+| Field                | Value                                                              |
+| -------------------- | ------------------------------------------------------------------ |
+| **Ticket ID**        | S82-007                                                            |
+| **Title**            | gateway, models, local-models, bitnet as provider driver modules   |
+| **Priority**         | P1                                                                 |
+| **Type**             | Feature                                                            |
+| **Estimated Effort** | XL                                                                 |
 | **Source Finding**   | Module inventory row 16 — provider churn must not rebuild the host |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                         |
 
 #### Context
 
@@ -282,15 +282,15 @@ and each provider ships independently. Adding a provider never rebuilds
 
 ### S82-008 — UI Extension Point: dashboard pages as installable view extensions
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-008                   |
-| **Title**            | Every dashboard page becomes a view extension; shell ships a bare view host |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XXL                       |
+| Field                | Value                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Ticket ID**        | S82-008                                                                                                 |
+| **Title**            | Every dashboard page becomes a view extension; shell ships a bare view host                             |
+| **Priority**         | P0                                                                                                      |
+| **Type**             | Feature                                                                                                 |
+| **Estimated Effort** | XXL                                                                                                     |
 | **Source Finding**   | User request — "mesmo a UI seja uma shell simples que recebe tudo via plugins"; module inventory row 18 |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                                                              |
 
 #### Context
 
@@ -318,15 +318,15 @@ gated by consent like tool plugins.
 
 ### S82-009 — CLI as thin dispatch: every subcommand resolves to a module
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-009                   |
+| Field                | Value                                                      |
+| -------------------- | ---------------------------------------------------------- |
+| **Ticket ID**        | S82-009                                                    |
 | **Title**            | Strip the CLI to dispatch-only; all logic lives in modules |
-| **Priority**         | P1                        |
-| **Type**             | Refactor                  |
-| **Estimated Effort** | L                         |
+| **Priority**         | P1                                                         |
+| **Type**             | Refactor                                                   |
+| **Estimated Effort** | L                                                          |
 | **Source Finding**   | Module inventory row 19 — CLI is the last fat host surface |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                 |
 
 #### Context
 
@@ -346,15 +346,15 @@ directly (enforced by the S82-001 allowlist guard extended to the CLI).
 
 ### S82-010 — Cutover: remove native fallbacks, lock the empty shell, release modules
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S82-010                   |
+| Field                | Value                                                                |
+| -------------------- | -------------------------------------------------------------------- |
+| **Ticket ID**        | S82-010                                                              |
 | **Title**            | Remove builtin fallbacks, verify empty shell, publish module catalog |
-| **Priority**         | P0                        |
-| **Type**             | Release                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Sprint goal — "done" means the shell is provably empty |
-| **Status**           | ⏳ Planned                 |
+| **Priority**         | P0                                                                   |
+| **Type**             | Release                                                              |
+| **Estimated Effort** | M                                                                    |
+| **Source Finding**   | Sprint goal — "done" means the shell is provably empty               |
+| **Status**           | ⏳ Planned                                                           |
 
 #### Context
 

@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Harness Core — Tool Registry, Context Engine, Headless Loop |
+| Field                 | Value                                                                                                                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint Name**       | Harness Core — Tool Registry, Context Engine, Headless Loop                                                                                                                                                 |
 | **Sprint Goal**       | Ship the minimal credible harness: a unified tool registry shared by MCP and a new agent loop, a Context-as-a-Variable engine with per-provider cache policy, and a headless `brainiak run --task` command. |
-| **Duration Estimate** | ~2 weeks                                            |
-| **Priority**          | P0                                                  |
-| **Sprint Type**       | Feature                                             |
-| **Primary Owner**     | Brainiak core team                                  |
-| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W1, W2 (core), W8-headless |
-| **Depends On**        | None                                                |
-| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
+| **Duration Estimate** | ~2 weeks                                                                                                                                                                                                    |
+| **Priority**          | P0                                                                                                                                                                                                          |
+| **Sprint Type**       | Feature                                                                                                                                                                                                     |
+| **Primary Owner**     | Brainiak core team                                                                                                                                                                                          |
+| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W1, W2 (core), W8-headless                                                                                                         |
+| **Depends On**        | None                                                                                                                                                                                                        |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                                                                                                                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -61,15 +61,15 @@ pwsh -File scripts/health-check.ps1
 
 ### S76-001 — Create brainiak-tool-registry crate with ToolDef/HandlerFn ABI
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S76-001                   |
-| **Title**            | brainiak-tool-registry crate skeleton |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W1 (unified dispatch gap) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S76-001                                            |
+| **Title**            | brainiak-tool-registry crate skeleton              |
+| **Priority**         | P0                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | M                                                  |
+| **Source Finding**   | Harness plan W1 (unified dispatch gap)             |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -90,15 +90,15 @@ truth.
 
 ### S76-002 — Migrate MCP tool dispatch into the registry
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S76-002                   |
-| **Title**            | MCP server as a transport over the registry |
-| **Priority**         | P0                        |
-| **Type**             | Refactor                  |
-| **Estimated Effort** | L                         |
-| **Source Finding**   | Harness plan W1           |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S76-002                                            |
+| **Title**            | MCP server as a transport over the registry        |
+| **Priority**         | P0                                                 |
+| **Type**             | Refactor                                           |
+| **Estimated Effort** | L                                                  |
+| **Source Finding**   | Harness plan W1                                    |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -117,15 +117,15 @@ loop, HTTP routes, JSON-RPC protocol, proxy handling.
 
 ### S76-003 — Context-as-a-Variable section engine
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S76-003                   |
+| Field                | Value                                               |
+| -------------------- | --------------------------------------------------- |
+| **Ticket ID**        | S76-003                                             |
 | **Title**            | Context builder: ordered sections + cache semantics |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
-| **Source Finding**   | Harness plan W2 (Context-as-a-Variable) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Priority**         | P0                                                  |
+| **Type**             | Feature                                             |
+| **Estimated Effort** | L                                                   |
+| **Source Finding**   | Harness plan W2 (Context-as-a-Variable)             |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)  |
 
 #### Context
 
@@ -146,15 +146,15 @@ breakpoints.
 
 ### S76-004 — Per-provider cache policy (auto-detect)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S76-004                   |
-| **Title**            | CachePolicy: Anthropic precise / prefix fallback |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W2 + decision 8 (provider detection) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S76-004                                            |
+| **Title**            | CachePolicy: Anthropic precise / prefix fallback   |
+| **Priority**         | P0                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | M                                                  |
+| **Source Finding**   | Harness plan W2 + decision 8 (provider detection)  |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -176,20 +176,20 @@ and applies the best mechanism available, controlled by
 
 ### S76-005 — Hybrid tool masking (prefilling / prompt fallback)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S76-005                   |
+| Field                | Value                                                       |
+| -------------------- | ----------------------------------------------------------- |
+| **Ticket ID**        | S76-005                                                     |
 | **Title**            | Tool masking: state machine + prefilling or prompt fallback |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W2 + decision 2 (hybrid masking) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Priority**         | P1                                                          |
+| **Type**             | Feature                                                     |
+| **Estimated Effort** | M                                                           |
+| **Source Finding**   | Harness plan W2 + decision 2 (hybrid masking)               |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)          |
 
 #### Context
 
 Removing tools mid-session invalidates the KV cache and confuses the model
-(Manus finding). The harness keeps all tools registered and *masks* the
+(Manus finding). The harness keeps all tools registered and _masks_ the
 invalid ones per state machine. Providers with response-prefilling support get
 constrained decoding (logit prefilling); others get prompt-based masking
 (explicit "currently unavailable" instructions injected adjacent to the tools
@@ -206,15 +206,15 @@ block).
 
 ### S76-006 — Headless `brainiak run --task` with JSON events
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S76-006                   |
-| **Title**            | Headless harness command (JSON in/out) |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
+| Field                | Value                                                |
+| -------------------- | ---------------------------------------------------- |
+| **Ticket ID**        | S76-006                                              |
+| **Title**            | Headless harness command (JSON in/out)               |
+| **Priority**         | P0                                                   |
+| **Type**             | Feature                                              |
+| **Estimated Effort** | M                                                    |
 | **Source Finding**   | Harness plan W8-headless (cheapest credible harness) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)   |
 
 #### Context
 
@@ -246,3 +246,4 @@ git commit -m "feat(sprint-76): tool registry, context engine, headless harness 
 - S76-004: per-provider cache policy (Anthropic precise / prefix fallback)
 - S76-005: hybrid tool masking (prefilling / prompt fallback)
 - S76-006: headless `brainiak run --task` with JSON events
+```

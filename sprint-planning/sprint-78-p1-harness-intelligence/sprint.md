@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Harness Intelligence — Adaptive Thinking Router + Streaming Loop |
+| Field                 | Value                                                                                                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Sprint Name**       | Harness Intelligence — Adaptive Thinking Router + Streaming Loop                                                                                                                                                                                                                     |
 | **Sprint Goal**       | Cut simple-task cost by ≥60% and raise complex-task accuracy: a per-task triage call classifies effort (low/medium/high/max) using the user's picker model at low effort (or a dedicated triage model), the loop streams, and thinking capabilities degrade gracefully per provider. |
-| **Duration Estimate** | ~2 weeks                                            |
-| **Priority**          | P1                                                  |
-| **Sprint Type**       | Feature                                             |
-| **Primary Owner**     | Brainiak core team                                  |
-| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W3 + W9 |
-| **Depends On**        | Sprint 76, Sprint 77                                |
-| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
+| **Duration Estimate** | ~2 weeks                                                                                                                                                                                                                                                                             |
+| **Priority**          | P1                                                                                                                                                                                                                                                                                   |
+| **Sprint Type**       | Feature                                                                                                                                                                                                                                                                              |
+| **Primary Owner**     | Brainiak core team                                                                                                                                                                                                                                                                   |
+| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W3 + W9                                                                                                                                                                                                     |
+| **Depends On**        | Sprint 76, Sprint 77                                                                                                                                                                                                                                                                 |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                                                                                                                                                                                                                   |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -54,15 +54,15 @@ pwsh -File scripts/health-check.ps1
 
 ### S78-001 — Thinking capability matrix per provider
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S78-001                   |
-| **Title**            | Provider thinking capability detection |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
+| Field                | Value                                               |
+| -------------------- | --------------------------------------------------- |
+| **Ticket ID**        | S78-001                                             |
+| **Title**            | Provider thinking capability detection              |
+| **Priority**         | P0                                                  |
+| **Type**             | Feature                                             |
+| **Estimated Effort** | M                                                   |
 | **Source Finding**   | Harness plan W3 + decision 4 (graceful degradation) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)  |
 
 #### Context
 
@@ -83,15 +83,15 @@ chain-of-thought prompt fallback.
 
 ### S78-002 — Triage call: task classification → effort selection
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S78-002                   |
-| **Title**            | Triage router (first prompt decides configuration) |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
+| Field                | Value                                                          |
+| -------------------- | -------------------------------------------------------------- |
+| **Ticket ID**        | S78-002                                                        |
+| **Title**            | Triage router (first prompt decides configuration)             |
+| **Priority**         | P0                                                             |
+| **Type**             | Feature                                                        |
+| **Estimated Effort** | L                                                              |
 | **Source Finding**   | Harness plan W3 + decision 1 (user picker model at low effort) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)             |
 
 #### Context
 
@@ -114,15 +114,15 @@ never per step — so the KV cache stays stable for the whole session.
 
 ### S78-003 — Streaming loop with event emission
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S78-003                   |
-| **Title**            | stream_chat in the loop + event bus |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W9 (streaming) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S78-003                                            |
+| **Title**            | stream_chat in the loop + event bus                |
+| **Priority**         | P0                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | M                                                  |
+| **Source Finding**   | Harness plan W9 (streaming)                        |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -142,15 +142,15 @@ and Copilot extension.
 
 ### S78-004 — Cost + quality metrics report
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S78-004                   |
+| Field                | Value                                                 |
+| -------------------- | ----------------------------------------------------- |
+| **Ticket ID**        | S78-004                                               |
 | **Title**            | Per-session metrics: cost, cache hit rate, effort mix |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan success metrics (§7) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Priority**         | P1                                                    |
+| **Type**             | Feature                                               |
+| **Estimated Effort** | M                                                     |
+| **Source Finding**   | Harness plan success metrics (§7)                     |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)    |
 
 #### Context
 
@@ -167,15 +167,15 @@ the numbers visible per session and aggregate.
 
 ### S78-005 — Triage routing E2E: cost + accuracy proof
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S78-005                   |
-| **Title**            | E2E: triage routes simple→low, complex→max |
-| **Priority**         | P1                        |
-| **Type**             | Test                      |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W3 (routing proof) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S78-005                                            |
+| **Title**            | E2E: triage routes simple→low, complex→max         |
+| **Priority**         | P1                                                 |
+| **Type**             | Test                                               |
+| **Estimated Effort** | M                                                  |
+| **Source Finding**   | Harness plan W3 (routing proof)                    |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 

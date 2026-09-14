@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Harness Surfaces — Hooks, TUI REPL, Copilot Chat Integration |
+| Field                 | Value                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint Name**       | Harness Surfaces — Hooks, TUI REPL, Copilot Chat Integration                                                                                                                                                                                                                                               |
 | **Sprint Goal**       | Give the harness its user-facing surfaces: a lifecycle hooks system (configurable via brainiak.json), a streaming TUI REPL (ratatui), and a VS Code extension that plugs Brainiak into Copilot Chat both as tool provider (LM Tools API) and as a full Chat Participant running the Brainiak harness loop. |
-| **Duration Estimate** | ~3 weeks                                            |
-| **Priority**          | P2                                                  |
-| **Sprint Type**       | Feature                                             |
-| **Primary Owner**     | Brainiak core team + VS Code extension             |
-| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W7 + W8 (TUI + Copilot) |
-| **Depends On**        | Sprint 76, Sprint 77, Sprint 78                    |
-| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
+| **Duration Estimate** | ~3 weeks                                                                                                                                                                                                                                                                                                   |
+| **Priority**          | P2                                                                                                                                                                                                                                                                                                         |
+| **Sprint Type**       | Feature                                                                                                                                                                                                                                                                                                    |
+| **Primary Owner**     | Brainiak core team + VS Code extension                                                                                                                                                                                                                                                                     |
+| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W7 + W8 (TUI + Copilot)                                                                                                                                                                                                           |
+| **Depends On**        | Sprint 76, Sprint 77, Sprint 78                                                                                                                                                                                                                                                                            |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                                                                                                                                                                                                                                         |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -54,15 +54,15 @@ pwsh -File scripts/health-check.ps1
 
 ### S79-001 — Hooks: lifecycle event bus
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S79-001                   |
+| Field                | Value                                                         |
+| -------------------- | ------------------------------------------------------------- |
+| **Ticket ID**        | S79-001                                                       |
 | **Title**            | Harness hooks (on_before_tool, on_after_tool, on_session_end) |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W7           |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Priority**         | P0                                                            |
+| **Type**             | Feature                                                       |
+| **Estimated Effort** | M                                                             |
+| **Source Finding**   | Harness plan W7                                               |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)            |
 
 #### Context
 
@@ -82,15 +82,15 @@ hook never fails the loop).
 
 ### S79-002 — TUI REPL (ratatui)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S79-002                   |
-| **Title**            | Interactive TUI REPL over the loop |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
-| **Source Finding**   | Harness plan W8-TUI       |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S79-002                                            |
+| **Title**            | Interactive TUI REPL over the loop                 |
+| **Priority**         | P1                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | XL                                                 |
+| **Source Finding**   | Harness plan W8-TUI                                |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -111,15 +111,15 @@ two renderers.
 
 ### S79-003 — VS Code extension skeleton + Brainiak LM Tools
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S79-003                   |
-| **Title**            | vscode-extension/ with LM Tools registration |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
-| **Source Finding**   | Harness plan W8-Copilot (tools mode) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S79-003                                            |
+| **Title**            | vscode-extension/ with LM Tools registration       |
+| **Priority**         | P0                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | L                                                  |
+| **Source Finding**   | Harness plan W8-Copilot (tools mode)               |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -141,15 +141,15 @@ memory.
 
 ### S79-004 — `@brainiak` Chat Participant (full harness in Copilot Chat)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S79-004                   |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S79-004                                            |
 | **Title**            | Chat Participant running the Brainiak harness loop |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
-| **Source Finding**   | Harness plan W8-Copilot (participant mode) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Priority**         | P1                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | XL                                                 |
+| **Source Finding**   | Harness plan W8-Copilot (participant mode)         |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -172,15 +172,15 @@ Copilot Chat with its UX (file trees, buttons, follow-ups).
 
 ### S79-005 — Harness documentation + landing update
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S79-005                   |
-| **Title**            | Harness docs on landing + docs/ |
-| **Priority**         | P2                        |
-| **Type**             | Docs                      |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan §8 surfaces  |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S79-005                                            |
+| **Title**            | Harness docs on landing + docs/                    |
+| **Priority**         | P2                                                 |
+| **Type**             | Docs                                               |
+| **Estimated Effort** | M                                                  |
+| **Source Finding**   | Harness plan §8 surfaces                           |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 

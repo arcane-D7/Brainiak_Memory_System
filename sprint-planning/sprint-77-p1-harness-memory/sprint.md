@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Harness Memory — Self-Improvement, Sessions, Compaction |
+| Field                 | Value                                                                                                                                                                                                                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint Name**       | Harness Memory — Self-Improvement, Sessions, Compaction                                                                                                                                                                                                                                   |
 | **Sprint Goal**       | Make the harness learn and persist: failure memory distilled into condensed learning blocks (cross-referenced with official docs and web research), a user-accessible skill library, resumable SQLite-backed sessions, and token-budget compaction that never discards failures or goals. |
-| **Duration Estimate** | ~2.5 weeks                                          |
-| **Priority**          | P1                                                  |
-| **Sprint Type**       | Feature                                             |
-| **Primary Owner**     | Brainiak core team                                  |
-| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W4, W5, W6 |
-| **Depends On**        | Sprint 76                                           |
-| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
+| **Duration Estimate** | ~2.5 weeks                                                                                                                                                                                                                                                                                |
+| **Priority**          | P1                                                                                                                                                                                                                                                                                        |
+| **Sprint Type**       | Feature                                                                                                                                                                                                                                                                                   |
+| **Primary Owner**     | Brainiak core team                                                                                                                                                                                                                                                                        |
+| **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W4, W5, W6                                                                                                                                                                                                       |
+| **Depends On**        | Sprint 76                                                                                                                                                                                                                                                                                 |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                                                                                                                                                                                                                        |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -69,15 +69,15 @@ pwsh -File scripts/health-check.ps1
 
 ### S77-001 — Failure memory: clustered episode storage
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S77-001                   |
-| **Title**            | Failure episodes with clustering fields |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S77-001                                            |
+| **Title**            | Failure episodes with clustering fields            |
+| **Priority**         | P0                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | L                                                  |
 | **Source Finding**   | Harness plan W4 + decision 3 (agglomerated format) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -98,15 +98,15 @@ piling up.
 
 ### S77-002 — Automatic distillation into condensed learning blocks
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S77-002                   |
-| **Title**            | Failure distillation with docs/web cross-reference |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
+| Field                | Value                                                    |
+| -------------------- | -------------------------------------------------------- |
+| **Ticket ID**        | S77-002                                                  |
+| **Title**            | Failure distillation with docs/web cross-reference       |
+| **Priority**         | P0                                                       |
+| **Type**             | Feature                                                  |
+| **Estimated Effort** | XL                                                       |
 | **Source Finding**   | Harness plan W4 + decision 3 (distillation quality gate) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)       |
 
 #### Context
 
@@ -129,15 +129,15 @@ material — not just the model's prior.
 
 ### S77-003 — Skill library: dedicated folder, always indexed, user-accessible
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S77-003                   |
-| **Title**            | Skill library at ~/.brainiak/skills/ |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
+| Field                | Value                                                               |
+| -------------------- | ------------------------------------------------------------------- |
+| **Ticket ID**        | S77-003                                                             |
+| **Title**            | Skill library at ~/.brainiak/skills/                                |
+| **Priority**         | P1                                                                  |
+| **Type**             | Feature                                                             |
+| **Estimated Effort** | L                                                                   |
 | **Source Finding**   | Harness plan W4 (Voyager pattern) + decision 3 (dedicated location) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                  |
 
 #### Context
 
@@ -158,15 +158,15 @@ ContextBuilder Skills section.
 
 ### S77-004 — Session persistence + resume
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S77-004                   |
-| **Title**            | SQLite sessions, resume, checkpoints |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
-| **Source Finding**   | Harness plan W5           |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S77-004                                            |
+| **Title**            | SQLite sessions, resume, checkpoints               |
+| **Priority**         | P0                                                 |
+| **Type**             | Feature                                            |
+| **Estimated Effort** | L                                                  |
+| **Source Finding**   | Harness plan W5                                    |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 
@@ -186,15 +186,15 @@ session context to mine.
 
 ### S77-005 — Compaction with protected sections
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S77-005                   |
-| **Title**            | Token-budget compaction (failures/goals immune) |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | L                         |
+| Field                | Value                                                            |
+| -------------------- | ---------------------------------------------------------------- |
+| **Ticket ID**        | S77-005                                                          |
+| **Title**            | Token-budget compaction (failures/goals immune)                  |
+| **Priority**         | P0                                                               |
+| **Type**             | Feature                                                          |
+| **Estimated Effort** | L                                                                |
 | **Source Finding**   | Harness plan W6 (CompactionMarker type already in brainiak-core) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)               |
 
 #### Context
 
@@ -214,15 +214,15 @@ the last N messages are immune; everything else is fair game.
 
 ### S77-006 — Failure injection E2E: the harness learns
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S77-006                   |
-| **Title**            | E2E: failure → distill → inject → avoid repeat |
-| **Priority**         | P1                        |
-| **Type**             | Test                      |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Harness plan W4 (the moat proof) |
-| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
+| Field                | Value                                              |
+| -------------------- | -------------------------------------------------- |
+| **Ticket ID**        | S77-006                                            |
+| **Title**            | E2E: failure → distill → inject → avoid repeat     |
+| **Priority**         | P1                                                 |
+| **Type**             | Test                                               |
+| **Estimated Effort** | M                                                  |
+| **Source Finding**   | Harness plan W4 (the moat proof)                   |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13) |
 
 #### Context
 

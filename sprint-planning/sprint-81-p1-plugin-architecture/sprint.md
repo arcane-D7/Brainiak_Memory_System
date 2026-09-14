@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Plugin Architecture — Fixed-Hash Host + WASM Tool Plugins |
+| Field                 | Value                                                                                                                                                                                                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint Name**       | Plugin Architecture — Fixed-Hash Host + WASM Tool Plugins                                                                                                                                                                                                                                          |
 | **Sprint Goal**       | Make `brainiak.exe` a stable host whose SHA-256 changes rarely: new tools, prompts, and CLI subcommands ship as external artifacts (WASM plugins, prompt files, `brainiak-*` binaries) loaded at runtime — eliminating rebuilds for feature additions and preserving Defender ASR hash reputation. |
-| **Duration Estimate** | ~3 weeks                                            |
-| **Priority**          | P1                                                  |
-| **Sprint Type**       | Architecture                                        |
-| **Primary Owner**     | Brainiak core team                                  |
-| **Source**            | ASR reputation problem (ASRlog.md, 2026-09-14) + host/artifact split design discussion |
-| **Depends On**        | Sprint 76 (tool registry), Sprint 80 (audit gate)   |
-| **Status**            | ✅ Complete                                        |
+| **Duration Estimate** | ~3 weeks                                                                                                                                                                                                                                                                                           |
+| **Priority**          | P1                                                                                                                                                                                                                                                                                                 |
+| **Sprint Type**       | Architecture                                                                                                                                                                                                                                                                                       |
+| **Primary Owner**     | Brainiak core team                                                                                                                                                                                                                                                                                 |
+| **Source**            | ASR reputation problem (ASRlog.md, 2026-09-14) + host/artifact split design discussion                                                                                                                                                                                                             |
+| **Depends On**        | Sprint 76 (tool registry), Sprint 80 (audit gate)                                                                                                                                                                                                                                                  |
+| **Status**            | ✅ Complete                                                                                                                                                                                                                                                                                        |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -48,7 +48,7 @@ architecture, feature work ships without touching the executable.
   auto-download — plugins are user-installed (consistency with the consent
   principle used for crash reporting and self-improvement).
 - **Hash discipline**: release pipeline records the host SHA-256; a `brainiak
-  doctor` check reports host hash + plugin inventory. Host rebuilds only for
+doctor` check reports host hash + plugin inventory. Host rebuilds only for
   core changes, never for tool/prompt additions.
 
 ## Health Check Commands (must pass before commit)
@@ -61,15 +61,15 @@ pwsh -File scripts/health-check.ps1
 
 ### S81-001 — Plugin manifest + discovery
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S81-001                   |
+| Field                | Value                                                      |
+| -------------------- | ---------------------------------------------------------- |
+| **Ticket ID**        | S81-001                                                    |
 | **Title**            | Plugin manifest format + discovery in ~/.brainiak/plugins/ |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Host/artifact split — dynamic tool inventory |
-| **Status**           | ✅ Complete                 |
+| **Priority**         | P0                                                         |
+| **Type**             | Feature                                                    |
+| **Estimated Effort** | M                                                          |
+| **Source Finding**   | Host/artifact split — dynamic tool inventory               |
+| **Status**           | ✅ Complete                                                |
 
 #### Context
 
@@ -91,15 +91,15 @@ startup and on `brainiak plugins reload`.
 
 ### S81-002 — WASM runtime via extism + tool adapter
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S81-002                   |
-| **Title**            | extism WASM runtime wired into ToolRegistry |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | XL                        |
+| Field                | Value                                                                |
+| -------------------- | -------------------------------------------------------------------- |
+| **Ticket ID**        | S81-002                                                              |
+| **Title**            | extism WASM runtime wired into ToolRegistry                          |
+| **Priority**         | P0                                                                   |
+| **Type**             | Feature                                                              |
+| **Estimated Effort** | XL                                                                   |
 | **Source Finding**   | WASM plugin execution (extism chosen over wasmtime for lighter deps) |
-| **Status**           | ✅ Complete                 |
+| **Status**           | ✅ Complete                                                          |
 
 #### Context
 
@@ -122,15 +122,15 @@ exactly like native ones.
 
 ### S81-003 — Policy integration + consent for plugins
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S81-003                   |
+| Field                | Value                                                      |
+| -------------------- | ---------------------------------------------------------- |
+| **Ticket ID**        | S81-003                                                    |
 | **Title**            | Plugin permissions gated by brainiak-policy + user consent |
-| **Priority**         | P0                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | M                         |
-| **Source Finding**   | Security — plugins must not bypass the policy engine |
-| **Status**           | ✅ Complete                 |
+| **Priority**         | P0                                                         |
+| **Type**             | Feature                                                    |
+| **Estimated Effort** | M                                                          |
+| **Source Finding**   | Security — plugins must not bypass the policy engine       |
+| **Status**           | ✅ Complete                                                |
 
 #### Context
 
@@ -151,15 +151,15 @@ boundary. First activation of a plugin requires explicit user consent
 
 ### S81-004 — Prompts + prompts-as-files (host-independent content)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S81-004                   |
-| **Title**            | External prompt packs in ~/.brainiak/prompts/ |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | S                         |
+| Field                | Value                                                 |
+| -------------------- | ----------------------------------------------------- |
+| **Ticket ID**        | S81-004                                               |
+| **Title**            | External prompt packs in ~/.brainiak/prompts/         |
+| **Priority**         | P1                                                    |
+| **Type**             | Feature                                               |
+| **Estimated Effort** | S                                                     |
 | **Source Finding**   | Host/artifact split — prompt content without rebuilds |
-| **Status**           | ✅ Complete                 |
+| **Status**           | ✅ Complete                                           |
 
 #### Context
 
@@ -179,15 +179,15 @@ rebuilds.
 
 ### S81-005 — CLI extension point (`brainiak-*` external subcommands)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S81-005                   |
-| **Title**            | External subcommands via brainiak-* executables |
-| **Priority**         | P1                        |
-| **Type**             | Feature                   |
-| **Estimated Effort** | S                         |
+| Field                | Value                                                               |
+| -------------------- | ------------------------------------------------------------------- |
+| **Ticket ID**        | S81-005                                                             |
+| **Title**            | External subcommands via brainiak-\* executables                    |
+| **Priority**         | P1                                                                  |
+| **Type**             | Feature                                                             |
+| **Estimated Effort** | S                                                                   |
 | **Source Finding**   | Host/artifact split — new CLI commands without rebuilds (git-style) |
-| **Status**           | ✅ Complete                 |
+| **Status**           | ✅ Complete                                                         |
 
 #### Context
 
@@ -206,15 +206,15 @@ subcommands fall through to this mechanism with a clear error when nothing match
 
 ### S81-006 — Host hash discipline: release pipeline + doctor
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S81-006                   |
-| **Title**            | Hash-stable release process + doctor reporting |
-| **Priority**         | P0                        |
-| **Type**             | Build                     |
-| **Estimated Effort** | M                         |
+| Field                | Value                                                              |
+| -------------------- | ------------------------------------------------------------------ |
+| **Ticket ID**        | S81-006                                                            |
+| **Title**            | Hash-stable release process + doctor reporting                     |
+| **Priority**         | P0                                                                 |
+| **Type**             | Build                                                              |
+| **Estimated Effort** | M                                                                  |
 | **Source Finding**   | ASR prevalence — same artifact must ship everywhere, hash recorded |
-| **Status**           | ✅ Complete                 |
+| **Status**           | ✅ Complete                                                        |
 
 #### Context
 
