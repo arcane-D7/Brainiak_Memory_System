@@ -92,7 +92,7 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 feat/sprint-80-execution
 | 80 | P0 | Dependency vulnerability cleanup: js-yaml, vitest, audit gate | 5 | S/M | ✅ Complete (feat/sprint-80-execution, 2026-09-13) | [sprint](sprint-80-p0-dependency-audit/sprint.md) |
 | 81 | P1 | Plugin architecture: WASM tool plugins, prompts-as-files, hash discipline | 6 | XL | ✅ Complete (main, 2026-09-14) | [sprint](sprint-81-p1-plugin-architecture/sprint.md) |
-| 82 | P0 | Full modularization: every service becomes an installable module, shell stays empty | 10 | XXL | ⏳ Planned | [sprint](sprint-82-p0-full-modularization/sprint.md) |
+| 82 | P0 | Full modularization: every service becomes an installable module, shell stays empty | 10 | XXL | ✅ Complete (main, 2026-09-14) | [sprint](sprint-82-p0-full-modularization/sprint.md) |
 
 ## Harness Coverage Matrix
 

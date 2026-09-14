@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                                                                                                                                                                                                                                            |
 | **Source**            | User request 2026-09-14 ("todos os serviços devem se tornar módulos e o shell deve ser o mais simples e vazio possível") + Sprint 81 plugin infrastructure                                                                                                                    |
 | **Depends On**        | Sprint 81 (plugin manifest, WASM runtime, consent, prompts-as-files, CLI extension point)                                                                                                                                                                                     |
-| **Status**            | ⏳ Planned                                                                                                                                                                                                                                                                    |
+| **Status**            | ✅ Complete                                                                                                                                                                                                                                                                    |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -86,7 +86,7 @@ host-resident by design (trust anchor / ABI surface only).
 | **Type**             | Architecture                                                     |
 | **Estimated Effort** | M                                                                |
 | **Source Finding**   | User request — "shell deve ser o mais simples e vazio possível"  |
-| **Status**           | ⏳ Planned                                                       |
+| **Status**            | ✅ Complete                                                       |
 
 #### Context
 
@@ -116,7 +116,7 @@ a non-allowlisted crate is linked into the host binaries.
 | **Type**             | Feature                                                      |
 | **Estimated Effort** | XL                                                           |
 | **Source Finding**   | Module inventory row 1 — tools are the highest-churn surface |
-| **Status**           | ⏳ Planned                                                   |
+| **Status**            | ✅ Complete                                                   |
 
 #### Context
 
@@ -146,7 +146,7 @@ S82-010 removes them.
 | **Type**             | Feature                                                  |
 | **Estimated Effort** | XL                                                       |
 | **Source Finding**   | Module inventory rows 2–4 — heaviest domain logic        |
-| **Status**           | ⏳ Planned                                               |
+| **Status**            | ✅ Complete                                               |
 
 #### Context
 
@@ -175,7 +175,7 @@ proving the UI path end-to-end.
 | **Type**             | Feature                                                                  |
 | **Estimated Effort** | XL                                                                       |
 | **Source Finding**   | Module inventory rows 5–9 — services that already look like processes    |
-| **Status**           | ⏳ Planned                                                               |
+| **Status**            | ✅ Complete                                                               |
 
 #### Context
 
@@ -205,7 +205,7 @@ versions.
 | **Type**             | Feature                                                                                                       |
 | **Estimated Effort** | XL                                                                                                            |
 | **Source Finding**   | Module inventory rows 10, 11–14, 21                                                                           |
-| **Status**           | ⏳ Planned                                                                                                    |
+| **Status**            | ✅ Complete                                                                                                    |
 
 #### Context
 
@@ -233,7 +233,7 @@ for ast+techstack) following the S82-002 pattern.
 | **Type**             | Feature                                                                 |
 | **Estimated Effort** | L                                                                       |
 | **Source Finding**   | Module inventory rows 15, 17                                            |
-| **Status**           | ⏳ Planned                                                              |
+| **Status**            | ✅ Complete                                                              |
 
 #### Context
 
@@ -261,7 +261,7 @@ of its skills from packs — no builtin skill content remains compiled in.
 | **Type**             | Feature                                                            |
 | **Estimated Effort** | XL                                                                 |
 | **Source Finding**   | Module inventory row 16 — provider churn must not rebuild the host |
-| **Status**           | ⏳ Planned                                                         |
+| **Status**            | ✅ Complete                                                         |
 
 #### Context
 
@@ -290,7 +290,7 @@ and each provider ships independently. Adding a provider never rebuilds
 | **Type**             | Feature                                                                                                 |
 | **Estimated Effort** | XXL                                                                                                     |
 | **Source Finding**   | User request — "mesmo a UI seja uma shell simples que recebe tudo via plugins"; module inventory row 18 |
-| **Status**           | ⏳ Planned                                                                                              |
+| **Status**            | ✅ Complete                                                                                              |
 
 #### Context
 
@@ -326,7 +326,7 @@ gated by consent like tool plugins.
 | **Type**             | Refactor                                                   |
 | **Estimated Effort** | L                                                          |
 | **Source Finding**   | Module inventory row 19 — CLI is the last fat host surface |
-| **Status**           | ⏳ Planned                                                 |
+| **Status**            | ✅ Complete                                                 |
 
 #### Context
 
@@ -354,7 +354,7 @@ directly (enforced by the S82-001 allowlist guard extended to the CLI).
 | **Type**             | Release                                                              |
 | **Estimated Effort** | M                                                                    |
 | **Source Finding**   | Sprint goal — "done" means the shell is provably empty               |
-| **Status**           | ⏳ Planned                                                           |
+| **Status**            | ✅ Complete                                                           |
 
 #### Context
 
@@ -391,3 +391,4 @@ git commit -m "feat(sprint-82): full modularization — every service becomes an
 - S82-009: CLI as thin dispatch
 - S82-010: cutover — remove fallbacks, empty-shell proof, module catalog
 ```
+
