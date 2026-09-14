@@ -6,6 +6,26 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Highest plugin ABI this host can load (S82-001, frozen in docs/plugin-abi.md).
+pub const HOST_ABI_VERSION: u32 = 1;
+
+/// Module kinds. Determines install location and loader behavior.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginKind {
+    /// Provides tools executed in WASM.
+    #[default]
+    Tool,
+    /// Long-running service invoked as an external process.
+    Service,
+    /// Contributes UI views to the shell (S82-008).
+    Ui,
+    /// Model provider driver (S82-007).
+    Driver,
+    /// Prompt/skill pack (no wasm, files only).
+    Pack,
+}
+
 /// Permissions a plugin may request. Enforced at the WASM boundary
 /// (S81-002) and in the policy engine (S81-003).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -30,19 +50,48 @@ pub struct PluginToolDef {
     pub parameters: serde_json::Value,
 }
 
+/// A view contributed by a UI plugin (S82-008, schema v1 in docs/plugin-abi.md).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PluginViewDef {
+    pub id: String,
+    pub title: String,
+    /// Route path; defaults to `/plugin/<name>/<id>` when empty.
+    #[serde(default)]
+    pub route: String,
+    /// `declarative` (JSON panel schema) or `webview` (sandboxed webview).
+    pub kind: String,
+    /// Declarative: JSON file name; webview: local path or https URL.
+    pub entry: String,
+    #[serde(default)]
+    pub permissions: Vec<PluginPermission>,
+}
+
 /// The manifest.json format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
     pub name: String,
     pub version: String,
+    /// Plugin ABI the module was built against (S82-001).
+    #[serde(default = "default_abi_version")]
+    pub abi_version: u32,
+    /// Module kind; `tool` when omitted (backward compatible with S81 manifests).
+    #[serde(default)]
+    pub kind: PluginKind,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
     pub tools: Vec<PluginToolDef>,
     #[serde(default)]
+    pub views: Vec<PluginViewDef>,
+    #[serde(default)]
     pub permissions: Vec<PluginPermission>,
-    /// SHA-256 hex of the sibling .wasm file (integrity gate).
+    /// SHA-256 hex of the sibling .wasm file (integrity gate). Empty for packs.
+    #[serde(default)]
     pub sha256: String,
+}
+
+fn default_abi_version() -> u32 {
+    HOST_ABI_VERSION
 }
 
 impl PluginManifest {
@@ -71,6 +120,43 @@ impl PluginManifest {
             }
             if !seen.insert(tool.name.clone()) {
                 anyhow::bail!("duplicate tool name '{}' in manifest", tool.name);
+            }
+        }
+        if manifest.abi_version > HOST_ABI_VERSION {
+            anyhow::bail!(
+                "plugin '{}' requires ABI {} but host supports {} — update the host or use an older module version",
+                manifest.name,
+                manifest.abi_version,
+                HOST_ABI_VERSION
+            );
+        }
+        for view in &manifest.views {
+            if view.id.is_empty()
+                || !view
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                anyhow::bail!("view id '{}' is invalid", view.id);
+            }
+            if view.kind != "declarative" && view.kind != "webview" {
+                anyhow::bail!(
+                    "view '{}' kind must be 'declarative' or 'webview', got '{}'",
+                    view.id,
+                    view.kind
+                );
+            }
+            if view.entry.is_empty() {
+                anyhow::bail!("view '{}' has empty entry", view.id);
+            }
+            if view.kind == "webview"
+                && !view.entry.starts_with("https://")
+                && view.entry.contains("://")
+            {
+                anyhow::bail!(
+                    "webview entry must be a local path or https URL: '{}'",
+                    view.entry
+                );
             }
         }
         Ok(manifest)
@@ -160,5 +246,58 @@ mod tests {
         let mut m: PluginManifest = serde_json::from_str(&manifest_json()).unwrap();
         m.sha256 = hex;
         assert!(m.verify_wasm(bytes).is_ok());
+    }
+
+    #[test]
+    fn defaults_abi_and_kind_for_s81_manifests() {
+        // An S81-era manifest without abi_version/kind still parses.
+        let m = PluginManifest::parse(&manifest_json()).unwrap();
+        assert_eq!(m.abi_version, HOST_ABI_VERSION);
+        assert_eq!(m.kind, PluginKind::Tool);
+    }
+
+    #[test]
+    fn rejects_future_abi() {
+        let future = serde_json::json!({
+            "name": "future", "version": "1.0.0", "abi_version": 99,
+            "sha256": "x"
+        })
+        .to_string();
+        let err = PluginManifest::parse(&future).unwrap_err().to_string();
+        assert!(err.contains("ABI 99"), "got: {err}");
+    }
+
+    #[test]
+    fn accepts_valid_ui_views() {
+        let with_views = serde_json::json!({
+            "name": "graph-ui", "version": "1.0.0", "kind": "ui",
+            "views": [
+                {"id": "graph3d", "title": "Graph 3D", "kind": "declarative", "entry": "graph3d.json"},
+                {"id": "explore", "title": "Explore", "kind": "webview", "entry": "https://example.com/view"}
+            ],
+            "sha256": ""
+        })
+        .to_string();
+        let m = PluginManifest::parse(&with_views).unwrap();
+        assert_eq!(m.views.len(), 2);
+    }
+
+    #[test]
+    fn rejects_bad_view_kind_and_entry() {
+        let bad_kind = serde_json::json!({
+            "name": "bad", "version": "1.0.0",
+            "views": [{"id": "v", "title": "V", "kind": "wasm-dom", "entry": "x.json"}],
+            "sha256": ""
+        })
+        .to_string();
+        assert!(PluginManifest::parse(&bad_kind).is_err());
+
+        let http_view = serde_json::json!({
+            "name": "bad2", "version": "1.0.0",
+            "views": [{"id": "v", "title": "V", "kind": "webview", "entry": "http://example.com"}],
+            "sha256": ""
+        })
+        .to_string();
+        assert!(PluginManifest::parse(&http_view).is_err());
     }
 }

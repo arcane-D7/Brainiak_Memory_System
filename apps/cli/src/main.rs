@@ -2275,8 +2275,12 @@ fn main() -> Result<()> {
                 }
             }
 
-            // S81-006: plugin inventory.
+            // S81-006: plugin inventory + S82-001 ABI version.
             {
+                println!(
+                    "[ok] plugin ABI: host supports v{} (docs/plugin-abi.md)",
+                    brainiak_plugins::HOST_ABI_VERSION
+                );
                 let dir = brainiak_plugins::discovery::default_plugins_dir();
                 let (plugins, errors) = brainiak_plugins::discover_plugins(&dir);
                 println!(
@@ -2285,7 +2289,13 @@ fn main() -> Result<()> {
                     errors.len()
                 );
                 for p in &plugins {
-                    println!("      - {} v{}", p.manifest.name, p.manifest.version);
+                    println!(
+                        "      - {} v{} (abi {}, kind {})",
+                        p.manifest.name,
+                        p.manifest.version,
+                        p.manifest.abi_version,
+                        serde_json::to_string(&p.manifest.kind).unwrap_or_default()
+                    );
                 }
             }
 
