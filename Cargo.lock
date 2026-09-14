@@ -1116,6 +1116,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "brainiak-modules-bin"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "brainiak-backup",
+ "brainiak-core",
+ "brainiak-indexer",
+ "brainiak-sandbox",
+ "brainiak-storage",
+ "brainiak-sync",
+ "brainiak-terminal",
+ "clap",
+ "serde_json",
+]
+
+[[package]]
 name = "brainiak-plugins"
 version = "0.3.1"
 dependencies = [

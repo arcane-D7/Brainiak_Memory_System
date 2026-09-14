@@ -29,7 +29,8 @@ members = [
 , "crates/brainiak-conversations"
 , "crates/brainiak-techstack", "crates/brainiak-ast"
 , "crates/brainiak-bench"
-, "crates/brainiak-gateway", "crates/brainiak-terminal", "crates/brainiak-tool-schema", "crates/brainiak-app-service", "crates/brainiak-local-models"]
+, "crates/brainiak-gateway", "crates/brainiak-terminal", "crates/brainiak-tool-schema", "crates/brainiak-app-service", "crates/brainiak-local-models"
+, "crates/brainiak-modules-bin"]
 
 [workspace.package]
 edition = "2024"
