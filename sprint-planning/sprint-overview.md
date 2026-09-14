@@ -87,7 +87,8 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  76 |    P0    | Harness core: registry, MCP migration, context engine, cache, masking, headless run |       6 | XL | ⏳ Planned | [sprint](sprint-76-p0-harness-core/sprint.md)         |
 |  77 |    P1    | Harness memory: failure episodes, distillation, skill library, sessions |       6 | XL | ⏳ Planned | [sprint](sprint-77-p1-harness-memory/sprint.md)       |
 |  78 |    P1    | Harness intelligence: triage router, thinking matrix, streaming, metrics |       5 | XL | ⏳ Planned | [sprint](sprint-78-p1-harness-intelligence/sprint.md) |
-|  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ⏳ Planned | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
+|  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ✅ Complete (feat/sprint-80-execution, 2026-09-13) | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
+|  81 |    P1    | Plugin architecture: WASM tool plugins, prompts-as-files, hash discipline |       6 | XL | ⏳ Planned | [sprint](sprint-81-p1-plugin-architecture/sprint.md)  |
 |  80 |    P0    | Dependency vulnerability cleanup: js-yaml, vitest, audit gate |       5 | S/M  | ⏳ Planned | [sprint](sprint-80-p0-dependency-audit/sprint.md)     |
 
 ## Harness Coverage Matrix
