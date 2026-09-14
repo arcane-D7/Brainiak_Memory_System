@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub mod catalog;
 pub mod hardware;
@@ -714,11 +714,7 @@ impl ModelClient for OpenAiCompatibleClient {
         } else {
             self.config.chat_path.as_str()
         };
-        let url = format!(
-            "{}{}",
-            self.config.base_url.trim_end_matches('/'),
-            path
-        );
+        let url = format!("{}{}", self.config.base_url.trim_end_matches('/'), path);
 
         let mut body = serde_json::json!({
             "model": request.model,
@@ -818,20 +814,23 @@ impl ModelClient for OpenAiCompatibleClient {
                     {
                         for tc in tcs {
                             let idx = tc.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as u32;
-                            let entry = stream_tool_calls.entry(idx).or_insert_with(|| ModelToolCall {
-                                id: tc
-                                    .get("id")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or_default()
-                                    .to_string(),
-                                name: tc
-                                    .get("function")
-                                    .and_then(|f| f.get("name"))
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or_default()
-                                    .to_string(),
-                                arguments: String::new(),
-                            });
+                            let entry =
+                                stream_tool_calls
+                                    .entry(idx)
+                                    .or_insert_with(|| ModelToolCall {
+                                        id: tc
+                                            .get("id")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or_default()
+                                            .to_string(),
+                                        name: tc
+                                            .get("function")
+                                            .and_then(|f| f.get("name"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or_default()
+                                            .to_string(),
+                                        arguments: String::new(),
+                                    });
                             if let Some(args) = tc
                                 .get("function")
                                 .and_then(|f| f.get("arguments"))
@@ -842,8 +841,10 @@ impl ModelClient for OpenAiCompatibleClient {
                             if let Some(id) = tc.get("id").and_then(|v| v.as_str()) {
                                 entry.id = id.to_string();
                             }
-                            if let Some(name) =
-                                tc.get("function").and_then(|f| f.get("name")).and_then(|v| v.as_str())
+                            if let Some(name) = tc
+                                .get("function")
+                                .and_then(|f| f.get("name"))
+                                .and_then(|v| v.as_str())
                             {
                                 entry.name = name.to_string();
                             }
@@ -851,12 +852,18 @@ impl ModelClient for OpenAiCompatibleClient {
                     }
                     if let Some(u) = val.get("usage") {
                         usage = Some(TokenUsage {
-                            prompt_tokens: u.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                            prompt_tokens: u
+                                .get("prompt_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as u32,
                             completion_tokens: u
                                 .get("completion_tokens")
                                 .and_then(|v| v.as_u64())
                                 .unwrap_or(0) as u32,
-                            total_tokens: u.get("total_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                            total_tokens: u
+                                .get("total_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as u32,
                         });
                     }
                     let delta = val
@@ -1149,14 +1156,8 @@ impl ModelClient for AnthropicClient {
         }
 
         let usage = val.get("usage").map(|u| TokenUsage {
-            prompt_tokens: u
-                .get("input_tokens")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            completion_tokens: u
-                .get("output_tokens")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
+            prompt_tokens: u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+            completion_tokens: u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
             total_tokens: u
                 .get("input_tokens")
                 .and_then(|v| v.as_u64())
@@ -1186,7 +1187,10 @@ impl ModelClient for AnthropicClient {
     ) -> Result<ChatResponse> {
         use futures_util::StreamExt;
 
-        let thinking = ThinkingRequest { base: request, effort: None };
+        let thinking = ThinkingRequest {
+            base: request,
+            effort: None,
+        };
         let body = self.build_body(&thinking);
         let resp = self
             .http
@@ -1210,7 +1214,9 @@ impl ModelClient for AnthropicClient {
             let chunk = chunk.map_err(|e| anyhow!("stream read error: {e}"))?;
             total_streamed = total_streamed.saturating_add(chunk.len());
             if total_streamed > MAX_STREAM_BYTES {
-                return Err(anyhow!("stream exceeded {MAX_STREAM_BYTES} byte limit — aborting"));
+                return Err(anyhow!(
+                    "stream exceeded {MAX_STREAM_BYTES} byte limit — aborting"
+                ));
             }
             buf.extend_from_slice(&chunk);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
@@ -1274,17 +1280,21 @@ impl ModelClient for AnthropicClient {
                                 prompt_tokens: u
                                     .get("input_tokens")
                                     .and_then(|v| v.as_u64())
-                                    .unwrap_or(0) as u32,
+                                    .unwrap_or(0)
+                                    as u32,
                                 completion_tokens: u
                                     .get("output_tokens")
                                     .and_then(|v| v.as_u64())
-                                    .unwrap_or(0) as u32,
+                                    .unwrap_or(0)
+                                    as u32,
                                 total_tokens: u
                                     .get("input_tokens")
                                     .and_then(|v| v.as_u64())
                                     .unwrap_or(0)
                                     .saturating_add(
-                                        u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0)
+                                        u.get("output_tokens")
+                                            .and_then(|v| v.as_u64())
+                                            .unwrap_or(0),
                                     ) as u32,
                             });
                         }

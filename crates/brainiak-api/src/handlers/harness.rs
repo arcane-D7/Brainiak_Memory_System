@@ -28,16 +28,15 @@ pub(crate) async fn harness_run(
 
     // Resolve the model provider via the global pool (a raw Storage::open
     // runs migrate() → write-locks against the server's own connection).
-    let providers = brainiak_storage::get_storage(
-        &state.base_dir.join("auth.db").to_string_lossy(),
-    )
-    .ok()
-    .and_then(|s| {
-        s.lock()
+    let providers =
+        brainiak_storage::get_storage(&state.base_dir.join("auth.db").to_string_lossy())
             .ok()
-            .and_then(|guard| guard.list_model_providers().ok())
-    })
-    .unwrap_or_default();
+            .and_then(|s| {
+                s.lock()
+                    .ok()
+                    .and_then(|guard| guard.list_model_providers().ok())
+            })
+            .unwrap_or_default();
     eprintln!("[harness] providers loaded: {}", providers.len());
     let stored = match req.provider.as_deref() {
         Some(id) => providers
@@ -87,15 +86,12 @@ pub(crate) async fn harness_run(
     let result = {
         // Scoped: the loop (holding a Sender clone) must be dropped before
         // awaiting the collector, or the channel never closes.
-        let mut harness = brainiak_harness::HarnessLoop::new(
-            provider,
-            model_client,
-            harness_config,
-            tx,
-        );
-        harness.run(&req.task).await.map_err(|e| {
-            anyhow::anyhow!("harness loop failed: {e}")
-        })?
+        let mut harness =
+            brainiak_harness::HarnessLoop::new(provider, model_client, harness_config, tx);
+        harness
+            .run(&req.task)
+            .await
+            .map_err(|e| anyhow::anyhow!("harness loop failed: {e}"))?
     };
     eprintln!("[harness] loop finished: {:?}", result.status);
     let events = collector
@@ -131,16 +127,12 @@ pub(crate) async fn harness_run(
 }
 
 /// GET /api/v1/harness/sessions — list persisted harness sessions.
-pub(crate) async fn harness_sessions(
-    State(state): State<SharedState>,
-) -> ApiResult<Value> {
+pub(crate) async fn harness_sessions(State(state): State<SharedState>) -> ApiResult<Value> {
     // Read-only session listing from the auth db.
     let db = state.base_dir.join("auth.db");
-    let conn = rusqlite::Connection::open_with_flags(
-        &db,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|e| anyhow::anyhow!("storage open failed: {e}"))?;
+    let conn =
+        rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| anyhow::anyhow!("storage open failed: {e}"))?;
 
     let sessions: Vec<Value> = {
         let mut stmt = conn
@@ -163,5 +155,7 @@ pub(crate) async fn harness_sessions(
             .map_err(|e| anyhow::anyhow!("query failed: {e}"))?
     };
 
-    Ok(Json(json!({ "count": sessions.len(), "sessions": sessions })))
+    Ok(Json(
+        json!({ "count": sessions.len(), "sessions": sessions }),
+    ))
 }

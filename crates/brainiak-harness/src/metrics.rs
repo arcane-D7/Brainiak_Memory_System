@@ -85,8 +85,11 @@ pub fn compute_session_metrics(session_id: &str, events: &[HarnessEvent]) -> Ses
     } else {
         0.0
     };
-    m.estimated_cost_usd =
-        estimate_cost(m.total_prompt_tokens, m.total_completion_tokens, m.cache_read_tokens);
+    m.estimated_cost_usd = estimate_cost(
+        m.total_prompt_tokens,
+        m.total_completion_tokens,
+        m.cache_read_tokens,
+    );
     m
 }
 
@@ -103,11 +106,32 @@ mod tests {
                 cache_read_tokens: 800,
                 cache_write_tokens: 200,
             },
-            HarnessEvent::ToolCallStarted { tool: "t".into(), args_digest: "x".into() },
-            HarnessEvent::ToolCallFinished { tool: "t".into(), status: "success".into(), duration_ms: 1 },
-            HarnessEvent::ToolCallFinished { tool: "t".into(), status: "error".into(), duration_ms: 2 },
-            HarnessEvent::Thinking { effort: Some("low".into()), model: None, rationale: None, content_digest: None },
-            HarnessEvent::Thinking { effort: Some("high".into()), model: None, rationale: None, content_digest: None },
+            HarnessEvent::ToolCallStarted {
+                tool: "t".into(),
+                args_digest: "x".into(),
+            },
+            HarnessEvent::ToolCallFinished {
+                tool: "t".into(),
+                status: "success".into(),
+                duration_ms: 1,
+            },
+            HarnessEvent::ToolCallFinished {
+                tool: "t".into(),
+                status: "error".into(),
+                duration_ms: 2,
+            },
+            HarnessEvent::Thinking {
+                effort: Some("low".into()),
+                model: None,
+                rationale: None,
+                content_digest: None,
+            },
+            HarnessEvent::Thinking {
+                effort: Some("high".into()),
+                model: None,
+                rationale: None,
+                content_digest: None,
+            },
         ];
         let m = compute_session_metrics("s", &events);
         assert_eq!(m.total_prompt_tokens, 1000);

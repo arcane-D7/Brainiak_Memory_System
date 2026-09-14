@@ -208,7 +208,10 @@ mod tests {
     fn failing_hook_is_isolated() {
         let hook = if cfg!(windows) { "exit 3" } else { "exit 3" };
         let mut bus = HookBus::new(config(hook), "s".into());
-        assert!(matches!(bus.on_before_tool("t", "{}"), HookOutcome::Failed(_)));
+        assert!(matches!(
+            bus.on_before_tool("t", "{}"),
+            HookOutcome::Failed(_)
+        ));
         // The loop keeps going — outcome, not exception.
         assert_eq!(bus.on_before_tool("t", "{}"), bus.on_before_tool("t", "{}"));
     }

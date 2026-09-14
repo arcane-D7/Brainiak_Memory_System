@@ -103,8 +103,10 @@ impl ToolMask {
         let category = self.category_of(tool);
         match self.phase {
             LoopPhase::Planning => matches!(category, ToolCategory::Read | ToolCategory::Finish),
-            LoopPhase::Executing => !matches!(category, ToolCategory::Finish)
-                || matches!(category, ToolCategory::Finish),
+            LoopPhase::Executing => {
+                !matches!(category, ToolCategory::Finish)
+                    || matches!(category, ToolCategory::Finish)
+            }
             LoopPhase::Finalizing => true,
         }
         // Executing allows everything including finish; the match above
@@ -152,10 +154,7 @@ impl ToolMask {
         }
         // Deterministic ordering: alphabetical first allowed tool.
         let first = allowed.iter().next()?.clone();
-        Some(format!(
-            "{{\"name\": \"{}\", \"arguments\": \"",
-            first
-        ))
+        Some(format!("{{\"name\": \"{}\", \"arguments\": \"", first))
     }
 }
 
@@ -254,7 +253,8 @@ mod tests {
         assert!(prefill.is_some());
         let p = prefill.unwrap();
         assert!(
-            p.starts_with("{\"name\": \"finish\"") || p.starts_with("{\"name\": \"search_workspace\""),
+            p.starts_with("{\"name\": \"finish\"")
+                || p.starts_with("{\"name\": \"search_workspace\""),
             "prefill must constrain to an allowed tool, got: {p}"
         );
     }

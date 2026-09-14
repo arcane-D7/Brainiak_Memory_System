@@ -11,7 +11,7 @@
 //! 4. **Tools never removed** — masked instead (see `masking`).
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Ordered context sections. The enum discriminant order IS the prompt
 /// order — do not reorder without a migration (it breaks cached prefixes).
@@ -117,10 +117,7 @@ impl ContextBuilder {
         {
             msgs.push(message);
         } else {
-            self.set(
-                Section::Messages,
-                SectionContent::Messages(vec![message]),
-            );
+            self.set(Section::Messages, SectionContent::Messages(vec![message]));
         }
     }
 
@@ -176,14 +173,16 @@ impl ContextBuilder {
                 // Sorted by name for a stable prefix.
                 let mut sorted: Vec<&crate::tool_provider::ToolSpec> = tools.iter().collect();
                 sorted.sort_by(|a, b| a.name.cmp(&b.name));
-                json!(sorted
-                    .iter()
-                    .map(|t| json!({
-                        "name": t.name,
-                        "description": t.description,
-                        "parameters": t.parameters,
-                    }))
-                    .collect::<Vec<_>>())
+                json!(
+                    sorted
+                        .iter()
+                        .map(|t| json!({
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.parameters,
+                        }))
+                        .collect::<Vec<_>>()
+                )
             }
             SectionContent::Text(s) => json!(s),
             SectionContent::Facts(facts) => {
@@ -218,7 +217,10 @@ impl ContextBuilder {
     }
 
     /// Convert to `brainiak_models::ChatRequest` messages.
-    pub fn to_chat_messages(&self, masked_directive: Option<&str>) -> Vec<brainiak_models::ChatMessage> {
+    pub fn to_chat_messages(
+        &self,
+        masked_directive: Option<&str>,
+    ) -> Vec<brainiak_models::ChatMessage> {
         let mut out = Vec::new();
 
         // Prefix sections are concatenated into one system message, in
@@ -352,7 +354,10 @@ mod tests {
         let bb = bld.build();
         let ma = ba.iter().find(|b| b.section == Section::Memory).unwrap();
         let mb = bb.iter().find(|b| b.section == Section::Memory).unwrap();
-        assert_eq!(ma.content, mb.content, "sorted facts must serialize identically");
+        assert_eq!(
+            ma.content, mb.content,
+            "sorted facts must serialize identically"
+        );
     }
 
     #[test]

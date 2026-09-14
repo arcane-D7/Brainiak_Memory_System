@@ -196,6 +196,9 @@ mod tests {
         let mut ledger = CacheLedger::new();
         ledger.record(700, 100, 200);
         let rate = ledger.session_hit_rate();
-        assert!((rate - 0.7).abs() < 1e-9, "700/(700+100+200)=0.7, got {rate}");
+        assert!(
+            (rate - 0.7).abs() < 1e-9,
+            "700/(700+100+200)=0.7, got {rate}"
+        );
     }
 }

@@ -13,7 +13,7 @@
 
 use crate::cache_policy::{CacheLedger, CacheMode, CachePolicy};
 use crate::context::{ContextBuilder, ContextMessage};
-use crate::events::{args_digest, HarnessEvent, TaskStatus};
+use crate::events::{HarnessEvent, TaskStatus, args_digest};
 use crate::masking::{LoopPhase, MaskStrategy, ToolMask};
 use crate::tool_provider::ToolProvider;
 use brainiak_core::ModelProviderKind;
@@ -109,8 +109,7 @@ pub struct TokenTotals {
 }
 
 /// Chain-of-thought instruction for non-thinking providers.
-const COT_INSTRUCTION: &str =
-    "Think through this step by step before answering or calling tools. Reason about the task, list the steps you will take, then act.";
+const COT_INSTRUCTION: &str = "Think through this step by step before answering or calling tools. Reason about the task, list the steps you will take, then act.";
 
 pub struct HarnessLoop {
     provider: Arc<dyn ToolProvider>,
@@ -143,10 +142,8 @@ impl HarnessLoop {
 
     /// Run one task to completion.
     pub async fn run(&mut self, task: &str) -> anyhow::Result<HarnessResult> {
-        let mut hook_bus = crate::hooks::HookBus::new(
-            self.config.hooks.clone(),
-            self.config.session_id.clone(),
-        );
+        let mut hook_bus =
+            crate::hooks::HookBus::new(self.config.hooks.clone(), self.config.session_id.clone());
         let _ = self
             .event_tx
             .send(HarnessEvent::TaskStarted {
@@ -412,7 +409,9 @@ impl HarnessLoop {
             } else {
                 None
             };
-            match crate::compaction::maybe_compact(&mut ctx, &compaction, model_ref, "default").await {
+            match crate::compaction::maybe_compact(&mut ctx, &compaction, model_ref, "default")
+                .await
+            {
                 Ok(outcome) if outcome.performed => {
                     let _ = self
                         .event_tx

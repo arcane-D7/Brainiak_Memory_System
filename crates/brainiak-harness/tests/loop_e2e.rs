@@ -35,7 +35,10 @@ impl MockModel {
 #[async_trait::async_trait]
 impl ModelClient for MockModel {
     async fn health_check(&self) -> anyhow::Result<ProviderHealth> {
-        Ok(ProviderHealth { ok: true, message: "mock".into() })
+        Ok(ProviderHealth {
+            ok: true,
+            message: "mock".into(),
+        })
     }
     async fn list_models(&self) -> anyhow::Result<Vec<ModelInfo>> {
         Ok(vec![])
@@ -79,13 +82,14 @@ fn spec(name: &str) -> ToolSpec {
 #[async_trait::async_trait]
 impl ToolProvider for MockTools {
     fn tools(&self) -> Vec<ToolSpec> {
-        vec![spec("search_workspace"), spec("read_file"), spec("write_file")]
+        vec![
+            spec("search_workspace"),
+            spec("read_file"),
+            spec("write_file"),
+        ]
     }
 
-    async fn execute(
-        &self,
-        request: ToolRequest,
-    ) -> Result<ToolExecution, ToolProviderError> {
+    async fn execute(&self, request: ToolRequest) -> Result<ToolExecution, ToolProviderError> {
         self.executed.lock().unwrap().push(request.tool.clone());
         Ok(ToolExecution {
             response: brainiak_core::ToolResponse {
@@ -116,19 +120,35 @@ async fn loop_completes_three_tool_call_task() {
         ChatResponse {
             content: None,
             tool_calls: vec![tool_call("1", "search_workspace", json!({"query": "x"}))],
-            usage: Some(TokenUsage { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 }),
+            usage: Some(TokenUsage {
+                prompt_tokens: 50,
+                completion_tokens: 10,
+                total_tokens: 60,
+            }),
             raw: json!(null),
         },
         ChatResponse {
             content: None,
             tool_calls: vec![tool_call("2", "read_file", json!({"file_path": "a.rs"}))],
-            usage: Some(TokenUsage { prompt_tokens: 80, completion_tokens: 10, total_tokens: 90 }),
+            usage: Some(TokenUsage {
+                prompt_tokens: 80,
+                completion_tokens: 10,
+                total_tokens: 90,
+            }),
             raw: json!(null),
         },
         ChatResponse {
             content: None,
-            tool_calls: vec![tool_call("3", "write_file", json!({"file_path": "b.rs", "content": "x"}))],
-            usage: Some(TokenUsage { prompt_tokens: 120, completion_tokens: 10, total_tokens: 130 }),
+            tool_calls: vec![tool_call(
+                "3",
+                "write_file",
+                json!({"file_path": "b.rs", "content": "x"}),
+            )],
+            usage: Some(TokenUsage {
+                prompt_tokens: 120,
+                completion_tokens: 10,
+                total_tokens: 130,
+            }),
             raw: json!(null),
         },
         // Final: no tool calls → completed.
@@ -152,7 +172,11 @@ async fn loop_completes_three_tool_call_task() {
     let executed = tools.executed.lock().unwrap();
     assert_eq!(
         executed.as_slice(),
-        &["search_workspace".to_string(), "read_file".to_string(), "write_file".to_string()]
+        &[
+            "search_workspace".to_string(),
+            "read_file".to_string(),
+            "write_file".to_string()
+        ]
     );
     // 4 model calls (3 tool steps + final answer).
     assert_eq!(model.calls.lock().unwrap().len(), 4);
@@ -162,8 +186,17 @@ async fn loop_completes_three_tool_call_task() {
     while let Ok(e) = rx.try_recv() {
         events.push(e);
     }
-    assert!(matches!(events.first(), Some(HarnessEvent::TaskStarted { .. })));
-    assert!(matches!(events.last(), Some(HarnessEvent::TaskFinished { status: brainiak_harness::TaskStatus::Completed, .. })));
+    assert!(matches!(
+        events.first(),
+        Some(HarnessEvent::TaskStarted { .. })
+    ));
+    assert!(matches!(
+        events.last(),
+        Some(HarnessEvent::TaskFinished {
+            status: brainiak_harness::TaskStatus::Completed,
+            ..
+        })
+    ));
     let started_count = events
         .iter()
         .filter(|e| matches!(e, HarnessEvent::ToolCallStarted { .. }))
@@ -175,7 +208,11 @@ async fn loop_completes_three_tool_call_task() {
     assert_eq!(started_count, 3);
     assert_eq!(finished_count, 3);
     // Usage events recorded (S78-004 groundwork).
-    assert!(events.iter().any(|e| matches!(e, HarnessEvent::Usage { .. })));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, HarnessEvent::Usage { .. }))
+    );
 }
 
 #[tokio::test]
@@ -185,7 +222,10 @@ async fn max_steps_stop_condition() {
     #[async_trait::async_trait]
     impl ModelClient for AlwaysTool {
         async fn health_check(&self) -> anyhow::Result<ProviderHealth> {
-            Ok(ProviderHealth { ok: true, message: "mock".into() })
+            Ok(ProviderHealth {
+                ok: true,
+                message: "mock".into(),
+            })
         }
         async fn list_models(&self) -> anyhow::Result<Vec<ModelInfo>> {
             Ok(vec![])
@@ -220,7 +260,11 @@ async fn masked_tool_refused_deterministically() {
     let model = std::sync::Arc::new(MockModel::with_script(vec![
         ChatResponse {
             content: None,
-            tool_calls: vec![tool_call("1", "write_file", json!({"file_path": "x", "content": "y"}))],
+            tool_calls: vec![tool_call(
+                "1",
+                "write_file",
+                json!({"file_path": "x", "content": "y"}),
+            )],
             usage: None,
             raw: json!(null),
         },

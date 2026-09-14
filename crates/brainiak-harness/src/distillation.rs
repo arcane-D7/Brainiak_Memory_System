@@ -75,12 +75,18 @@ pub async fn distill_pending_clusters(
         // Quality gate: ground the prompt in docs + web results.
         let mut sources_parts: Vec<String> = Vec::new();
         if config.cross_reference_docs {
-            for excerpt in sources.docs_excerpts(&cluster.tool, &cluster.error_class).await {
+            for excerpt in sources
+                .docs_excerpts(&cluster.tool, &cluster.error_class)
+                .await
+            {
                 sources_parts.push(format!("OFFICIAL DOCS: {excerpt}"));
             }
         }
         if config.web_research {
-            for result in sources.web_results(&cluster.tool, &cluster.error_class).await {
+            for result in sources
+                .web_results(&cluster.tool, &cluster.error_class)
+                .await
+            {
                 sources_parts.push(format!("WEB: {result}"));
             }
         }
@@ -119,7 +125,8 @@ pub async fn distill_pending_clusters(
             messages: vec![
                 ChatMessage {
                     role: "system".into(),
-                    content: "You are a precise failure-analysis distiller. Output only JSON.".into(),
+                    content: "You are a precise failure-analysis distiller. Output only JSON."
+                        .into(),
                     tool_call_id: None,
                     tool_calls: None,
                 },
@@ -142,8 +149,12 @@ pub async fn distill_pending_clusters(
         let Ok(resp) = model.chat(request).await else {
             continue;
         };
-        let Some(content) = resp.content else { continue };
-        let Some(parsed) = extract_json(&content) else { continue };
+        let Some(content) = resp.content else {
+            continue;
+        };
+        let Some(parsed) = extract_json(&content) else {
+            continue;
+        };
 
         let block = LearningBlock {
             id: uuid::Uuid::new_v4().to_string(),
@@ -231,21 +242,31 @@ mod tests {
     #[async_trait::async_trait]
     impl ModelClient for MockDistiller {
         async fn health_check(&self) -> anyhow::Result<ProviderHealth> {
-            Ok(ProviderHealth { ok: true, message: "mock".into() })
+            Ok(ProviderHealth {
+                ok: true,
+                message: "mock".into(),
+            })
         }
         async fn list_models(&self) -> anyhow::Result<Vec<ModelInfo>> {
             Ok(vec![])
         }
         async fn chat(&self, _r: ChatRequest) -> anyhow::Result<ChatResponse> {
             Ok(ChatResponse {
-                content: Some(json!({
-                    "root_cause_pattern": "writing to readonly directory",
-                    "correct_approach": "request elevated permissions",
-                    "prevention_rule": "check permissions before write",
-                    "sources": ["OFFICIAL DOCS: rust std::io", "WEB: stackoverflow"]
-                }).to_string()),
+                content: Some(
+                    json!({
+                        "root_cause_pattern": "writing to readonly directory",
+                        "correct_approach": "request elevated permissions",
+                        "prevention_rule": "check permissions before write",
+                        "sources": ["OFFICIAL DOCS: rust std::io", "WEB: stackoverflow"]
+                    })
+                    .to_string(),
+                ),
                 tool_calls: vec![],
-                usage: Some(TokenUsage { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 }),
+                usage: Some(TokenUsage {
+                    prompt_tokens: 10,
+                    completion_tokens: 10,
+                    total_tokens: 20,
+                }),
                 raw: json!(null),
             })
         }
@@ -284,17 +305,13 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            memory_store::record_failure_episode(&conn, &episode("write_file", "PermissionDenied")).unwrap();
+            memory_store::record_failure_episode(&conn, &episode("write_file", "PermissionDenied"))
+                .unwrap();
         }
-        let blocks = distill_pending_clusters(
-            &conn,
-            &MockDistiller,
-            &MockSources,
-            &config,
-            "mock-model",
-        )
-        .await
-        .unwrap();
+        let blocks =
+            distill_pending_clusters(&conn, &MockDistiller, &MockSources, &config, "mock-model")
+                .await
+                .unwrap();
         assert_eq!(blocks.len(), 1);
         let b = &blocks[0];
         assert_eq!(b.root_cause_pattern, "writing to readonly directory");
@@ -312,17 +329,13 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            memory_store::record_failure_episode(&conn, &episode("write_file", "PermissionDenied")).unwrap();
+            memory_store::record_failure_episode(&conn, &episode("write_file", "PermissionDenied"))
+                .unwrap();
         }
-        let blocks = distill_pending_clusters(
-            &conn,
-            &MockDistiller,
-            &MockSources,
-            &config,
-            "mock-model",
-        )
-        .await
-        .unwrap();
+        let blocks =
+            distill_pending_clusters(&conn, &MockDistiller, &MockSources, &config, "mock-model")
+                .await
+                .unwrap();
         assert!(blocks.is_empty());
     }
 

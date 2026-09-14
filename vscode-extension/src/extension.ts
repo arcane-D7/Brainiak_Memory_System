@@ -31,9 +31,7 @@ class BrainiakClient {
     // Audit F3: the configured setting is the only persisted source; the
     // loopback local-key fallback is restricted to 127.0.0.1/localhost so
     // a remote endpoint cannot silently proxy the local key.
-    const configured = vscode.workspace
-      .getConfiguration("brainiak")
-      .get<string>("apiKey");
+    const configured = vscode.workspace.getConfiguration("brainiak").get<string>("apiKey");
     if (configured) {
       this.apiKey = configured;
     } else if (this.isLoopback()) {
@@ -123,12 +121,8 @@ function registerBrainiakTools(client: BrainiakClient): vscode.Disposable[] {
         return { invocationMessage: "Searching Brainiak workspace memory" };
       },
       async invoke(options) {
-        const query = String(
-          (options.input as { query?: string }).query ?? "",
-        );
-        const data = await client.get(
-          `/api/v1/memory/search?q=${encodeURIComponent(query)}`,
-        );
+        const query = String((options.input as { query?: string }).query ?? "");
+        const data = await client.get(`/api/v1/memory/search?q=${encodeURIComponent(query)}`);
         return toResult(data);
       },
     }),
@@ -164,9 +158,7 @@ function registerBrainiakTools(client: BrainiakClient): vscode.Disposable[] {
       },
       async invoke(options) {
         const task = String((options.input as { task?: string }).task ?? "");
-        const data = await client.get(
-          `/api/v1/skills/search?q=${encodeURIComponent(task)}`,
-        );
+        const data = await client.get(`/api/v1/skills/search?q=${encodeURIComponent(task)}`);
         return toResult(data);
       },
     }),
@@ -264,11 +256,11 @@ const harnessParticipant: vscode.ChatRequestHandler = async (
       const line = eventToMarkdown(e);
       if (line) response.markdown(line + "\n\n");
     }
-    response.markdown(
-      `\n**${started.status ?? "completed"}** — ${started.summary ?? ""}`,
-    );
+    response.markdown(`\n**${started.status ?? "completed"}** — ${started.summary ?? ""}`);
 
-    response.markdown("\n---\n*Follow-ups: resume last session · show failure lessons · `/effort high`*");
+    response.markdown(
+      "\n---\n*Follow-ups: resume last session · show failure lessons · `/effort high`*",
+    );
     if (started.session_id) {
       response.reference(vscode.Uri.parse(`brainiak-session://${started.session_id}`));
     }
@@ -294,15 +286,8 @@ export function activate(context: vscode.ExtensionContext): void {
   registerBrainiakChatSessions(context);
 
   // @brainiak participant.
-  const participant = vscode.chat.createChatParticipant(
-    "brainiak.harness",
-    harnessParticipant,
-  );
-  participant.iconPath = vscode.Uri.joinPath(
-    context.extensionUri,
-    "media",
-    "icon.svg",
-  );
+  const participant = vscode.chat.createChatParticipant("brainiak.harness", harnessParticipant);
+  participant.iconPath = vscode.Uri.joinPath(context.extensionUri, "media", "icon.svg");
   context.subscriptions.push(participant);
 
   context.subscriptions.push(
