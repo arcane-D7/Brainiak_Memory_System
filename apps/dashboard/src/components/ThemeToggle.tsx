@@ -8,9 +8,7 @@ export const ThemeToggle: React.FC = () => {
     if (stored === "light" || stored === "dark") return stored;
     // Audit F10: honor the OS preference on first visit instead of
     // defaulting everyone to dark.
-    return window.matchMedia?.("(prefers-color-scheme: light)").matches
-      ? "light"
-      : "dark";
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
   });
 
   useEffect(() => {

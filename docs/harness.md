@@ -2,7 +2,7 @@
 
 The harness turns Brainiak from a tool/memory provider into a complete agent
 loop — while keeping every existing surface (MCP server, REST API, IDE
-integrations) fully functional. The harness is a *new consumer* of the tool
+integrations) fully functional. The harness is a _new consumer_ of the tool
 registry and memory system, not a replacement.
 
 > Implementation plan: [harness-expansion-plan.md](./harness-expansion-plan.md).

@@ -31,14 +31,8 @@ export const EmptyState: React.FC<{
     <span aria-hidden style={{ fontSize: "1.6rem", opacity: 0.5, lineHeight: 1 }}>
       {icon}
     </span>
-    <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.9rem" }}>
-      {title}
-    </span>
-    {hint && (
-      <span style={{ color: "var(--t3)", fontSize: "0.78rem", maxWidth: 360 }}>
-        {hint}
-      </span>
-    )}
+    <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.9rem" }}>{title}</span>
+    {hint && <span style={{ color: "var(--t3)", fontSize: "0.78rem", maxWidth: 360 }}>{hint}</span>}
     {actionLabel && onAction && (
       <button
         type="button"

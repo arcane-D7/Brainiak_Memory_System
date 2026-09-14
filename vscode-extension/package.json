@@ -11,8 +11,14 @@
   "enabledApiProposals": [
     "chatSessionsProvider@3"
   ],
-  "enabledApiProposals": ["chatSessionsProvider2"],
-  "categories": ["AI", "Chat", "Other"],
+  "enabledApiProposals": [
+    "chatSessionsProvider2"
+  ],
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
   "activationEvents": [],
   "main": "./dist/extension.js",
   "contributes": {
@@ -38,14 +44,26 @@
         "description": "Run tasks with the Brainiak harness (memory, failure lessons, tool registry).",
         "isSticky": true,
         "commands": [
-          { "name": "effort", "description": "Override thinking effort for the next task (low|medium|high|max)" },
-          { "name": "sessions", "description": "List recent harness sessions" },
-          { "name": "resume", "description": "Resume a session by id" }
+          {
+            "name": "effort",
+            "description": "Override thinking effort for the next task (low|medium|high|max)"
+          },
+          {
+            "name": "sessions",
+            "description": "List recent harness sessions"
+          },
+          {
+            "name": "resume",
+            "description": "Resume a session by id"
+          }
         ]
       }
     ],
     "commands": [
-      { "command": "brainiak.status", "title": "Brainiak: Show Server Status" }
+      {
+        "command": "brainiak.status",
+        "title": "Brainiak: Show Server Status"
+      }
     ],
     "chatSessions": [
       {

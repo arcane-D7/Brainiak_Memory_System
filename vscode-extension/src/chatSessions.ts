@@ -41,9 +41,7 @@ class BrainiakClient {
   }
 
   private async key(): Promise<string> {
-    const configured = vscode.workspace
-      .getConfiguration("brainiak")
-      .get<string>("apiKey");
+    const configured = vscode.workspace.getConfiguration("brainiak").get<string>("apiKey");
     if (configured) return configured;
     if (this.isLoopback()) {
       try {
@@ -133,14 +131,10 @@ async function runHarnessTask(
     const chunk = eventToChunk(e);
     if (chunk) response.markdown(chunk + "\n\n");
   }
-  response.markdown(
-    `\n**${started.status ?? "completed"}** — ${started.summary ?? ""}`,
-  );
+  response.markdown(`\n**${started.status ?? "completed"}** — ${started.summary ?? ""}`);
 }
 
-export function registerBrainiakChatSessions(
-  context: vscode.ExtensionContext,
-): void {
+export function registerBrainiakChatSessions(context: vscode.ExtensionContext): void {
   const chatApi = vscode.chat as unknown as {
     registerChatSessionContentProvider?: (
       scheme: string,
@@ -170,11 +164,7 @@ export function registerBrainiakChatSessions(
       }
     },
   );
-  participant.iconPath = vscode.Uri.joinPath(
-    context.extensionUri,
-    "media",
-    "icon.svg",
-  );
+  participant.iconPath = vscode.Uri.joinPath(context.extensionUri, "media", "icon.svg");
 
   const contentProvider = {
     async provideChatSessionContent(

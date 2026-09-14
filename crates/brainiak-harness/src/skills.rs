@@ -10,9 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Default skill library location.
 pub fn default_skills_dir() -> PathBuf {
-    dirs_next()
-        .join(".brainiak")
-        .join("skills")
+    dirs_next().join(".brainiak").join("skills")
 }
 
 fn dirs_next() -> PathBuf {
@@ -60,14 +58,24 @@ fn skill_file_name(name: &str) -> String {
     // over-long names before touching the filesystem.
     let sanitized: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let collapsed = sanitized
         .split('-')
         .filter(|s| !s.is_empty() && *s != "..")
         .collect::<Vec<_>>()
         .join("-");
-    let safe = if collapsed.is_empty() { "unnamed".to_string() } else { collapsed };
+    let safe = if collapsed.is_empty() {
+        "unnamed".to_string()
+    } else {
+        collapsed
+    };
     let safe = safe.chars().take(64).collect::<String>();
     format!("{safe}.md")
 }

@@ -104,7 +104,10 @@ async fn negative_control_no_self_improvement() {
     // With selfImprovement=false the loop writes NO episodes (contract:
     // record_failure_episode is never called). Simulate: empty store.
     let clusters = memory_store::list_failure_clusters(&conn).unwrap();
-    assert!(clusters.is_empty(), "no episodes → no clusters → no injection");
+    assert!(
+        clusters.is_empty(),
+        "no episodes → no clusters → no injection"
+    );
     let ctx = ContextBuilder::with_default_sections();
     let chat = ctx.to_chat_messages(None);
     assert!(!chat[0].content.contains("ROOT CAUSE"));
@@ -146,12 +149,18 @@ struct MockDistillModel;
 #[async_trait::async_trait]
 impl brainiak_models::ModelClient for MockDistillModel {
     async fn health_check(&self) -> anyhow::Result<brainiak_models::ProviderHealth> {
-        Ok(brainiak_models::ProviderHealth { ok: true, message: "mock".into() })
+        Ok(brainiak_models::ProviderHealth {
+            ok: true,
+            message: "mock".into(),
+        })
     }
     async fn list_models(&self) -> anyhow::Result<Vec<brainiak_models::ModelInfo>> {
         Ok(vec![])
     }
-    async fn chat(&self, _r: brainiak_models::ChatRequest) -> anyhow::Result<brainiak_models::ChatResponse> {
+    async fn chat(
+        &self,
+        _r: brainiak_models::ChatRequest,
+    ) -> anyhow::Result<brainiak_models::ChatResponse> {
         Ok(brainiak_models::ChatResponse {
             content: Some(json!({
                 "root_cause_pattern": "target directory is readonly",

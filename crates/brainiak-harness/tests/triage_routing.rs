@@ -5,9 +5,9 @@
 //! ignored, CoT fallback applied when configured. Triage override model
 //! receives the triage call.
 
+use brainiak_core::ToolRequest;
 use brainiak_harness::loop_::{CotFallback, EffortClass, HarnessConfig, HarnessLoop};
 use brainiak_harness::tool_provider::{ToolExecution, ToolProvider, ToolProviderError, ToolSpec};
-use brainiak_core::ToolRequest;
 use brainiak_models::{
     ChatRequest, ChatResponse, ModelClient, ModelInfo, ProviderHealth, ThinkingCapability,
     ThinkingEffort, TokenUsage,
@@ -34,7 +34,10 @@ impl RoutingModel {
 #[async_trait::async_trait]
 impl ModelClient for RoutingModel {
     async fn health_check(&self) -> anyhow::Result<ProviderHealth> {
-        Ok(ProviderHealth { ok: true, message: "mock".into() })
+        Ok(ProviderHealth {
+            ok: true,
+            message: "mock".into(),
+        })
     }
     async fn list_models(&self) -> anyhow::Result<Vec<ModelInfo>> {
         Ok(vec![])
@@ -44,12 +47,18 @@ impl ModelClient for RoutingModel {
         // Triage call: single system rubric + one user message, no tools.
         let is_triage = request.messages.len() == 2
             && request.messages[0].role == "system"
-            && request.messages[0].content.contains("Classify the task complexity");
+            && request.messages[0]
+                .content
+                .contains("Classify the task complexity");
         if is_triage {
             return Ok(ChatResponse {
                 content: Some(self.triage_reply.clone()),
                 tool_calls: vec![],
-                usage: Some(TokenUsage { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 }),
+                usage: Some(TokenUsage {
+                    prompt_tokens: 30,
+                    completion_tokens: 5,
+                    total_tokens: 35,
+                }),
                 raw: json!(null),
             });
         }
@@ -98,7 +107,10 @@ async fn simple_task_routes_low_effort_cheaply() {
         ..Default::default()
     };
     let mut harness = HarnessLoop::new(provider, model.clone(), config, tx);
-    let result = harness.run("read file X and tell me the version").await.unwrap();
+    let result = harness
+        .run("read file X and tell me the version")
+        .await
+        .unwrap();
 
     assert_eq!(result.effort_class, Some(EffortClass::Simple));
     assert!(result.total_usage.prompt_tokens < 1000, "simple task cheap");
@@ -124,7 +136,10 @@ async fn complex_task_routes_high_effort() {
         .await
         .unwrap();
     assert_eq!(result.effort_class, Some(EffortClass::Complex));
-    assert!(result.total_usage.prompt_tokens > 400, "complex task costlier");
+    assert!(
+        result.total_usage.prompt_tokens > 400,
+        "complex task costlier"
+    );
 }
 
 #[tokio::test]
@@ -143,9 +158,7 @@ async fn invalid_triage_json_defaults_to_medium() {
 
 #[tokio::test]
 async fn no_thinking_provider_gets_cot_fallback_when_auto() {
-    let model = std::sync::Arc::new(RoutingModel::new(
-        r#"{"effort":"complex","rationale":"r"}"#,
-    ));
+    let model = std::sync::Arc::new(RoutingModel::new(r#"{"effort":"complex","rationale":"r"}"#));
     let provider: std::sync::Arc<dyn ToolProvider> = std::sync::Arc::new(NoTools);
     let (tx, _rx) = tokio::sync::mpsc::channel(64);
     let config = HarnessConfig {
@@ -165,9 +178,7 @@ async fn no_thinking_provider_gets_cot_fallback_when_auto() {
 
 #[tokio::test]
 async fn cot_fallback_never_disables_instruction() {
-    let model = std::sync::Arc::new(RoutingModel::new(
-        r#"{"effort":"simple","rationale":"r"}"#,
-    ));
+    let model = std::sync::Arc::new(RoutingModel::new(r#"{"effort":"simple","rationale":"r"}"#));
     let provider: std::sync::Arc<dyn ToolProvider> = std::sync::Arc::new(NoTools);
     let (tx, _rx) = tokio::sync::mpsc::channel(64);
     let config = HarnessConfig {
@@ -237,5 +248,9 @@ async fn effort_mapping_simple_vs_complex_cost_gap() {
         complex.total_usage.prompt_tokens
     );
     // Both emitted thinking/usage events for metrics (S78-004).
-    assert!(simple_events.iter().any(|e| matches!(e, HarnessEvent::Usage { .. })));
+    assert!(
+        simple_events
+            .iter()
+            .any(|e| matches!(e, HarnessEvent::Usage { .. }))
+    );
 }

@@ -33,10 +33,7 @@ pub struct FailureEpisode {
 pub const FAILURE_RETENTION_DEFAULT: i64 = 25;
 
 /// Write one failure episode. No-op table creation is idempotent.
-pub fn record_failure_episode(
-    conn: &rusqlite::Connection,
-    episode: &FailureEpisode,
-) -> Result<()> {
+pub fn record_failure_episode(conn: &rusqlite::Connection, episode: &FailureEpisode) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS failure_episodes (
             id TEXT PRIMARY KEY,
@@ -170,10 +167,7 @@ pub struct LearningBlock {
     pub created_at: String,
 }
 
-pub fn save_learning_block(
-    conn: &rusqlite::Connection,
-    block: &LearningBlock,
-) -> Result<()> {
+pub fn save_learning_block(conn: &rusqlite::Connection, block: &LearningBlock) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS learning_blocks (
             id TEXT PRIMARY KEY,
@@ -295,10 +289,7 @@ pub fn append_session_event(
     Ok(())
 }
 
-pub fn list_session_events(
-    conn: &rusqlite::Connection,
-    session_id: &str,
-) -> Result<Vec<String>> {
+pub fn list_session_events(conn: &rusqlite::Connection, session_id: &str) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT event_json FROM harness_session_events WHERE session_id = ?1 ORDER BY seq ASC",
     )?;

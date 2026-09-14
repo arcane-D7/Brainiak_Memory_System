@@ -22,7 +22,7 @@ pub mod tool_provider;
 pub use cache_policy::{CacheMode, CachePolicy, CacheStats};
 pub use context::{ContextBuilder, ContextError, Section, SectionContent};
 pub use events::{HarnessEvent, TaskStatus};
-pub use hooks::{HookBus, HooksConfig, HookOutcome};
+pub use hooks::{HookBus, HookOutcome, HooksConfig};
 pub use loop_::{HarnessConfig, HarnessLoop};
 pub use masking::{MaskStrategy, ToolMask};
 pub use tool_provider::{ToolProvider, ToolProviderError};
