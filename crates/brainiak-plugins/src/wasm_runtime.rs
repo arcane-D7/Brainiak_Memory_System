@@ -162,12 +162,15 @@ mod tests {
         let manifest = PluginManifest {
             name: "echo".into(),
             version: "0.1.0".into(),
+            abi_version: crate::manifest::HOST_ABI_VERSION,
+            kind: crate::manifest::PluginKind::Tool,
             description: String::new(),
             tools: vec![crate::manifest::PluginToolDef {
                 name: "plugin_echo".into(),
                 description: "echo".into(),
                 parameters: serde_json::json!({"type": "object"}),
             }],
+            views: vec![],
             permissions: vec![],
             sha256: String::new(),
         };
@@ -189,8 +192,11 @@ mod tests {
         let manifest = PluginManifest {
             name: "ghost".into(),
             version: "0.1.0".into(),
+            abi_version: crate::manifest::HOST_ABI_VERSION,
+            kind: crate::manifest::PluginKind::Tool,
             description: String::new(),
             tools: vec![],
+            views: vec![],
             permissions: vec![],
             sha256: String::new(),
         };

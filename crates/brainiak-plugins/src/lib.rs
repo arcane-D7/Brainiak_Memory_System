@@ -15,7 +15,9 @@ pub mod prompts;
 pub mod wasm_runtime;
 
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
-pub use manifest::{PluginManifest, PluginPermission, PluginToolDef};
+pub use manifest::{
+    HOST_ABI_VERSION, PluginKind, PluginManifest, PluginPermission, PluginToolDef, PluginViewDef,
+};
 pub use policy_consent::{consent_key, is_plugin_enabled, set_plugin_enabled};
 pub use prompts::{list_prompts, load_prompt, prompts_dir, reset_prompt};
 pub use wasm_runtime::{WasmRuntime, WasmRuntimeError, WasmToolAdapter};
