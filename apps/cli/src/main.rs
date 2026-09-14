@@ -85,10 +85,17 @@ fn detect_project_workspace_confusion(_id: &str, paths: &[String]) -> Option<Str
 }
 
 #[derive(Parser)]
-#[command(name = "brainiak", disable_version_flag = true)]
+#[command(
+    name = "brainiak",
+    disable_version_flag = true,
+    allow_external_subcommands = true
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+    /// External subcommand passthrough (S81-005: brainiak-* executables).
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+    external: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -270,11 +277,41 @@ enum Commands {
         #[command(subcommand)]
         command: SessionsCommands,
     },
+    /// Manage WASM tool plugins (list, enable, disable, reload)
+    Plugins {
+        #[command(subcommand)]
+        command: PluginsCommands,
+    },
+    /// Manage external prompt packs (list, reset)
+    Prompts {
+        #[command(subcommand)]
+        command: PromptsCommands,
+    },
     /// Manage OS auto-start for the API and MCP servers
     Service {
         #[command(subcommand)]
         command: ServiceCommands,
     },
+}
+
+#[derive(Subcommand)]
+enum PluginsCommands {
+    /// List discovered plugins and their consent state
+    List,
+    /// Enable a plugin (records consent, activates its tools)
+    Enable { name: String },
+    /// Disable a plugin (revokes consent, deactivates its tools)
+    Disable { name: String },
+    /// Re-scan the plugins directory
+    Reload,
+}
+
+#[derive(Subcommand)]
+enum PromptsCommands {
+    /// List available prompts (overrides + builtins)
+    List,
+    /// Reset a prompt override (restores the compiled default)
+    Reset { name: String },
 }
 
 #[derive(Subcommand)]
@@ -1230,7 +1267,6 @@ fn load_default_model_client(
         None => providers
             .into_iter()
             .find(|p| p.id != "test-ollama")
-            .or_else(|| None)
             .ok_or_else(|| anyhow!("no model provider configured"))?,
     };
     let provider_id = stored.id.clone();
@@ -1244,11 +1280,44 @@ fn load_default_model_client(
 }
 
 fn truncate_str(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        s
-    } else {
-        &s[..max]
-    }
+    if s.len() <= max { s } else { &s[..max] }
+}
+
+/// Execute an external `brainiak-*` subcommand (S81-005).
+///
+/// Looks up `brainiak-<name>` in `~/.brainiak/bin/` first, then PATH.
+/// Forwards stdio and the exit code.
+fn run_external_subcommand(args: &[String]) -> Result<()> {
+    let (name, rest) = args
+        .split_first()
+        .ok_or_else(|| anyhow!("empty external command"))?;
+    let exe = format!("brainiak-{name}");
+    let bin_dir = brainiak_home().map(|b| b.join("bin")).unwrap_or_default();
+    let candidates = [
+        bin_dir.join(&exe),
+        bin_dir.join(format!("{exe}.exe")),
+        std::path::PathBuf::from(&exe),
+    ];
+    let resolved = candidates.iter().find(|p| p.exists()).cloned().or_else(|| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths).find_map(|dir| {
+                let full = dir.join(&exe);
+                if full.exists() {
+                    Some(full)
+                } else {
+                    let win = dir.join(format!("{exe}.exe"));
+                    win.exists().then_some(win)
+                }
+            })
+        })
+    });
+    let Some(path) = resolved else {
+        anyhow::bail!(
+            "unknown command '{name}' — no built-in matches and no '{exe}' found in ~/.brainiak/bin or PATH"
+        );
+    };
+    let status = std::process::Command::new(&path).args(rest).status()?;
+    std::process::exit(status.code().unwrap_or(1));
 }
 
 fn main() -> Result<()> {
@@ -1276,6 +1345,12 @@ fn main() -> Result<()> {
         }
     }
     let cli = Cli::parse();
+    // S81-005: external subcommand fallthrough — `brainiak foo ...` execs
+    // `brainiak-foo` from ~/.brainiak/bin or PATH (git-style). ASR note:
+    // external executables carry their own hash reputation.
+    if !cli.external.is_empty() {
+        return run_external_subcommand(&cli.external);
+    }
     let base = brainiak_home()?;
     ensure_layout(&base)?;
     let db_path = base.join("auth.db");
@@ -2185,6 +2260,35 @@ fn main() -> Result<()> {
                 println!("[warn] brainiak binary: not found in PATH — add ~/.cargo/bin to PATH");
             }
 
+            // S81-006: host hash discipline — report the running exe SHA-256
+            // so canonical-artifact mismatches (per-machine rebuilds) are visible.
+            if let Ok(exe) = std::env::current_exe() {
+                match std::fs::read(&exe) {
+                    Ok(bytes) => {
+                        use sha2::Digest;
+                        let mut h = sha2::Sha256::new();
+                        h.update(&bytes);
+                        let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+                        println!("[ok] host_hash: {hex}");
+                    }
+                    Err(e) => println!("[warn] host_hash: unreadable ({e})"),
+                }
+            }
+
+            // S81-006: plugin inventory.
+            {
+                let dir = brainiak_plugins::discovery::default_plugins_dir();
+                let (plugins, errors) = brainiak_plugins::discover_plugins(&dir);
+                println!(
+                    "[ok] plugins: {} enabled/discovered, {} skipped",
+                    plugins.len(),
+                    errors.len()
+                );
+                for p in &plugins {
+                    println!("      - {} v{}", p.manifest.name, p.manifest.version);
+                }
+            }
+
             if ok {
                 println!("doctor: all checks passed");
             } else {
@@ -2320,24 +2424,24 @@ fn main() -> Result<()> {
                 );
                 // Model client from the selected (or first non-test)
                 // configured provider.
-                let (model_client, model_id) = match load_default_model_client(&storage, model_provider.as_deref()) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        eprintln!("run: {e}");
-                        eprintln!("run: configure one with `brainiak model add` first");
-                        return Ok(None);
-                    }
-                };
+                let (model_client, model_id) =
+                    match load_default_model_client(&storage, model_provider.as_deref()) {
+                        Ok(c) => c,
+                        Err(e) => {
+                            eprintln!("run: {e}");
+                            eprintln!("run: configure one with `brainiak model add` first");
+                            return Ok(None);
+                        }
+                    };
                 eprintln!("run: model={model_id}");
                 let config = brainiak_harness::HarnessConfig {
                     max_steps,
                     model: Some(model_id),
                     ..Default::default()
                 };
-                let r = brainiak_harness::Harness::run_task(
-                    &task, provider, model_client, config, tx,
-                )
-                .await;
+                let r =
+                    brainiak_harness::Harness::run_task(&task, provider, model_client, config, tx)
+                        .await;
                 let _ = printer.await;
                 r.map(Some)
             });
@@ -2352,6 +2456,107 @@ fn main() -> Result<()> {
                 );
             }
         }
+        Commands::Plugins { command } => match command {
+            PluginsCommands::List => {
+                let dir = brainiak_plugins::discovery::default_plugins_dir();
+                let (plugins, errors) = brainiak_plugins::discover_plugins(&dir);
+                if plugins.is_empty() && errors.is_empty() {
+                    println!(
+                        "no plugins — install .wasm + manifest.json into {}",
+                        dir.display()
+                    );
+                }
+                for p in &plugins {
+                    let enabled = brainiak_plugins::is_plugin_enabled(
+                        &|k| storage.get_config(k).ok().flatten(),
+                        &p.manifest.name,
+                    );
+                    println!(
+                        "{} v{}  [{}]  tools: {}  perms: {:?}",
+                        p.manifest.name,
+                        p.manifest.version,
+                        if enabled { "enabled" } else { "disabled" },
+                        p.manifest
+                            .tools
+                            .iter()
+                            .map(|t| t.name.clone())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        p.manifest.permissions,
+                    );
+                }
+                for e in &errors {
+                    eprintln!("plugin skipped: {} — {}", e.path.display(), e.message);
+                }
+            }
+            PluginsCommands::Enable { name } => {
+                let dir = brainiak_plugins::discovery::default_plugins_dir();
+                let (plugins, _) = brainiak_plugins::discover_plugins(&dir);
+                let plugin = plugins
+                    .iter()
+                    .find(|p| p.manifest.name == name)
+                    .ok_or_else(|| anyhow!("plugin '{name}' not found in {}", dir.display()))?;
+                println!(
+                    "plugin '{}' requests permissions: {:?}",
+                    name, plugin.manifest.permissions
+                );
+                println!(
+                    "consent recorded — tools now active: {}",
+                    plugin
+                        .manifest
+                        .tools
+                        .iter()
+                        .map(|t| t.name.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                brainiak_plugins::set_plugin_enabled(
+                    &|k, v| storage.put_config(k, v).map_err(|e| anyhow::anyhow!("{e}")),
+                    &name,
+                    true,
+                )?;
+                println!("plugin_enabled:{name}");
+            }
+            PluginsCommands::Disable { name } => {
+                brainiak_plugins::set_plugin_enabled(
+                    &|k, v| storage.put_config(k, v).map_err(|e| anyhow::anyhow!("{e}")),
+                    &name,
+                    false,
+                )?;
+                println!("plugin_disabled:{name}");
+            }
+            PluginsCommands::Reload => {
+                let dir = brainiak_plugins::discovery::default_plugins_dir();
+                brainiak_plugins::discovery::ensure_plugins_dir(&dir)?;
+                let (plugins, errors) = brainiak_plugins::discover_plugins(&dir);
+                println!(
+                    "plugins_reloaded: {} ok, {} skipped",
+                    plugins.len(),
+                    errors.len()
+                );
+            }
+        },
+        Commands::Prompts { command } => match command {
+            PromptsCommands::List => {
+                let dir = brainiak_plugins::prompts::default_prompts_dir();
+                for name in brainiak_plugins::prompts::list_prompts(&dir) {
+                    let overridden = dir.join(format!("{name}.md")).exists();
+                    println!(
+                        "{}  [{}]",
+                        name,
+                        if overridden { "override" } else { "builtin" }
+                    );
+                }
+            }
+            PromptsCommands::Reset { name } => {
+                let dir = brainiak_plugins::prompts::default_prompts_dir();
+                if brainiak_plugins::prompts::reset_prompt(&dir, &name)? {
+                    println!("prompt_reset:{name} (compiled default restored)");
+                } else {
+                    println!("prompt_not_overridden:{name}");
+                }
+            }
+        },
         Commands::Sessions { command } => match command {
             SessionsCommands::List { limit } => {
                 let conn_path = base.join("auth.db");
@@ -2373,22 +2578,28 @@ fn main() -> Result<()> {
             SessionsCommands::Report { session_id } => {
                 let conn_path = base.join("auth.db");
                 let conn = rusqlite::Connection::open(&conn_path)?;
-                let session =
-                    brainiak_harness::memory_store::get_session(&conn, &session_id)?
-                        .ok_or_else(|| anyhow!("session '{session_id}' not found"))?;
-                let events_json = brainiak_harness::memory_store::list_session_events(&conn, &session_id)?;
+                let session = brainiak_harness::memory_store::get_session(&conn, &session_id)?
+                    .ok_or_else(|| anyhow!("session '{session_id}' not found"))?;
+                let events_json =
+                    brainiak_harness::memory_store::list_session_events(&conn, &session_id)?;
                 let events: Vec<brainiak_harness::HarnessEvent> = events_json
                     .iter()
                     .filter_map(|j| serde_json::from_str(j).ok())
                     .collect();
-                let metrics = brainiak_harness::metrics::compute_session_metrics(&session_id, &events);
+                let metrics =
+                    brainiak_harness::metrics::compute_session_metrics(&session_id, &events);
                 println!("session:       {}", session.session_id);
                 println!("task:          {}", session.task);
                 println!("status:        {}", session.status);
                 println!("prompt tokens: {}", metrics.total_prompt_tokens);
                 println!("output tokens: {}", metrics.total_completion_tokens);
                 println!("cache hit:     {:.1}%", metrics.cache_hit_rate * 100.0);
-                println!("tool calls:    {} (errors: {}, rate {:.1}%)", metrics.tool_calls, metrics.tool_errors, metrics.tool_error_rate * 100.0);
+                println!(
+                    "tool calls:    {} (errors: {}, rate {:.1}%)",
+                    metrics.tool_calls,
+                    metrics.tool_errors,
+                    metrics.tool_error_rate * 100.0
+                );
                 println!(
                     "effort mix:    simple={} medium={} complex={} max={}",
                     metrics.effort_mix.simple,

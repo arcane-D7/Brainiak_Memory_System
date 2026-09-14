@@ -27,6 +27,7 @@ brainiak-indexer = { path = "../../crates/brainiak-indexer" }
 brainiak-mcp = { path = "../../crates/brainiak-mcp" }
 brainiak-memory = { path = "../../crates/brainiak-memory" }
 brainiak-models = { path = "../../crates/brainiak-models" }
+brainiak-plugins = { path = "../../crates/brainiak-plugins" }
 brainiak-policy = { path = "../../crates/brainiak-policy" }
 brainiak-search = { path = "../../crates/brainiak-search" }
 brainiak-storage = { path = "../../crates/brainiak-storage" }

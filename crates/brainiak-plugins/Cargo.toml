@@ -1,0 +1,21 @@
+[package]
+name = "brainiak-plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Brainiak plugin architecture — WASM tool plugins, discovery, manifest"
+
+[dependencies]
+brainiak-core = { workspace = true }
+brainiak-policy = { workspace = true }
+brainiak-storage = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+extism = "1.30"
+
+[dev-dependencies]
+tempfile = "3"

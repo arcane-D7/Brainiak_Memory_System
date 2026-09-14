@@ -89,7 +89,8 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  78 |    P1    | Harness intelligence: triage router, thinking matrix, streaming, metrics |       5 | XL | ✅ Complete — Anthropic client, triage in loop, metrics.rs, sessions cmd | [sprint](sprint-78-p1-harness-intelligence/sprint.md) |
 |  79 |    P2    | Harness surfaces: hooks, TUI REPL, VS Code Copilot Chat integration |       5 | XXL | ✅ Complete — hooks.rs, vscode-extension (LM tools + @brainiak), docs/harness.md | [sprint](sprint-79-p2-harness-surfaces/sprint.md)     |
  feat/sprint-80-execution
-|  80 |    P0    | Dependency vulnerability cleanup: js-yaml, vitest, audit gate |       5 | S/M  | ⏳ Planned | [sprint](sprint-80-p0-dependency-audit/sprint.md)     |
+|  80 |    P0    | Dependency vulnerability cleanup: js-yaml, vitest, audit gate |       5 | S/M  | ✅ Complete (feat/sprint-80-execution, 2026-09-13) | [sprint](sprint-80-p0-dependency-audit/sprint.md)     |
+|  81 |    P1    | Plugin architecture: WASM tool plugins, prompts-as-files, hash discipline |       6 | XL | ✅ Complete (main, 2026-09-14) | [sprint](sprint-81-p1-plugin-architecture/sprint.md)  |
 
 ## Harness Coverage Matrix
 

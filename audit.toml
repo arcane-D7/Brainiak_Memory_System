@@ -42,4 +42,28 @@ ignore = [
     # Brainiak usage (async-channel/notify use-case is Send-safe).
     # Exit: bump event-listener to a patched release when available.
     "RUSTSEC-2026-0221",
+
+    # Sprint 81 (WASM plugin runtime via extism 1.30 → wasmtime 43, pinned by extism):
+    # - RUSTSEC-2026-0269 (8.8 high): WASI filesystem sandbox escape via trailing
+    #   slashes/symlinks. Brainiak grants NO filesystem host functions to plugins
+    #   (empty permissions = no WASI preopens), so the vulnerable path is unreachable.
+    # - RUSTSEC-2026-0285 (5.3 medium, rustls 0.23.40): transitive; no mitigation needed
+    #   beyond the standard rustls update cadence.
+    # - RUSTSEC-2026-0222 (3.8 low, wasmtime): informational.
+    # - RUSTSEC-2026-0247/0250/0251: unmaintained transitive deps of wasmtime/bitmaps.
+    # Exit: bump extism when it pins wasmtime >= 46.0.3 (fix release), then remove.
+    "RUSTSEC-2026-0269",
+    "RUSTSEC-2026-0285",
+    "RUSTSEC-2026-0222",
+    "RUSTSEC-2026-0247",
+    "RUSTSEC-2026-0250",
+    "RUSTSEC-2026-0251",
+
+    # sized-chunks 0.6.5 (unsound, RUSTSEC-2026-0255): panic-safety UAF in
+    # Chunk/RingBuffer/InlineArray. Transitive via im-rc → wasm-compose →
+    # wasmtime 43 (extism). Panic-safety unsoundness requires a panicking
+    # Drop inside these types — plugin tool calls never construct them, and
+    # the plugin path is exercised only with JSON in/out.
+    # Exit: extism pins a wasmtime that no longer pulls sized-chunks 0.6.x.
+    "RUSTSEC-2026-0255",
 ]

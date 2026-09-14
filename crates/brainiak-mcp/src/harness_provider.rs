@@ -6,8 +6,8 @@
 //! transport serves.
 
 use crate::registry::ToolRegistry;
-use brainiak_harness::tool_provider::{ToolExecution, ToolProvider, ToolProviderError, ToolSpec};
 use brainiak_core::ToolRequest;
+use brainiak_harness::tool_provider::{ToolExecution, ToolProvider, ToolProviderError, ToolSpec};
 use std::sync::Arc;
 
 /// Harness provider over the canonical MCP registry.
@@ -35,7 +35,7 @@ impl McpToolProvider {
         // runs migrate() (writes) against the auth.db the API server holds,
         // deadlocking the handler when invoked from inside the server.
         let storage = brainiak_storage::get_storage(&db_path).ok();
-        let storage_usable = storage.as_ref().map_or(false, |s| {
+        let storage_usable = storage.as_ref().is_some_and(|s| {
             s.lock()
                 .map(|guard| guard.list_workspaces().is_ok())
                 .unwrap_or(false)
@@ -100,10 +100,7 @@ impl ToolProvider for McpToolProvider {
             .collect()
     }
 
-    async fn execute(
-        &self,
-        request: ToolRequest,
-    ) -> Result<ToolExecution, ToolProviderError> {
+    async fn execute(&self, request: ToolRequest) -> Result<ToolExecution, ToolProviderError> {
         if !self.registry.names().contains(&request.tool.as_str()) {
             return Err(ToolProviderError::UnknownTool(request.tool.clone()));
         }
@@ -206,10 +203,8 @@ mod tests {
 
     #[test]
     fn canonical_registry_reaches_all_tools() {
-        let provider = McpToolProvider::canonical(
-            Arc::new(empty_index()),
-            default_db_path_for_test(),
-        );
+        let provider =
+            McpToolProvider::canonical(Arc::new(empty_index()), default_db_path_for_test());
         let tools = provider.tools();
         assert!(
             tools.len() >= 25,

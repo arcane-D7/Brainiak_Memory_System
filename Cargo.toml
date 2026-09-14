@@ -23,6 +23,7 @@ members = [
   "crates/brainiak-graph",
   "crates/brainiak-agents",
   "crates/brainiak-harness",
+  "crates/brainiak-plugins",
   "crates/brainiak-search"
   ,"apps/desktop/src-tauri"
 , "crates/brainiak-conversations"
@@ -99,6 +100,7 @@ brainiak-indexer = { path = "crates/brainiak-indexer" }
 brainiak-mcp = { path = "crates/brainiak-mcp" }
 brainiak-memory = { path = "crates/brainiak-memory" }
 brainiak-models = { path = "crates/brainiak-models" }
+brainiak-plugins = { path = "crates/brainiak-plugins" }
 brainiak-policy = { path = "crates/brainiak-policy" }
 brainiak-sandbox = { path = "crates/brainiak-sandbox" }
 brainiak-storage = { path = "crates/brainiak-storage" }
