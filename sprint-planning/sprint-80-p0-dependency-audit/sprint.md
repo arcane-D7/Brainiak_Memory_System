@@ -2,17 +2,17 @@
 
 ## Sprint Metadata
 
-| Field                 | Value                                              |
-| --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | Dependency Vulnerability Cleanup — Dependabot zero |
+| Field                 | Value                                                                                                                                                                                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sprint Name**       | Dependency Vulnerability Cleanup — Dependabot zero                                                                                                                                                                                                                          |
 | **Sprint Goal**       | Zero the Dependabot alert count (currently 7: 2 high, 5 moderate) and establish a permanent gate so regressions cannot merge: `pnpm audit --prod --audit-level high` and `cargo audit` pass in the health check, with an allowlist only for accepted unmaintained-warnings. |
-| **Duration Estimate** | ~3 days                                             |
-| **Priority**          | P0                                                  |
-| **Sprint Type**       | Security / Chore                                    |
-| **Primary Owner**     | Brainiak core team                                  |
-| **Source**            | GitHub Dependabot alerts (2026-09-13) + local `cargo audit` / `pnpm audit` runs |
-| **Depends On**        | None (can run in parallel with sprint 76)           |
-| **Status**            | ✅ Complete (branch `feat/sprint-80-execution`, health check ALL PASS 2026-09-13) |
+| **Duration Estimate** | ~3 days                                                                                                                                                                                                                                                                     |
+| **Priority**          | P0                                                                                                                                                                                                                                                                          |
+| **Sprint Type**       | Security / Chore                                                                                                                                                                                                                                                            |
+| **Primary Owner**     | Brainiak core team                                                                                                                                                                                                                                                          |
+| **Source**            | GitHub Dependabot alerts (2026-09-13) + local `cargo audit` / `pnpm audit` runs                                                                                                                                                                                             |
+| **Depends On**        | None (can run in parallel with sprint 76)                                                                                                                                                                                                                                   |
+| **Status**            | ✅ Complete (branch `feat/sprint-80-execution`, health check ALL PASS 2026-09-13)                                                                                                                                                                                           |
 
 ## Execution Summary (2026-09-13)
 
@@ -42,11 +42,11 @@ Triage and fix the 7 Dependabot alerts. Verified via local reproduction on
 
 **JS (dashboard/workspace):**
 
-| Alert                          | Severity | Found in                                                       | Fix                                          |
-| ------------------------------ | -------- | -------------------------------------------------------------- | -------------------------------------------- |
-| `js-yaml` DoS (GHSA js-yaml)   | high     | `commitlint/cli → commitlint/load → cosmiconfig → js-yaml 4.3.1` | Overwrite to `js-yaml@>=4.3.2` via pnpm overrides |
-| `vitest` path traversal / arbitrary file read via `@vitest/mocker` redirect mock | moderate | `vitest 4.1.8` (devDependency)                                 | Bump to `vitest@>=4.1.11` (patched; 5.x is latest) |
-| `@vitest/mocker` (same advisory) | moderate | transitive of `vitest 4.1.8`                                   | Fixed by the vitest bump                     |
+| Alert                                                                            | Severity | Found in                                                         | Fix                                                |
+| -------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------- | -------------------------------------------------- |
+| `js-yaml` DoS (GHSA js-yaml)                                                     | high     | `commitlint/cli → commitlint/load → cosmiconfig → js-yaml 4.3.1` | Overwrite to `js-yaml@>=4.3.2` via pnpm overrides  |
+| `vitest` path traversal / arbitrary file read via `@vitest/mocker` redirect mock | moderate | `vitest 4.1.8` (devDependency)                                   | Bump to `vitest@>=4.1.11` (patched; 5.x is latest) |
+| `@vitest/mocker` (same advisory)                                                 | moderate | transitive of `vitest 4.1.8`                                     | Fixed by the vitest bump                           |
 
 **Rust (workspace, 797 crates):** `cargo audit` reports **0 vulnerabilities**
 and 11 warnings (unmaintained/unsound) already suppressed as allowed by
@@ -60,7 +60,7 @@ transitive npm ecosystems; this sprint records the mapping and adds the gate.
 - `vitest` is a devDependency: bump to latest 4.x (>= 4.1.11), not 5.x, to
   avoid a major-version migration in a security sprint.
 - Rust warnings (unmaintained crates: bincode, fxhash, paste,
-  proc-macro-error, unic-*, plus unsound anyhow/event-listener) stay
+  proc-macro-error, unic-\*, plus unsound anyhow/event-listener) stay
   allowlisted in a checked-in `audit.toml` with per-entry justification —
   they are not Dependabot alerts, but the allowlist must be explicit and
   reviewed.
@@ -77,15 +77,15 @@ pwsh -File scripts/health-check.ps1
 
 ### S80-001 — Fix js-yaml high severity via pnpm overrides
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S80-001                   |
-| **Title**            | js-yaml >= 4.3.2 override (commitlint transitive) |
-| **Priority**         | P0                        |
-| **Type**             | Fix                       |
-| **Estimated Effort** | S                         |
+| Field                | Value                                                     |
+| -------------------- | --------------------------------------------------------- |
+| **Ticket ID**        | S80-001                                                   |
+| **Title**            | js-yaml >= 4.3.2 override (commitlint transitive)         |
+| **Priority**         | P0                                                        |
+| **Type**             | Fix                                                       |
+| **Estimated Effort** | S                                                         |
 | **Source Finding**   | Dependabot high alert (js-yaml maxTotalMergeKeys CPU DoS) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                |
 
 #### Context
 
@@ -104,15 +104,15 @@ patched version everywhere.
 
 ### S80-002 — Bump vitest to >= 4.1.11 (path traversal fix)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S80-002                   |
-| **Title**            | vitest 4.1.8 → >= 4.1.11 |
-| **Priority**         | P0                        |
-| **Type**             | Fix                       |
-| **Estimated Effort** | S                         |
+| Field                | Value                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| **Ticket ID**        | S80-002                                                                                     |
+| **Title**            | vitest 4.1.8 → >= 4.1.11                                                                    |
+| **Priority**         | P0                                                                                          |
+| **Type**             | Fix                                                                                         |
+| **Estimated Effort** | S                                                                                           |
 | **Source Finding**   | Dependabot moderate alerts (vitest + @vitest/mocker: arbitrary file read via redirect mock) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                                                  |
 
 #### Context
 
@@ -130,15 +130,15 @@ redirect mocks. Patched in `4.1.11`; stay on 4.x to avoid a major migration.
 
 ### S80-003 — Checked-in cargo audit allowlist (`audit.toml`)
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S80-003                   |
-| **Title**            | Explicit RustSec allowlist with justifications |
-| **Priority**         | P1                        |
-| **Type**             | Chore                     |
-| **Estimated Effort** | S                         |
+| Field                | Value                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| **Ticket ID**        | S80-003                                                                                    |
+| **Title**            | Explicit RustSec allowlist with justifications                                             |
+| **Priority**         | P1                                                                                         |
+| **Type**             | Chore                                                                                      |
+| **Estimated Effort** | S                                                                                          |
 | **Source Finding**   | `cargo audit` — 0 vulnerabilities, 11 unmaintained/unsound warnings currently auto-allowed |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                                                 |
 
 #### Context
 
@@ -148,22 +148,22 @@ each acceptance a reviewed decision with an expiry.
 
 #### Acceptance Criteria
 
-- [ ] `audit.toml` at the workspace root with `[advisories] ignore = [...]` listing: RUSTSEC-2025-0141 (bincode), RUSTSEC-2025-0057 (fxhash), RUSTSEC-2024-0436 (paste), RUSTSEC-2024-0370 (proc-macro-error), RUSTSEC-2025-0080/0081/0075/0100/0098 (unic-*), RUSTSEC-2026-0190 (anyhow), RUSTSEC-2026-0221 (event-listener)
+- [ ] `audit.toml` at the workspace root with `[advisories] ignore = [...]` listing: RUSTSEC-2025-0141 (bincode), RUSTSEC-2025-0057 (fxhash), RUSTSEC-2024-0436 (paste), RUSTSEC-2024-0370 (proc-macro-error), RUSTSEC-2025-0080/0081/0075/0100/0098 (unic-\*), RUSTSEC-2026-0190 (anyhow), RUSTSEC-2026-0221 (event-listener)
 - [ ] Each entry has a comment: why accepted (unmaintained upstream / unsound API unused by Brainiak) and what the exit condition is (upstream fix, or replacement dependency)
 - [ ] `cargo audit --file audit.toml` (or default config path) runs clean with the documented allowlist
 - [ ] Run the health check command successfully.
 
 ### S80-004 — AUDIT gate in health check
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S80-004                   |
-| **Title**            | cargo audit + pnpm audit in scripts/health-check.ps1 |
-| **Priority**         | P0                        |
-| **Type**             | Build                     |
-| **Estimated Effort** | M                         |
+| Field                | Value                                                                |
+| -------------------- | -------------------------------------------------------------------- |
+| **Ticket ID**        | S80-004                                                              |
+| **Title**            | cargo audit + pnpm audit in scripts/health-check.ps1                 |
+| **Priority**         | P0                                                                   |
+| **Type**             | Build                                                                |
+| **Estimated Effort** | M                                                                    |
 | **Source Finding**   | Regression prevention — alerts returned after release without a gate |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ⏳ Planned                                                           |
 
 #### Context
 
@@ -183,15 +183,15 @@ moderate) and on any RustSec vulnerability not in the allowlist.
 
 ### S80-005 — Dependabot zero verification + security log
 
-| Field                | Value                     |
-| -------------------- | ------------------------- |
-| **Ticket ID**        | S80-005                   |
+| Field                | Value                                                 |
+| -------------------- | ----------------------------------------------------- |
+| **Ticket ID**        | S80-005                                               |
 | **Title**            | Verify Dependabot alert count = 0 and document triage |
-| **Priority**         | P1                        |
-| **Type**             | Test                      |
-| **Estimated Effort** | S                         |
-| **Source Finding**   | Sprint goal: Dependabot zero |
-| **Status**           | ⏳ Planned                 |
+| **Priority**         | P1                                                    |
+| **Type**             | Test                                                  |
+| **Estimated Effort** | S                                                     |
+| **Source Finding**   | Sprint goal: Dependabot zero                          |
+| **Status**           | ⏳ Planned                                            |
 
 #### Context
 
