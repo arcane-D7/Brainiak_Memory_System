@@ -9,6 +9,7 @@
 //! - External subcommands (`brainiak-*` executables)
 
 pub mod discovery;
+pub mod domain_modules;
 pub mod manifest;
 pub mod policy_consent;
 pub mod prompts;
@@ -16,6 +17,7 @@ pub mod tool_modules;
 pub mod wasm_runtime;
 
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
+pub use domain_modules::{domain_modules, domain_prompt_packs, package_domain_modules};
 pub use manifest::{
     HOST_ABI_VERSION, PluginKind, PluginManifest, PluginPermission, PluginToolDef, PluginViewDef,
 };
