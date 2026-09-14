@@ -1,0 +1,77 @@
+{
+  "name": "brainiak-vscode",
+  "displayName": "Brainiak — Memory & Harness for Copilot",
+  "description": "Brainiak memory/context tools inside Copilot agent mode + the @brainiak chat participant running the full Brainiak harness loop.",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "publisher": "brainiak",
+  "engines": {
+    "vscode": "^1.99.0"
+  },
+  "enabledApiProposals": [
+    "chatSessionsProvider@3"
+  ],
+  "enabledApiProposals": ["chatSessionsProvider2"],
+  "categories": ["AI", "Chat", "Other"],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Brainiak",
+      "properties": {
+        "brainiak.endpoint": {
+          "type": "string",
+          "default": "http://127.0.0.1:7747",
+          "description": "Brainiak REST API endpoint (brainiak api)."
+        },
+        "brainiak.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API key (brainiak api-key). Leave empty to fetch from the local endpoint."
+        }
+      }
+    },
+    "chatParticipants": [
+      {
+        "id": "brainiak.harness",
+        "name": "brainiak",
+        "description": "Run tasks with the Brainiak harness (memory, failure lessons, tool registry).",
+        "isSticky": true,
+        "commands": [
+          { "name": "effort", "description": "Override thinking effort for the next task (low|medium|high|max)" },
+          { "name": "sessions", "description": "List recent harness sessions" },
+          { "name": "resume", "description": "Resume a session by id" }
+        ]
+      }
+    ],
+    "commands": [
+      { "command": "brainiak.status", "title": "Brainiak: Show Server Status" }
+    ],
+    "chatSessions": [
+      {
+        "type": "brainiak",
+        "name": "brainiak",
+        "displayName": "Brainiak",
+        "icon": "$(sparkle)",
+        "welcomeTitle": "Brainiak Agent",
+        "welcomeMessage": "Run tasks with the Brainiak harness (memory, failure lessons, 25+ tools).",
+        "inputPlaceholder": "Run a task with the Brainiak harness",
+        "order": 4,
+        "capabilities": {
+          "supportsFileAttachments": false,
+          "supportsImageAttachments": false
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node ./esbuild.js",
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.99.0",
+    "esbuild": "^0.25.0",
+    "typescript": "~5.9.3"
+  }
+}

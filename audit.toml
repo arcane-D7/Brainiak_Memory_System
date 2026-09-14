@@ -1,0 +1,45 @@
+# cargo-audit configuration — explicit RustSec allowlist (Sprint 80, ticket S80-003).
+# Any advisory NOT listed here that matches Cargo.lock fails the AUDIT health-check gate.
+# Each entry records why it is accepted and the exit condition for removing it.
+
+[advisories]
+version = 2
+# Process unmaintained crates as warnings only (they are accepted below with justification).
+unmaintained = "workspace"
+yanked = "deny"
+
+ignore = [
+    # bincode 1.3.3 (unmaintained) — used transitively; no vulnerability, upstream stalled.
+    # Exit: replace bincode 1.x with bincode 2.x in the owning crate, or upstream activity resumes.
+    "RUSTSEC-2025-0141",
+
+    # fxhash 0.2.1 (unmaintained) — transitive; hash function quality only, no vuln.
+    # Exit: dependency that pulls fxhash drops it.
+    "RUSTSEC-2025-0057",
+
+    # paste 1.0.15 (unmaintained) — proc-macro utility; works fine on stable.
+    # Exit: upstream removal from a direct/transitive dependency.
+    "RUSTSEC-2024-0436",
+
+    # proc-macro-error 1.0.4 (unmaintained) — build-time only, no runtime exposure.
+    # Exit: migrate deps to proc-macro-error2 or equivalent.
+    "RUSTSEC-2024-0370",
+
+    # unic-* family (unmaintained): char-property, char-range, common, ucd-ident, ucd-version.
+    # Pulled via urlpattern -> tauri-utils. Unicode tables are static data; no vuln.
+    # Exit: tauri replaces urlpattern's unic deps.
+    "RUSTSEC-2025-0080",
+    "RUSTSEC-2025-0081",
+    "RUSTSEC-2025-0075",
+    "RUSTSEC-2025-0100",
+    "RUSTSEC-2025-0098",
+
+    # anyhow 1.0.102 (unsound) — Error::downcast_mut(); Brainiak never calls downcast_mut.
+    # Exit: bump anyhow to a patched release when available.
+    "RUSTSEC-2026-0190",
+
+    # event-listener 5.4.1 (unsound) — !Send tags crossing threads; not exercised by
+    # Brainiak usage (async-channel/notify use-case is Send-safe).
+    # Exit: bump event-listener to a patched release when available.
+    "RUSTSEC-2026-0221",
+]

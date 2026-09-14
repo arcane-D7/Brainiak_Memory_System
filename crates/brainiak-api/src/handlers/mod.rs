@@ -13,6 +13,7 @@ pub mod conversations;
 pub mod deletions;
 pub mod embedding;
 pub mod graph;
+pub mod harness;
 pub mod ide_files;
 pub mod index_search;
 pub mod knowledge;
