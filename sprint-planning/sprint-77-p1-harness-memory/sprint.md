@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W4, W5, W6 |
 | **Depends On**        | Sprint 76                                           |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -77,7 +77,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W4 + decision 3 (agglomerated format) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -106,7 +106,7 @@ piling up.
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Harness plan W4 + decision 3 (distillation quality gate) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -137,7 +137,7 @@ material — not just the model's prior.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W4 (Voyager pattern) + decision 3 (dedicated location) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -166,7 +166,7 @@ ContextBuilder Skills section.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W5           |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -194,7 +194,7 @@ session context to mine.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W6 (CompactionMarker type already in brainiak-core) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -222,7 +222,7 @@ the last N messages are immune; everything else is fair game.
 | **Type**             | Test                      |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W4 (the moat proof) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 

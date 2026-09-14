@@ -670,6 +670,8 @@ pub fn build_router(state: SharedState) -> Router {
         )
         // Context
         .route("/api/v1/context/prepare", post(prepare_context))
+        .route("/api/v1/harness/run", post(handlers::harness::harness_run))
+        .route("/api/v1/harness/sessions", get(handlers::harness::harness_sessions))
         .route("/api/v1/context/orientation/{id}", get(get_orientation))
         .route("/api/v1/search/symbol", get(search_workspace_symbols))
         .route("/api/v1/search/files", get(search_workspace_files))

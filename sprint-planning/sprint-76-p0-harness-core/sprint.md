@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | [Harness expansion plan](../../docs/harness-expansion-plan.md), sections W1, W2 (core), W8-headless |
 | **Depends On**        | None                                                |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -69,7 +69,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W1 (unified dispatch gap) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -98,7 +98,7 @@ truth.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W1           |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -125,7 +125,7 @@ loop, HTTP routes, JSON-RPC protocol, proxy handling.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Harness plan W2 (Context-as-a-Variable) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -154,7 +154,7 @@ breakpoints.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W2 + decision 8 (provider detection) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -184,7 +184,7 @@ and applies the best mechanism available, controlled by
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W2 + decision 2 (hybrid masking) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 
@@ -214,7 +214,7 @@ block).
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Harness plan W8-headless (cheapest credible harness) |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (feat/sprint-80-execution, 2026-09-13)                 |
 
 #### Context
 

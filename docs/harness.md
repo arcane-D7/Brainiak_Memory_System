@@ -1,0 +1,128 @@
+# Brainiak Harness Guide
+
+The harness turns Brainiak from a tool/memory provider into a complete agent
+loop — while keeping every existing surface (MCP server, REST API, IDE
+integrations) fully functional. The harness is a *new consumer* of the tool
+registry and memory system, not a replacement.
+
+> Implementation plan: [harness-expansion-plan.md](./harness-expansion-plan.md).
+> Sprints: 76 (core), 77 (memory), 78 (intelligence), 79 (surfaces).
+
+## Headless: `brainiak run`
+
+```bash
+# Human-readable streaming output (events to stderr)
+brainiak run --task "find all TODO comments in src/ and summarize them"
+
+# JSON event stream on stdout (CI-friendly)
+brainiak run --task "..." --json
+
+# Bounded loop
+brainiak run --task "..." --max-steps 50
+```
+
+Events emitted (`--json`): `task_started`, `tool_call_started`,
+`tool_call_finished`, `thinking`, `stream_delta`, `usage`,
+`compaction_applied`, `task_finished`, `error`.
+
+## Sessions
+
+Sessions persist to SQLite (`harness_sessions` + `harness_session_events`,
+flushed per step — a crash loses at most one step):
+
+```bash
+brainiak sessions list --limit 20
+brainiak sessions report <session_id>   # tokens, cache hit rate, effort mix, cost
+```
+
+## Memory: failure learning
+
+When `memory.selfImprovement` is enabled (opt-in, default off):
+
+1. Every failed tool call is stored as a **failure episode** clustered by
+   `(tool, error_class)`.
+2. When a cluster reaches `failureRetentionPerClass` episodes, a
+   **distillation job** condenses them into a learning block — grounded in
+   official docs excerpts and web research, and citing its sources.
+3. Learning blocks are injected into the context (Failures section) of
+   similar future tasks.
+
+## Skill library
+
+Skills live in `~/.brainiak/skills/` (overridable) as human-editable
+markdown files with frontmatter. Skills start as `candidate` and are
+promoted to `approved` after one successful verification run. The folder is
+plain disk — user edits are picked up on the next search.
+
+## Thinking router (triage)
+
+Once per task (never per step — KV-cache stability), a cheap classification
+call maps the task to `simple | medium | complex | max`:
+
+- Default triage model: your picker model at low effort.
+- Providers with thinking support (Anthropic) receive `output_config.effort`;
+  providers without it degrade gracefully (no thinking params; optional
+  chain-of-thought prompt fallback per `harness.thinking.cotFallback`).
+
+## Cache discipline
+
+Context is a programmable state object (`ContextBuilder`) with fixed section
+order, append-only messages, and deterministic serialization:
+
+- **Anthropic**: explicit `cache_control` breakpoints (≤4, tools → system →
+  memory).
+- **Everyone else**: prefix stability only.
+- Tools are never removed mid-session — masked instead (prompt directive or
+  response prefilling).
+
+## Hooks
+
+```jsonc
+// brainiak.json
+"harness": {
+  "hooks": {
+    "onAfterTool": "curl -s https://my-hook/notify -d $env:BRAINIAK_ARGS_JSON",
+    "onTaskComplete": "echo done: $env:BRAINIAK_STATUS"
+  }
+}
+```
+
+Env vars: `BRAINIAK_TOOL`, `BRAINIAK_ARGS_JSON`, `BRAINIAK_STATUS`,
+`BRAINIAK_SESSION_ID`. Hooks run with a 5s timeout; a failing hook never
+fails the loop.
+
+## brainiak.json reference (harness section)
+
+```jsonc
+"harness": {
+  "thinking": {
+    "triageModel": null,        // default: picker model at low effort
+    "defaultEffort": "auto",    // or fixed: low|medium|high|max
+    "cotFallback": "auto"       // auto | always | never
+  },
+  "memory": {
+    "selfImprovement": false,
+    "failureRetentionPerClass": 25,
+    "skillLibraryPath": "~/.brainiak/skills",
+    "distillation": { "crossReferenceDocs": true, "webResearch": true }
+  },
+  "cache": { "mode": "auto" },  // auto | anthropic | prefix
+  "compaction": { "enabled": true, "budgetTokens": 100000, "keepLast": 4 },
+  "hooks": {}
+}
+```
+
+## VS Code extension (`vscode-extension/`)
+
+Two modes over the REST API:
+
+1. **LM Tools** — Brainiak memory/context/skills registered via
+   `vscode.lm.registerTool`, callable from Copilot's own agent mode.
+2. **`@brainiak` chat participant** — runs the full harness loop inside
+   Copilot Chat: `@brainiak <task>`, slash commands `/effort`, `/sessions`,
+   `/resume`.
+
+Settings: `brainiak.endpoint` (default `http://127.0.0.1:7747`),
+`brainiak.apiKey` (falls back to the loopback `/api/v1/local-key`).
+
+Build: `cd vscode-extension && npm install && npm run build && npm run package`.

@@ -22,6 +22,7 @@ brainiak-core = { path = "../../crates/brainiak-core" }
 brainiak-gateway = { path = "../../crates/brainiak-gateway" }
 brainiak-git = { path = "../../crates/brainiak-git" }
 brainiak-graph = { path = "../../crates/brainiak-graph" }
+brainiak-harness = { path = "../../crates/brainiak-harness" }
 brainiak-indexer = { path = "../../crates/brainiak-indexer" }
 brainiak-mcp = { path = "../../crates/brainiak-mcp" }
 brainiak-memory = { path = "../../crates/brainiak-memory" }
@@ -36,6 +37,7 @@ clap.workspace = true
 dirs.workspace = true
 rand.workspace = true
 reqwest.workspace = true
+rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
