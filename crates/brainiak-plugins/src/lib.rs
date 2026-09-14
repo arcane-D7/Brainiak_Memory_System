@@ -19,6 +19,7 @@ pub mod wasm_runtime;
 
 pub mod agent_modules;
 pub mod driver_modules;
+pub mod view_modules;
 
 pub use agent_modules::{agent_modules, package_agent_modules, seed_skill_packs};
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
@@ -27,6 +28,7 @@ pub use driver_modules::{
     DriverCapabilities, DriverManifest, DriverModel, builtin_drivers, package_drivers,
 };
 pub use utility_modules::{package_utility_modules, utility_modules};
+pub use view_modules::{DeclarativeView, Panel, builtin_views, package_views};
 pub use manifest::{
     HOST_ABI_VERSION, PluginKind, PluginManifest, PluginPermission, PluginToolDef, PluginViewDef,
 };
