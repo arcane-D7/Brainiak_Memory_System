@@ -14,10 +14,12 @@ pub mod manifest;
 pub mod policy_consent;
 pub mod prompts;
 pub mod tool_modules;
+pub mod utility_modules;
 pub mod wasm_runtime;
 
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
 pub use domain_modules::{domain_modules, domain_prompt_packs, package_domain_modules};
+pub use utility_modules::{package_utility_modules, utility_modules};
 pub use manifest::{
     HOST_ABI_VERSION, PluginKind, PluginManifest, PluginPermission, PluginToolDef, PluginViewDef,
 };
