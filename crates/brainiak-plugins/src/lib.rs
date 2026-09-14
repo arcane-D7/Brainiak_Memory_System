@@ -17,6 +17,9 @@ pub mod tool_modules;
 pub mod utility_modules;
 pub mod wasm_runtime;
 
+pub mod agent_modules;
+
+pub use agent_modules::{agent_modules, package_agent_modules, seed_skill_packs};
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
 pub use domain_modules::{domain_modules, domain_prompt_packs, package_domain_modules};
 pub use utility_modules::{package_utility_modules, utility_modules};
