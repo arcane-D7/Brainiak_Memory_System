@@ -287,11 +287,29 @@ enum Commands {
         #[command(subcommand)]
         command: PromptsCommands,
     },
+    /// Manage installable modules (S82): package all builtin module manifests
+    Modules {
+        #[command(subcommand)]
+        command: ModulesCommands,
+    },
     /// Manage OS auto-start for the API and MCP servers
     Service {
         #[command(subcommand)]
         command: ServiceCommands,
     },
+}
+
+#[derive(Subcommand)]
+enum ModulesCommands {
+    /// Write all builtin module manifests (tools, domains, utils, agents,
+    /// drivers, views) into ~/.brainiak/modules|drivers|views
+    Install {
+        /// Overwrite existing manifests
+        #[arg(long, default_value_t = false)]
+        force: bool,
+    },
+    /// List installed module manifests by category
+    List,
 }
 
 #[derive(Subcommand)]
@@ -2544,6 +2562,40 @@ fn main() -> Result<()> {
                     plugins.len(),
                     errors.len()
                 );
+            }
+        },
+        Commands::Modules { command } => match command {
+            ModulesCommands::Install { force } => {
+                let tools = brainiak_plugins::package_builtin_modules(&base)?;
+                let (domains, prompts) = brainiak_plugins::package_domain_modules(&base)?;
+                let utils = brainiak_plugins::package_utility_modules(&base)?;
+                let (agents, skills) = brainiak_plugins::package_agent_modules(&base)?;
+                let drivers = brainiak_plugins::package_drivers(&base)?;
+                let (views, schemas) = brainiak_plugins::package_views(&base)?;
+                let _ = force; // manifests are deterministic; force reserved for future content dirs
+                println!(
+                    "modules_installed: tools={tools} domains={domains} utils={utils} agents={agents} drivers={drivers} views={views} prompt_packs={prompts} skill_packs={skills} view_schemas={schemas}"
+                );
+            }
+            ModulesCommands::List => {
+                for (category, rel) in [
+                    ("tool", "modules/tools"),
+                    ("domain", "modules/domains"),
+                    ("utility", "modules/utils"),
+                    ("agent", "modules/agents"),
+                    ("driver", "drivers"),
+                    ("view", "views"),
+                ] {
+                    let dir = base.join(rel);
+                    if !dir.exists() {
+                        continue;
+                    }
+                    let entries = fs::read_dir(&dir)?
+                        .filter_map(|e| e.ok())
+                        .filter(|e| e.path().is_dir() || e.path().extension().map(|x| x == "json").unwrap_or(false))
+                        .count();
+                    println!("{category}: {entries}");
+                }
             }
         },
         Commands::Prompts { command } => match command {
