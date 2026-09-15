@@ -5,6 +5,7 @@ use thiserror::Error;
 use brainiak_core::{Project, Workspace};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub use model_providers::{provider_config_to_stored, stored_to_provider_config};
 
@@ -1442,6 +1443,76 @@ impl Storage {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params, f)?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Read-only JSON query for the WASM storage bridge (S85-001).
+    ///
+    /// SECURITY CONTRACT (enforced by the caller, brainiak-plugins):
+    /// - the SQL must be a single SELECT statement
+    /// - parameters must be bound (no string interpolation)
+    /// - the table must be on the module's allowlist
+    ///
+    /// This method itself re-checks the SELECT prefix as defense in depth.
+    /// Returns rows as JSON objects keyed by column name.
+    pub fn query_json(&self, sql: &str, params: &[serde_json::Value]) -> Result<Vec<Value>> {
+        use crate::StorageError;
+        let trimmed = sql.trim_start().to_ascii_uppercase();
+        if !trimmed.starts_with("SELECT") {
+            return Err(StorageError::QueryFailed(
+                "storage bridge is read-only: only SELECT statements allowed".into(),
+            ));
+        }
+        if trimmed.contains(';') && trimmed.rsplit(';').next().unwrap_or("").trim() != "" {
+            // allow a single trailing semicolon only
+            return Err(StorageError::QueryFailed(
+                "storage bridge: multiple statements are not allowed".into(),
+            ));
+        }
+        let owned: Vec<rusqlite::types::Value> = params
+            .iter()
+            .map(|p| match p {
+                serde_json::Value::Null => rusqlite::types::Value::Null,
+                serde_json::Value::Bool(b) => rusqlite::types::Value::Integer(*b as i64),
+                serde_json::Value::Number(n) => {
+                    if let Some(i) = n.as_i64() {
+                        rusqlite::types::Value::Integer(i)
+                    } else if let Some(f) = n.as_f64() {
+                        rusqlite::types::Value::Real(f)
+                    } else {
+                        rusqlite::types::Value::Text(n.to_string())
+                    }
+                }
+                serde_json::Value::String(s) => rusqlite::types::Value::Text(s.clone()),
+                other => rusqlite::types::Value::Text(other.to_string()),
+            })
+            .collect();
+        let to_sql: Vec<&dyn rusqlite::types::ToSql> = owned
+            .iter()
+            .map(|v| v as &dyn rusqlite::types::ToSql)
+            .collect();
+        let mut stmt = self.conn.prepare(sql)?;
+        let column_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let mut rows = stmt.query(rusqlite::params_from_iter(to_sql.iter()))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let mut obj = serde_json::Map::new();
+            for (i, name) in column_names.iter().enumerate() {
+                let v: Value = match row.get_ref(i)? {
+                    rusqlite::types::ValueRef::Null => Value::Null,
+                    rusqlite::types::ValueRef::Integer(n) => n.into(),
+                    rusqlite::types::ValueRef::Real(f) => f.into(),
+                    rusqlite::types::ValueRef::Text(t) => {
+                        Value::String(String::from_utf8_lossy(t).into_owned())
+                    }
+                    rusqlite::types::ValueRef::Blob(b) => {
+                        Value::String(format!("<blob {}b>", b.len()))
+                    }
+                };
+                obj.insert(name.clone(), v);
+            }
+            out.push(Value::Object(obj));
+        }
+        Ok(out)
     }
 
     // --- event_memory MOVED to event_memory.rs ---

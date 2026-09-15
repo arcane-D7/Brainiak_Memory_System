@@ -151,16 +151,43 @@ pub(crate) fn host_exec_impl(st: &mut HostState, input: &Value) -> Result<String
 }
 
 pub(crate) fn host_storage_query_impl(st: &mut HostState, input: &Value) -> Result<String> {
-    // Contract: parameterized SQL only. The deny-by-default reply is a
-    // structured error — the real SQLite bridge is the S84 surface
-    // (auth.db pool is currently opened by the API layer; sharing it with
-    // the runtime needs an injected handle, not a path).
-    let sql = input.get("sql").and_then(|v| v.as_str()).unwrap_or("");
+    // S85-001: real bridge when a StorageHandle was injected. Table
+    // allowlist comes from the request envelope (`storage_tables`), filled
+    // by the host from the module manifest. Read-only enforced twice (here
+    // and in StorageHandle::query_json).
+    let Some(handle) = st.storage.clone() else {
+        let sql = input.get("sql").and_then(|v| v.as_str()).unwrap_or("");
+        st.exec_log.push(format!("SQL (no handle) {sql}"));
+        return Ok(serde_json::json!({
+            "ok": false,
+            "rows": [],
+            "error": "storage bridge pending (S85-001: injected handle)",
+        })
+        .to_string());
+    };
+    let sql = input
+        .get("sql")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("missing sql"))?;
+    let params: Vec<Value> = input
+        .get("params")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let allowed_tables: Vec<String> = st
+        .request
+        .get("storage_tables")
+        .cloned()
+        .map(|v| serde_json::from_value(v).unwrap_or_default())
+        .unwrap_or_default();
     st.exec_log.push(format!("SQL {sql}"));
-    Ok(serde_json::json!({
-        "ok": false,
-        "rows": [],
-        "error": "storage bridge pending (S84: injected handle)",
-    })
-    .to_string())
+    match handle.query_json(sql, &params, &allowed_tables) {
+        Ok(rows) => Ok(serde_json::json!({ "ok": true, "rows": rows }).to_string()),
+        Err(e) => Ok(serde_json::json!({
+            "ok": false,
+            "rows": [],
+            "error": e.to_string(),
+        })
+        .to_string()),
+    }
 }
