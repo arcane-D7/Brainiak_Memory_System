@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | Sprint 83 cutover caveat — CLI still links 13+ migrated crates for its thin dispatch layer |
 | **Depends On**        | Sprint 83 (wasm modules, registry, host fns) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -54,7 +54,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture              |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | `use brainiak_*` audit in apps/cli — 13+ migrated crates imported |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -81,7 +81,7 @@ imports "temporarily" forever. This ticket produces the authoritative table
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | S82-004 binaries exist but CLI still calls the crates in-process |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -108,7 +108,7 @@ path), with JSON passthrough so `--json` output shapes are unchanged.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | `bm25_rank`, `build_workspace_graph`, `load_graph_db`, `search_workspace_memory_unified`, `handle_tool` used in-process |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -137,7 +137,7 @@ registered WASM module (S83 guests), print the `ToolResponse`. The native
 | **Type**             | Refactor                  |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | `brainiak_models::create_client`, `brainiak_agents::*`, `brainiak_subagents::*`, `brainiak_gateway::*` in-process |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -166,7 +166,7 @@ API client (localhost) — the CLI becomes an API consumer like the dashboard.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Boundary guard reports ~20 violations for brainiak-desktop |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -192,7 +192,7 @@ window management, tray, IPC bridge, view host.
 | **Type**             | Release                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Sprint goal — the shell is provably fixed-hash |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -223,3 +223,4 @@ git commit -m "feat(sprint-84): CLI decoupling — zero migrated crates in host,
 - S84-005: desktop decoupling
 - S84-006: BOUNDARY failing gate + hash-stability proof
 ```
+
