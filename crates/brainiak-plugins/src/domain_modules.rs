@@ -24,8 +24,8 @@ pub fn domain_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "domain-retrieval".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Retrieval engine: hybrid ranking, context retrieval".into(),
-            execution: ExecutionMode::Native,
+            description: "Retrieval engine: hybrid ranking, context retrieval (wasm module, S83-005)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-retrieval".into()],
             tools: vec![
                 t("retrieval.query", "Run a hybrid retrieval query"),
@@ -35,8 +35,8 @@ pub fn domain_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "domain-graph".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Knowledge graph engine: build, query, god nodes".into(),
-            execution: ExecutionMode::Native,
+            description: "Knowledge graph engine: build, query, god nodes (wasm module, S83-005)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-graph".into()],
             tools: vec![
                 t("graph.build", "Build the workspace knowledge graph"),
@@ -46,8 +46,8 @@ pub fn domain_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "domain-search".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Search engine: BM25 + vector hybrid search".into(),
-            execution: ExecutionMode::Native,
+            description: "Search engine: BM25 + vector hybrid search (wasm module, S83-005)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-search".into()],
             tools: vec![
                 t("search.hybrid", "Hybrid BM25+vector search"),
