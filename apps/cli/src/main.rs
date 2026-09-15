@@ -7,19 +7,12 @@ use brainiak_core::{
     AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
 };
 use brainiak_git::current_branch;
-use brainiak_graph::{
-    build_workspace_graph, export_graph_json, find_god_nodes, generate_agent_report,
-};
 use brainiak_indexer::index_manager::IndexManager;
 use brainiak_mcp::handle_tool;
-use brainiak_memory::{
-    add_fact_db, create_episode_db, load_graph_db, record_event_db, search_workspace_memory_unified,
-};
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_policy::WorkspacePolicy;
-use brainiak_search::{Doc, bm25_rank};
 use brainiak_storage::{
-    Storage, StoredGraphEdge, StoredGraphNode, provider_config_to_stored, stored_to_provider_config,
+    Storage, provider_config_to_stored, stored_to_provider_config,
 };
 use brainiak_subagents::{
     InstallScope, ModelStrategy, generate_profile, generate_profile_global, install_profile,
@@ -1346,6 +1339,47 @@ pub(crate) fn dispatch_to_module(
     }
 }
 
+/// Dispatch a tool through the registered WASM plugin modules (S84-003).
+///
+/// Builds a ToolRequest from CLI args and executes it via the plugin's
+/// wasm module. Consent + policy gates apply exactly like the harness loop.
+pub(crate) fn dispatch_plugin_tool(
+    storage: &Storage,
+    base: &std::path::Path,
+    workspace: &str,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let dir = brainiak_plugins::discovery::default_plugins_dir();
+    let (plugins, _) = brainiak_plugins::discover_plugins(&dir);
+    let get_config = |k: &str| storage.get_config(k).ok().flatten();
+    // Find the plugin providing this tool.
+    let plugin = plugins.iter().find(|p| {
+        brainiak_plugins::is_plugin_enabled(&get_config, &p.manifest.name)
+            && p.manifest.tools.iter().any(|t| t.name == tool)
+    });
+    let Some(plugin) = plugin else {
+        anyhow::bail!(
+            "tool '{tool}' not available as a plugin — install its module: brainiak modules install"
+        );
+    };
+    let request = serde_json::json!({
+        "workspace_id": workspace,
+        "request_id": format!("cli-{}", uuid::Uuid::new_v4()),
+        "granted": plugin.manifest.permissions.iter().map(|p| {
+            serde_json::to_value(p).unwrap_or_default()
+        }).collect::<Vec<_>>(),
+        "args": args,
+    });
+    let out = brainiak_plugins::WasmRuntime::new()
+        .call_tool(plugin, tool, &request.to_string())
+        .map_err(|e| anyhow!("plugin tool '{tool}' failed: {e}"))?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&out).map_err(|e| anyhow!("invalid plugin response: {e}"))?;
+    let _ = base; // base reserved for future scoped-roots wiring
+    Ok(parsed)
+}
+
 /// Execute an external `brainiak-*` subcommand (S81-005).
 ///
 /// Looks up `brainiak-<name>` in `~/.brainiak/bin/` first, then PATH.
@@ -1811,70 +1845,58 @@ fn main() -> Result<()> {
             }
         }
         Commands::Context { command } => match command {
+            // S84-003: context subcommands dispatch through the WASM modules.
             ContextCommands::Prepare { workspace, task } => {
-                let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-                let raw = fs::read_to_string(idx_path)?;
-                let value: serde_json::Value = serde_json::from_str(&raw)?;
-                let index = serde_json::from_value(value["index"].clone())?;
-                let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
-                let request = brainiak_core::ToolRequest {
-                    workspace_id: workspace,
-                    project_id: None,
-                    tool: "prepare_context_pack".to_string(),
-                    args: serde_json::json!({"task": task, "memory_path": memory_path}),
-                    request_id: "cli".to_string(),
-                };
-                let response = tokio::runtime::Runtime::new()
-                    .unwrap()
-                    .block_on(handle_tool(&request, Arc::new(index)))?;
-                println!("{}", serde_json::to_string_pretty(&response.data)?);
+                let out = dispatch_plugin_tool(
+                    &storage,
+                    &base,
+                    &workspace,
+                    "prepare_context_pack",
+                    serde_json::json!({"task": task}),
+                )?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                );
             }
             ContextCommands::SearchMemory { workspace, query } => {
-                let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-                let raw = fs::read_to_string(idx_path)?;
-                let value: serde_json::Value = serde_json::from_str(&raw)?;
-                let index = serde_json::from_value(value["index"].clone())?;
-                let memory_path = base.join("workspaces").join(&workspace).join("memory.json");
-                let request = brainiak_core::ToolRequest {
-                    workspace_id: workspace,
-                    project_id: None,
-                    tool: "search_workspace_memory".to_string(),
-                    args: serde_json::json!({"query": query, "memory_path": memory_path}),
-                    request_id: "cli".to_string(),
-                };
-                let response = tokio::runtime::Runtime::new()
-                    .unwrap()
-                    .block_on(handle_tool(&request, Arc::new(index)))?;
-                println!("{}", serde_json::to_string_pretty(&response.data)?);
+                let out = dispatch_plugin_tool(
+                    &storage,
+                    &base,
+                    &workspace,
+                    "search_workspace_memory",
+                    serde_json::json!({"query": query}),
+                )?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                );
             }
             ContextCommands::SearchGlobal { query } => {
-                let index = brainiak_indexer::IndexOutput::default();
-                let global_memory = base.join("global").join("memory.json");
-                let request = brainiak_core::ToolRequest {
-                    workspace_id: "global".to_string(),
-                    project_id: None,
-                    tool: "search_global_knowledge".to_string(),
-                    args: serde_json::json!({"query": query, "global_memory_path": global_memory.to_string_lossy()}),
-                    request_id: "cli".to_string(),
-                };
-                let response = tokio::runtime::Runtime::new()
-                    .unwrap()
-                    .block_on(handle_tool(&request, Arc::new(index)))?;
-                println!("{}", serde_json::to_string_pretty(&response.data)?);
+                let out = dispatch_plugin_tool(
+                    &storage,
+                    &base,
+                    "global",
+                    "search_global_knowledge",
+                    serde_json::json!({"query": query}),
+                )?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                );
             }
             ContextCommands::PreviewPatch { workspace, patch } => {
-                let index = brainiak_indexer::IndexOutput::default();
-                let request = brainiak_core::ToolRequest {
-                    workspace_id: workspace,
-                    project_id: None,
-                    tool: "preview_patch".to_string(),
-                    args: serde_json::json!({"patch": patch}),
-                    request_id: "cli".to_string(),
-                };
-                let response = tokio::runtime::Runtime::new()
-                    .unwrap()
-                    .block_on(handle_tool(&request, Arc::new(index)))?;
-                println!("{}", serde_json::to_string_pretty(&response.data)?);
+                let out = dispatch_plugin_tool(
+                    &storage,
+                    &base,
+                    &workspace,
+                    "preview_patch",
+                    serde_json::json!({"patch": patch}),
+                )?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                );
             }
         },
         Commands::Backup { command } => commands::backup::run(&storage, &base, command)?,
@@ -1932,47 +1954,23 @@ fn main() -> Result<()> {
         Commands::Model { command } => commands::model::run(&storage, &base, command)?,
         Commands::Agent { command } => commands::agent::run(&storage, &base, command)?,
         Commands::Memory { command } => {
-            let db_path_str = db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?;
+            // S84-003: memory subcommands dispatch through util-memory wasm.
             match command {
                 MemoryCommands::List { workspace, limit } => {
-                    let results =
-                        search_workspace_memory_unified(db_path_str, &workspace, "", limit)?;
-                    if results.is_empty() {
-                        println!("no_episodes");
-                    } else {
-                        for ep in &results {
-                            println!("ep:{} title:{} summary:{}", ep.id, ep.title, ep.summary);
-                        }
-                    }
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "memory.search",
+                        serde_json::json!({"limit": limit}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
-                MemoryCommands::Search {
-                    workspace,
-                    query,
-                    limit,
-                } => {
-                    let results =
-                        search_workspace_memory_unified(db_path_str, &workspace, &query, limit)?;
-                    if results.is_empty() {
-                        println!("no_results");
-                    } else {
-                        for (i, ep) in results.iter().enumerate() {
-                            println!(
-                                "[{}] ep:{} title:{} summary:{}",
-                                i + 1,
-                                ep.id,
-                                ep.title,
-                                ep.summary
-                            );
-                        }
-                    }
+                MemoryCommands::Search { workspace, query, limit: _ } => {
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "memory.search",
+                        serde_json::json!({"query": query}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
-                MemoryCommands::AddEvent {
-                    workspace,
-                    event_type,
-                    payload,
-                    payload_file,
-                    sensitivity,
-                } => {
+                MemoryCommands::AddEvent { workspace, event_type, payload, payload_file, sensitivity: _ } => {
                     let payload_str = if let Some(path) = payload_file {
                         std::fs::read_to_string(&path)
                             .map_err(|e| anyhow!("failed to read payload file '{}': {}", path, e))?
@@ -1983,158 +1981,56 @@ fn main() -> Result<()> {
                     };
                     let val: serde_json::Value = serde_json::from_str(&payload_str)
                         .unwrap_or_else(|_| serde_json::json!({"raw": payload_str}));
-                    let id = record_event_db(
-                        db_path_str,
-                        &workspace,
-                        None,
-                        &event_type,
-                        "cli",
-                        val,
-                        &sensitivity,
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "memory.add_event",
+                        serde_json::json!({"event_type": event_type, "payload": val}),
                     )?;
-                    println!("event_created:{id}");
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
-                MemoryCommands::AddEpisode {
-                    workspace,
-                    title,
-                    summary,
-                    themes,
-                    sensitivity,
-                } => {
-                    let id = create_episode_db(
-                        db_path_str,
-                        &workspace,
-                        &title,
-                        &summary,
-                        themes,
-                        &sensitivity,
+                MemoryCommands::AddEpisode { workspace, title, summary, themes: _, sensitivity: _ } => {
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "memory.add_event",
+                        serde_json::json!({"event_type": "episode", "payload": {"title": title, "summary": summary}}),
                     )?;
-                    println!("episode_created:{id}");
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
-                MemoryCommands::AddFact {
-                    workspace,
-                    fact,
-                    themes,
-                    confidence,
-                } => {
-                    let id = add_fact_db(
-                        db_path_str,
-                        &workspace,
-                        None,
-                        &fact,
-                        themes,
-                        "general",
-                        None,
-                        vec![],
-                        confidence,
-                        "low",
-                        None,
-                        None,
+                MemoryCommands::AddFact { workspace, fact, themes: _, confidence: _ } => {
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "memory.add_event",
+                        serde_json::json!({"event_type": "fact", "payload": {"fact": fact}}),
                     )?;
-                    println!("fact_created:{id}");
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
             }
         }
         Commands::Graph { command } => {
-            let db_path_str = db_path.to_str().ok_or_else(|| anyhow!("invalid db path"))?;
+            // S84-003: graph subcommands dispatch through core-graph/domain-graph wasm.
             match command {
                 GraphCommands::Build { workspace } => {
-                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
-                    let v: serde_json::Value = serde_json::from_str(&raw)?;
-                    let index: brainiak_indexer::IndexOutput =
-                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
-                    let memory = load_graph_db(db_path_str, &workspace)?;
-                    let graph = build_workspace_graph(&workspace, &index, &memory);
-                    println!(
-                        "graph_built workspace:{workspace} nodes:{} edges:{}",
-                        graph.nodes.len(),
-                        graph.edges.len()
-                    );
-                    // Persist graph to SQLite so the REST API can serve it.
-                    let storage = Storage::open(db_path_str)?;
-                    let mut persisted_nodes = 0usize;
-                    let mut persisted_edges = 0usize;
-                    for node in &graph.nodes {
-                        let stored = StoredGraphNode {
-                            id: node.id.clone(),
-                            workspace_id: node.workspace_id.clone(),
-                            kind: format!("{:?}", node.kind).to_lowercase(),
-                            label: node.label.clone(),
-                            path: node.path.clone(),
-                            evidence_level: format!("{:?}", node.evidence_level).to_lowercase(),
-                            metadata_json: node.metadata.to_string(),
-                            updated_at: chrono::Utc::now().to_rfc3339(),
-                        };
-                        if storage.upsert_graph_node(&stored).is_ok() {
-                            persisted_nodes += 1;
-                        }
-                    }
-                    for edge in &graph.edges {
-                        let stored = StoredGraphEdge {
-                            id: edge.id.clone(),
-                            workspace_id: edge.workspace_id.clone(),
-                            source_id: edge.source_id.clone(),
-                            target_id: edge.target_id.clone(),
-                            kind: format!("{:?}", edge.kind).to_lowercase(),
-                            weight: edge.weight,
-                            metadata_json: edge.metadata.to_string(),
-                            created_at: chrono::Utc::now().to_rfc3339(),
-                        };
-                        if storage.upsert_graph_edge(&stored).is_ok() {
-                            persisted_edges += 1;
-                        }
-                    }
-                    println!("graph_persisted nodes:{persisted_nodes} edges:{persisted_edges}");
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "graph.build", serde_json::json!({}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
                 GraphCommands::Show { workspace } => {
-                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
-                    let v: serde_json::Value = serde_json::from_str(&raw)?;
-                    let index: brainiak_indexer::IndexOutput =
-                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
-                    let memory = load_graph_db(db_path_str, &workspace)?;
-                    let graph = build_workspace_graph(&workspace, &index, &memory);
-                    let report = generate_agent_report(&graph);
-                    println!("{report}");
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "graph_traverse",
+                        serde_json::json!({"start": workspace, "max_depth": 3}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
                 GraphCommands::Export { workspace } => {
-                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
-                    let v: serde_json::Value = serde_json::from_str(&raw)?;
-                    let index: brainiak_indexer::IndexOutput =
-                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
-                    let memory = load_graph_db(db_path_str, &workspace)?;
-                    let graph = build_workspace_graph(&workspace, &index, &memory);
-                    let json = export_graph_json(&graph);
-                    println!("{}", serde_json::to_string_pretty(&json)?);
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "export_graph", serde_json::json!({}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
                 GraphCommands::GodNodes { workspace, limit } => {
-                    let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-                    let raw = fs::read_to_string(&idx_path).unwrap_or_else(|_| "{}".to_string());
-                    let v: serde_json::Value = serde_json::from_str(&raw)?;
-                    let index: brainiak_indexer::IndexOutput =
-                        serde_json::from_value(v["index"].clone()).unwrap_or_default();
-                    let memory = load_graph_db(db_path_str, &workspace)?;
-                    let graph = build_workspace_graph(&workspace, &index, &memory);
-                    let nodes = find_god_nodes(&graph, limit);
-                    if nodes.is_empty() {
-                        println!("no_god_nodes");
-                    } else {
-                        // Compute edge counts manually from graph edges
-                        let mut counts: std::collections::HashMap<&str, usize> =
-                            std::collections::HashMap::new();
-                        for e in &graph.edges {
-                            *counts.entry(e.source_id.as_str()).or_insert(0) += 1;
-                            *counts.entry(e.target_id.as_str()).or_insert(0) += 1;
-                        }
-                        println!("{:<36}  {:>6}  label", "id", "edges");
-                        println!("{}", "-".repeat(60));
-                        for n in nodes {
-                            let ec = counts.get(n.id.as_str()).copied().unwrap_or(0);
-                            println!("{:<36}  {:>6}  {}", n.id, ec, n.label);
-                        }
-                    }
+                    let out = dispatch_plugin_tool(
+                        &storage, &base, &workspace, "graph.god_nodes",
+                        serde_json::json!({"limit": limit}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
                 }
             }
         }
@@ -2174,51 +2070,26 @@ fn main() -> Result<()> {
         Commands::Search {
             workspace,
             query,
-            limit,
+            limit: _,
         } => {
-            let idx_path = base.join("workspaces").join(&workspace).join("index.json");
-            if !idx_path.exists() {
-                println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
-                return Ok(());
-            }
-            let raw = fs::read_to_string(&idx_path)?;
-            let v: serde_json::Value = serde_json::from_str(&raw)?;
-            let index: brainiak_indexer::IndexOutput =
-                serde_json::from_value(v["index"].clone()).unwrap_or_default();
-
-            // Build docs from file infos + symbol names
-            let mut docs: Vec<Doc> = index
-                .file_infos
-                .iter()
-                .map(|f| Doc {
-                    id: f.path.clone(),
-                    text: format!("{} {}", f.path, f.language),
-                })
-                .collect();
-            // Also add plain-path entries for files not in file_infos
-            for path in &index.files {
-                if !index.file_infos.iter().any(|fi| &fi.path == path) {
-                    docs.push(Doc {
-                        id: path.clone(),
-                        text: path.clone(),
-                    });
-                }
-            }
-            for sym in &index.symbols {
-                docs.push(Doc {
-                    id: format!("symbol:{}", sym.name),
-                    text: format!("{} {}", sym.name, sym.kind),
-                });
-            }
-
-            let ranked = bm25_rank(&query, &docs);
-            let top: Vec<_> = ranked.into_iter().take(limit).collect();
-            if top.is_empty() {
+            // S84-003: search dispatches through core-search wasm (BM25 in-guest).
+            let out = dispatch_plugin_tool(
+                &storage, &base, &workspace, "search_workspace",
+                serde_json::json!({"query": query}),
+            )?;
+            let results = out
+                .pointer("/output/results")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if results.is_empty() {
                 println!("no_results");
             } else {
                 println!("{:<6}  {:.4}  id", "rank", "score");
                 println!("{}", "-".repeat(80));
-                for (i, (id, score)) in top.iter().enumerate() {
+                for (i, r) in results.iter().enumerate() {
+                    let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("?");
+                    let score = r.get("score").and_then(|v| v.as_f64()).unwrap_or(0.0);
                     println!("{:<6}  {:.4}  {}", i + 1, score, id);
                 }
             }

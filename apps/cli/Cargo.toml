@@ -19,7 +19,6 @@ brainiak-conversations = { path = "../../crates/brainiak-conversations" }
 brainiak-core = { path = "../../crates/brainiak-core" }
 brainiak-gateway = { path = "../../crates/brainiak-gateway" }
 brainiak-git = { path = "../../crates/brainiak-git" }
-brainiak-graph = { path = "../../crates/brainiak-graph" }
 brainiak-harness = { path = "../../crates/brainiak-harness" }
 brainiak-indexer = { path = "../../crates/brainiak-indexer" }
 brainiak-mcp = { path = "../../crates/brainiak-mcp" }
@@ -27,7 +26,6 @@ brainiak-memory = { path = "../../crates/brainiak-memory" }
 brainiak-models = { path = "../../crates/brainiak-models" }
 brainiak-plugins = { path = "../../crates/brainiak-plugins" }
 brainiak-policy = { path = "../../crates/brainiak-policy" }
-brainiak-search = { path = "../../crates/brainiak-search" }
 brainiak-storage = { path = "../../crates/brainiak-storage" }
 brainiak-subagents = { path = "../../crates/brainiak-subagents" }
 brainiak-telemetry = { path = "../../crates/brainiak-telemetry" }
