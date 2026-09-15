@@ -20,10 +20,79 @@ use std::time::Duration;
 /// Per-invocation state handed to host functions: the parsed request
 /// envelope (workspace, request_id, exec_allowlist) plus an audit log of
 /// exec/storage calls made during the invocation.
-#[derive(Debug, Default)]
+#[derive(Clone, Default)]
 pub struct HostState {
     pub request: serde_json::Value,
     pub exec_log: Vec<String>,
+    /// Read pool handle injected by the host (S85-001). When present,
+    /// `host_storage_query` executes real allowlisted SELECTs against it.
+    /// Never a path — sharing a path would be an escape vector.
+    pub storage: Option<StorageHandle>,
+}
+
+/// Shareable read handle to the host SQLite (auth.db). Cloned per
+/// invocation; wraps the pool behind a mutex (rusqlite is single-writer).
+#[derive(Clone)]
+pub struct StorageHandle {
+    inner: std::sync::Arc<std::sync::Mutex<brainiak_storage::Storage>>,
+}
+
+impl StorageHandle {
+    pub fn new(storage: brainiak_storage::Storage) -> Self {
+        Self {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(storage)),
+        }
+    }
+
+    /// Execute an allowlisted read-only query. Table allowlist lives in the
+    /// module manifest (`storage.tables`); the SQL itself is re-checked for
+    /// the SELECT prefix here as defense in depth.
+    pub fn query_json(
+        &self,
+        sql: &str,
+        params: &[serde_json::Value],
+        allowed_tables: &[String],
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let lower = sql.to_ascii_lowercase();
+        if !lower.trim_start().starts_with("select") {
+            anyhow::bail!("storage bridge is read-only: only SELECT allowed");
+        }
+        let from_tables = extract_table_names(&lower);
+        for t in &from_tables {
+            if !allowed_tables.iter().any(|a| a.eq_ignore_ascii_case(t)) {
+                anyhow::bail!("table '{t}' is not on the module's storage allowlist");
+            }
+        }
+        let guard = self
+            .inner
+            .lock()
+            .map_err(|e| anyhow::anyhow!("storage lock: {e}"))?;
+        guard
+            .query_json(sql, params)
+            .map_err(|e| anyhow::anyhow!("{e}"))
+    }
+}
+
+/// Best-effort FROM/JOIN table extraction for the allowlist gate.
+fn extract_table_names(lower_sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let tokens: Vec<&str> = lower_sql
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '.')
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut i = 0;
+    while i < tokens.len() {
+        if matches!(tokens[i], "from" | "join")
+            && let Some(name) = tokens.get(i + 1)
+        {
+            // strip schema prefixes and aliases
+            let base = name.rsplit('.').next().unwrap_or(name);
+            out.push(base.to_string());
+            i += 1;
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Wrapper so UserData<Arc<Mutex<HostState>>> shares one state across all
@@ -115,6 +184,19 @@ impl WasmRuntime {
         tool_name: &str,
         args_json: &str,
     ) -> Result<String, WasmRuntimeError> {
+        self.call_tool_with_storage(plugin, tool_name, args_json, None)
+    }
+
+    /// Same as `call_tool` but with an injected storage handle (S85-001).
+    /// When `storage` is Some, `host_storage_query` executes real
+    /// allowlisted SELECTs instead of the structured denial.
+    pub fn call_tool_with_storage(
+        &self,
+        plugin: &DiscoveredPlugin,
+        tool_name: &str,
+        args_json: &str,
+        storage: Option<StorageHandle>,
+    ) -> Result<String, WasmRuntimeError> {
         use extism::{Function, UserData, Val, ValType};
         use std::sync::Mutex;
 
@@ -129,6 +211,7 @@ impl WasmRuntime {
         let state = std::sync::Arc::new(Mutex::new(HostState {
             request: serde_json::from_str(args_json).unwrap_or(serde_json::json!({})),
             exec_log: Vec::new(),
+            storage,
         }));
         let mk = |name: &'static str, params: Vec<ValType>, f: HostFn| -> extism::Function {
             let state = state.clone();
