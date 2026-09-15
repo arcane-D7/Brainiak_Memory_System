@@ -23,7 +23,7 @@ pub fn agent_modules() -> Vec<ToolModule> {
             name: "agent-subagents".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             description: "Subagent setup, profiles, and external runners (brainiak-agent-*)".into(),
-            execution: ExecutionMode::Native,
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-subagents".into(), "brainiak-agents".into()],
             tools: vec![
                 t("agent.setup", "Detect and configure agent providers"),
@@ -35,7 +35,7 @@ pub fn agent_modules() -> Vec<ToolModule> {
             name: "agent-skills".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             description: "Workflow skill library: create, approve, search skills".into(),
-            execution: ExecutionMode::Native,
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-harness".into()],
             tools: vec![
                 t("skills.create", "Create a workflow skill candidate"),
@@ -115,4 +115,5 @@ mod tests {
         std::fs::remove_dir_all(base).ok();
     }
 }
+
 
