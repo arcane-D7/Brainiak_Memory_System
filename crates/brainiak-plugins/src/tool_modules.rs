@@ -111,8 +111,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "core-index".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Indexing and AST: rebuild index, skeletonize, symbol skeleton".into(),
-            execution: ExecutionMode::Native,
+            description: "Indexing and AST: rebuild index, skeletonize, symbol skeleton (wasm module, S83-003)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-indexer".into(), "brainiak-ast".into()],
             tools: vec![
                 t("rebuild_index", "Rebuild the workspace index"),
@@ -123,8 +123,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "core-graph".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Knowledge graph: build, traverse, export".into(),
-            execution: ExecutionMode::Native,
+            description: "Knowledge graph: build, traverse, export (wasm module, S83-003)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-graph".into()],
             tools: vec![
                 t("build_graph", "Build the workspace knowledge graph"),
@@ -135,8 +135,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "core-context".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Context packing and task management".into(),
-            execution: ExecutionMode::Native,
+            description: "Context packing and task management (wasm module, S83-003)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-tools".into()],
             tools: vec![
                 t("prepare_context_pack", "Build a token-budgeted context pack"),

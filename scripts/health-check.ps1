@@ -115,7 +115,9 @@ Invoke-Gate -Name "CLIPPY" -Block { & $script:CargoExe clippy --workspace -- -D 
 Write-Host ""
 Write-Host "  ── Security Audit ─────────────────────────" -ForegroundColor Magenta
 
-if (Get-Command cargo-audit -ErrorAction SilentlyContinue) {
+$cargoAudit = Join-Path $env:USERPROFILE ".cargo\bin\cargo-audit.exe"
+if (-not (Test-Path $cargoAudit)) { $cargoAudit = "cargo-audit" }
+if (Get-Command $cargoAudit -ErrorAction SilentlyContinue) {
     Write-Host "  Running cargo audit..." -ForegroundColor Yellow
     # Audit.toml ignores are applied via CLI flags: cargo-audit 0.22 reads
     # ~/.cargo/audit.toml (global) by default and does not auto-load the
@@ -123,7 +125,7 @@ if (Get-Command cargo-audit -ErrorAction SilentlyContinue) {
     $ignored = (Select-String -Path "audit.toml" -Pattern '^\s{4}"(RUSTSEC[^"]+)"' -AllMatches) |
         ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } |
         Sort-Object -Unique | ForEach-Object { "--ignore", $_ }
-    Invoke-Gate -Name "AUDIT" -Block { cargo audit @ignored 2>&1 }
+    Invoke-Gate -Name "AUDIT" -Block { & $cargoAudit audit @ignored 2>&1 }
 } else {
     Write-Host "  cargo-audit is not installed. Install with: cargo install cargo-audit" -ForegroundColor Red
     Invoke-Gate -Name "AUDIT" -Block { Write-Host "cargo-audit not installed. Install with: cargo install cargo-audit"; exit 1 }
