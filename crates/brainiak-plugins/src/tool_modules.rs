@@ -84,8 +84,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "core-files".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Workspace file operations: read, write, patch, list".into(),
-            execution: ExecutionMode::Native,
+            description: "Workspace file operations: read, write, patch, list (wasm module, S83-002)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-tools".into()],
             tools: vec![
                 t("read_file", "Read a file from the workspace"),
@@ -98,8 +98,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "core-search".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Code and memory search: BM25 file search, symbol search, memory search".into(),
-            execution: ExecutionMode::Native,
+            description: "Code and memory search: BM25 file search, symbol search, memory search (wasm module, S83-002)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-search".into(), "brainiak-retrieval".into()],
             tools: vec![
                 t("search_workspace", "BM25 search across workspace files"),
@@ -215,7 +215,8 @@ mod tests {
         let raw = std::fs::read_to_string(path).unwrap();
         let m = ToolModule::parse(&raw).unwrap();
         assert_eq!(m.name, "core-search");
-        assert_eq!(m.execution, ExecutionMode::Native);
+        // S83-002: core-search is the first module flipped to wasm execution.
+        assert_eq!(m.execution, ExecutionMode::Wasm);
         std::fs::remove_dir_all(base).ok();
     }
 
