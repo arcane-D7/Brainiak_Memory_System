@@ -17,6 +17,7 @@ pub mod progress;
 pub mod prompts;
 pub mod registry;
 pub mod tool_modules;
+pub mod update_channel;
 pub mod utility_modules;
 pub mod wasm_runtime;
 
