@@ -15,6 +15,7 @@ brainiak-audit.workspace = true
 brainiak-backup.workspace = true
 brainiak-core.workspace = true
 brainiak-conversations.workspace = true
+brainiak-plugins = { path = "../brainiak-plugins" }
 brainiak-bench = { path = "../brainiak-bench" }
 brainiak-graph.workspace = true
 brainiak-harness = { path = "../brainiak-harness" }

@@ -23,6 +23,7 @@ pub mod knowledge_sessions;
 pub mod localkey;
 pub mod memory;
 pub mod model_control;
+pub mod modules;
 pub mod ops;
 pub mod ops_knowledge;
 pub mod orientation;

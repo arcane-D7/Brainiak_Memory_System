@@ -656,6 +656,7 @@ dependencies = [
  "brainiak-mcp",
  "brainiak-memory",
  "brainiak-models",
+ "brainiak-plugins",
  "brainiak-policy",
  "brainiak-storage",
  "brainiak-subagents",
