@@ -93,7 +93,7 @@ feat/sprint-80-execution
 | 80 | P0 | Dependency vulnerability cleanup: js-yaml, vitest, audit gate | 5 | S/M | ✅ Complete (feat/sprint-80-execution, 2026-09-13) | [sprint](sprint-80-p0-dependency-audit/sprint.md) |
 | 81 | P1 | Plugin architecture: WASM tool plugins, prompts-as-files, hash discipline | 6 | XL | ✅ Complete (main, 2026-09-14) | [sprint](sprint-81-p1-plugin-architecture/sprint.md) |
 | 82 | P0 | Full modularization: every service becomes an installable module, shell stays empty | 10 | XXL | ✅ Complete (main, 2026-09-14) | [sprint](sprint-82-p0-full-modularization/sprint.md) |
-| 83 | P0 | WASM tool port: brainiak-pdk, all native modules to sandbox, boundary gate enforced | 8 | XXL | ⏳ Planned | [sprint](sprint-83-p0-wasm-tool-port/sprint.md) |
+| 83 | P0 | WASM tool port: brainiak-pdk, all native modules to sandbox, boundary gate enforced | 8 | XXL | ✅ Complete (main, 2026-09-15) | [sprint](sprint-83-p0-wasm-tool-port/sprint.md) |
 
 ## Harness Coverage Matrix
 
@@ -196,3 +196,4 @@ A model recipe or preset may be marked `production_recommended` only when all of
 - `sprint-planning/sprint-67-p1-model-catalog` through `sprint-75-p1-model-hardening` contain the new implementation plans.
 - The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
 - S67–S69 implementation tickets are complete; S70–S75 remain ordered release work.
+

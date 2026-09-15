@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | Sprint 82 cutover caveat — modules shipped as `ExecutionMode::Native`; boundary guard reported expected violations |
 | **Depends On**        | Sprint 82 (module manifests, tool_modules/domain_modules/utility_modules packaging, boundary guard) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -71,7 +71,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Without a guest SDK, every module hand-rolls PDK plumbing |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -100,7 +100,7 @@ typed SDK that hides this: `#[tool]` macro or explicit registration, typed
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Migration inventory rows 1–2 — highest-churn tools first |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -129,7 +129,7 @@ before the native path is disabled for it.
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Migration inventory rows 3–5 |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -156,7 +156,7 @@ the host (the guest never opens the DB directly).
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Migration inventory row 6 — `run_terminal_command` is the highest-risk tool |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -184,7 +184,7 @@ compromised wasm module cannot escape the allowlist. `git_status` and
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Migration inventory row 7 — heaviest logic, biggest hash win |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -211,7 +211,7 @@ drivers — the wasm tools receive precomputed vectors via `host_storage_query`.
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Migration inventory rows 8–9 |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -239,7 +239,7 @@ but their setup/create/run *tools* move into `agent-subagents` wasm module.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | wasm artifacts must be shippable without the host rebuild |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -267,7 +267,7 @@ any net-capable module get an extra install-time consent screen.
 | **Type**             | Release                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Sprint goal — shell becomes provably fixed-hash |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -302,3 +302,4 @@ git commit -m "feat(sprint-83): wasm tool port — every module executes in the 
 - S83-007: module registry — signed artifacts + install --registry
 - S83-008: cutover — native path deleted, BOUNDARY gate enforced
 ```
+
