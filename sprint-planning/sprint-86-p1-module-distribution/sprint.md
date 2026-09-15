@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | Sprint 83-007 registry exists but has no CI publication, update channel, or developer guide |
 | **Depends On**        | Sprint 84 (enforced boundary), Sprint 85 (real bridges) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -52,7 +52,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Build/CI                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Modules only installable from local builds |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -79,7 +79,7 @@ Release for the tag in the registry layout the CLI already consumes.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | No update path for installed modules |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -106,7 +106,7 @@ against HOST_ABI_VERSION first).
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | No way to discover what modules exist |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -132,7 +132,7 @@ metadata + requested permissions **before** install (informed consent).
 | **Type**             | Docs/Tooling              |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | No third-party developer story |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -159,7 +159,7 @@ and publishing (PR to the registry).
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Users can't see what's installed from the UIs |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -187,3 +187,4 @@ git commit -m "feat(sprint-86): module marketplace — signed CI releases, updat
 - S86-004: modules new scaffold + developer guide
 - S86-005: provenance in VS Code extension + dashboard
 ```
+
