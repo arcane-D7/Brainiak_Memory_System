@@ -20,12 +20,14 @@ pub mod utility_modules;
 pub mod wasm_runtime;
 
 pub mod agent_modules;
+pub mod driver_abi;
 pub mod driver_modules;
 pub mod view_modules;
 
 pub use agent_modules::{agent_modules, package_agent_modules, seed_skill_packs};
 pub use discovery::{DiscoveredPlugin, PluginsDir, discover_plugins};
 pub use domain_modules::{domain_modules, domain_prompt_packs, package_domain_modules};
+pub use driver_abi::{DriverError, ProcessDriver, driver_available};
 pub use driver_modules::{
     DriverCapabilities, DriverManifest, DriverModel, builtin_drivers, package_drivers,
 };

@@ -7,9 +7,11 @@ description = "Brainiak plugin architecture — WASM tool plugins, discovery, ma
 
 [dependencies]
 brainiak-core = { workspace = true }
+brainiak-models = { path = "../brainiak-models" }
 brainiak-policy = { workspace = true }
 brainiak-storage = { workspace = true }
 anyhow = { workspace = true }
+async-trait = { workspace = true }
 base64 = "0.22"
 serde = { workspace = true }
 serde_json = { workspace = true }

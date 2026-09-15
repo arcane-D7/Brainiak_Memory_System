@@ -138,8 +138,7 @@ pub(crate) fn host_http_fetch_impl(st: &mut HostState, input: &Value) -> Result<
                 .take(4 * 1024 * 1024)
                 .read_to_string(&mut text)
                 .map_err(|e| anyhow!("read: {e}"))?;
-            Ok(serde_json::json!({ "ok": true, "body": text, "status": 200 })
-                .to_string())
+            Ok(serde_json::json!({ "ok": true, "body": text, "status": 200 }).to_string())
         }
         Err(e) => Ok(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
     }
