@@ -183,6 +183,67 @@ fn core_index_graph_context_wasm_execute_all_tools() {
 }
 
 #[test]
+fn domain_modules_wasm_execute_all_tools() {
+    let module_tools: &[(&str, Vec<&str>)] = &[
+        ("domain_retrieval", vec!["retrieval_query", "retrieval_rerank"]),
+        ("domain_graph", vec!["graph_build", "graph_god_nodes"]),
+        ("domain_search", vec!["search_hybrid", "search_files"]),
+    ];
+    for (module, tools) in module_tools {
+        let Some(wasm) = module_wasm(module) else {
+            eprintln!("skipping: build {module} wasm first");
+            continue;
+        };
+        let plugin = make_plugin(module, tools, wasm);
+        let rt = WasmRuntime::new();
+        for tool in tools {
+            let args = match *tool {
+                "retrieval_rerank" => serde_json::json!({
+                    "candidates": [
+                        {"id": "a", "bm25": 1.0, "cosine": 0.5},
+                        {"id": "b", "bm25": 0.2, "cosine": 0.9}
+                    ]
+                }),
+                "graph_god_nodes" => serde_json::json!({"limit": 5}),
+                "search_files" => serde_json::json!({"pattern": "lib"}),
+                _ => serde_json::json!({"query": "test"}),
+            };
+            let out = rt
+                .call_tool(&plugin, tool, &request(args))
+                .unwrap_or_else(|e| panic!("{module}/{tool} must not crash: {e}"));
+            let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert!(
+                parsed["ok"].is_boolean(),
+                "{module}/{tool} must return the ToolOutput envelope"
+            );
+        }
+    }
+    // Determinism check: rerank with the same candidates twice → same order.
+    let Some(wasm) = module_wasm("domain_retrieval") else {
+        return;
+    };
+    let plugin = make_plugin(
+        "domain-retrieval",
+        &["retrieval_rerank"],
+        wasm,
+    );
+    let rt = WasmRuntime::new();
+    let args = serde_json::json!({
+        "candidates": [
+            {"id": "a", "bm25": 1.0, "cosine": 0.5},
+            {"id": "b", "bm25": 0.2, "cosine": 0.9}
+        ]
+    });
+    let first = rt
+        .call_tool(&plugin, "retrieval_rerank", &request(args.clone()))
+        .unwrap();
+    let second = rt
+        .call_tool(&plugin, "retrieval_rerank", &request(args))
+        .unwrap();
+    assert_eq!(first, second, "rerank must be deterministic");
+}
+
+#[test]
 fn core_system_wasm_executes_all_tools() {
     let Some(wasm) = module_wasm("core_system") else {
         eprintln!("skipping: build core-system wasm first");

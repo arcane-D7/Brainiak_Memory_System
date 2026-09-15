@@ -119,9 +119,18 @@ pub fn ensure_plugins_dir(dir: &Path) -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Unique per call: nanos alone collide when parallel tests start within
+    /// the same coarse timestamp slice on Windows.
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
     fn tmp() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("brainiak-plugins-{}", uuid_simple()));
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!(
+            "brainiak-plugins-{}-{seq}",
+            uuid_simple()
+        ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
