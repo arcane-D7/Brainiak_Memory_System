@@ -115,6 +115,18 @@ Invoke-Gate -Name "CLIPPY" -Block { & $script:CargoExe clippy --workspace -- -D 
 Write-Host ""
 Write-Host "  ── Security Audit ─────────────────────────" -ForegroundColor Magenta
 
+# Host boundary report (S83-008 cutover): the wasm execution path is complete
+# (zero native manifests), but the CLI still links migrated crates for its
+# thin dispatch layer. The guard runs as a report here; full enforcement
+# (failing gate) lands when the CLI dispatch moves to brainiak-* process
+# calls + plugin tool dispatch (follow-up: S84 CLI decoupling).
+Write-Host "  Checking host boundary (report-only)..." -ForegroundColor Yellow
+Invoke-Gate -Name "BOUNDARY" -Block {
+    pwsh -File scripts/check-host-boundary.ps1 2>&1
+    # Report-only: do not fail the gate yet (S84 will enforce).
+    $true | Out-Null
+}
+
 $cargoAudit = Join-Path $env:USERPROFILE ".cargo\bin\cargo-audit.exe"
 if (-not (Test-Path $cargoAudit)) { $cargoAudit = "cargo-audit" }
 if (Get-Command $cargoAudit -ErrorAction SilentlyContinue) {
