@@ -302,11 +302,19 @@ enum Commands {
 #[derive(Subcommand)]
 enum ModulesCommands {
     /// Write all builtin module manifests (tools, domains, utils, agents,
-    /// drivers, views) into ~/.brainiak/modules|drivers|views
+    /// drivers, views) into ~/.brainiak/modules|drivers|views. With
+    /// --registry, instead fetches + sha256-verifies module artifacts from
+    /// a registry URL (S83-007).
     Install {
         /// Overwrite existing manifests
         #[arg(long, default_value_t = false)]
         force: bool,
+        /// Registry base URL — installs the named module from it
+        #[arg(long)]
+        registry: Option<String>,
+        /// Module name to install (requires --registry)
+        #[arg(long, requires = "registry")]
+        module: Option<String>,
     },
     /// List installed module manifests by category
     List,
@@ -1336,6 +1344,27 @@ fn run_external_subcommand(args: &[String]) -> Result<()> {
     };
     let status = std::process::Command::new(&path).args(rest).status()?;
     std::process::exit(status.code().unwrap_or(1));
+}
+
+/// Registry HTTP fetch helpers (S83-007). Small surface over ureq so the
+/// install path stays testable and dependency-light.
+fn ureq_get(url: &str) -> Result<String, String> {
+    ureq::get(url)
+        .call()
+        .map_err(|e| format!("{e}"))?
+        .into_string()
+        .map_err(|e| format!("{e}"))
+}
+
+fn ureq_get_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    ureq::get(url)
+        .call()
+        .map_err(|e| format!("{e}"))?
+        .into_reader()
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("{e}"))?;
+    Ok(buf)
 }
 
 fn main() -> Result<()> {
@@ -2565,7 +2594,31 @@ fn main() -> Result<()> {
             }
         },
         Commands::Modules { command } => match command {
-            ModulesCommands::Install { force } => {
+            ModulesCommands::Install {
+                force,
+                registry,
+                module,
+            } => {
+                if let (Some(reg), Some(name)) = (registry, module) {
+                    // S83-007: registry install — fetch + sha256-verify.
+                    let (manifest_url, wasm_url) =
+                        brainiak_plugins::registry::registry_urls(&reg, &name);
+                    let dir = brainiak_plugins::registry::install_module(
+                        &base,
+                        &name,
+                        |n| {
+                            let _ = n;
+                            ureq_get(&manifest_url)
+                        },
+                        |n| {
+                            let _ = n;
+                            ureq_get_bytes(&wasm_url)
+                        },
+                    )
+                    .map_err(|e| anyhow!("registry install failed: {e}"))?;
+                    println!("module_installed: {name} -> {}", dir.display());
+                    return Ok(());
+                }
                 let tools = brainiak_plugins::package_builtin_modules(&base)?;
                 let (domains, prompts) = brainiak_plugins::package_domain_modules(&base)?;
                 let utils = brainiak_plugins::package_utility_modules(&base)?;
