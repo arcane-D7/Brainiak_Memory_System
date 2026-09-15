@@ -12,7 +12,7 @@
 //!   policy engine wire-up is the S84 surface)
 
 use crate::wasm_runtime::HostState;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 
 /// Read the guest's request payload: the host fn ABI passes (offset, len)
@@ -43,7 +43,9 @@ pub(crate) fn host_input_json(
 fn safe_path(st: &HostState, raw: &str) -> Result<std::path::PathBuf> {
     let p = std::path::Path::new(raw);
     if p.is_absolute() || raw.contains("..") {
-        return Err(anyhow!("path must be relative to the workspace root: {raw}"));
+        return Err(anyhow!(
+            "path must be relative to the workspace root: {raw}"
+        ));
     }
     let root = st
         .request
@@ -131,7 +133,9 @@ pub(crate) fn host_exec_impl(st: &mut HostState, input: &Value) -> Result<String
     }
     st.exec_log.push(format!("EXEC {argv:?}"));
     // Read-only git commands are the standard allowlisted surface.
-    let output = std::process::Command::new(&argv[0]).args(&argv[1..]).output();
+    let output = std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .output();
     match output {
         Ok(o) => Ok(serde_json::json!({
             "ok": o.status.success(),
@@ -139,7 +143,10 @@ pub(crate) fn host_exec_impl(st: &mut HostState, input: &Value) -> Result<String
             "stdout": String::from_utf8_lossy(&o.stdout),
         })
         .to_string()),
-        Err(e) => Ok(serde_json::json!({ "ok": false, "exit": 127, "stdout": "", "error": e.to_string() }).to_string()),
+        Err(e) => Ok(
+            serde_json::json!({ "ok": false, "exit": 127, "stdout": "", "error": e.to_string() })
+                .to_string(),
+        ),
     }
 }
 

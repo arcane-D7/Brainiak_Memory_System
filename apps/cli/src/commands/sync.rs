@@ -8,7 +8,6 @@
 use crate::*;
 
 pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: SyncCommands) -> Result<()> {
-    let mut args: Vec<String> = Vec::new();
     match command {
         SyncCommands::Setup {
             workspace,
@@ -30,14 +29,17 @@ pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: SyncComman
             });
             let key = format!("{SYNC_CFG_KEY}_{workspace}");
             storage.put_config(&key, &serde_json::to_string(&cfg)?)?;
-            println!("sync_configured:{workspace} provider:{}", cfg["provider"].as_str().unwrap_or("?"));
+            println!(
+                "sync_configured:{workspace} provider:{}",
+                cfg["provider"].as_str().unwrap_or("?")
+            );
         }
         SyncCommands::Push { workspace } => {
-            args = vec!["push".into(), "--workspace".into(), workspace];
+            let args = vec!["push".into(), "--workspace".into(), workspace];
             dispatch_to_module("sync", &args)?;
         }
         SyncCommands::Pull { workspace, since } => {
-            args = vec!["pull".into(), "--workspace".into(), workspace];
+            let mut args = vec!["pull".into(), "--workspace".into(), workspace];
             if let Some(s) = since {
                 args.push("--since".into());
                 args.push(s);
@@ -45,11 +47,11 @@ pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: SyncComman
             dispatch_to_module("sync", &args)?;
         }
         SyncCommands::Status { workspace } => {
-            args = vec!["status".into(), "--workspace".into(), workspace];
+            let args = vec!["status".into(), "--workspace".into(), workspace];
             dispatch_to_module("sync", &args)?;
         }
         SyncCommands::Schema { provider } => {
-            args = vec!["schema".into(), "--provider".into(), provider];
+            let args = vec!["schema".into(), "--provider".into(), provider];
             dispatch_to_module("sync", &args)?;
         }
     }

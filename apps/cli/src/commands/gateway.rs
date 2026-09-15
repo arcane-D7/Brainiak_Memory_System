@@ -38,7 +38,8 @@ pub(crate) fn run(
                 dispatch_to_module("gateway", &["status".into()])?;
             } else {
                 // Fallback: local status check without the binary (config-only).
-                let home = home_dir().ok_or_else(|| anyhow!("could not determine home directory"))?;
+                let home =
+                    home_dir().ok_or_else(|| anyhow!("could not determine home directory"))?;
                 let db_path = home.join(".brainiak").join("gateway.db");
                 println!("brainiak-gateway: status");
                 if db_path.exists() {

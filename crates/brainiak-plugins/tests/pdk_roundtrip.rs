@@ -14,7 +14,9 @@ fn echo_wasm_path() -> Option<std::path::PathBuf> {
         .canonicalize()
         .ok()?;
     let candidates = [
-        root.join("crates/brainiak-pdk/examples/echo/target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm"),
+        root.join(
+            "crates/brainiak-pdk/examples/echo/target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm",
+        ),
         root.join("target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm"),
     ];
     candidates.into_iter().find(|p| p.exists())

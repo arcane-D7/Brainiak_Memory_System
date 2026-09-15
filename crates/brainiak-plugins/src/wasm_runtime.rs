@@ -31,10 +31,7 @@ pub struct HostState {
 #[derive(Clone)]
 struct HostStateHolder(Arc<Mutex<HostState>>);
 
-type HostFn = fn(
-    &mut HostState,
-    &serde_json::Value,
-) -> anyhow::Result<String>;
+type HostFn = fn(&mut HostState, &serde_json::Value) -> anyhow::Result<String>;
 
 /// WASM runtime errors.
 #[derive(Debug, thiserror::Error)]
@@ -130,14 +127,10 @@ impl WasmRuntime {
         // here; the manifest gate controls policy/consent (S81-003) and the
         // guest SDK denies undeclared use at runtime (defense in depth).
         let state = std::sync::Arc::new(Mutex::new(HostState {
-            request: serde_json::from_str(args_json)
-                .unwrap_or(serde_json::json!({})),
+            request: serde_json::from_str(args_json).unwrap_or(serde_json::json!({})),
             exec_log: Vec::new(),
         }));
-        let mk = |name: &'static str,
-                  params: Vec<ValType>,
-                  f: HostFn|
-         -> extism::Function {
+        let mk = |name: &'static str, params: Vec<ValType>, f: HostFn| -> extism::Function {
             let state = state.clone();
             let mut func = Function::new(
                 name,
@@ -146,9 +139,7 @@ impl WasmRuntime {
                 UserData::new(HostStateHolder(state)),
                 move |plugin, inputs, outputs, user| {
                     let holder = user.get()?;
-                    let guard = holder
-                        .lock()
-                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                    let guard = holder.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
                     let mut inner = guard.0.lock().unwrap();
                     let st = &mut *inner;
                     let input = crate::host_functions::host_input_json(plugin, inputs)?;
@@ -184,9 +175,7 @@ impl WasmRuntime {
             .with_timeout(self.timeout)
             .with_memory_max(self.memory_pages);
         let mut plug = extism::Plugin::new(
-            manifest,
-            fns,
-            true, // WASI: pdk guest modules target wasm32-wasip1
+            manifest, fns, true, // WASI: pdk guest modules target wasm32-wasip1
         )
         .map_err(|e| WasmRuntimeError::Load(e.to_string()))?;
 
