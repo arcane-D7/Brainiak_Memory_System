@@ -307,6 +307,14 @@ enum ModulesCommands {
     },
     /// List installed module manifests by category
     List,
+    /// Scaffold a new module crate (S86-004 developer SDK)
+    New { name: String },
+    /// Check the registry for module updates (S86-002)
+    Update {
+        /// Registry base URL (defaults to the official release registry)
+        #[arg(long)]
+        registry: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2636,6 +2644,91 @@ fn main() -> Result<()> {
                         })
                         .count();
                     println!("{category}: {entries}");
+                }
+            }
+            ModulesCommands::New { name } => {
+                // S86-004: scaffold a pdk module crate.
+                let valid = name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+                if !valid || name.is_empty() {
+                    anyhow::bail!("module name must be alphanumeric/dash/underscore");
+                }
+                let dir = std::env::current_dir()?.join(&name);
+                if dir.exists() {
+                    anyhow::bail!("directory '{}' already exists", dir.display());
+                }
+                let cargo_name = format!("brainiak-mod-{}", name.replace('-', "_"));
+                fs::create_dir_all(dir.join("src"))?;
+                fs::write(
+                    dir.join("Cargo.toml"),
+                    format!(
+                        "[package]\nname = \"{cargo_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nbrainiak-pdk = {{ git = \"https://github.com/Freitas-MA/Brainiak_Memory_System\" }}\nextism-pdk = \"1.4\"\nserde_json = \"1\"\n\n[workspace]\n"
+                    ),
+                )?;
+                fs::write(
+                    dir.join("src").join("lib.rs"),
+                    "//! <module description>\n\nuse brainiak_pdk::ToolContext;\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn tool_my_tool() -> i32 {\n    let req = extism_pdk::input::<serde_json::Value>().unwrap_or_default();\n    let _ctx = ToolContext::from_request(&req);\n    let args = req.get(\"args\").cloned().unwrap_or_default();\n    let out = brainiak_pdk::ToolOutput::success(serde_json::json!({ \"args\": args }));\n    extism_pdk::output(&out).map(|_| 0).unwrap_or(1)\n}\n",
+                )?;
+                fs::write(
+                    dir.join("manifest.json"),
+                    serde_json::to_vec_pretty(&serde_json::json!({
+                        "name": name,
+                        "version": "0.1.0",
+                        "description": "<module description>",
+                        "execution": "wasm",
+                        "tools": [{"name": "my_tool", "description": "<tool description>", "parameters": {"type": "object"}}],
+                        "permissions": [],
+                    }))?,
+                )?;
+                println!(
+                    "module_scaffolded:{}\n  next: cd {name} && rustup target add wasm32-wasip1 && cargo build --target wasm32-wasip1",
+                    dir.display()
+                );
+                println!("  guide: docs/module-dev-guide.md");
+            }
+            ModulesCommands::Update { registry } => {
+                // S86-002: compare installed modules against the registry index.
+                let reg = registry.unwrap_or_else(|| {
+                    "https://github.com/Freitas-MA/Brainiak_Memory_System/releases/latest/download"
+                        .to_string()
+                });
+                let (manifest_url, _) =
+                    brainiak_plugins::registry::registry_urls(&reg, "_index");
+                let index_url = manifest_url.replace("_index/manifest.json", "index.json");
+                let raw = ureq_get(&index_url).map_err(|e| anyhow!("registry: {e}"))?;
+                let index = brainiak_plugins::update_channel::parse_index(&raw)?;
+                let mut installed: Vec<(String, String)> = Vec::new();
+                for cat in ["modules/tools", "modules/domains", "modules/utils"] {
+                    let dir = base.join(cat);
+                    if !dir.exists() {
+                        continue;
+                    }
+                    for entry in fs::read_dir(&dir)?.filter_map(|e| e.ok()) {
+                        let m = entry.path().join("manifest.json");
+                        if let Ok(raw) = fs::read_to_string(&m)
+                            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
+                            && let (Some(n), Some(ver)) = (
+                                v.get("name").and_then(|x| x.as_str()),
+                                v.get("version").and_then(|x| x.as_str()),
+                            )
+                        {
+                            installed.push((n.to_string(), ver.to_string()));
+                        }
+                    }
+                }
+                let (plan, _) = brainiak_plugins::update_channel::check_updates(&index, &installed, 1);
+                if plan.is_empty() {
+                    println!("modules_up_to_date ({} checked)", installed.len());
+                } else {
+                    for (entry, major) in &plan {
+                        println!(
+                            "update_available:{} -> {}{}",
+                            entry.name,
+                            entry.version,
+                            if *major { " [MAJOR — re-consent required]" } else { "" }
+                        );
+                    }
                 }
             }
         },
