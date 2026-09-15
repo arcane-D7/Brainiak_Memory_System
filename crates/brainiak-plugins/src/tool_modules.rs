@@ -147,8 +147,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "core-system".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "System-touching tools: terminal, git, backup hooks".into(),
-            execution: ExecutionMode::Native,
+            description: "System-touching tools: terminal, git, backup hooks (wasm module, S83-004; exec allowlist enforced host-side)".into(),
+            execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-terminal".into(), "brainiak-git".into()],
             tools: vec![
                 t("run_terminal_command", "Run a shell command in the workspace"),

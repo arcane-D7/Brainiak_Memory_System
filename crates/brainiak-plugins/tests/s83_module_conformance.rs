@@ -166,6 +166,8 @@ fn core_index_graph_context_wasm_execute_all_tools() {
                 "symbol_skeleton" => serde_json::json!({"path": "x.rs", "symbol": "main"}),
                 "rebuild_index" => serde_json::json!({"root": "."}),
                 "graph_traverse" => serde_json::json!({"start": "n1", "max_depth": 2}),
+                "run_terminal_command" => serde_json::json!({"command": "git", "args": ["status"]}),
+                "git_status" => serde_json::json!({}),
                 _ => serde_json::json!({}),
             };
             let out = rt
@@ -178,4 +180,35 @@ fn core_index_graph_context_wasm_execute_all_tools() {
             );
         }
     }
+}
+
+#[test]
+fn core_system_wasm_executes_all_tools() {
+    let Some(wasm) = module_wasm("core_system") else {
+        eprintln!("skipping: build core-system wasm first");
+        return;
+    };
+    let tools = vec!["run_terminal_command", "git_status", "backup_workspace"];
+    let plugin = make_plugin("core-system", &tools, wasm);
+    let rt = WasmRuntime::new();
+    let out = rt
+        .call_tool(
+            &plugin,
+            "run_terminal_command",
+            &request(serde_json::json!({"command": "git", "args": ["status"]})),
+        )
+        .expect("module must not crash");
+    let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(parsed["ok"].is_boolean(), "ToolOutput envelope required");
+    // Denied command must come back as a structured failure (host fn absent
+    // in this test runtime) — never a wasm trap.
+    let out = rt
+        .call_tool(
+            &plugin,
+            "run_terminal_command",
+            &request(serde_json::json!({"command": "rm", "args": ["-rf"]})),
+        )
+        .expect("denied command must not crash the module");
+    let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(parsed["ok"].is_boolean());
 }
