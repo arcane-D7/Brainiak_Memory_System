@@ -1,8 +1,11 @@
-//! $name` command group — extracted from main.rs (modularity audit 2026-09-11).
+//! `agent` command group — S84-004: agent commands keep local imports of
+//! the runner (agent.rs is the module's CLI surface; the runner binary
+//! dispatch lands with the S85 driver work).
 
 #![allow(unused_imports, unused_variables, unused_mut)]
 
 use crate::*;
+use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_managed_agent};
 
 pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: AgentCommands) -> Result<()> {
     let agents_dir = base.join("agents");
