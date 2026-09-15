@@ -10,8 +10,8 @@
 
 pub mod discovery;
 pub mod domain_modules;
-pub mod manifest;
 pub mod host_functions;
+pub mod manifest;
 pub mod policy_consent;
 pub mod prompts;
 pub mod registry;

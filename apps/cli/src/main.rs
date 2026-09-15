@@ -13,9 +13,7 @@ use brainiak_indexer::index_manager::IndexManager;
 use brainiak_mcp::handle_tool;
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
 use brainiak_policy::WorkspacePolicy;
-use brainiak_storage::{
-    Storage, provider_config_to_stored, stored_to_provider_config,
-};
+use brainiak_storage::{Storage, provider_config_to_stored, stored_to_provider_config};
 use brainiak_subagents::{
     InstallScope, ModelStrategy, generate_profile, generate_profile_global, install_profile,
     known_profiles, provider_models, save_profile, supported_providers,
@@ -1320,10 +1318,7 @@ pub(crate) fn resolve_module_binary(name: &str) -> Option<std::path::PathBuf> {
 
 /// Forward argv to a module binary, inheriting stdio and returning its exit
 /// code as an error when non-zero (S84-002 process dispatch).
-pub(crate) fn dispatch_to_module(
-    module: &str,
-    args: &[String],
-) -> Result<()> {
+pub(crate) fn dispatch_to_module(module: &str, args: &[String]) -> Result<()> {
     let Some(path) = resolve_module_binary(module) else {
         anyhow::bail!(
             "module '{module}' not installed — install with: cargo install --path crates/brainiak-modules-bin\n\
@@ -1960,19 +1955,41 @@ fn main() -> Result<()> {
             match command {
                 MemoryCommands::List { workspace, limit } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "memory.search",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "memory.search",
                         serde_json::json!({"limit": limit}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
-                MemoryCommands::Search { workspace, query, limit: _ } => {
+                MemoryCommands::Search {
+                    workspace,
+                    query,
+                    limit: _,
+                } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "memory.search",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "memory.search",
                         serde_json::json!({"query": query}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
-                MemoryCommands::AddEvent { workspace, event_type, payload, payload_file, sensitivity: _ } => {
+                MemoryCommands::AddEvent {
+                    workspace,
+                    event_type,
+                    payload,
+                    payload_file,
+                    sensitivity: _,
+                } => {
                     let payload_str = if let Some(path) = payload_file {
                         std::fs::read_to_string(&path)
                             .map_err(|e| anyhow!("failed to read payload file '{}': {}", path, e))?
@@ -1984,24 +2001,53 @@ fn main() -> Result<()> {
                     let val: serde_json::Value = serde_json::from_str(&payload_str)
                         .unwrap_or_else(|_| serde_json::json!({"raw": payload_str}));
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "memory.add_event",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "memory.add_event",
                         serde_json::json!({"event_type": event_type, "payload": val}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
-                MemoryCommands::AddEpisode { workspace, title, summary, themes: _, sensitivity: _ } => {
+                MemoryCommands::AddEpisode {
+                    workspace,
+                    title,
+                    summary,
+                    themes: _,
+                    sensitivity: _,
+                } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "memory.add_event",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "memory.add_event",
                         serde_json::json!({"event_type": "episode", "payload": {"title": title, "summary": summary}}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
-                MemoryCommands::AddFact { workspace, fact, themes: _, confidence: _ } => {
+                MemoryCommands::AddFact {
+                    workspace,
+                    fact,
+                    themes: _,
+                    confidence: _,
+                } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "memory.add_event",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "memory.add_event",
                         serde_json::json!({"event_type": "fact", "payload": {"fact": fact}}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
             }
         }
@@ -2010,29 +2056,55 @@ fn main() -> Result<()> {
             match command {
                 GraphCommands::Build { workspace } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "graph.build", serde_json::json!({}),
+                        &storage,
+                        &base,
+                        &workspace,
+                        "graph.build",
+                        serde_json::json!({}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
                 GraphCommands::Show { workspace } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "graph_traverse",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "graph_traverse",
                         serde_json::json!({"start": workspace, "max_depth": 3}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
                 GraphCommands::Export { workspace } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "export_graph", serde_json::json!({}),
+                        &storage,
+                        &base,
+                        &workspace,
+                        "export_graph",
+                        serde_json::json!({}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
                 GraphCommands::GodNodes { workspace, limit } => {
                     let out = dispatch_plugin_tool(
-                        &storage, &base, &workspace, "graph.god_nodes",
+                        &storage,
+                        &base,
+                        &workspace,
+                        "graph.god_nodes",
                         serde_json::json!({"limit": limit}),
                     )?;
-                    println!("{}", serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
+                    );
                 }
             }
         }
@@ -2076,7 +2148,10 @@ fn main() -> Result<()> {
         } => {
             // S84-003: search dispatches through core-search wasm (BM25 in-guest).
             let out = dispatch_plugin_tool(
-                &storage, &base, &workspace, "search_workspace",
+                &storage,
+                &base,
+                &workspace,
+                "search_workspace",
                 serde_json::json!({"query": query}),
             )?;
             let results = out

@@ -804,7 +804,6 @@ dependencies = [
  "brainiak-agents",
  "brainiak-api",
  "brainiak-app-service",
- "brainiak-audit",
  "brainiak-auth",
  "brainiak-conversations",
  "brainiak-core",

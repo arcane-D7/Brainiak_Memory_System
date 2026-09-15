@@ -140,7 +140,10 @@ fn core_files_wasm_executes_all_tools() {
     let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
     if parsed["ok"] == true {
         assert!(
-            parsed["output"]["content"].as_str().unwrap_or("").contains("hello wasm"),
+            parsed["output"]["content"]
+                .as_str()
+                .unwrap_or("")
+                .contains("hello wasm"),
             "read_file round trip"
         );
     }
