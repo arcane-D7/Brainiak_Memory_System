@@ -8,9 +8,14 @@
 use brainiak_plugins::{DiscoveredPlugin, PluginManifest, WasmRuntime};
 
 fn echo_wasm_path() -> Option<std::path::PathBuf> {
+    // Anchor on the workspace root (CARGO_MANIFEST_DIR = crates/brainiak-plugins).
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .ok()?;
     let candidates = [
-        std::path::PathBuf::from("../../target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm"),
-        std::path::PathBuf::from("../../../../target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm"),
+        root.join("crates/brainiak-pdk/examples/echo/target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm"),
+        root.join("target/wasm32-wasip1/debug/brainiak_pdk_echo.wasm"),
     ];
     candidates.into_iter().find(|p| p.exists())
 }
@@ -18,7 +23,9 @@ fn echo_wasm_path() -> Option<std::path::PathBuf> {
 #[test]
 fn pdk_echo_round_trip_through_wasm_runtime() {
     let Some(wasm) = echo_wasm_path() else {
-        eprintln!("skipping: echo wasm artifact not built (rustup target add wasm32-wasip1; cargo build -p brainiak-pdk-echo --target wasm32-wasip1)");
+        eprintln!(
+            "skipping: echo wasm artifact not built (rustup target add wasm32-wasip1; cargo build -p brainiak-pdk-echo --target wasm32-wasip1)"
+        );
         return;
     };
 

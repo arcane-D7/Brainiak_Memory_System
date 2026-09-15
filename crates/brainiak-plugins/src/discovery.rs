@@ -127,10 +127,7 @@ mod tests {
 
     fn tmp() -> PathBuf {
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let d = std::env::temp_dir().join(format!(
-            "brainiak-plugins-{}-{seq}",
-            uuid_simple()
-        ));
+        let d = std::env::temp_dir().join(format!("brainiak-plugins-{}-{seq}", uuid_simple()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }

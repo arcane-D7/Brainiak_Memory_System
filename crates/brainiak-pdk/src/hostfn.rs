@@ -4,8 +4,8 @@
 //! per manifest permission. On native (host tests) they are unavailable —
 //! tests compile against a stub so the pdk is testable without the runtime.
 
-use crate::context::Permission;
 use crate::ToolContext;
+use crate::context::Permission;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostCallError {
@@ -67,7 +67,11 @@ fn json_call(
             "host_http_fetch" => raw::host_http_fetch,
             "host_exec" => raw::host_exec,
             "host_storage_query" => raw::host_storage_query,
-            other => return Err(HostCallError::CallFailed(format!("unknown host fn {other}"))),
+            other => {
+                return Err(HostCallError::CallFailed(format!(
+                    "unknown host fn {other}"
+                )));
+            }
         };
         unsafe { raw::call(symbol, &payload) }
             .map_err(|e| HostCallError::CallFailed(format!("{symbol_name}: {e}")))

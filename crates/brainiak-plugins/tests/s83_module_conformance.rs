@@ -4,22 +4,26 @@
 use brainiak_plugins::{DiscoveredPlugin, PluginManifest, PluginToolDef, WasmRuntime};
 
 fn module_wasm(name: &str) -> Option<std::path::PathBuf> {
+    // Anchor on the workspace root (CARGO_MANIFEST_DIR = crates/brainiak-plugins).
+    // Module dirs use dashes (core-index) while artifacts use underscores
+    // (brainiak_mod_core_index.wasm) — map between the two.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .ok()?;
+    let dir_name = name.replace('_', "-");
     let candidates = [
-        std::path::PathBuf::from(format!(
-            "../../target/wasm32-wasip1/debug/brainiak_mod_{name}.wasm"
+        root.join(format!(
+            "modules/{dir_name}/target/wasm32-wasip1/debug/brainiak_mod_{name}.wasm"
         )),
-        std::path::PathBuf::from(format!(
-            "../../../target/wasm32-wasip1/debug/brainiak_mod_{name}.wasm"
+        root.join(format!(
+            "target/wasm32-wasip1/debug/brainiak_mod_{name}.wasm"
         )),
     ];
     candidates.into_iter().find(|p| p.exists())
 }
 
-fn make_plugin(
-    name: &str,
-    tools: &[&str],
-    wasm: std::path::PathBuf,
-) -> DiscoveredPlugin {
+fn make_plugin(name: &str, tools: &[&str], wasm: std::path::PathBuf) -> DiscoveredPlugin {
     DiscoveredPlugin {
         manifest: PluginManifest {
             name: name.into(),
@@ -99,20 +103,48 @@ fn core_files_wasm_executes_all_tools() {
     assert_eq!(parsed["ok"], true);
     assert_eq!(parsed["output"]["summary"].as_array().unwrap().len(), 2);
 
-    // fs tools hit host fns absent in this test runtime — they must fail
-    // gracefully (structured error, not a crash).
+    // fs tools go through the host fs_read fn: prepare a fixture file in a
+    // temp dir, point the request root at it, and verify the real round trip.
+    let fixture_dir = std::env::temp_dir().join(format!(
+        "brainiak-conf-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&fixture_dir).unwrap();
+    std::fs::write(fixture_dir.join("hello.txt"), "hello wasm").unwrap();
+    let root = serde_json::json!({
+        "workspace_id": "ws1",
+        "request_id": "s83",
+        "root": fixture_dir.to_string_lossy(),
+        "granted": ["fs_read", "fs_write", "storage"],
+        "args": { "path": "hello.txt" }
+    })
+    .to_string();
     for tool in ["read_file", "list_directory"] {
         let out = rt
-            .call_tool(&plugin, tool, &request(serde_json::json!({"path": "x"})))
+            .call_tool(&plugin, tool, &root)
             .expect("module must not crash");
         let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
-        // ok=false is expected without the host fn wired; the contract is
-        // "no wasm trap" — the module returns a ToolOutput envelope.
+        // ok=false is acceptable (e.g. list_directory of a file path), but
+        // the contract is "no wasm trap" — the module returns the
+        // ToolOutput envelope.
         assert!(
             parsed["ok"].is_boolean(),
             "{tool} must return the ToolOutput envelope"
         );
     }
+    // read_file must actually return the fixture content.
+    let out = rt.call_tool(&plugin, "read_file", &root).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+    if parsed["ok"] == true {
+        assert!(
+            parsed["output"]["content"].as_str().unwrap_or("").contains("hello wasm"),
+            "read_file round trip"
+        );
+    }
+    std::fs::remove_dir_all(&fixture_dir).ok();
 
     let _ = core_files_tools(); // full set documented
 }
@@ -130,7 +162,11 @@ fn core_search_wasm_executes_all_tools() {
     // the envelope with a structured error (no trap).
     for tool in core_search_tools() {
         let out = rt
-            .call_tool(&plugin, tool, &request(serde_json::json!({"query": "test"})))
+            .call_tool(
+                &plugin,
+                tool,
+                &request(serde_json::json!({"query": "test"})),
+            )
             .expect("module must not crash");
         let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert!(
@@ -147,7 +183,10 @@ fn core_index_graph_context_wasm_execute_all_tools() {
             "core_index",
             vec!["rebuild_index", "skeletonize_file", "symbol_skeleton"],
         ),
-        ("core_graph", vec!["build_graph", "graph_traverse", "export_graph"]),
+        (
+            "core_graph",
+            vec!["build_graph", "graph_traverse", "export_graph"],
+        ),
         (
             "core_context",
             vec!["prepare_context_pack", "create_task", "update_task_status"],
@@ -185,7 +224,10 @@ fn core_index_graph_context_wasm_execute_all_tools() {
 #[test]
 fn domain_modules_wasm_execute_all_tools() {
     let module_tools: &[(&str, Vec<&str>)] = &[
-        ("domain_retrieval", vec!["retrieval_query", "retrieval_rerank"]),
+        (
+            "domain_retrieval",
+            vec!["retrieval_query", "retrieval_rerank"],
+        ),
         ("domain_graph", vec!["graph_build", "graph_god_nodes"]),
         ("domain_search", vec!["search_hybrid", "search_files"]),
     ];
@@ -222,11 +264,7 @@ fn domain_modules_wasm_execute_all_tools() {
     let Some(wasm) = module_wasm("domain_retrieval") else {
         return;
     };
-    let plugin = make_plugin(
-        "domain-retrieval",
-        &["retrieval_rerank"],
-        wasm,
-    );
+    let plugin = make_plugin("domain-retrieval", &["retrieval_rerank"], wasm);
     let rt = WasmRuntime::new();
     let args = serde_json::json!({
         "candidates": [

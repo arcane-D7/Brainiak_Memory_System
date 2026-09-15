@@ -112,7 +112,10 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Tool schema generation and validation".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-tool-schema".into()],
-            tools: vec![t("schema.validate", "Validate tool arguments against schema")],
+            tools: vec![t(
+                "schema.validate",
+                "Validate tool arguments against schema",
+            )],
         },
         ToolModule {
             name: "util-app-service".into(),
@@ -131,7 +134,10 @@ pub fn package_utility_modules(base: &std::path::Path) -> anyhow::Result<usize> 
     for module in utility_modules() {
         let dir = base.join("modules").join("utils").join(&module.name);
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&module)?)?;
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec_pretty(&module)?,
+        )?;
         count += 1;
     }
     Ok(count)
@@ -181,10 +187,10 @@ mod tests {
         let base = std::env::temp_dir().join(format!("brainiak-utiltest-{}", std::process::id()));
         let count = package_utility_modules(&base).unwrap();
         assert_eq!(count, 10);
-        assert!(base
-            .join("modules/utils/util-telemetry/manifest.json")
-            .exists());
+        assert!(
+            base.join("modules/utils/util-telemetry/manifest.json")
+                .exists()
+        );
         std::fs::remove_dir_all(base).ok();
     }
 }
-

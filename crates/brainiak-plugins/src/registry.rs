@@ -41,7 +41,8 @@ where
     G: FnMut(&str) -> Result<Vec<u8>, String>,
 {
     let manifest_json = fetch_manifest(name).map_err(RegistryError::ManifestFetch)?;
-    let manifest = ToolModule::parse(&manifest_json).map_err(|e| RegistryError::Invalid(e.to_string()))?;
+    let manifest =
+        ToolModule::parse(&manifest_json).map_err(|e| RegistryError::Invalid(e.to_string()))?;
     if manifest.name != name {
         return Err(RegistryError::Invalid(format!(
             "registry manifest name '{}' != requested '{name}'",

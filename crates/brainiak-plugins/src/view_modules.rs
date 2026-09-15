@@ -15,24 +15,84 @@ pub fn builtin_views() -> Vec<(String, PluginViewDef)> {
     let pages: &[(&str, &str, &str, &str)] = &[
         ("overview", "Overview", "declarative", "pages/overview.json"),
         ("projects", "Projects", "declarative", "pages/projects.json"),
-        ("workspaces", "Workspaces", "declarative", "pages/workspaces.json"),
-        ("conversations", "Conversations", "declarative", "pages/conversations.json"),
-        ("knowledge", "Knowledge", "declarative", "pages/knowledge.json"),
-        ("event-memory", "Event Memory", "declarative", "pages/event-memory.json"),
-        ("memory-browser", "Memory Browser", "declarative", "pages/memory-browser.json"),
-        ("context-pack", "Context Pack", "declarative", "pages/context-pack.json"),
+        (
+            "workspaces",
+            "Workspaces",
+            "declarative",
+            "pages/workspaces.json",
+        ),
+        (
+            "conversations",
+            "Conversations",
+            "declarative",
+            "pages/conversations.json",
+        ),
+        (
+            "knowledge",
+            "Knowledge",
+            "declarative",
+            "pages/knowledge.json",
+        ),
+        (
+            "event-memory",
+            "Event Memory",
+            "declarative",
+            "pages/event-memory.json",
+        ),
+        (
+            "memory-browser",
+            "Memory Browser",
+            "declarative",
+            "pages/memory-browser.json",
+        ),
+        (
+            "context-pack",
+            "Context Pack",
+            "declarative",
+            "pages/context-pack.json",
+        ),
         ("graph-3d", "Graph 3D", "webview", "graph3d/index.html"),
-        ("providers", "Providers", "declarative", "pages/providers.json"),
-        ("model-management", "Model Management", "declarative", "pages/model-management.json"),
-        ("gateway-metrics", "Gateway Metrics", "declarative", "pages/gateway-metrics.json"),
+        (
+            "providers",
+            "Providers",
+            "declarative",
+            "pages/providers.json",
+        ),
+        (
+            "model-management",
+            "Model Management",
+            "declarative",
+            "pages/model-management.json",
+        ),
+        (
+            "gateway-metrics",
+            "Gateway Metrics",
+            "declarative",
+            "pages/gateway-metrics.json",
+        ),
         ("skills", "Skills", "declarative", "pages/skills.json"),
-        ("subagents", "Subagents", "declarative", "pages/subagents.json"),
+        (
+            "subagents",
+            "Subagents",
+            "declarative",
+            "pages/subagents.json",
+        ),
         ("policy", "Policy", "declarative", "pages/policy.json"),
         ("security", "Security", "declarative", "pages/security.json"),
-        ("approval-queue", "Approval Queue", "declarative", "pages/approval-queue.json"),
+        (
+            "approval-queue",
+            "Approval Queue",
+            "declarative",
+            "pages/approval-queue.json",
+        ),
         ("audit", "Audit", "declarative", "pages/audit.json"),
         ("backup", "Backup", "declarative", "pages/backup.json"),
-        ("techstack", "Tech Stack", "declarative", "pages/techstack.json"),
+        (
+            "techstack",
+            "Tech Stack",
+            "declarative",
+            "pages/techstack.json",
+        ),
         ("settings", "Settings", "declarative", "pages/settings.json"),
     ];
     pages
@@ -84,7 +144,10 @@ pub fn package_views(base: &std::path::Path) -> anyhow::Result<(usize, usize)> {
         "kind": "ui",
         "views": views.iter().map(|(_, v)| v).collect::<Vec<_>>(),
     });
-    std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
     let mut schemas = 0usize;
     for (id, v) in &views {
         if v.kind != "declarative" {
@@ -127,7 +190,12 @@ mod tests {
     #[test]
     fn graph3d_is_webview_others_declarative() {
         let views = builtin_views();
-        let graph = views.iter().find(|(id, _)| id == "graph-3d").unwrap().1.clone();
+        let graph = views
+            .iter()
+            .find(|(id, _)| id == "graph-3d")
+            .unwrap()
+            .1
+            .clone();
         assert_eq!(graph.kind, "webview");
         assert!(views.iter().filter(|(_, v)| v.kind == "webview").count() == 1);
     }

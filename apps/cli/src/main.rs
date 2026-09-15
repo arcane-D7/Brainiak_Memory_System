@@ -2645,7 +2645,10 @@ fn main() -> Result<()> {
                     }
                     let entries = fs::read_dir(&dir)?
                         .filter_map(|e| e.ok())
-                        .filter(|e| e.path().is_dir() || e.path().extension().map(|x| x == "json").unwrap_or(false))
+                        .filter(|e| {
+                            e.path().is_dir()
+                                || e.path().extension().map(|x| x == "json").unwrap_or(false)
+                        })
                         .count();
                     println!("{category}: {entries}");
                 }
