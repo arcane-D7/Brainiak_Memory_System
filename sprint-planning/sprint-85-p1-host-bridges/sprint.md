@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | Sprint 83/84 caveats — storage_query pending, http_fetch deny-by-default, ModelClient linkage |
 | **Depends On**        | Sprint 84 (CLI decoupling, dispatch shapes) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -55,7 +55,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | S83 storage_query returns "pending (S84: injected handle)" |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -85,7 +85,7 @@ module manifest (`storage.tables: [...]`).
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | S83 http_fetch denies everything by default |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -114,7 +114,7 @@ redirects re-validated.
 | **Type**             | Architecture              |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | `brainiak_models`/`brainiak_gateway` still linked (provider churn = host rebuild) |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -145,7 +145,7 @@ follow as optional driver modules.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Long-running tools (index rebuild, big searches) are black boxes to the UI |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -172,7 +172,7 @@ be renewed by the guest's progress heartbeat (bounded: max 5 renewals).
 | **Type**             | Security                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Modules become installable from a registry (S83-007) — the sandbox must hold |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -203,3 +203,4 @@ git commit -m "feat(sprint-85): host bridges — real storage access, policy egr
 - S85-004: tool progress streaming into the harness event stream
 - S85-005: sandbox red-team pass + fixes
 ```
+

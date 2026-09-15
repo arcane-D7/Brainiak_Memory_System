@@ -95,7 +95,7 @@ feat/sprint-80-execution
 | 82 | P0 | Full modularization: every service becomes an installable module, shell stays empty | 10 | XXL | ✅ Complete (main, 2026-09-14) | [sprint](sprint-82-p0-full-modularization/sprint.md) |
 | 83 | P0 | WASM tool port: brainiak-pdk, all native modules to sandbox, boundary gate enforced | 8 | XXL | ✅ Complete (main, 2026-09-15) | [sprint](sprint-83-p0-wasm-tool-port/sprint.md) |
 | 84 | P0 | CLI decoupling: zero migrated crates in host, BOUNDARY enforced, hash-stable shell | 6 | XL | ✅ Complete (main, 2026-09-15) | [sprint](sprint-84-p0-cli-decoupling/sprint.md) |
-| 85 | P1 | Host bridges: storage handle, policy egress, provider driver ABI, tool streaming, sandbox hardening | 5 | XL | ⏳ Planned | [sprint](sprint-85-p1-host-bridges/sprint.md) |
+| 85 | P1 | Host bridges: storage handle, policy egress, provider driver ABI, tool streaming, sandbox hardening | 5 | XL | ✅ Complete (main, 2026-09-15) | [sprint](sprint-85-p1-host-bridges/sprint.md) |
 | 86 | P1 | Module marketplace: signed CI releases, update channel, discoverability, dev SDK, UI surfaces | 5 | L | ⏳ Planned | [sprint](sprint-86-p1-module-distribution/sprint.md) |
 
 ## Harness Coverage Matrix
@@ -199,5 +199,6 @@ A model recipe or preset may be marked `production_recommended` only when all of
 - `sprint-planning/sprint-67-p1-model-catalog` through `sprint-75-p1-model-hardening` contain the new implementation plans.
 - The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
 - S67–S69 implementation tickets are complete; S70–S75 remain ordered release work.
+
 
 
