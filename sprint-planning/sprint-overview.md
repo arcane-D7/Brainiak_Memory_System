@@ -97,6 +97,10 @@ feat/sprint-80-execution
 | 84 | P0 | CLI decoupling: zero migrated crates in host, BOUNDARY enforced, hash-stable shell | 6 | XL | ✅ Complete (main, 2026-09-15) | [sprint](sprint-84-p0-cli-decoupling/sprint.md) |
 | 85 | P1 | Host bridges: storage handle, policy egress, provider driver ABI, tool streaming, sandbox hardening | 5 | XL | ✅ Complete (main, 2026-09-15) | [sprint](sprint-85-p1-host-bridges/sprint.md) |
 | 86 | P1 | Module marketplace: signed CI releases, update channel, discoverability, dev SDK, UI surfaces | 5 | L | ✅ Complete (main, 2026-09-15) | [sprint](sprint-86-p1-module-distribution/sprint.md) |
+| 87 | P0 | Real runners & wiring: backup/agent/driver binaries do real work, storage bridge end-to-end | 4 | XL | ⏳ Planned | [sprint](sprint-87-p0-runners-and-wiring/sprint.md) |
+| 88 | P0 | Base UI shell: Hermes-inspired view host, ui-base + settings-core plugins (UI itself is a plugin) | 5 | XXL | ⏳ Planned | [sprint](sprint-88-p0-ui-shell-plugin/sprint.md) |
+| 89 | P1 | Hermes UI polish + marketplace: official plugins private repo, external plugin trust tiers, signing readiness | 5 | XL | ⏳ Planned | [sprint](sprint-89-p1-hermes-ui-official-plugins/sprint.md) |
+| 90 | P0 | Zero-linkage finale: API handlers to modules, exceptions closed, empty-shell proof, MSIX installer | 5 | XXL | ⏳ Planned | [sprint](sprint-90-p0-zero-linkage-finale/sprint.md) |
 
 ## Harness Coverage Matrix
 

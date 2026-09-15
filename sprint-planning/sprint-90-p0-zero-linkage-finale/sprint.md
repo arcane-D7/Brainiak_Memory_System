@@ -1,0 +1,198 @@
+# Sprint 90 — Zero-Linkage Finale: API Handlers to Modules, Exceptions Closed, Empty-Shell Proof
+
+## Sprint Metadata
+
+| Field                 | Value                                              |
+| --------------------- | -------------------------------------------------- |
+| **Sprint Name**       | Zero-linkage finale — API handlers to module dispatch, CLI exceptions closed, empty-shell proof |
+| **Sprint Goal**       | Close the remaining 42 transitive boundary violations (brainiak-api handlers → module dispatch), remove the last CLI direct exceptions (agents/conversations/git/indexer/memory/models/subagents/telemetry), and produce the definitive empty-shell proof: host hash frozen across a full module upgrade cycle. |
+| **Duration Estimate** | ~5 weeks                                            |
+| **Priority**          | P0                                                  |
+| **Sprint Type**       | Architecture                                        |
+| **Primary Owner**     | Brainiak core team                                  |
+| **Source**            | Sprint 86 wrap-up audit — 42 transitive violations; 7 CLI direct exceptions documented in docs/cli-dispatch.md |
+| **Depends On**        | Sprint 87 (real runners), Sprint 89 (repo split, driver adoption) |
+| **Status**            | ⏳ Planned                                          |
+
+## ⚠️ MANDATORY COMPLETION REQUIREMENT
+
+> **MANDATORY: 100% of the tickets in this sprint MUST be completed. The sprint will
+> NOT be accepted as delivered if any ticket remains incomplete.**
+>
+> Every ticket must pass its acceptance criteria AND the full health check suite
+> before the sprint commit is made.
+
+## Sprint Goal Statement
+
+The boundary guard still reports 42 transitive violations: every
+`brainiak-api` handler imports migrated crates (graph, search, memory,
+techstack, telemetry, conversations, indexer, models...) and compiles into
+the host binaries. Sprint 90 converts the API's data handlers to the module
+dispatch shapes (plugin tool call for reads, process call for services,
+driver resolution for providers), removes the remaining CLI direct
+exceptions by finishing the runner/plugin conversions, and deletes the
+migrated crates from the workspace's host dependency graph entirely. The
+final proof is contractual: host binary SHA-256 recorded, one full module
+upgrade cycle executed (new module versions installed), host hash re-verified
+byte-identical. After this sprint the public host repo is signing-ready.
+
+## Health Check Commands (must pass before commit)
+
+```bash
+pwsh -File scripts/health-check.ps1
+```
+
+## Tickets
+
+### S90-001 — API read handlers to plugin dispatch
+
+| Field                | Value                     |
+| -------------------- | ------------------------- |
+| **Ticket ID**        | S90-001                   |
+| **Title**            | graph/search/memory/techstack/conversations handlers via WASM tools |
+| **Priority**         | P0                        |
+| **Type**             | Refactor                  |
+| **Estimated Effort** | XL                        |
+| **Source Finding**   | Boundary transitive audit — handlers import migrated crates |
+| **Status**           | ⏳ Planned                 |
+
+#### Context
+
+Read-shaped handlers (graph query/export, index search, memory search/list,
+techstack detect, conversations search/list) become plugin tool
+invocations: handler receives the HTTP request → builds ToolRequest →
+dispatches via `call_tool_with_storage` (S85 bridge) → maps ToolResponse to
+the existing JSON response shape. Response contracts frozen (golden tests
+per endpoint) so dashboards/extensions don't break.
+
+#### Acceptance Criteria
+
+- [ ] Read handlers for graph/search/memory/techstack/conversations dispatch via plugin tools; `use brainiak_graph|search|memory|techstack|conversations` removed from `brainiak-api`.
+- [ ] Golden response tests per endpoint (request → identical JSON body pre/post migration).
+- [ ] Latency overhead measured (p50/p99 per endpoint) and recorded in the ticket.
+- [ ] Run the health check command successfully.
+
+### S90-002 — API service handlers to process dispatch
+
+| Field                | Value                     |
+| -------------------- | ------------------------- |
+| **Ticket ID**        | S90-002                   |
+| **Title**            | backup/terminal/indexer-telemetry handlers via brainiak-* processes |
+| **Priority**         | P0                        |
+| **Type**             | Refactor                  |
+| **Estimated Effort** | L                         |
+| **Source Finding**   | Boundary transitive audit — service-shaped handlers |
+| **Status**           | ⏳ Planned                 |
+
+#### Context
+
+Service-shaped handlers (backup run/restore, terminal sessions, telemetry
+status, indexer rebuild trigger) forward to the module binaries (S87-001
+runners) instead of linking crates. Long-running operations return job
+handles; the API polls module status — same pattern the CLI uses.
+
+#### Acceptance Criteria
+
+- [ ] backup/terminal/telemetry handlers forward to module binaries; crates unlinked from `brainiak-api`.
+- [ ] Job-handle pattern for long ops (no HTTP request tied to process lifetime).
+- [ ] Golden tests for the immediate-response endpoints.
+- [ ] Run the health check command successfully.
+
+### S90-003 — Providers to driver resolution + CLI exceptions closed
+
+| Field                | Value                     |
+| -------------------- | ------------------------- |
+| **Ticket ID**        | S90-003                   |
+| **Title**            | models/subagents/agents/app-service out of api+cli; exceptions list emptied |
+| **Priority**         | P0                        |
+| **Type**             | Refactor                  |
+| **Estimated Effort** | XL                        |
+| **Source Finding**   | 7 CLI direct exceptions + api providers/harness handlers |
+| **Status**           | ⏳ Planned                 |
+
+#### Context
+
+Provider handlers resolve drivers via `ProcessDriver::resolve` (S85-003) —
+the in-process adapters move into the driver binaries (S87-003 pattern).
+Subagent/agent handlers dispatch to the runner binary. AppService surface
+shrinks to the OS-integration minimum. When all land, the CLI direct
+exception list in `check-host-boundary.ps1` is emptied and `docs/
+cli-dispatch.md` rows flip to "closed".
+
+#### Acceptance Criteria
+
+- [ ] `cli_direct_exceptions` list in the guard emptied; guard passes with zero exceptions.
+- [ ] Provider dispatch via driver resolution; harness `run` works end-to-end through drivers (E2E test with a fixture driver).
+- [ ] agent/subagent handlers via runner binary; conversations via plugin.
+- [ ] `docs/cli-dispatch.md` fully green (every row closed).
+- [ ] Run the health check command successfully.
+
+### S90-004 — Empty-shell proof: hash freeze across module upgrade cycle
+
+| Field                | Value                     |
+| -------------------- | ------------------------- |
+| **Ticket ID**        | S90-004                   |
+| **Title**            | Definitive proof: host SHA-256 frozen across a full module upgrade |
+| **Priority**         | P0                        |
+| **Type**             | Release                   |
+| **Estimated Effort** | M                         |
+| **Source Finding**   | The sprint's raison d'être — fixed-hash shell |
+| **Status**           | ⏳ Planned                 |
+
+#### Context
+
+The contractual proof: (1) record host + desktop SHA-256; (2) publish a
+new module version (meaningful change: new tool in core-search); (3) run
+`modules update` on the installed machine; (4) re-verify host hashes
+byte-identical and the new tool functional. Binary size delta vs the
+pre-modularization host recorded. This evidence goes into the signing-
+readiness checklist (S89-005) as the final item.
+
+#### Acceptance Criteria
+
+- [ ] Upgrade-cycle test executed and documented: host hash byte-identical pre/post module upgrade; new tool functional.
+- [ ] Binary size report: pre-sprint-82 vs post-sprint-90 host (both CLI + desktop).
+- [ ] `check-host-boundary.ps1` reports ZERO direct AND zero transitive violations; transitive reporting mode removed (guard = strict).
+- [ ] Signing checklist final item checked (ready for the code-signing phase).
+- [ ] Full health check passes; sprint marked ✅ Complete only with all S90-001–S90-005 green.
+
+### S90-005 — Release engineering: host installer + module bundles
+
+| Field                | Value                     |
+| -------------------- | ------------------------- |
+| **Ticket ID**        | S90-005                   |
+| **Title**            | Host installer (MSIX) + bundled official module pack for first-run |
+| **Priority**         | P1                        |
+| **Type**             | Build/CI                  |
+| **Estimated Effort** | L                         |
+| **Source Finding**   | Public repo + fixed host = the signed distribution artifact |
+| **Status**           | ⏳ Planned                 |
+
+#### Context
+
+The distributable host: MSIX installer for the desktop (shell only) + the
+CLI, with the official module pack downloaded on first run from the private
+official registry (S89-002). Release CI (host repo, public) builds the
+installer; official plugins CI (private) builds the pack. First-run
+experience: install host → onboarding → official pack download (signed,
+verified) → full UI.
+
+#### Acceptance Criteria
+
+- [ ] MSIX installer builds in release CI for the host (shell + CLI + shell assets).
+- [ ] First-run flow downloads + verifies the official pack (sha256 + signature); failure shows actionable guidance.
+- [ ] Installer upgrade path preserves `~/.brainiak/` (user data + modules) — upgrade test.
+- [ ] Run the health check command successfully.
+
+## Sprint Commit
+
+```bash
+git add -A
+git commit -m "feat(sprint-90): zero-linkage finale — API handlers to modules, exceptions closed, empty-shell proof, host installer"
+
+- S90-001: API read handlers → plugin dispatch (golden contracts)
+- S90-002: API service handlers → process dispatch
+- S90-003: providers to driver resolution, CLI exceptions emptied
+- S90-004: empty-shell proof — host hash frozen across module upgrade
+- S90-005: MSIX installer + official module pack first-run flow
+```
