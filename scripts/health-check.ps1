@@ -98,14 +98,18 @@ Write-Host ""
 Write-Host ""
 Write-Host "  ── Rust ──────────────────────────────────────" -ForegroundColor Magenta
 
+# Resolve cargo even when ~/.cargo/bin is not on PATH (fresh shells).
+$script:CargoExe = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
+if (-not (Test-Path $script:CargoExe)) { $script:CargoExe = "cargo" }
+
 Write-Host "  Running cargo check..." -ForegroundColor Yellow
-Invoke-Gate -Name "CHECK" -Block { cargo check --workspace 2>&1 }
+Invoke-Gate -Name "CHECK" -Block { & $script:CargoExe check --workspace 2>&1 }
 
 Write-Host "  Running cargo test..." -ForegroundColor Yellow
-Invoke-Gate -Name "RUST-TEST" -Block { cargo test --workspace 2>&1 }
+Invoke-Gate -Name "RUST-TEST" -Block { & $script:CargoExe test --workspace 2>&1 }
 
 Write-Host "  Running cargo clippy..." -ForegroundColor Yellow
-Invoke-Gate -Name "CLIPPY" -Block { cargo clippy --workspace -- -D warnings 2>&1 }
+Invoke-Gate -Name "CLIPPY" -Block { & $script:CargoExe clippy --workspace -- -D warnings 2>&1 }
 
 # ── Security Audit Gate (S80-004) ───────────────────────────────────────
 Write-Host ""
