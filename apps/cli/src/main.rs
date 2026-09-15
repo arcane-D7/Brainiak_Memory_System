@@ -1,5 +1,7 @@
 use anyhow::{Result, anyhow};
-use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_managed_agent};
+// S84-004: brainiak_agents runner moved to process dispatch (commands/agent.rs
+// uses its own local imports); the harness `run` path keeps models via
+// load_default_model_client until the S85-003 driver ABI lands.
 use brainiak_api::{AppState, serve};
 use brainiak_app_service::AppService;
 use brainiak_auth::{SessionStore, hash_password, verify_password};
