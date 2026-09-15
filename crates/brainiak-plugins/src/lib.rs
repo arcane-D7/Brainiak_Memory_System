@@ -13,6 +13,7 @@ pub mod domain_modules;
 pub mod host_functions;
 pub mod manifest;
 pub mod policy_consent;
+pub mod progress;
 pub mod prompts;
 pub mod registry;
 pub mod tool_modules;
