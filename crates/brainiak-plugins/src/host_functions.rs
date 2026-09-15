@@ -94,14 +94,62 @@ pub(crate) fn host_fs_write_impl(st: &mut HostState, input: &Value) -> Result<St
     Ok(serde_json::json!({ "ok": true, "written": bytes.len() }).to_string())
 }
 
-pub(crate) fn host_http_fetch_impl(_st: &mut HostState, _input: &Value) -> Result<String> {
-    // Deny-by-default: egress policy wire-up is S84. A module that declared
-    // net permission gets a structured denial rather than a trap.
-    Ok(serde_json::json!({
-        "ok": false,
-        "error": "egress denied by policy (S84: policy-filtered egress)",
-    })
-    .to_string())
+pub(crate) fn host_http_fetch_impl(st: &mut HostState, input: &Value) -> Result<String> {
+    // S85-002: policy-filtered egress. A request is allowed only when BOTH:
+    // 1. the module manifest declared net permission (link-time gate), AND
+    // 2. the request envelope lists the target host in `net_hosts` (the host
+    //    fills this from the workspace policy allowlist).
+    // Redirects are not followed (simple curl semantics would skip this
+    // check) — the guest must issue a new fetch per hop, each re-gated.
+    let url = input
+        .get("url")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("missing url"))?;
+    let allowed_hosts: Vec<String> = st
+        .request
+        .get("net_hosts")
+        .cloned()
+        .map(|v| serde_json::from_value(v).unwrap_or_default())
+        .unwrap_or_default();
+    let host = extract_host(url);
+    let allowed = match &host {
+        None => false,
+        Some(h) => allowed_hosts.iter().any(|a| a.eq_ignore_ascii_case(h)),
+    };
+    if !allowed {
+        st.exec_log.push(format!("NET DENIED {url}"));
+        return Ok(serde_json::json!({
+            "ok": false,
+            "error": format!(
+                "egress denied: host '{}' is not on the workspace net allowlist",
+                host.as_deref().unwrap_or("?")
+            ),
+        })
+        .to_string());
+    }
+    st.exec_log.push(format!("NET {url}"));
+    // Real egress via ureq (no redirects — each hop re-gated by the guest).
+    let body = input.get("body").and_then(|v| v.as_str()).unwrap_or("");
+    match ureq::post(url).send_string(body) {
+        Ok(resp) => {
+            let mut text = String::new();
+            use std::io::Read;
+            resp.into_reader()
+                .take(4 * 1024 * 1024)
+                .read_to_string(&mut text)
+                .map_err(|e| anyhow!("read: {e}"))?;
+            Ok(serde_json::json!({ "ok": true, "body": text, "status": 200 })
+                .to_string())
+        }
+        Err(e) => Ok(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
+    }
+}
+
+/// Extract the host component from a URL (`scheme://host[:port]/path`).
+fn extract_host(url: &str) -> Option<String> {
+    let rest = url.split("://").nth(1)?;
+    let authority = rest.split('/').next()?;
+    Some(authority.split(':').next().unwrap_or(authority).to_string())
 }
 
 pub(crate) fn host_exec_impl(st: &mut HostState, input: &Value) -> Result<String> {

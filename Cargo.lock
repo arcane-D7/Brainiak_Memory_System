@@ -1153,6 +1153,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
+ "ureq 2.12.1",
 ]
 
 [[package]]
