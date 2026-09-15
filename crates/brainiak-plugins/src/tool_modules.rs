@@ -1,27 +1,18 @@
-//! Module packaging for the 25 native ToolRegistry tools (S82-002).
+//! Module packaging for the 25 ToolRegistry tools (S82-002, cut over S83-008).
 //!
-//! Every tool becomes an installable **module**: a `manifest.json` under
+//! Every tool is an installable **module**: a `manifest.json` under
 //! `~/.brainiak/modules/tools/<group>/` describing the tools it provides,
-//! their JSON Schemas, and an execution mode. Execution modes per the ABI:
-//!
-//! - `native` — the tool body stays linked into the loader crate during the
-//!   migration window (S82-002..S82-009) but is *installed, consented, and
-//!   policy-gated like any module*. Remove the mode at S82-010 cutover.
-//! - `wasm` — dispatched through the extism runtime (third-party tools).
-//!
-//! This gives every tool: independent versioning, consent gate, policy gate,
-//! and a published manifest — without pretending the WASM port (re-writing
-//! tools on a wasm-compatible SDK) happens in a single pass.
+//! their JSON Schemas, and the WASM execution mode. All tools execute in
+//! the extism sandbox — there is no native execution path left.
 
 use serde::{Deserialize, Serialize};
 
-/// How a module's tools are executed.
+/// How a module's tools are executed. Only `wasm` remains (S83-008 cutover:
+/// the native migration path was deleted).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionMode {
-    /// Linked into the loader during migration; policy+consent still apply.
-    Native,
-    /// Executed in the WASM sandbox.
+    /// Executed in the WASM sandbox (the only mode).
     Wasm,
 }
 

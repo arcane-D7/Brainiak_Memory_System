@@ -6,8 +6,8 @@
 //! - a prompt pack for its query skills,
 //! - policy action names (`plugin/<module>/<tool>`) for the policy engine.
 //!
-//! During migration `execution: native`; after the WASM port these flip to
-//! `wasm` without manifest schema changes (S82-010 cutover).
+//! During migration `execution: native` marked host-linked modules; since
+//! S83-008 all domain modules execute as `wasm` (the native path is deleted).
 
 use crate::tool_modules::{ExecutionMode, ModuleToolDef, ToolModule};
 

@@ -4,8 +4,9 @@
 //! `ModelClient` ABI, each provider ships as a **driver module**: a manifest
 //! under `~/.brainiak/drivers/<provider>/manifest.json` describing models
 //! and capabilities, loaded by the host. Adding a provider never rebuilds
-//! the host again. Driver *code* still links during migration
-//! (`execution: native`); the manifest + loader are the cutover surface.
+//! the host again. Driver *code* still links during migration (provider
+//! drivers keep the `ModelClient` trait linkage — separate ABI work from
+//! the S83 tool cutover); the manifest + loader are the cutover surface.
 
 use serde::{Deserialize, Serialize};
 
