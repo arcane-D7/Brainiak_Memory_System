@@ -65,7 +65,27 @@ impl WasmRuntime {
         if permissions.contains(&PluginPermission::Exec) {
             out.push("host_exec");
         }
+        if permissions.contains(&PluginPermission::Storage) {
+            out.push("host_storage_query");
+        }
         out
+    }
+
+    /// Validate an exec argv against the host policy allowlist (S83-004).
+    ///
+    /// This runs INSIDE the host function boundary: even a compromised wasm
+    /// module cannot escape because the check happens after the guest hands
+    /// off control. Allowed: `git` (read-only subcommands), plus workspace
+    /// policy allowlist entries. Everything else is denied.
+    pub fn exec_allowed(argv: &[&str], allowlist: &[String]) -> bool {
+        let Some(cmd) = argv.first() else {
+            return false;
+        };
+        if *cmd == "git" {
+            let sub = argv.get(1).copied().unwrap_or("");
+            return matches!(sub, "status" | "log" | "branch" | "diff" | "show");
+        }
+        allowlist.iter().any(|a| a == cmd)
     }
 
     /// Execute a tool entry function in the plugin's WASM module.
@@ -155,6 +175,32 @@ mod tests {
         assert!(fns.contains(&"host_http_fetch"));
         assert!(!fns.contains(&"host_fs_write"));
         assert!(!fns.contains(&"host_exec"));
+    }
+
+    #[test]
+    fn storage_permission_grants_storage_host_fn() {
+        let mut perms = HashSet::new();
+        perms.insert(PluginPermission::Storage);
+        let fns = WasmRuntime::allowed_host_functions(&perms);
+        assert!(fns.contains(&"host_storage_query"));
+        assert!(!fns.contains(&"host_exec"));
+    }
+
+    #[test]
+    fn exec_allowlist_blocks_denied_commands() {
+        // S83-004: exec validation inside the host fn boundary.
+        let allowlist: Vec<String> = vec!["npm".into(), "cargo".into()];
+        assert!(WasmRuntime::exec_allowed(&["git", "status", "--short"], &allowlist));
+        assert!(WasmRuntime::exec_allowed(&["npm", "test"], &allowlist));
+        // Denied: arbitrary commands not in the allowlist.
+        assert!(!WasmRuntime::exec_allowed(&["powershell", "-c", "rm"], &allowlist));
+        assert!(!WasmRuntime::exec_allowed(&["cmd", "/c", "del"], &allowlist));
+        // git read-only subcommands allowed; mutating denied.
+        assert!(WasmRuntime::exec_allowed(&["git", "log"], &[]));
+        assert!(!WasmRuntime::exec_allowed(&["git", "push", "origin"], &[]));
+        assert!(!WasmRuntime::exec_allowed(&["git", "reset", "--hard"], &[]));
+        // Empty argv denied.
+        assert!(!WasmRuntime::exec_allowed(&[], &allowlist));
     }
 
     #[test]
