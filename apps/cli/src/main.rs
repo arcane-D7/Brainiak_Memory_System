@@ -3,10 +3,6 @@ use brainiak_agents::{ManagedAgentProfile, build_agent_profile, parse_role, run_
 use brainiak_api::{AppState, serve};
 use brainiak_app_service::AppService;
 use brainiak_auth::{SessionStore, hash_password, verify_password};
-use brainiak_backup::{
-    create_backup_payload, export_encrypted_base64, generate_nonce, import_encrypted_base64,
-    restore_with_manifest,
-};
 use brainiak_core::{
     AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
 };
@@ -1241,17 +1237,8 @@ fn write_active_profile(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Loads the device backup key from a file, or generates and saves one on first use.
-/// The key is stored as Base64 in `~/.brainiak/secrets/backup.key`.
-/// It is NOT stored in SQLite.
-fn load_or_create_backup_key(key_path: &std::path::Path) -> Result<[u8; 32]> {
-    let created = !key_path.exists();
-    let key = brainiak_backup::load_or_create_backup_key(key_path)?;
-    if created {
-        println!("backup_key_generated:{}", key_path.display());
-    }
-    Ok(key)
-}
+// S84-002: the device backup key management moved to the brainiak-backup
+// module binary — the CLI no longer links brainiak_backup.
 
 /// Parse a provider kind string, accepting both canonical snake_case values
 /// and common human-friendly aliases.  Returns an error on unrecognised input
@@ -1307,6 +1294,56 @@ fn load_default_model_client(
 
 fn truncate_str(s: &str, max: usize) -> &str {
     if s.len() <= max { s } else { &s[..max] }
+}
+
+/// Resolve a `brainiak-<name>` module binary (S84-002).
+///
+/// Looks in `~/.brainiak/bin/` first, then PATH. Returns None when absent —
+/// callers print install guidance instead of panicking.
+pub(crate) fn resolve_module_binary(name: &str) -> Option<std::path::PathBuf> {
+    let exe = format!("brainiak-{name}");
+    let bin_dir = brainiak_home().map(|b| b.join("bin")).unwrap_or_default();
+    let candidates = [
+        bin_dir.join(&exe),
+        bin_dir.join(format!("{exe}.exe")),
+        std::path::PathBuf::from(&exe),
+    ];
+    candidates.iter().find(|p| p.exists()).cloned().or_else(|| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths).find_map(|dir| {
+                let full = dir.join(&exe);
+                if full.exists() {
+                    Some(full)
+                } else {
+                    let win = dir.join(format!("{exe}.exe"));
+                    win.exists().then_some(win)
+                }
+            })
+        })
+    })
+}
+
+/// Forward argv to a module binary, inheriting stdio and returning its exit
+/// code as an error when non-zero (S84-002 process dispatch).
+pub(crate) fn dispatch_to_module(
+    module: &str,
+    args: &[String],
+) -> Result<()> {
+    let Some(path) = resolve_module_binary(module) else {
+        anyhow::bail!(
+            "module '{module}' not installed — install with: cargo install --path crates/brainiak-modules-bin\n\
+             (or place brainiak-{module} in ~/.brainiak/bin / PATH)"
+        );
+    };
+    let status = std::process::Command::new(&path).args(args).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(anyhow!(
+            "{module} exited with code {}",
+            status.code().unwrap_or(1)
+        ))
+    }
 }
 
 /// Execute an external `brainiak-*` subcommand (S81-005).
