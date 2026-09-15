@@ -39,6 +39,8 @@ pub enum PluginPermission {
     Net,
     /// Spawn subprocesses via host functions.
     Exec,
+    /// Parameterized read-only SQL against host storage (S83-002).
+    Storage,
 }
 
 /// One tool provided by a plugin.
