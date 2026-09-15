@@ -139,3 +139,43 @@ fn core_search_wasm_executes_all_tools() {
         );
     }
 }
+
+#[test]
+fn core_index_graph_context_wasm_execute_all_tools() {
+    let module_tools: &[(&str, Vec<&str>)] = &[
+        (
+            "core_index",
+            vec!["rebuild_index", "skeletonize_file", "symbol_skeleton"],
+        ),
+        ("core_graph", vec!["build_graph", "graph_traverse", "export_graph"]),
+        (
+            "core_context",
+            vec!["prepare_context_pack", "create_task", "update_task_status"],
+        ),
+    ];
+    for (module, tools) in module_tools {
+        let Some(wasm) = module_wasm(module) else {
+            eprintln!("skipping: build {module} wasm first");
+            continue;
+        };
+        let plugin = make_plugin(module, tools, wasm);
+        let rt = WasmRuntime::new();
+        for tool in tools {
+            let args = match *tool {
+                "skeletonize_file" | "read_file" => serde_json::json!({"path": "src/lib.rs"}),
+                "symbol_skeleton" => serde_json::json!({"path": "x.rs", "symbol": "main"}),
+                "rebuild_index" => serde_json::json!({"root": "."}),
+                "graph_traverse" => serde_json::json!({"start": "n1", "max_depth": 2}),
+                _ => serde_json::json!({}),
+            };
+            let out = rt
+                .call_tool(&plugin, tool, &request(args))
+                .unwrap_or_else(|e| panic!("{module}/{tool} must not crash: {e}"));
+            let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert!(
+                parsed["ok"].is_boolean(),
+                "{module}/{tool} must return the ToolOutput envelope"
+            );
+        }
+    }
+}
