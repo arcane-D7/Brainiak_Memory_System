@@ -808,7 +808,6 @@ dependencies = [
  "brainiak-auth",
  "brainiak-conversations",
  "brainiak-core",
- "brainiak-gateway",
  "brainiak-git",
  "brainiak-harness",
  "brainiak-indexer",
