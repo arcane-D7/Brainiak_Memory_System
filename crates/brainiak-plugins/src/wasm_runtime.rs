@@ -28,6 +28,10 @@ pub struct HostState {
     /// `host_storage_query` executes real allowlisted SELECTs against it.
     /// Never a path — sharing a path would be an escape vector.
     pub storage: Option<StorageHandle>,
+    /// Progress events emitted by the guest via host_emit_progress (S85-004).
+    pub progress_log: Vec<serde_json::Value>,
+    /// Heartbeats emitted (timeout renewal budget).
+    pub heartbeats: usize,
 }
 
 /// Shareable read handle to the host SQLite (auth.db). Cloned per
@@ -212,6 +216,8 @@ impl WasmRuntime {
             request: serde_json::from_str(args_json).unwrap_or(serde_json::json!({})),
             exec_log: Vec::new(),
             storage,
+            progress_log: Vec::new(),
+            heartbeats: 0,
         }));
         let mk = |name: &'static str, params: Vec<ValType>, f: HostFn| -> extism::Function {
             let state = state.clone();
@@ -250,6 +256,7 @@ impl WasmRuntime {
             ("host_http_fetch", host_http_fetch_impl as HostFn),
             ("host_exec", host_exec_impl as HostFn),
             ("host_storage_query", host_storage_query_impl as HostFn),
+            ("host_emit_progress", crate::progress::host_emit_progress_impl as HostFn),
         ] {
             fns.push(mk(name, payload_params.clone(), f));
         }
