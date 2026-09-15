@@ -24,18 +24,23 @@ pub fn domain_modules() -> Vec<ToolModule> {
         ToolModule {
             name: "domain-retrieval".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Retrieval engine: hybrid ranking, context retrieval (wasm module, S83-005)".into(),
+            description:
+                "Retrieval engine: hybrid ranking, context retrieval (wasm module, S83-005)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-retrieval".into()],
             tools: vec![
                 t("retrieval.query", "Run a hybrid retrieval query"),
-                t("retrieval.rerank", "Rerank candidates with the local reranker"),
+                t(
+                    "retrieval.rerank",
+                    "Rerank candidates with the local reranker",
+                ),
             ],
         },
         ToolModule {
             name: "domain-graph".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Knowledge graph engine: build, query, god nodes (wasm module, S83-005)".into(),
+            description: "Knowledge graph engine: build, query, god nodes (wasm module, S83-005)"
+                .into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-graph".into()],
             tools: vec![
@@ -74,14 +79,15 @@ pub fn domain_prompt_packs() -> Vec<(&'static str, &'static str)> {
 
 /// Write domain module manifests + prompt packs under the Brainiak home.
 /// Returns (manifests_written, prompts_written).
-pub fn package_domain_modules(
-    base: &std::path::Path,
-) -> anyhow::Result<(usize, usize)> {
+pub fn package_domain_modules(base: &std::path::Path) -> anyhow::Result<(usize, usize)> {
     let mut manifests = 0usize;
     for module in domain_modules() {
         let dir = base.join("modules").join("domains").join(&module.name);
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&module)?)?;
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec_pretty(&module)?,
+        )?;
         manifests += 1;
     }
     let mut prompts = 0usize;
@@ -122,9 +128,10 @@ mod tests {
         let (m, p) = package_domain_modules(&base).unwrap();
         assert_eq!(m, 3);
         assert_eq!(p, 2);
-        assert!(base
-            .join("modules/domains/domain-graph/manifest.json")
-            .exists());
+        assert!(
+            base.join("modules/domains/domain-graph/manifest.json")
+                .exists()
+        );
         std::fs::remove_dir_all(base).ok();
     }
 }

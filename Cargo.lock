@@ -1148,6 +1148,7 @@ name = "brainiak-plugins"
 version = "0.3.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "brainiak-core",
  "brainiak-policy",
  "brainiak-storage",

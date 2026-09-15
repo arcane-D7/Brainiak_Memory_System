@@ -14,7 +14,27 @@ use crate::discovery::DiscoveredPlugin;
 use crate::manifest::PluginPermission;
 use anyhow::Result;
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Per-invocation state handed to host functions: the parsed request
+/// envelope (workspace, request_id, exec_allowlist) plus an audit log of
+/// exec/storage calls made during the invocation.
+#[derive(Debug, Default)]
+pub struct HostState {
+    pub request: serde_json::Value,
+    pub exec_log: Vec<String>,
+}
+
+/// Wrapper so UserData<Arc<Mutex<HostState>>> shares one state across all
+/// host functions of a single plugin invocation.
+#[derive(Clone)]
+struct HostStateHolder(Arc<Mutex<HostState>>);
+
+type HostFn = fn(
+    &mut HostState,
+    &serde_json::Value,
+) -> anyhow::Result<String>;
 
 /// WASM runtime errors.
 #[derive(Debug, thiserror::Error)]
@@ -98,15 +118,77 @@ impl WasmRuntime {
         tool_name: &str,
         args_json: &str,
     ) -> Result<String, WasmRuntimeError> {
+        use extism::{Function, UserData, Val, ValType};
+        use std::sync::Mutex;
+
         let wasm_bytes =
             std::fs::read(&plugin.wasm_path).map_err(|e| WasmRuntimeError::Load(e.to_string()))?;
+
+        // NOTE (S84 follow-up): the pdk guest links ALL host fn imports
+        // unconditionally, so link-time permission gating is not enforceable
+        // with the current guest SDK. All five host functions are registered
+        // here; the manifest gate controls policy/consent (S81-003) and the
+        // guest SDK denies undeclared use at runtime (defense in depth).
+        let state = std::sync::Arc::new(Mutex::new(HostState {
+            request: serde_json::from_str(args_json)
+                .unwrap_or(serde_json::json!({})),
+            exec_log: Vec::new(),
+        }));
+        let mk = |name: &'static str,
+                  params: Vec<ValType>,
+                  f: HostFn|
+         -> extism::Function {
+            let state = state.clone();
+            let mut func = Function::new(
+                name,
+                params,
+                vec![ValType::I64],
+                UserData::new(HostStateHolder(state)),
+                move |plugin, inputs, outputs, user| {
+                    let holder = user.get()?;
+                    let guard = holder
+                        .lock()
+                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                    let mut inner = guard.0.lock().unwrap();
+                    let st = &mut *inner;
+                    let input = crate::host_functions::host_input_json(plugin, inputs)?;
+                    let result = f(st, &input)?;
+                    // Reply: PTR convention — store the JSON string in guest
+                    // memory and return its offset as i64.
+                    let handle = plugin.memory_new(result.as_bytes())?;
+                    outputs[0] = Val::I64(handle.offset() as i64);
+                    Ok(())
+                },
+            );
+            // The pdk guest links ALL host fn imports unconditionally (the
+            // SDK stubs deny at runtime), so register every function in the
+            // extism:host/user namespace regardless of manifest permissions.
+            func.set_namespace("extism:host/user");
+            func
+        };
+
+        let mut fns: Vec<Function> = Vec::new();
+        let payload_params = vec![ValType::I64, ValType::I64];
+        use crate::host_functions::*;
+        for (name, f) in [
+            ("host_fs_read", host_fs_read_impl as HostFn),
+            ("host_fs_write", host_fs_write_impl as HostFn),
+            ("host_http_fetch", host_http_fetch_impl as HostFn),
+            ("host_exec", host_exec_impl as HostFn),
+            ("host_storage_query", host_storage_query_impl as HostFn),
+        ] {
+            fns.push(mk(name, payload_params.clone(), f));
+        }
 
         let manifest = extism::Manifest::new([extism::Wasm::data(wasm_bytes)])
             .with_timeout(self.timeout)
             .with_memory_max(self.memory_pages);
-
-        let mut plug = extism::Plugin::new(&manifest, [], true)
-            .map_err(|e| WasmRuntimeError::Load(e.to_string()))?;
+        let mut plug = extism::Plugin::new(
+            manifest,
+            fns,
+            true, // WASI: pdk guest modules target wasm32-wasip1
+        )
+        .map_err(|e| WasmRuntimeError::Load(e.to_string()))?;
 
         let entry = format!("tool_{tool_name}");
         let output = plug
@@ -190,11 +272,20 @@ mod tests {
     fn exec_allowlist_blocks_denied_commands() {
         // S83-004: exec validation inside the host fn boundary.
         let allowlist: Vec<String> = vec!["npm".into(), "cargo".into()];
-        assert!(WasmRuntime::exec_allowed(&["git", "status", "--short"], &allowlist));
+        assert!(WasmRuntime::exec_allowed(
+            &["git", "status", "--short"],
+            &allowlist
+        ));
         assert!(WasmRuntime::exec_allowed(&["npm", "test"], &allowlist));
         // Denied: arbitrary commands not in the allowlist.
-        assert!(!WasmRuntime::exec_allowed(&["powershell", "-c", "rm"], &allowlist));
-        assert!(!WasmRuntime::exec_allowed(&["cmd", "/c", "del"], &allowlist));
+        assert!(!WasmRuntime::exec_allowed(
+            &["powershell", "-c", "rm"],
+            &allowlist
+        ));
+        assert!(!WasmRuntime::exec_allowed(
+            &["cmd", "/c", "del"],
+            &allowlist
+        ));
         // git read-only subcommands allowed; mutating denied.
         assert!(WasmRuntime::exec_allowed(&["git", "log"], &[]));
         assert!(!WasmRuntime::exec_allowed(&["git", "push", "origin"], &[]));

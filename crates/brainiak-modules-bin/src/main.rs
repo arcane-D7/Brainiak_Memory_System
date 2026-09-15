@@ -69,7 +69,10 @@ fn main() -> Result<()> {
         }
         Some(Commands::Run { module, args }) => {
             if !MODULES.contains(&module.as_str()) {
-                anyhow::bail!("unknown module '{module}'; expected one of: {}", MODULES.join(", "));
+                anyhow::bail!(
+                    "unknown module '{module}'; expected one of: {}",
+                    MODULES.join(", ")
+                );
             }
             let base = brainiak_home();
             match module.as_str() {
@@ -105,7 +108,11 @@ fn main() -> Result<()> {
                     let key_path = base.join("secrets").join("backup.key");
                     println!(
                         "backup: ready — key {}",
-                        if key_path.exists() { "present" } else { "will be created on first run" }
+                        if key_path.exists() {
+                            "present"
+                        } else {
+                            "will be created on first run"
+                        }
                     );
                 }
                 "sandbox" => {

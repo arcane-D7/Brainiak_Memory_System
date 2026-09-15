@@ -114,7 +114,10 @@ pub fn package_drivers(base: &std::path::Path) -> anyhow::Result<usize> {
     for driver in builtin_drivers() {
         let dir = DriverManifest::dir(base, &driver.provider_id);
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&driver)?)?;
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec_pretty(&driver)?,
+        )?;
         count += 1;
     }
     Ok(count)

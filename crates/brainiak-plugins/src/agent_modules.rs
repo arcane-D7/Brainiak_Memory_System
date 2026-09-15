@@ -67,7 +67,10 @@ pub fn package_agent_modules(base: &std::path::Path) -> anyhow::Result<(usize, u
     for module in agent_modules() {
         let dir = base.join("modules").join("agents").join(&module.name);
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&module)?)?;
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec_pretty(&module)?,
+        )?;
         manifests += 1;
     }
     let mut skills = 0usize;
@@ -103,8 +106,7 @@ mod tests {
 
     #[test]
     fn package_writes_manifests_and_seed_skills() {
-        let base =
-            std::env::temp_dir().join(format!("brainiak-agenttest-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("brainiak-agenttest-{}", std::process::id()));
         let (m, s) = package_agent_modules(&base).unwrap();
         assert_eq!(m, 2);
         assert_eq!(s, 2);
@@ -115,5 +117,3 @@ mod tests {
         std::fs::remove_dir_all(base).ok();
     }
 }
-
-

@@ -55,7 +55,10 @@ impl ToolModule {
 
     /// The canonical manifest path under the Brainiak home.
     pub fn manifest_path(base: &std::path::Path, name: &str) -> std::path::PathBuf {
-        base.join("modules").join("tools").join(name).join("manifest.json")
+        base.join("modules")
+            .join("tools")
+            .join(name)
+            .join("manifest.json")
     }
 }
 
