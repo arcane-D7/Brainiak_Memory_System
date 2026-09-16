@@ -34,8 +34,9 @@ pub struct HostState {
     pub heartbeats: usize,
 }
 
-/// Shareable read handle to the host SQLite (auth.db). Cloned per
-/// invocation; wraps the pool behind a mutex (rusqlite is single-writer).
+/// Shareable read handle to the host SQLite (auth.db). Wraps the pool
+/// behind a mutex (rusqlite is single-writer). `try_from` borrows; the
+/// host can also construct from an owned Storage.
 #[derive(Clone)]
 pub struct StorageHandle {
     inner: std::sync::Arc<std::sync::Mutex<brainiak_storage::Storage>>,
@@ -46,6 +47,12 @@ impl StorageHandle {
         Self {
             inner: std::sync::Arc::new(std::sync::Mutex::new(storage)),
         }
+    }
+
+    /// Borrow-based construction: opens its own read connection via the
+    /// host-provided path resolver. Used when the caller only has &Storage.
+    pub fn from_path(db_path: &str) -> anyhow::Result<Self> {
+        Ok(Self::new(brainiak_storage::Storage::open(db_path)?))
     }
 
     /// Execute an allowlisted read-only query. Table allowlist lives in the
