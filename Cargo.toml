@@ -30,7 +30,7 @@ members = [
 , "crates/brainiak-techstack", "crates/brainiak-ast"
 , "crates/brainiak-bench"
 , "crates/brainiak-gateway", "crates/brainiak-terminal", "crates/brainiak-tool-schema", "crates/brainiak-app-service", "crates/brainiak-local-models"
-, "crates/brainiak-modules-bin", "crates/brainiak-pdk", "crates/brainiak-agent-runner"]
+, "crates/brainiak-modules-bin", "crates/brainiak-pdk", "crates/brainiak-agent-runner", "crates/brainiak-driver-anthropic"]
 
 [workspace.package]
 edition = "2024"
