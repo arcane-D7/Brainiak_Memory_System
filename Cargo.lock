@@ -613,6 +613,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
+name = "brainiak-agent-runner"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "brainiak-agents",
+ "brainiak-core",
+ "brainiak-harness",
+ "brainiak-indexer",
+ "brainiak-mcp",
+ "brainiak-models",
+ "brainiak-policy",
+ "brainiak-storage",
+ "chrono",
+ "clap",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "brainiak-agents"
 version = "0.3.1"
 dependencies = [
