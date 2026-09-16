@@ -1,0 +1,10 @@
+{
+  "kind": "ui",
+  "abi_version": 1,
+  "name": "settings-core",
+  "tools": [],
+  "permissions": [],
+  "views": [],
+  "version": "0.3.1",
+  "description": "Host-owned settings pages (S88-004) — pinned, tamper-guarded, not marketplace-listed"
+}

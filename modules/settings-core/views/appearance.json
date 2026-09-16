@@ -1,0 +1,39 @@
+{
+  "panels": [
+    {
+      "kind": "form",
+      "source": "main",
+      "title": "Appearance"
+    }
+  ],
+  "actions": [
+    {
+      "id": "save",
+      "label": "Save",
+      "endpoint": "/api/v1/settings/appearance"
+    }
+  ],
+  "id": "settings-appearance",
+  "title": "Appearance",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/settings/appearance",
+  "permissions": [],
+  "entry": "views/appearance.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "/api/v1/settings/appearance",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "settings",
+      "title": "Settings",
+      "entries": [
+        "settings-appearance"
+      ]
+    }
+  ]
+}

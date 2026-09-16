@@ -1,0 +1,39 @@
+{
+  "panels": [
+    {
+      "kind": "form",
+      "source": "main",
+      "title": "Telemetry & Privacy"
+    }
+  ],
+  "actions": [
+    {
+      "id": "save",
+      "label": "Save",
+      "endpoint": "/api/v1/telemetry"
+    }
+  ],
+  "id": "settings-telemetry",
+  "title": "Telemetry & Privacy",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/settings/telemetry",
+  "permissions": [],
+  "entry": "views/telemetry.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "/api/v1/telemetry",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "settings",
+      "title": "Settings",
+      "entries": [
+        "settings-telemetry"
+      ]
+    }
+  ]
+}
