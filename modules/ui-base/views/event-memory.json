@@ -1,0 +1,33 @@
+{
+  "panels": [
+    {
+      "kind": "list",
+      "source": "main",
+      "title": "Event Memory"
+    }
+  ],
+  "actions": [],
+  "id": "event-memory",
+  "title": "Event Memory",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/event-memory",
+  "permissions": [],
+  "entry": "views/event-memory.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "/api/v1/memory/events",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "main",
+      "title": "Brainiak",
+      "entries": [
+        "event-memory"
+      ]
+    }
+  ]
+}

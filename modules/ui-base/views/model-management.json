@@ -1,0 +1,33 @@
+{
+  "panels": [
+    {
+      "kind": "list",
+      "source": "main",
+      "title": "Model Management"
+    }
+  ],
+  "actions": [],
+  "id": "model-management",
+  "title": "Model Management",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/model-management",
+  "permissions": [],
+  "entry": "views/model-management.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "/api/v1/models/catalog",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "main",
+      "title": "Brainiak",
+      "entries": [
+        "model-management"
+      ]
+    }
+  ]
+}

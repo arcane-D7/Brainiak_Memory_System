@@ -1,0 +1,22 @@
+{
+  "panels": [],
+  "actions": [],
+  "id": "graph-3d",
+  "title": "Graph 3D",
+  "title_i18n": {},
+  "kind": "webview",
+  "route": "/graph-3d",
+  "permissions": [],
+  "entry": "graph3d/index.html",
+  "theme": {},
+  "bindings": [],
+  "nav_sections": [
+    {
+      "id": "main",
+      "title": "Brainiak",
+      "entries": [
+        "graph-3d"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "panels": [
+    {
+      "kind": "list",
+      "source": "main",
+      "title": "Workspaces"
+    }
+  ],
+  "actions": [],
+  "id": "workspaces",
+  "title": "Workspaces",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/workspaces",
+  "permissions": [],
+  "entry": "views/workspaces.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "/api/v1/workspaces",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "main",
+      "title": "Brainiak",
+      "entries": [
+        "workspaces"
+      ]
+    }
+  ]
+}
