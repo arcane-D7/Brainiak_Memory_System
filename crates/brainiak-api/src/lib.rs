@@ -592,6 +592,11 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/modules",
             get(handlers::modules::list_installed_modules),
         )
+        // Views (S88-005): resolved navigation + routes for the shell
+        .route(
+            "/api/v1/views",
+            get(handlers::view_resolution::resolve_views),
+        )
         // Workspaces
         .route(
             "/api/v1/workspaces",
