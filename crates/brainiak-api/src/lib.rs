@@ -588,7 +588,10 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/version", get(api_version))
         .route("/api/v1/local-key", get(local_key))
         // Modules (S86-005): installed module inventory for the UI surfaces
-        .route("/api/v1/modules", get(handlers::modules::list_installed_modules))
+        .route(
+            "/api/v1/modules",
+            get(handlers::modules::list_installed_modules),
+        )
         // Workspaces
         .route(
             "/api/v1/workspaces",

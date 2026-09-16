@@ -256,7 +256,10 @@ impl WasmRuntime {
             ("host_http_fetch", host_http_fetch_impl as HostFn),
             ("host_exec", host_exec_impl as HostFn),
             ("host_storage_query", host_storage_query_impl as HostFn),
-            ("host_emit_progress", crate::progress::host_emit_progress_impl as HostFn),
+            (
+                "host_emit_progress",
+                crate::progress::host_emit_progress_impl as HostFn,
+            ),
         ] {
             fns.push(mk(name, payload_params.clone(), f));
         }

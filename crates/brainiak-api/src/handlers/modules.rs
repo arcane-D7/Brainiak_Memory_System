@@ -73,10 +73,7 @@ pub(crate) async fn list_installed_modules(
                         .and_then(|x| x.as_str())
                         .unwrap_or("")
                         .to_string(),
-                    abi_version: v
-                        .get("abi_version")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(1) as u32,
+                    abi_version: v.get("abi_version").and_then(|x| x.as_u64()).unwrap_or(1) as u32,
                     tools: v
                         .get("tools")
                         .and_then(|x| x.as_array())

@@ -17,11 +17,7 @@ fn path_traversal_via_dotdot_rejected() {
     // fn in the crate).
     let h = handle();
     let err = h
-        .query_json(
-            "SELECT * FROM ../auth_tokens",
-            &[],
-            &["episodes".into()],
-        )
+        .query_json("SELECT * FROM ../auth_tokens", &[], &["episodes".into()])
         .unwrap_err()
         .to_string();
     assert!(err.contains("allowlist"), "got: {err}");
@@ -58,7 +54,11 @@ fn sql_pragma_smuggling_rejected() {
 fn sql_attach_smuggling_rejected() {
     let h = handle();
     let err = h
-        .query_json("ATTACH DATABASE '/etc/passwd' AS x", &[], &["episodes".into()])
+        .query_json(
+            "ATTACH DATABASE '/etc/passwd' AS x",
+            &[],
+            &["episodes".into()],
+        )
         .unwrap_err()
         .to_string();
     assert!(err.contains("read-only"), "got: {err}");
@@ -79,12 +79,12 @@ fn exec_allowlist_rejects_smuggled_argv() {
     assert!(!WasmRuntime::exec_allowed(&["GIT", "status"], &[]));
     assert!(!WasmRuntime::exec_allowed(&["Git", "log"], &[]));
     // Absolute path to git (bypass attempt — only bare "git" allowed).
-    assert!(!WasmRuntime::exec_allowed(
-        &["/usr/bin/git", "status"],
-        &[]
-    ));
+    assert!(!WasmRuntime::exec_allowed(&["/usr/bin/git", "status"], &[]));
     // Allowlist entries are exact, not prefixes.
-    assert!(!WasmRuntime::exec_allowed(&["npmx", "install"], &["npm".into()]));
+    assert!(!WasmRuntime::exec_allowed(
+        &["npmx", "install"],
+        &["npm".into()]
+    ));
 }
 
 #[test]

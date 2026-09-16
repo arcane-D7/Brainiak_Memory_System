@@ -2693,8 +2693,7 @@ fn main() -> Result<()> {
                     "https://github.com/Freitas-MA/Brainiak_Memory_System/releases/latest/download"
                         .to_string()
                 });
-                let (manifest_url, _) =
-                    brainiak_plugins::registry::registry_urls(&reg, "_index");
+                let (manifest_url, _) = brainiak_plugins::registry::registry_urls(&reg, "_index");
                 let index_url = manifest_url.replace("_index/manifest.json", "index.json");
                 let raw = ureq_get(&index_url).map_err(|e| anyhow!("registry: {e}"))?;
                 let index = brainiak_plugins::update_channel::parse_index(&raw)?;
@@ -2717,7 +2716,8 @@ fn main() -> Result<()> {
                         }
                     }
                 }
-                let (plan, _) = brainiak_plugins::update_channel::check_updates(&index, &installed, 1);
+                let (plan, _) =
+                    brainiak_plugins::update_channel::check_updates(&index, &installed, 1);
                 if plan.is_empty() {
                     println!("modules_up_to_date ({} checked)", installed.len());
                 } else {
@@ -2726,7 +2726,11 @@ fn main() -> Result<()> {
                             "update_available:{} -> {}{}",
                             entry.name,
                             entry.version,
-                            if *major { " [MAJOR — re-consent required]" } else { "" }
+                            if *major {
+                                " [MAJOR — re-consent required]"
+                            } else {
+                                ""
+                            }
                         );
                     }
                 }
