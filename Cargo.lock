@@ -1119,10 +1119,12 @@ dependencies = [
  "brainiak-backup",
  "brainiak-core",
  "brainiak-indexer",
+ "brainiak-memory",
  "brainiak-sandbox",
  "brainiak-storage",
  "brainiak-sync",
  "brainiak-terminal",
+ "chrono",
  "clap",
  "serde_json",
 ]
