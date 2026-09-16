@@ -1,0 +1,33 @@
+{
+  "panels": [
+    {
+      "kind": "list",
+      "source": "main",
+      "title": "Projects"
+    }
+  ],
+  "actions": [],
+  "id": "projects",
+  "title": "Projects",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/projects",
+  "permissions": [],
+  "entry": "views/projects.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "none",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "main",
+      "title": "Brainiak",
+      "entries": [
+        "projects"
+      ]
+    }
+  ]
+}

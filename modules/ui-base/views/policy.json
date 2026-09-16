@@ -1,0 +1,33 @@
+{
+  "panels": [
+    {
+      "kind": "list",
+      "source": "main",
+      "title": "Policy"
+    }
+  ],
+  "actions": [],
+  "id": "policy",
+  "title": "Policy",
+  "title_i18n": {},
+  "kind": "declarative",
+  "route": "/policy",
+  "permissions": [],
+  "entry": "views/policy.json",
+  "theme": {},
+  "bindings": [
+    {
+      "endpoint": "/api/v1/policies",
+      "name": "main"
+    }
+  ],
+  "nav_sections": [
+    {
+      "id": "main",
+      "title": "Brainiak",
+      "entries": [
+        "policy"
+      ]
+    }
+  ]
+}

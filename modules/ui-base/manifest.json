@@ -1,0 +1,10 @@
+{
+  "kind": "ui",
+  "abi_version": 1,
+  "name": "ui-base",
+  "tools": [],
+  "permissions": [],
+  "views": [],
+  "version": "0.3.1",
+  "description": "Brainiak base UI — all pages as view extensions (S88-003)"
+}
