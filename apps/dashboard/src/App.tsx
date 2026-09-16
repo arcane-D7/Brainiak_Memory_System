@@ -22,6 +22,7 @@ const SubagentsPage = lazy(() => import("./pages/SubagentsPage"));
 const ContextPackPage = lazy(() => import("./pages/ContextPackPage"));
 const MemoryBrowserPage = lazy(() => import("./pages/MemoryBrowserPage"));
 const Graph3DPage = lazy(() => import("./pages/Graph3DPage"));
+const OrbitPage = lazy(() => import("./pages/OrbitPage"));
 const GatewayMetricsPage = lazy(() => import("./pages/GatewayMetricsPage"));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
 const ConversationsPage = lazy(() => import("./pages/ConversationsPage"));
@@ -107,6 +108,7 @@ function AppLayout() {
             <Route path="/context-pack" element={<ContextPackPage />} />
             <Route path="/memory" element={<MemoryBrowserPage />} />
             <Route path="/galaxy" element={<Graph3DPage />} />
+            <Route path="/orbit" element={<OrbitPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/conversations" element={<ConversationsPage />} />
             <Route path="/skills" element={<SkillsPage />} />

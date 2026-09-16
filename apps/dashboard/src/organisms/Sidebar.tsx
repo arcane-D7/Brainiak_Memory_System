@@ -16,6 +16,7 @@ function navPageToPath(label: NavPage): string {
     "Context Pack": "/context-pack",
     "Memory Browser": "/memory",
     "Code Galaxy": "/galaxy",
+    Orbit: "/orbit",
     Projects: "/projects",
     Conversations: "/conversations",
     Skills: "/skills",

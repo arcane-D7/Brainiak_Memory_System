@@ -101,6 +101,7 @@ feat/sprint-80-execution
 | 88 | P0 | Base UI shell: Hermes-inspired view host, ui-base + settings-core plugins (UI itself is a plugin) | 5 | XXL | ✅ Complete (main, 2026-09-16) | [sprint](sprint-88-p0-ui-shell-plugin/sprint.md) |
 | 89 | P1 | Hermes UI polish + marketplace: official plugins private repo, external plugin trust tiers, signing readiness | 5 | XL | ⏳ Planned | [sprint](sprint-89-p1-hermes-ui-official-plugins/sprint.md) |
 | 90 | P0 | Zero-linkage finale: API handlers to modules, exceptions closed, empty-shell proof, MSIX installer | 5 | XXL | ⏳ Planned | [sprint](sprint-90-p0-zero-linkage-finale/sprint.md) |
+| 91 | P0 | Interactive Orb: canvas-2D per-project orb explorer, one node kind at a time, sequential navigation | 5 | M | ✅ Complete (main, 2026-09-16) | [sprint](sprint-91-p0-interactive-orb/sprint.md) |
 
 ## Harness Coverage Matrix
 

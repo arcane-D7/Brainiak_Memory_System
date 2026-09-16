@@ -11,6 +11,7 @@ export type NavPage =
   | "Context Pack"
   | "Memory Browser"
   | "Code Galaxy"
+  | "Orbit"
   | "Projects"
   | "Conversations"
   | "Skills"
