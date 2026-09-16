@@ -1,13 +1,16 @@
 /**
- * Deterministic orb layout (O91-001).
+ * Deterministic orb layout with INDEPENDENT orbital motion (O91-001 v2).
  *
- * Same node id → same position, every time, across reloads and mode
- * switches: nodes never "teleport". Pure functions only; the engine calls
- * `projectOrb` once per rendered frame.
+ * Each node gets its own orbital parameters derived from a stable hash of
+ * its id: orbit radius, inclination, phase, angular speed, and vertical
+ * bob. Nodes therefore move on their own tilted orbits — not as a rigid
+ * body — so neighbors change over time and every node visibly has a
+ * "life of its own" (the HorizonX working-orb feel).
  *
- * Geometry: nodes live on a unit sphere split into 3 tilted latitude bands
- * (the HorizonX "tilted orbital rings" feel). A global azimuth rotation
- * plus a fixed camera tilt turns the bands into visible ellipses.
+ * Pure functions only; the engine calls `projectOrb` every rendered frame
+ * with an advancing `time`, and every node's phase advances by its own
+ * speed. Determinism contract: same node id + same time → same position.
+ * Layout is stable across reloads and mode switches (no teleports).
  */
 
 export type Band = 0 | 1 | 2;
@@ -22,18 +25,25 @@ export function hash01(s: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-/** Latitude (rad) per band; jitter keeps points from stacking on a line. */
-const BAND_LAT: readonly [number, number][] = [
-  [-0.3, 0.05],
-  [0.05, 0.04],
-  [0.36, 0.06],
-];
-
-/** Sphere radius scale per band (outer, middle, inner-ish depth). */
-const BAND_R: readonly [number, number, number] = [0.92, 0.8, 1.0];
-
 /** Base point size (px at 100px radius) per band. */
 const BAND_SIZE: readonly [number, number, number] = [1.6, 1.3, 2.0];
+
+export interface OrbitalParams {
+  /** orbit radius on the unit sphere (0.74..1.06) — inner to outer shells */
+  r: number;
+  /** inclination of the node's own orbit, rad */
+  inc: number;
+  /** phase angle, rad [0, 2π) — advances with the node's own speed */
+  phase: number;
+  /** angular speed, rad/s (individual; spread keeps neighbors from locking) */
+  speed: number;
+  /** vertical bob — small sinusoidal drift, rad */
+  bobAmp: number;
+  bobFreq: number;
+  /** base size (px at 100px radius) */
+  size: number;
+  band: Band;
+}
 
 export interface OrbLayout {
   /** total nodes in the mode (before LOD) */
@@ -42,16 +52,10 @@ export interface OrbLayout {
   sampled: number;
   /** 1 when no LOD sampling happened */
   stride: number;
-  /** node ids, index-aligned with the typed arrays below (sample order) */
+  /** node ids, index-aligned with the params below (sample order) */
   ids: string[];
-  /** 3D unit-sphere position per node */
-  xs: Float32Array;
-  ys: Float32Array;
-  zs: Float32Array;
-  /** pixel size at radius `1` — already weighted by band + hash jitter */
-  sizes: Float32Array;
-  /** band index per node (for the ring legend + dimming) */
-  band: Uint8Array;
+  /** orbital params per node */
+  pos: OrbitalParams[];
 }
 
 /**
@@ -66,11 +70,7 @@ export function buildOrbLayout(nodes: readonly { id: string }[], cap: number): O
   const sampledCount =
     stride <= 1 ? total : Math.floor(total / stride) + (total % stride >= stride / 2 ? 1 : 0);
 
-  const xs = new Float32Array(sampledCount);
-  const ys = new Float32Array(sampledCount);
-  const zs = new Float32Array(sampledCount);
-  const sizes = new Float32Array(sampledCount);
-  const band = new Uint8Array(sampledCount);
+  const pos: OrbitalParams[] = new Array(sampledCount);
   const ids: string[] = new Array(sampledCount);
 
   let vi = 0;
@@ -80,35 +80,32 @@ export function buildOrbLayout(nodes: readonly { id: string }[], cap: number): O
     const id = node.id;
 
     // stable band assignment from the id hash
-    const b = (hash01(id + ":band") * BAND_LAT.length) | 0;
-    const latRange = BAND_LAT[Math.min(b, BAND_LAT.length - 1)] ?? BAND_LAT[0];
-    const lat = latRange[0] + (hash01(id + ":lat") * 2 - 1) * latRange[1];
-    const lon = hash01(id + ":lon") * Math.PI * 2;
+    const b = (hash01(id + ":band") * BAND_SIZE.length) | 0;
 
-    const r = BAND_R[Math.min(b, BAND_R.length - 1)] ?? BAND_R[0];
-    // spherical → cartesian (y = up)
-    const cr = Math.cos(lat);
-    xs[vi] = r * cr * Math.cos(lon);
-    ys[vi] = r * Math.sin(lat);
-    zs[vi] = r * cr * Math.sin(lon);
+    // individual orbit radius: spread across shells
+    const r = 0.74 + hash01(id + ":r") * 0.32;
+    // inclination: broad spread so orbits cross and overlap
+    const inc = (hash01(id + ":inc") * Math.PI - Math.PI / 2) * 0.55;
+    const phase = hash01(id + ":phase") * Math.PI * 2;
+    // angular speed: mean ~0.16 rad/s with wide individual spread so
+    // nodes visibly overtake each other (no rigid-body lockstep)
+    const speed = 0.05 + hash01(id + ":speed") * 0.3;
+    const bobAmp = 0.02 + hash01(id + ":bobAmp") * 0.06;
+    const bobFreq = 0.4 + hash01(id + ":bobFreq") * 1.2;
 
     const jitter = 0.7 + 0.6 * hash01(id + ":sz");
-    sizes[vi] = (BAND_SIZE[Math.min(b, BAND_SIZE.length - 1)] ?? BAND_SIZE[0]) * jitter;
-    band[vi] = b;
+    const size = (BAND_SIZE[Math.min(b, BAND_SIZE.length - 1)] ?? BAND_SIZE[0]) * jitter;
+
+    pos[vi] = { r, inc, phase, speed, bobAmp, bobFreq, size, band: b as Band };
     ids[vi++] = id;
   }
 
   if (vi < sampledCount) {
-    // shrink arrays if the stride math overshot
-    xs.set(xs.subarray(0, vi));
-    ys.set(ys.subarray(0, vi));
-    zs.set(zs.subarray(0, vi));
-    sizes.set(sizes.subarray(0, vi));
-    band.set(band.subarray(0, vi));
     ids.length = vi;
+    pos.length = vi;
   }
 
-  return { count: total, sampled: vi, stride, ids, xs, ys, zs, sizes, band };
+  return { count: total, sampled: vi, stride, ids, pos };
 }
 
 export interface ProjectParams {
@@ -116,7 +113,7 @@ export interface ProjectParams {
   radius: number;
   cx: number;
   cy: number;
-  /** global azimuth rotation, rad */
+  /** elapsed time in seconds — advances every node's phase by its own speed */
   rotation: number;
   /** fixed camera tilt, rad (default ~0.32 ≈ 18°) */
   tilt?: number;
@@ -133,9 +130,11 @@ export interface ProjectedPoint {
 }
 
 /**
- * Project the layout to 2D for the current frame. Returns a reusable
- * Float32Array of [x, y, size, depth] per node. Allocates on first call
- * for the given sample count; pass `out` to reuse.
+ * Project the layout to 2D for the current frame using INDEPENDENT
+ * orbital motion: every node's phase advances by its OWN speed, and each
+ * node's inclination/radius define its own tilted orbit. Returns a
+ * reusable Float32Array of [x, y, size, depth] per node. Allocates on
+ * first call for the given sample count; pass `out` to reuse.
  */
 export function projectOrb(
   layout: OrbLayout,
@@ -145,31 +144,32 @@ export function projectOrb(
   const n = layout.sampled;
   const arr = out && out.length >= n * 4 ? out : new Float32Array(n * 4);
   const tilt = p.tilt ?? 0.32;
-  const cosA = Math.cos(p.rotation);
-  const sinA = Math.sin(p.rotation);
   const cosT = Math.cos(tilt);
   const sinT = Math.sin(tilt);
   const scale = p.radius;
   const depthScale = p.depthScale ?? 0.14;
+  const t = p.rotation;
 
   for (let i = 0; i < n; i++) {
-    const x0 = layout.xs[i];
-    const y0 = layout.ys[i];
-    const z0 = layout.zs[i];
+    const o = layout.pos[i];
 
-    // azimuth rotation around Y
-    const xw = x0 * cosA + z0 * sinA;
-    const zw = -x0 * sinA + z0 * cosA;
-    const yw = y0;
+    // individual orbital motion: own phase advances by own speed
+    const phase = o.phase + t * o.speed;
+    const bob = Math.sin(t * o.bobFreq + o.phase * 3) * o.bobAmp;
+
+    // position on the node's own tilted orbit (y = up)
+    const x0 = o.r * Math.cos(phase);
+    const y0 = o.r * Math.sin(phase) * Math.sin(o.inc) + bob;
+    const z0 = o.r * Math.sin(phase) * Math.cos(o.inc);
 
     // camera tilt around X (look down slightly)
-    const yp = yw * cosT - zw * sinT;
-    const xp = xw;
-    const zp = yw * sinT + zw * cosT;
+    const yp = y0 * cosT - z0 * sinT;
+    const xp = x0;
+    const zp = y0 * sinT + z0 * cosT;
 
     // depth in screen space: 0.42..1.1 gives a nice lazy perspective
     const depth = 0.42 + (zp + 1) * 0.32;
-    const sz = layout.sizes[i] * (p.radius / 100) / (1 + depth * depthScale);
+    const sz = o.size * (p.radius / 100) / (1 + depth * depthScale);
 
     arr[i * 4] = p.cx + xp * scale;
     arr[i * 4 + 1] = p.cy - yp * scale;

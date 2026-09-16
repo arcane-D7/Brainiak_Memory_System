@@ -179,7 +179,8 @@ export function OrbitCanvas({
         if (alwaysSpinRef.current && frame % 3 !== 0 && s.hoveredId === null) {
           s.needsDraw = false;
         } else {
-          s.rotation = (s.rotation + spinRef.current * dt) % (Math.PI * 2);
+          // time advances (rad/s-equivalent); drives independent orbits + satellites
+          s.rotation = (s.rotation + spinRef.current * dt) % (Math.PI * 1000);
           s.needsDraw = true;
         }
       }
@@ -195,10 +196,18 @@ export function OrbitCanvas({
 
       const cx = canvas.width / 2 / dpr;
       const cy = canvas.height / 2 / dpr;
+      const { r: cr, g: cg, b: cb } = s.color;
 
       const layout = s.layout;
       if (!layout || layout.sampled === 0) {
-        // empty ghost sphere
+        // empty ghost sphere with a soft core
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 0.95);
+        grad.addColorStop(0, `rgba(${cr},${cg},${cb},0.10)`);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.95, 0, Math.PI * 2);
+        ctx.fill();
         ctx.beginPath();
         ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
         ctx.strokeStyle = "rgba(120,150,190,0.18)";
@@ -207,45 +216,86 @@ export function OrbitCanvas({
         return;
       }
 
-      // ghost sphere
+      // soft core glow (the "working orb" light source)
+      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 0.85);
+      core.addColorStop(0, `rgba(${cr},${cg},${cb},0.14)`);
+      core.addColorStop(0.55, `rgba(${cr},${cg},${cb},0.05)`);
+      core.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ghost sphere outline
       ctx.beginPath();
       ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(120,150,190,0.14)";
+      ctx.strokeStyle = "rgba(120,150,190,0.12)";
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // tilted orbital rings
-      for (const ring of RING_PHASES) {
+      // tilted reference rings with satellites orbiting on them
+      for (let k = 0; k < RING_PHASES.length; k++) {
+        const ring = RING_PHASES[k];
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(ring.tilt);
         ctx.scale(1, 0.62);
         ctx.beginPath();
         ctx.arc(0, 0, r * ring.r, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(120,150,190,0.10)";
+        ctx.strokeStyle = "rgba(120,150,190,0.08)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.restore();
+
+        // a few bright satellites gliding along each ring (independent motion)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ring.tilt);
+        ctx.scale(1, 0.62);
+        const satCount = 3;
+        for (let si = 0; si < satCount; si++) {
+          const phase = s.rotation * (0.9 + si * 0.13) + si * 2.4;
+          const sx = Math.cos(phase) * r * ring.r;
+          const sy = Math.sin(phase) * r * ring.r;
+          const gradS = ctx.createRadialGradient(sx, sy, 0, sx, sy, 3);
+          gradS.addColorStop(0, `rgba(${cr},${cg},${cb},0.9)`);
+          gradS.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+          ctx.fillStyle = gradS;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+          ctx.fill();
+          // trailing dot
+          ctx.fillStyle = `rgba(${cr},${cg},${cb},0.35)`;
+          ctx.beginPath();
+          ctx.arc(sx - Math.cos(phase) * 6, sy - Math.sin(phase) * 6, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
 
-      // particles
+      // particles (independent orbital motion per node)
       const proj = projectOrb(layout, { radius: r, cx, cy, rotation: s.rotation }, s.projected ?? undefined);
       s.projected = proj;
 
-      const { r: cr, g: cg, b: cb } = s.color;
-      ctx.fillStyle = `rgba(${cr},${cg},${cb},0.85)`;
-      ctx.beginPath();
-      for (let i = 0; i < layout.sampled; i++) {
+      // draw far (dim) first, near (bright) last for depth
+      const order = new Uint32Array(layout.sampled);
+      for (let i = 0; i < layout.sampled; i++) order[i] = i;
+      order.sort((a, b) => proj[a * 4 + 3] - proj[b * 4 + 3]);
+
+      for (let oi = 0; oi < layout.sampled; oi++) {
+        const i = order[oi];
         const x = proj[i * 4];
         const y = proj[i * 4 + 1];
         const sz = proj[i * 4 + 2];
         const depth = proj[i * 4 + 3];
-        ctx.globalAlpha = 0.25 + 0.75 * (1 - depth * 0.6);
-        ctx.moveTo(x, y);
+        const alpha = 0.18 + 0.82 * (1 - depth * 0.62);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},0.95)`;
+        ctx.beginPath();
         ctx.arc(x, y, sz, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
-      ctx.fill();
 
       // hover highlight
       if (s.hoverIdx >= 0 && s.hoverIdx < layout.sampled) {
