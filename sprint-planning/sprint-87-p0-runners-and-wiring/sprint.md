@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | Sprint 86 wrap-up — runners are status stubs; StorageHandle exists but no module receives `storage_tables` |
 | **Depends On**        | Sprint 86 (registry, update channel) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -54,7 +54,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Binary prints status only; logic lives in `brainiak-backup` crate unused by it |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -83,7 +83,7 @@ reusing the crate. Output shapes preserved from the old CLI implementation
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Agent commands still call `run_managed_agent` in-process (boundary exception) |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -110,7 +110,7 @@ the same event shapes `brainiak run --json` emits.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | `ProcessDriver` exists; no driver binary implements the protocol |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -139,7 +139,7 @@ driver; the in-process adapter remains the fallback (transition).
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | `dispatch_plugin_tool` never sends `storage_tables`; util-memory/core-search calls fail closed |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -167,3 +167,4 @@ git commit -m "feat(sprint-87): real runners — backup/agent/driver binaries do
 - S87-003: brainiak-driver-anthropic (first driver process)
 - S87-004: storage.tables/net.hosts envelope wiring (plugins hit real data)
 ```
+
