@@ -34,6 +34,7 @@ export default function OrbitPage() {
   const current = useOrbitStore(selectStackEntry);
   const selectedNodeId = useOrbitStore((s) => s.selectedNodeId);
   const selectNode = useOrbitStore((s) => s.selectNode);
+  const projectId = useOrbitStore((s) => s.projectId);
 
   // per-project language lookup for ring colors (techstack)
   const [langs, setLangs] = useState<Record<string, string | undefined>>({});
@@ -69,10 +70,10 @@ export default function OrbitPage() {
 
   // active mode nodes for the current stack entry
   const activeNodes = useMemo<OrbNode[]>(() => {
-    if (level !== "project" || !current) return [];
-    const res = nodesFor(wsId as string, current.mode, current.rootNodeId);
+    if (level !== "project" || !current || !projectId) return [];
+    const res = nodesFor(projectId, current.mode, current.rootNodeId);
     return res.nodes;
-  }, [level, current, nodesFor, wsId]);
+  }, [level, current, projectId, nodesFor]);
 
   const canvasHandleRef = useRef<OrbitCanvasHandle>(null);
   const [hovered, setHovered] = useState<OrbNode | null>(null);
