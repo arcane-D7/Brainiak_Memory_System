@@ -29,11 +29,20 @@ pub(crate) async fn ops_populate_global_knowledge(
         .into());
     }
 
-    // 1. Run tech stack analysis
-    let tech_stack = brainiak_techstack::analyze_workspace(&projects, &id)?;
-
-    // 2. Store tech stack JSON for later reference
-    brainiak_techstack::store_tech_stack(&base_dir, &tech_stack)?;
+    // 1. Load tech stack from the persisted JSON produced by the
+    // util-techstack module (`brainiak techstack detect`). The API does not
+    // link brainiak-techstack (S90-001 boundary).
+    let ts_path = base_dir.join("global").join("techstack.json");
+    if !ts_path.exists() {
+        return Err(anyhow::anyhow!(
+            "techstack not analyzed yet — run: brainiak techstack detect --workspace {}",
+            id
+        )
+        .into());
+    }
+    let tech_stack: TechStackMirror = serde_json::from_str(
+        &std::fs::read_to_string(&ts_path)?,
+    )?;
 
     // 3. Shared HTTP client for external API enrichment
     let http_client = reqwest::Client::builder()
@@ -344,6 +353,32 @@ pub(crate) async fn ops_populate_global_knowledge(
         "unique_deps_enriched": enriched_count,
         "facts_inserted": facts_inserted,
     })))
+}
+
+/// Local mirror of the persisted techstack.json schema (kept in sync with
+/// brainiak-techstack's serialization; avoids linking the crate).
+#[derive(serde::Deserialize)]
+struct TechStackMirror {
+    projects: Vec<ProjStackMirror>,
+    detected_languages: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct ProjStackMirror {
+    project_name: String,
+    root_path: String,
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    dependencies: Vec<DepMirror>,
+}
+
+#[derive(serde::Deserialize)]
+struct DepMirror {
+    name: String,
+    source: String,
+    #[serde(default)]
+    version: String,
 }
 
 /// Classify a changelog body section and return (category, confidence).

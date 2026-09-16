@@ -680,7 +680,6 @@ dependencies = [
  "brainiak-policy",
  "brainiak-storage",
  "brainiak-subagents",
- "brainiak-techstack",
  "brainiak-telemetry",
  "chrono",
  "dirs",
