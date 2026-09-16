@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | User requirement 2026-09-15 — Hermes-inspired UI, base UI as plugin, minimal fixed settings chrome only; marketplace architecture (public host repo + private official plugins repo) |
 | **Depends On**        | Sprint 86 (registry, update channel, modules API) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ✅ Complete                                          |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -55,7 +55,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Architecture              |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | S82-008 declarative schema too thin for a full UI plugin |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -84,7 +84,7 @@ host) with webview escape hatch for rich pages. Frozen as ABI v2 in
 | **Type**             | Refactor                  |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | User requirement — Hermes-inspired shell; pages must come from plugins |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -115,7 +115,7 @@ added to CI: page component names must not appear in the shell bundle.
 | **Type**             | Feature                   |
 | **Estimated Effort** | XXL                       |
 | **Source Finding**   | Base UI must itself be a plugin (user requirement) |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -146,7 +146,7 @@ data and actions through the shell.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | User requirement — max fixed chrome is a minimal settings menu rendered by an updatable plugin |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -175,7 +175,7 @@ pinned install; updates silent with the host's own consent model).
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | The shell must work in brainiak-desktop and via `brainiak api` |
-| **Status**           | ⏳ Planned                 |
+| **Status**            | ✅ Complete                 |
 
 #### Context
 
@@ -206,3 +206,4 @@ git commit -m "feat(sprint-88): base UI shell — Hermes-inspired view host, ui-
 - S88-004: settings-core host-owned plugin rendering the fixed Settings chrome
 - S88-005: desktop/API integration + view resolution hardening
 ```
+
