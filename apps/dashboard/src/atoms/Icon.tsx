@@ -9,6 +9,7 @@ export type IconName =
   | "Context Pack"
   | "Memory Browser"
   | "Code Galaxy"
+  | "Orbit"
   | "Backup"
   | "Audit"
   | "Projects"
@@ -62,6 +63,8 @@ const ICONS: Record<string, string> = {
   "Gateway Metrics": '<polyline points="2 12 6 7 9 10 14 4"/><circle cx="14" cy="4" r="1.5"/>',
   "Code Galaxy":
     '<circle cx="8" cy="8" r="2"/><circle cx="3" cy="4" r="1"/><circle cx="13" cy="4" r="1"/><circle cx="3" cy="12" r="1"/><circle cx="13" cy="12" r="1"/><circle cx="8" cy="1.5" r="0.8"/><circle cx="8" cy="14.5" r="0.8"/><line x1="9.2" y1="6.7" x2="12.2" y2="4.6"/><line x1="6.8" y1="6.7" x2="3.8" y2="4.6"/><line x1="9.2" y1="9.3" x2="12.2" y2="11.4"/><line x1="6.8" y1="9.3" x2="3.8" y2="11.4"/><line x1="8" y1="5.9" x2="8" y2="2.4"/><line x1="8" y1="10.1" x2="8" y2="13.6"/>',
+  Orbit:
+    '<circle cx="8" cy="8" r="1.6"/><ellipse cx="8" cy="8" rx="6.2" ry="2.6" transform="rotate(-24 8 8)"/><circle cx="2.6" cy="4.9" r="1"/><circle cx="13.4" cy="11.1" r="0.7"/>',
 };
 
 type Ico = () => React.JSX.Element;
