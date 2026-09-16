@@ -7,6 +7,7 @@ export type NavPage =
   | "Context Pack"
   | "Memory Browser"
   | "Code Galaxy"
+  | "Orbit"
   | "Projects"
   | "Conversations"
   | "Skills"
@@ -38,6 +39,7 @@ export const NAV_SECTIONS = [
       "Context Pack",
       "Memory Browser",
       "Code Galaxy",
+      "Orbit",
       "Projects",
       "Conversations",
       "Skills",

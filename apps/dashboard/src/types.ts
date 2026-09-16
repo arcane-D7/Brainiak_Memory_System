@@ -172,6 +172,7 @@ export interface GraphNode {
 	path?: string;
 	edge_count?: number;
 	metadata?: string;
+	project_id?: string;
 }
 
 export interface GraphEdge {
