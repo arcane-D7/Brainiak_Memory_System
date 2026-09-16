@@ -10,11 +10,12 @@ import "./i18n";
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg:         oklch(11%   0.008 210);
-  --surface:    oklch(15%   0.008 210);
-  --surface-hi: oklch(19%   0.009 210);
-  --border:     oklch(25%   0.009 210);
-  --border-hi:  oklch(38%   0.011 210);
+  --bg:         oklch(10%   0.007 210);
+  --surface:    oklch(14%   0.008 210);
+  --surface-hi: oklch(18%   0.009 210);
+  --rail:       oklch(12%   0.007 210);
+  --border:     oklch(24%   0.009 210);
+  --border-hi:  oklch(36%   0.011 210);
   --accent:     oklch(68%   0.11  152);
   --accent-lo:  oklch(68%   0.11  152 / 0.09);
   --accent-dim: oklch(52%   0.08  152);
@@ -23,9 +24,9 @@ import "./i18n";
   --violet:     oklch(63%   0.12  282);
   --amber:      oklch(73%   0.13   72);
   --danger:     oklch(58%   0.16   22);
-  --t1:         oklch(87%   0.006 210);
-  --t2:         oklch(63%   0.007 210);
-  --t3:         oklch(55%   0.007 210); /* was 42% — fixed for WCAG AA 4.5:1 contrast */
+  --t1:         oklch(88%   0.006 210);
+  --t2:         oklch(64%   0.007 210);
+  --t3:         oklch(56%   0.007 210); /* was 42% — fixed for WCAG AA 4.5:1 contrast */
 
   /* status aliases (used by SecurityPage strength meter) */
   --ok:   var(--accent);
@@ -45,6 +46,7 @@ import "./i18n";
   --bg:         oklch(97%   0.003 210);
   --surface:    oklch(94%   0.004 210);
   --surface-hi: oklch(90%   0.005 210);
+  --rail:       oklch(93%   0.004 210);
   --border:     oklch(80%   0.006 210);
   --border-hi:  oklch(68%   0.007 210);
   --accent:     oklch(48%   0.15  152);
@@ -114,13 +116,17 @@ pre code { background: transparent; padding: 0; color: inherit; }
   color: var(--t2); cursor: pointer;
   font-size: 0.8rem; font-family: 'Space Grotesk', inherit; font-weight: 500;
   letter-spacing: 0.025em; text-align: left;
-  transition: color 0.15s ease-out, background 0.15s ease-out;
+  transition: color 0.15s ease-out, background 0.15s ease-out, transform 0.1s ease-out;
 }
 .nav-item:hover { color: var(--t1); background: var(--surface-hi); }
+.nav-item:hover svg { transform: scale(1.12); }
+.nav-item svg { transition: transform 0.15s ease-out; }
 .nav-item.active {
-  color: var(--gold);
-  background: color-mix(in oklch, var(--gold) 9%, transparent);
+  color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.04), 0 1px 2px oklch(0% 0 0 / 0.2);
 }
+.nav-item.active svg { color: var(--accent); filter: drop-shadow(0 0 4px oklch(68% 0.11 152 / 0.45)); }
 
 .btn {
   display: inline-flex; align-items: center; gap: 5px;
@@ -168,11 +174,14 @@ pre code { background: transparent; padding: 0; color: inherit; }
 .field option { background: var(--surface); color: var(--t1); }
 
 .card {
-  background: var(--surface);
+  background: color-mix(in oklch, var(--surface) 92%, transparent);
   border: 1px solid var(--border);
-  border-radius: 8px; padding: 18px 20px; margin-bottom: 12px;
+  border-radius: 10px; padding: 18px 20px; margin-bottom: 12px;
   box-shadow: 0 1px 2px oklch(0% 0 0 / 0.18), 0 4px 14px oklch(0% 0 0 / 0.12);
+  backdrop-filter: blur(6px);
+  transition: border-color 0.15s, transform 0.15s ease-out;
 }
+.card:hover { border-color: var(--border-hi); }
 .card-title {
   font-size: 0.69rem; font-weight: 600;
   letter-spacing: 0.1em; text-transform: uppercase;
@@ -225,6 +234,16 @@ pre code { background: transparent; padding: 0; color: inherit; }
   to   { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes paletteDrop {
+  from { opacity: 0; transform: translateY(-10px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes skelPulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.45; }
+}
+
 .fg2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .fg1 { display: grid; grid-template-columns: 1fr; gap: 9px; }
 .frow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -251,9 +270,10 @@ pre code { background: transparent; padding: 0; color: inherit; }
 .tag-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot-live, .page, .fadeSlideUp {
+  .dot-live, .page, .fadeSlideUp, [style*="skelPulse"] {
     animation: none !important;
   }
+  *, *::before, *::after { scroll-behavior: auto !important; }
 }
 `;
   const el = document.createElement("style");

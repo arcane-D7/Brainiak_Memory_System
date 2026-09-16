@@ -5,9 +5,10 @@ import type { NavPage } from "./constants/navigation";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { useWorkspaceSync } from "./hooks/useWorkspaceSync";
 import { AuthWarningBanner } from "./molecules/AuthWarningBanner";
-import { GlobalSearch } from "./molecules/GlobalSearch";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Sidebar } from "./organisms/Sidebar";
+import { TopBar } from "./organisms/TopBar";
+import { CommandPalette } from "./organisms/CommandPalette";
 import { TerminalPanel } from "./organisms/TerminalPanel";
 import { useDashboardStore } from "./stores/useDashboardStore";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -38,8 +39,72 @@ const PolicyPage = lazy(() => import("./pages/PolicyPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const PageFallback = memo(function PageFallback() {
   return (
-    <div style={{ padding: 40, textAlign: "center", color: "var(--t3)" }}>
-      <span style={{ fontSize: "0.85rem" }}>Loading…</span>
+    <div style={{ padding: "20px 4px" }} aria-label="Loading page">
+      {/* Skeleton header */}
+      <div
+        style={{
+          width: 40,
+          height: 10,
+          borderRadius: 4,
+          background: "var(--border)",
+          marginBottom: 10,
+          animation: "skelPulse 1.4s ease-in-out infinite",
+        }}
+      />
+      <div
+        style={{
+          width: 180,
+          height: 24,
+          borderRadius: 6,
+          background: "var(--border)",
+          marginBottom: 22,
+          animation: "skelPulse 1.4s ease-in-out infinite 120ms",
+        }}
+      />
+      {/* Skeleton cards */}
+      {[0, 1, 2].map((i) => (
+        <div
+          key={i}
+          style={{
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+            padding: 20,
+            marginBottom: 12,
+            animation: "skelPulse 1.4s ease-in-out infinite",
+            animationDelay: `${i * 160}ms`,
+          }}
+        >
+          <div
+            style={{
+              width: "30%",
+              height: 12,
+              borderRadius: 4,
+              background: "var(--border)",
+              marginBottom: 14,
+            }}
+          />
+          <div
+            style={{
+              width: "88%",
+              height: 10,
+              borderRadius: 4,
+              background: "var(--border)",
+              marginBottom: 8,
+              opacity: 0.7,
+            }}
+          />
+          <div
+            style={{
+              width: "72%",
+              height: 10,
+              borderRadius: 4,
+              background: "var(--border)",
+              opacity: 0.5,
+            }}
+          />
+        </div>
+      ))}
     </div>
   );
 });
@@ -67,71 +132,50 @@ function AppLayout() {
     <div style={s.root}>
       <AuthWarningBanner />
       <Sidebar />
-      <main key={dataRevision} style={s.main}>
-        {workspaceSync.error && (
-          <div className="msg-err" role="alert">
-            Unable to load workspaces: {workspaceSync.error}
-          </div>
-        )}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            padding: "6px 0",
-            borderBottom: "1px solid var(--border)",
-            marginBottom: 4,
-          }}
-        >
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <GlobalSearch />
-          </div>
-          <ThemeToggle />
-          <div
-            style={{
-              fontSize: "0.68rem",
-              color: "var(--t3)",
-              fontFamily: "'JetBrains Mono', monospace",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {current ? `ws: ${current}` : "no workspace"}
-          </div>
-        </div>
-        <Suspense fallback={<PageFallback />}>
-          <Routes>
-            <Route path="/" element={<OverviewPage />} />
-            <Route path="/workspaces" element={<WorkspacesPage />} />
-            <Route path="/providers" element={<ProvidersPage />} />
-            <Route path="/models" element={<ModelManagementPage />} />
-            <Route path="/subagents" element={<SubagentsPage />} />
-            <Route path="/context-pack" element={<ContextPackPage />} />
-            <Route path="/memory" element={<MemoryBrowserPage />} />
-            <Route path="/galaxy" element={<Graph3DPage />} />
-            <Route path="/orbit" element={<OrbitPage />} />
-            <Route path="/projects" element={<ProjectsPage />} />
-            <Route path="/conversations" element={<ConversationsPage />} />
-            <Route path="/skills" element={<SkillsPage />} />
-            <Route path="/event-memory" element={<EventMemoryPage />} />
-            <Route path="/knowledge" element={<KnowledgePage />} />
-            <Route path="/tech-stack" element={<TechStackPage />} />
-            <Route path="/approval-queue" element={<ApprovalQueuePage />} />
-            <Route path="/backup" element={<BackupPage />} />
-            <Route path="/audit" element={<AuditPage />} />
-            <Route path="/security" element={<SecurityPage />} />
-            <Route path="/policy" element={<PolicyPage />} />
-            <Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
-            <Route
-              path="/settings"
-              element={
-                <SettingsPage onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)} />
-              }
-            />
-            <Route path="*" element={<OverviewPage />} />
-          </Routes>
-        </Suspense>
-      </main>
+      <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+        <TopBar />
+        <main key={dataRevision} style={s.main}>
+          {workspaceSync.error && (
+            <div className="msg-err" role="alert">
+              Unable to load workspaces: {workspaceSync.error}
+            </div>
+          )}
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
+              <Route path="/" element={<OverviewPage />} />
+              <Route path="/workspaces" element={<WorkspacesPage />} />
+              <Route path="/providers" element={<ProvidersPage />} />
+              <Route path="/models" element={<ModelManagementPage />} />
+              <Route path="/subagents" element={<SubagentsPage />} />
+              <Route path="/context-pack" element={<ContextPackPage />} />
+              <Route path="/memory" element={<MemoryBrowserPage />} />
+              <Route path="/galaxy" element={<Graph3DPage />} />
+              <Route path="/orbit" element={<OrbitPage />} />
+              <Route path="/projects" element={<ProjectsPage />} />
+              <Route path="/conversations" element={<ConversationsPage />} />
+              <Route path="/skills" element={<SkillsPage />} />
+              <Route path="/event-memory" element={<EventMemoryPage />} />
+              <Route path="/knowledge" element={<KnowledgePage />} />
+              <Route path="/tech-stack" element={<TechStackPage />} />
+              <Route path="/approval-queue" element={<ApprovalQueuePage />} />
+              <Route path="/backup" element={<BackupPage />} />
+              <Route path="/audit" element={<AuditPage />} />
+              <Route path="/security" element={<SecurityPage />} />
+              <Route path="/policy" element={<PolicyPage />} />
+              <Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
+              <Route
+                path="/settings"
+                element={
+                  <SettingsPage onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)} />
+                }
+              />
+              <Route path="*" element={<OverviewPage />} />
+            </Routes>
+          </Suspense>
+        </main>
+      </div>
       <TerminalPanel />
+      <CommandPalette />
       <div aria-live="polite" aria-atomic="true" className="sr-only" id="announcements" />
     </div>
   );

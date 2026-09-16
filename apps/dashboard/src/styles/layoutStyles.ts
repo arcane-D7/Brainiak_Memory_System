@@ -8,11 +8,12 @@ export const layoutStyles = {
   } as React.CSSProperties,
 
   sidebar: {
-    width: 212,
-    background: "var(--surface)",
+    width: 224,
+    background: "var(--rail)",
     flexDirection: "column" as const,
     flexShrink: 0,
     overflow: "hidden",
+    borderRight: "1px solid var(--border)",
   } as React.CSSProperties,
 
   sidebarHead: {
