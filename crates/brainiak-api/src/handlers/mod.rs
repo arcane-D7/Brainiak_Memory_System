@@ -36,6 +36,7 @@ pub mod skills;
 pub mod subagents;
 pub mod techstack;
 pub mod telemetry;
+pub mod view_resolution;
 pub mod workspace_keys;
 pub mod workspaces;
 
