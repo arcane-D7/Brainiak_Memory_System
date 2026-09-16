@@ -34,7 +34,8 @@ pub use driver_modules::{
     DriverCapabilities, DriverManifest, DriverModel, builtin_drivers, package_drivers,
 };
 pub use manifest::{
-    HOST_ABI_VERSION, PluginKind, PluginManifest, PluginPermission, PluginToolDef, PluginViewDef,
+    HOST_ABI_VERSION, NavSection, PluginKind, PluginManifest, PluginPermission, PluginToolDef,
+    PluginViewDef, ViewAction, ViewBinding, ViewPanel,
 };
 pub use policy_consent::{consent_key, is_plugin_enabled, set_plugin_enabled};
 pub use prompts::{list_prompts, load_prompt, prompts_dir, reset_prompt};

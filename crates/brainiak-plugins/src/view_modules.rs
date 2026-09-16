@@ -103,10 +103,16 @@ pub fn builtin_views() -> Vec<(String, PluginViewDef)> {
                 PluginViewDef {
                     id: id.to_string(),
                     title: title.to_string(),
+                    title_i18n: Default::default(),
                     route: format!("/{id}"),
                     kind: kind.to_string(),
                     entry: entry.to_string(),
                     permissions: vec![],
+                    nav_sections: vec![],
+                    panels: vec![],
+                    bindings: vec![],
+                    actions: vec![],
+                    theme: Default::default(),
                 },
             )
         })

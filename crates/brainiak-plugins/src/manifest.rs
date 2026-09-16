@@ -52,11 +52,16 @@ pub struct PluginToolDef {
     pub parameters: serde_json::Value,
 }
 
-/// A view contributed by a UI plugin (S82-008, schema v1 in docs/plugin-abi.md).
+/// A view contributed by a UI plugin (S82-008 schema v1, extended S88-001
+/// views v2: nav contributions, page composition, data bindings, actions,
+/// theme tokens — see docs/plugin-abi.md §3.3).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginViewDef {
     pub id: String,
     pub title: String,
+    /// i18n keys: label overrides (locale → string), resolved by the host.
+    #[serde(default)]
+    pub title_i18n: std::collections::HashMap<String, String>,
     /// Route path; defaults to `/plugin/<name>/<id>` when empty.
     #[serde(default)]
     pub route: String,
@@ -66,6 +71,59 @@ pub struct PluginViewDef {
     pub entry: String,
     #[serde(default)]
     pub permissions: Vec<PluginPermission>,
+    /// Navigation sections this view contributes to (sidebar groups).
+    #[serde(default)]
+    pub nav_sections: Vec<NavSection>,
+    /// Panels composing the page (declarative views).
+    #[serde(default)]
+    pub panels: Vec<ViewPanel>,
+    /// REST data bindings fetched through the shell IPC bridge.
+    #[serde(default)]
+    pub bindings: Vec<ViewBinding>,
+    /// Actions (buttons/forms) posting back through the shell.
+    #[serde(default)]
+    pub actions: Vec<ViewAction>,
+    /// Theme token overrides (colors, radius) for this view.
+    #[serde(default)]
+    pub theme: std::collections::HashMap<String, String>,
+}
+
+/// A navigation section contribution (sidebar group).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NavSection {
+    pub id: String,
+    pub title: String,
+    /// View ids in display order.
+    #[serde(default)]
+    pub entries: Vec<String>,
+}
+
+/// One panel inside a declarative page.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewPanel {
+    /// text | table | stat | chart | list | form
+    pub kind: String,
+    pub title: String,
+    /// Named binding (see bindings) backing this panel.
+    #[serde(default)]
+    pub source: String,
+}
+
+/// A REST data binding fetched by the shell on behalf of the view.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewBinding {
+    pub name: String,
+    /// GET endpoint path (host IPC bridge, consent-scoped).
+    pub endpoint: String,
+}
+
+/// An action button/form posting back through the shell.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewAction {
+    pub id: String,
+    pub label: String,
+    /// POST endpoint path.
+    pub endpoint: String,
 }
 
 /// The manifest.json format.
