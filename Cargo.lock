@@ -910,6 +910,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "brainiak-driver-anthropic"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "brainiak-core",
+ "brainiak-models",
+ "chrono",
+ "clap",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "brainiak-gateway"
 version = "0.3.1"
 dependencies = [
