@@ -61,19 +61,31 @@ host functions matching its declared `permissions`.
 }
 ```
 
-### 3.3 UI view schema v1 (`ui.views[]`)
+### 3.3 UI view schema v2 (`ui.views[]`, S88-001)
+
+v2 extends v1 with navigation composition, data bindings, actions, and
+theme tokens. v1 views (single panel) still render under v2 (migration).
 
 | Field | Type | Notes |
 | ----- | ---- | ----- |
 | `id` | string | unique per plugin, `[A-Za-z0-9_-]` |
-| `title` | string | shown in shell navigation |
+| `title` | string \| `{en, pt-BR}` | shown in shell navigation (i18n keys resolved by host) |
 | `route` | string | `/plugin/<name>/<id>` |
 | `kind` | `declarative` \| `webview` | declarative = JSON panel schema; webview = sandboxed webview |
 | `entry` | string | declarative: JSON file name; webview: local path or `https://` URL |
 | `permissions` | array | host APIs the view may call (default: none) |
+| `nav` (v2) | `{section, icon, order}` | sidebar section contribution |
+| `pages` (v2) | `[{route, panels[]}]` | multi-panel page composition |
+| `bindings` (v2) | `[{endpoint, method, scope}]` | REST bindings via shell IPC (auth attached, consent per scope) |
+| `actions` (v2) | `[{id, label, endpoint, method}]` | buttons/forms posting back via IPC |
+| `theme` (v2) | `{tokens}` | theme token overrides (Hermes dark/light) |
 
-Views are **not** WASM (no DOM in extism). Simple panels use the declarative
-schema; rich pages use sandboxed webviews. Every view install and every view
+Shell slots: `rail` (navigation), `topbar` (status), `content` (page),
+`palette` (command contributions). Declarative panels: `stat | table |
+list | text | chart | form`. Webviews: sandboxed local path or https,
+CSP-restrictive, path-traversal rejected.
+
+Views are **not** WASM (no DOM in extism). Every view install and every view
 API call is consent-gated like tool plugins.
 
 ### 3.4 Provider driver manifest v1 (`drivers/<name>/manifest.json`)

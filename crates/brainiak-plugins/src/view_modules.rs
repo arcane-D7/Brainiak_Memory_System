@@ -120,11 +120,71 @@ pub fn builtin_views() -> Vec<(String, PluginViewDef)> {
 }
 
 /// A declarative view's panel schema (what the shell renderer consumes).
+/// v2 (S88-001): adds nav contribution, multi-page composition, data
+/// bindings, actions, and theme tokens. v1 fields remain for compat.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DeclarativeView {
     pub view_id: String,
     pub title: String,
     pub panels: Vec<Panel>,
+    /// v2: navigation contribution (sidebar section/icon/order).
+    #[serde(default)]
+    pub nav: Option<NavContribution>,
+    /// v2: multi-page composition (route → panels).
+    #[serde(default)]
+    pub pages: Vec<PageDef>,
+    /// v2: REST bindings available to the view via the shell IPC bridge.
+    #[serde(default)]
+    pub bindings: Vec<BindingDef>,
+    /// v2: actions (buttons/forms) posting back through IPC.
+    #[serde(default)]
+    pub actions: Vec<ActionDef>,
+    /// v2: theme token overrides (Hermes dark/light).
+    #[serde(default)]
+    pub theme: serde_json::Value,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct NavContribution {
+    pub section: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default = "default_order")]
+    pub order: u32,
+}
+
+fn default_order() -> u32 {
+    100
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PageDef {
+    pub route: String,
+    pub panels: Vec<Panel>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct BindingDef {
+    pub endpoint: String,
+    /// GET | POST | PUT | DELETE
+    #[serde(default = "default_method")]
+    pub method: String,
+    /// Consent scope for the IPC bridge (e.g. "memory.read").
+    #[serde(default)]
+    pub scope: String,
+}
+
+fn default_method() -> String {
+    "GET".into()
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ActionDef {
+    pub id: String,
+    pub label: String,
+    pub endpoint: String,
+    #[serde(default = "default_method")]
+    pub method: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -167,6 +227,19 @@ pub fn package_views(base: &std::path::Path) -> anyhow::Result<(usize, usize)> {
                 title: format!("{} summary", v.title),
                 source: format!("/api/v1/{id}/summary"),
             }],
+            nav: Some(NavContribution {
+                section: "Main".into(),
+                icon: String::new(),
+                order: 100,
+            }),
+            pages: vec![],
+            bindings: vec![BindingDef {
+                endpoint: format!("/api/v1/{id}/summary"),
+                method: "GET".into(),
+                scope: format!("{id}.read"),
+            }],
+            actions: vec![],
+            theme: serde_json::Value::Null,
         };
         std::fs::write(
             dir.join(format!("{id}.json")),
