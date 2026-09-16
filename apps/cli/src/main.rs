@@ -1368,20 +1368,44 @@ pub(crate) fn dispatch_plugin_tool(
             "tool '{tool}' not available as a plugin — install its module: brainiak modules install"
         );
     };
+    // S87-004: parse the raw manifest for storage/net scope declarations
+    // (discovery doesn't retain the raw JSON; derive it from the wasm path).
+    let manifest_json: serde_json::Value = plugin
+        .wasm_path
+        .parent()
+        .map(|dir| dir.join("manifest.json"))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(serde_json::json!({}));
     let request = serde_json::json!({
         "workspace_id": workspace,
         "request_id": format!("cli-{}", uuid::Uuid::new_v4()),
         "granted": plugin.manifest.permissions.iter().map(|p| {
             serde_json::to_value(p).unwrap_or_default()
         }).collect::<Vec<_>>(),
+        // S87-004: storage/net scoping from the module manifest — the host
+        // fills the sandbox contract; without these the bridge denies.
+        "storage_tables": manifest_json
+            .get("storage")
+            .and_then(|s| s.get("tables"))
+            .cloned()
+            .unwrap_or(serde_json::json!([])),
+        "net_hosts": manifest_json
+            .get("net")
+            .and_then(|s| s.get("hosts"))
+            .cloned()
+            .unwrap_or(serde_json::json!([])),
+        "root": base.to_string_lossy(),
         "args": args,
     });
+    // S87-004: inject the StorageHandle so allowlisted SELECTs hit real data.
+    let storage_handle =
+        brainiak_plugins::StorageHandle::from_path(base.join("auth.db").to_str().unwrap_or(""))?;
     let out = brainiak_plugins::WasmRuntime::new()
-        .call_tool(plugin, tool, &request.to_string())
+        .call_tool_with_storage(plugin, tool, &request.to_string(), Some(storage_handle))
         .map_err(|e| anyhow!("plugin tool '{tool}' failed: {e}"))?;
     let parsed: serde_json::Value =
         serde_json::from_str(&out).map_err(|e| anyhow!("invalid plugin response: {e}"))?;
-    let _ = base; // base reserved for future scoped-roots wiring
     Ok(parsed)
 }
 
