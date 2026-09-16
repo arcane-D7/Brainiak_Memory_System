@@ -26,6 +26,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "AST skeletonization and symbol extraction".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-ast".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("ast.skeleton", "Skeletonize a source file"),
                 t("ast.symbols", "Extract symbol table from a file"),
@@ -37,6 +39,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Conversation import, search, compaction helpers".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-conversations".into()],
+            storage_tables: vec!["conversations".into(), "conversation_messages".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("conversations.search", "Search imported conversations"),
                 t("conversations.compact", "Mark a compaction point"),
@@ -48,6 +52,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Opt-in crash reporting and usage telemetry (OFF by default)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-telemetry".into()],
+            storage_tables: vec!["app_config".into()],
+            net_hosts: vec![],
             tools: vec![t(
                 "telemetry.status",
                 "Show telemetry opt-in state (never sends without consent)",
@@ -59,6 +65,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Audit checks: list and export audit events".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-audit".into()],
+            storage_tables: vec!["audit_events".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("audit.list", "List audit events for a workspace"),
                 t("audit.export", "Export audit events as JSON"),
@@ -70,6 +78,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Tech stack detection for projects".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-techstack".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![t("techstack.detect", "Detect project tech stack")],
         },
         ToolModule {
@@ -78,6 +88,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "MCP extras: client registration, status, prefetch".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-mcp".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("mcp.status", "MCP server status"),
                 t("mcp.register_client", "Register an MCP client"),
@@ -89,6 +101,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Memory helpers: episodes, facts, events".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-memory".into()],
+            storage_tables: vec!["episodes".into(), "facts".into(), "events".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("memory.add_event", "Record a raw memory event"),
                 t("memory.add_episode", "Create a memory episode"),
@@ -101,6 +115,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Git helpers: status, history, branch info".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-git".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("git.history", "Show commit history for a path"),
                 t("git.branch", "Current branch info"),
@@ -112,6 +128,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "Tool schema generation and validation".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-tool-schema".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![t(
                 "schema.validate",
                 "Validate tool arguments against schema",
@@ -123,6 +141,8 @@ pub fn utility_modules() -> Vec<ToolModule> {
             description: "App service adapters (OS auto-start, tray)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-app-service".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![t("service.status", "OS auto-start status")],
         },
     ]

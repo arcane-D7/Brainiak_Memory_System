@@ -25,6 +25,8 @@ pub fn agent_modules() -> Vec<ToolModule> {
             description: "Subagent setup, profiles, and external runners (brainiak-agent-*)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-subagents".into(), "brainiak-agents".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("agent.setup", "Detect and configure agent providers"),
                 t("agent.create", "Create a managed agent profile"),
@@ -37,6 +39,8 @@ pub fn agent_modules() -> Vec<ToolModule> {
             description: "Workflow skill library: create, approve, search skills".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-harness".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("skills.create", "Create a workflow skill candidate"),
                 t("skills.approve", "Approve a skill"),

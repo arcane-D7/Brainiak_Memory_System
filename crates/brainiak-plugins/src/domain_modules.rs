@@ -28,6 +28,8 @@ pub fn domain_modules() -> Vec<ToolModule> {
                 "Retrieval engine: hybrid ranking, context retrieval (wasm module, S83-005)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-retrieval".into()],
+            storage_tables: vec!["retrieval_index".into(), "episodes".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("retrieval.query", "Run a hybrid retrieval query"),
                 t(
@@ -43,6 +45,8 @@ pub fn domain_modules() -> Vec<ToolModule> {
                 .into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-graph".into()],
+            storage_tables: vec!["graph_nodes".into(), "graph_edges".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("graph.build", "Build the workspace knowledge graph"),
                 t("graph.god_nodes", "Most connected nodes in the graph"),
@@ -54,6 +58,8 @@ pub fn domain_modules() -> Vec<ToolModule> {
             description: "Search engine: BM25 + vector hybrid search (wasm module, S83-005)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-search".into()],
+            storage_tables: vec!["search_index".into(), "index_files".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("search.hybrid", "Hybrid BM25+vector search"),
                 t("search.files", "Filename/path search"),
