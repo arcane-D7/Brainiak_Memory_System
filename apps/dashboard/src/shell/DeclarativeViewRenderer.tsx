@@ -1,7 +1,10 @@
 /**
- * Declarative view renderer (S88-002): renders panels from the views v2
- * schema. The host owns this renderer; ui-base declarative views compose
- * it via panels + bindings + actions.
+ * Declarative view renderer (S88-002, polished S89-001): renders panels
+ * from the views v2 schema. The host owns this renderer; ui-base
+ * declarative views compose it via panels + bindings + actions.
+ *
+ * S89-001 Hermes polish: skeleton loaders (per panel kind), error states
+ * with retry, reduced-motion respect, aria-busy/focus management.
  */
 import React from "react";
 import { ViewDef, fetchBindings, checkConsent } from "./viewHost";
@@ -14,6 +17,8 @@ export const DeclarativeViewRenderer: React.FC<{
   const [bindings, setBindings] = React.useState<Record<string, unknown>>({});
   const [loading, setLoading] = React.useState(true);
   const [denied, setDenied] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     // Consent gate on the first binding endpoint (scoped by prefix).
@@ -23,22 +28,58 @@ export const DeclarativeViewRenderer: React.FC<{
       return;
     }
     let cancelled = false;
-    fetchBindings(base, apiKey, view).then((b) => {
-      if (!cancelled) {
-        setBindings(b);
-        setLoading(false);
-      }
-    });
+    setLoading(true);
+    setError(null);
+    fetchBindings(base, apiKey, view)
+      .then((b) => {
+        if (!cancelled) {
+          setBindings(b);
+          setLoading(false);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(String(e));
+          setLoading(false);
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [base, apiKey, view]);
+  }, [base, apiKey, view, attempt]);
 
   if (loading) {
-    return <div className="shell-skeleton" aria-busy="true">Loading {view.title}…</div>;
+    return (
+      <div className="shell-skeletons" aria-busy="true" aria-label={`Loading ${view.title}`}>
+        {view.panels.map((p, i) => (
+          <section key={i} className={`shell-panel shell-panel-${p.kind} shell-skeleton`}>
+            <h3>{p.title}</h3>
+            <div className="shell-skeleton-lines" aria-hidden="true">
+              <div className="shell-skel shell-skel-lg" />
+              <div className="shell-skel shell-skel-md" />
+              <div className="shell-skel shell-skel-sm" />
+            </div>
+          </section>
+        ))}
+      </div>
+    );
   }
   if (denied) {
-    return <div className="shell-empty">Consent required to load {view.title}.</div>;
+    return (
+      <div className="shell-empty" role="alert">
+        Consent required to load {view.title}.
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="shell-error" role="alert">
+        <p>Failed to load {view.title}: {error}</p>
+        <button className="shell-action" onClick={() => setAttempt((a) => a + 1)}>
+          Retry
+        </button>
+      </div>
+    );
   }
 
   return (
