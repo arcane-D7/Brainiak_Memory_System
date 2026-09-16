@@ -2712,15 +2712,42 @@ fn main() -> Result<()> {
                 println!("  guide: docs/module-dev-guide.md");
             }
             ModulesCommands::Update { registry } => {
-                // S86-002: compare installed modules against the registry index.
-                let reg = registry.unwrap_or_else(|| {
+                // S86-002/S89-002: compare installed modules against registry
+                // indexes. Default registry set: official (private,
+                // token-injected) + community (public). Env overrides:
+                // BRAINIAK_OFFICIAL_REGISTRY, BRAINIAK_COMMUNITY_REGISTRY.
+                let official = std::env::var("BRAINIAK_OFFICIAL_REGISTRY").unwrap_or_else(|_| {
+                    "https://github.com/Freitas-MA/brainiak-official-plugins/releases/latest/download"
+                        .to_string()
+                });
+                let community = std::env::var("BRAINIAK_COMMUNITY_REGISTRY").unwrap_or_else(|_| {
                     "https://github.com/Freitas-MA/Brainiak_Memory_System/releases/latest/download"
                         .to_string()
                 });
-                let (manifest_url, _) = brainiak_plugins::registry::registry_urls(&reg, "_index");
-                let index_url = manifest_url.replace("_index/manifest.json", "index.json");
-                let raw = ureq_get(&index_url).map_err(|e| anyhow!("registry: {e}"))?;
-                let index = brainiak_plugins::update_channel::parse_index(&raw)?;
+                let registries: Vec<String> = match registry {
+                    Some(r) => vec![r],
+                    None => vec![official, community],
+                };
+                // Merge indexes from both registries (official first wins).
+                let mut index = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for reg in &registries {
+                    let (manifest_url, _) =
+                        brainiak_plugins::registry::registry_urls(reg, "_index");
+                    let index_url = manifest_url.replace("_index/manifest.json", "index.json");
+                    let Ok(raw) = ureq_get(&index_url) else {
+                        eprintln!("warning: registry unreachable: {reg}");
+                        continue;
+                    };
+                    let Ok(entries) = brainiak_plugins::update_channel::parse_index(&raw) else {
+                        continue;
+                    };
+                    for e in entries {
+                        if seen.insert(e.name.clone()) {
+                            index.push(e);
+                        }
+                    }
+                }
                 let mut installed: Vec<(String, String)> = Vec::new();
                 for cat in ["modules/tools", "modules/domains", "modules/utils"] {
                     let dir = base.join(cat);
