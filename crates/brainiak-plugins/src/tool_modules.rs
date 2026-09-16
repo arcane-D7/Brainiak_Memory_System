@@ -38,6 +38,15 @@ pub struct ToolModule {
     /// boundary guard to verify the module is not linked after cutover).
     #[serde(default)]
     pub provides_from: Vec<String>,
+    /// SQLite tables the module's storage queries may touch (S87-004).
+    /// Injected as `storage_tables` in the request envelope; the bridge
+    /// denies queries against non-listed tables.
+    #[serde(default)]
+    pub storage_tables: Vec<String>,
+    /// Hosts the module's egress may reach (S87-004/S85-002). Injected as
+    /// `net_hosts` in the request envelope.
+    #[serde(default)]
+    pub net_hosts: Vec<String>,
     pub tools: Vec<ModuleToolDef>,
 }
 
@@ -81,6 +90,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
             description: "Workspace file operations: read, write, patch, list (wasm module, S83-002)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-tools".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("read_file", "Read a file from the workspace"),
                 t("write_file", "Write a file in the workspace"),
@@ -95,6 +106,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
             description: "Code and memory search: BM25 file search, symbol search, memory search (wasm module, S83-002)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-search".into(), "brainiak-retrieval".into()],
+            storage_tables: vec!["index_files".into(), "episodes".into(), "symbols".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("search_workspace", "BM25 search across workspace files"),
                 t("search_workspace_memory", "Search workspace memory episodes/facts"),
@@ -108,6 +121,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
             description: "Indexing and AST: rebuild index, skeletonize, symbol skeleton (wasm module, S83-003)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-indexer".into(), "brainiak-ast".into()],
+            storage_tables: vec!["index_files".into(), "symbols".into(), "tasks".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("rebuild_index", "Rebuild the workspace index"),
                 t("skeletonize_file", "Extract a code skeleton from a file"),
@@ -120,6 +135,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
             description: "Knowledge graph: build, traverse, export (wasm module, S83-003)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-graph".into()],
+            storage_tables: vec!["graph_nodes".into(), "graph_edges".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("build_graph", "Build the workspace knowledge graph"),
                 t("graph_traverse", "Traverse graph edges from a node"),
@@ -132,6 +149,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
             description: "Context packing and task management (wasm module, S83-003)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-tools".into()],
+            storage_tables: vec!["episodes".into(), "index_files".into(), "tasks".into()],
+            net_hosts: vec![],
             tools: vec![
                 t("prepare_context_pack", "Build a token-budgeted context pack"),
                 t("create_task", "Create a tracked task"),
@@ -144,6 +163,8 @@ pub fn builtin_tool_modules() -> Vec<ToolModule> {
             description: "System-touching tools: terminal, git, backup hooks (wasm module, S83-004; exec allowlist enforced host-side)".into(),
             execution: ExecutionMode::Wasm,
             provides_from: vec!["brainiak-terminal".into(), "brainiak-git".into()],
+            storage_tables: vec![],
+            net_hosts: vec![],
             tools: vec![
                 t("run_terminal_command", "Run a shell command in the workspace"),
                 t("git_status", "Show git status for the workspace"),
