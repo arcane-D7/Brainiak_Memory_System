@@ -38,21 +38,16 @@ export const NAV_SECTIONS = [
   {
     heading: "Intelligence",
     pages: [
-      "Context Pack",
       "Memory Browser",
       "Code Galaxy",
       "Orbit",
       "Projects",
       "Conversations",
       "Skills",
-      "Event Memory",
-      "Knowledge",
-      "Tech Stack",
-      "Approval Queue",
     ] as NavPage[],
   },
   {
     heading: "Operations",
-    pages: ["Backup", "Audit", "Security", "Policy", "Gateway Metrics", "Settings"] as NavPage[],
+    pages: ["Audit", "Policy", "Settings"] as NavPage[],
   },
 ] as const;
