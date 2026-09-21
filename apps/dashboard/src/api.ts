@@ -58,6 +58,27 @@ async function refreshApiKey(): Promise<void> {
 
 export const _keyInit: Promise<void> = refreshApiKey().catch(() => {});
 
+/** Structured API error (audit §6.1): code + request id + retry affordance
+ * instead of a bare string. */
+export class ApiError extends Error {
+  code: string;
+  requestId?: string;
+  status?: number;
+  retryable: boolean;
+
+  constructor(
+    message: string,
+    opts: { code?: string; requestId?: string; status?: number; retryable?: boolean } = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.code = opts.code ?? "E_API";
+    this.requestId = opts.requestId;
+    this.status = opts.status;
+    this.retryable = opts.retryable ?? (opts.status == null || opts.status >= 500 || opts.status === 429);
+  }
+}
+
 export async function apiFetch(path: string, opts?: RequestInit): Promise<unknown> {
   await _keyInit;
   const makeHeaders = (): HeadersInit => ({
@@ -79,8 +100,18 @@ export async function apiFetch(path: string, opts?: RequestInit): Promise<unknow
   }
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error((err as { error?: string }).error ?? res.statusText);
+    const err = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      request_id?: string;
+    };
+    throw new ApiError(err.error ?? res.statusText, {
+      code: err.code,
+      requestId: err.request_id ?? res.headers.get("x-request-id") ?? undefined,
+      status: res.status,
+      // 401 is retryable once (key refresh happened above); other 4xx are not.
+      retryable: res.status >= 500 || res.status === 429 || res.status === 401,
+    });
   }
   const body = await res.json();
   if (mutatesData(opts?.method?.toUpperCase() ?? "GET", path)) {
@@ -92,16 +123,25 @@ export async function apiFetch(path: string, opts?: RequestInit): Promise<unknow
 // Gateway API fetch — gateway routes are NOT under /api/v1
 const GATEWAY_BASE = isTauri ? "http://127.0.0.1:7747" : "";
 
-export async function gatewayFetch(path: string): Promise<unknown> {
+export async function gatewayFetch(path: string, signal?: AbortSignal): Promise<unknown> {
   await _keyInit;
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     ...(_apiKey ? { Authorization: `Bearer ${_apiKey}` } : {}),
   };
-  const res = await fetch(`${GATEWAY_BASE}${path}`, { headers });
+  const res = await fetch(`${GATEWAY_BASE}${path}`, { headers, signal });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error((err as { error?: string }).error ?? res.statusText);
+    const err = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      request_id?: string;
+    };
+    throw new ApiError(err.error ?? res.statusText, {
+      code: err.code,
+      requestId: err.request_id ?? res.headers.get("x-request-id") ?? undefined,
+      status: res.status,
+      retryable: res.status >= 500 || res.status === 429 || res.status === 401,
+    });
   }
   return res.json();
 }
