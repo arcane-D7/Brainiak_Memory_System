@@ -171,3 +171,14 @@ export interface ChatError {
 	requestId?: string;
 	retryable: boolean;
 }
+
+/** Transport contract (audit §7.2). ChatHome consumes only this interface. */
+export interface ChatTransport {
+	capabilities(): Promise<ChatCapabilities>;
+	createSession(input: CreateSessionInput): Promise<ChatSession>;
+	listSessions(input: ListSessionsInput): Promise<ChatSessionSummary[]>;
+	startTurn(input: StartTurnInput, signal?: AbortSignal): Promise<AsyncIterable<ChatEvent>>;
+	resumeSession(input: ResumeSessionInput, signal?: AbortSignal): Promise<AsyncIterable<ChatEvent>>;
+	cancelTurn(input: CancelTurnInput): Promise<void>;
+	resolveApproval(input: ResolveApprovalInput): Promise<void>;
+}
