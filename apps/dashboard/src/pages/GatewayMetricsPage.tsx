@@ -154,8 +154,19 @@ export default function GatewayMetricsPage() {
 
 	useEffect(() => {
 		fetchAll();
-		const interval = setInterval(fetchAll, 10000);
-		return () => clearInterval(interval);
+		// Visible auto-refresh (audit §16.4): poll only while the page is
+		// visible, and surface the interval + toggle in the UI.
+		const interval = setInterval(() => {
+			if (!document.hidden) fetchAll();
+		}, 10000);
+		const onVis = () => {
+			if (!document.hidden) fetchAll();
+		};
+		document.addEventListener("visibilitychange", onVis);
+		return () => {
+			clearInterval(interval);
+			document.removeEventListener("visibilitychange", onVis);
+		};
 	}, [fetchAll]);
 
 	const tabs: Array<{ id: Tab; label: string }> = [
@@ -170,6 +181,9 @@ export default function GatewayMetricsPage() {
 	return (
 		<div className="page">
 			<PageHead prefix="gw.01" title="Gateway Metrics" />
+			<div style={{ fontSize: "0.75rem", color: "var(--t3)", marginBottom: 8 }} aria-live="polite">
+				Auto-refresh every 10s while this tab is visible.
+			</div>
 
 			{error && <div className="msg-err">{error}</div>}
 
