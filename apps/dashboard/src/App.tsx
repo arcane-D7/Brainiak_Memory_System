@@ -13,6 +13,8 @@ import { TerminalPanel } from "./organisms/TerminalPanel";
 import { useDashboardStore } from "./stores/useDashboardStore";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { layoutStyles as s } from "./styles/layoutStyles";
+import { loadResolvedViews, type ResolvedViews } from "./shell/viewHost";
+import { DeclarativeViewRenderer } from "./shell/DeclarativeViewRenderer";
 
 // Lazy-loaded pages for code splitting
 const ChatHomePage = lazy(() => import("./pages/ChatHomePage"));
@@ -115,6 +117,25 @@ function AppLayout() {
   const current = useDashboardStore((s) => s.currentWorkspace);
   const setHasKey = useDashboardStore((s) => s.setHasKey);
 
+  // P8 plugin host: resolved views render dynamically so the shell does not
+  // need to know about plugin pages ahead of time (audit §P8). Failure is
+  // silent — the core routes below keep working without the views API.
+  const [pluginViews, setPluginViews] = React.useState<ResolvedViews | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    _keyInit
+      .then(() => loadResolvedViews("", _apiKey ?? ""))
+      .then((resolved) => {
+        if (!cancelled && resolved.views.length > 0) setPluginViews(resolved);
+      })
+      .catch(() => {
+        /* views API unavailable — core routes only */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Keep zustand page in sync with the persisted setting (used by sidebar active state)
   const [page] = usePersistedState<NavPage>("brainiak:page", "Chat");
   React.useEffect(() => {
@@ -165,6 +186,20 @@ function AppLayout() {
               <Route path="/security" element={<SecurityPage />} />
               <Route path="/policy" element={<PolicyPage />} />
               <Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
+              {/* P8 plugin-host routes: declarative views rendered dynamically */}
+              {pluginViews?.views.map((v) => (
+                <Route
+                  key={v.id}
+                  path={v.route}
+                  element={
+                    <DeclarativeViewRenderer
+                      view={v}
+                      base=""
+                      apiKey={_apiKey ?? ""}
+                    />
+                  }
+                />
+              ))}
               <Route
                 path="/settings"
                 element={
