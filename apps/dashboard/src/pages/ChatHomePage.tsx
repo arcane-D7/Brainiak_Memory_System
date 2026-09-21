@@ -5,6 +5,7 @@ import type { ChatCapabilities, ChatError, StartTurnInput } from "../chat/chatTy
 import { useDashboardStore } from "../stores/useDashboardStore";
 import { markTurnStarted, pushUserMessage } from "../chat/chatHelpers";
 import { ApprovalCard, TurnBlock } from "../components/transcript/TranscriptBlocks";
+import { KillSwitch, ModePicker } from "../components/chat/ComposerControls";
 
 const MODE_LABELS: Record<string, string> = {
 	ask: "Ask — read only",
@@ -29,6 +30,9 @@ export default function ChatHomePage() {
 	const activeSessionId = useChatStore((s) => s.activeSessionId);
 	const workspaceId = useDashboardStore((s) => s.currentWorkspace);
 	const abortRef = useRef<AbortController | null>(null);
+	// Autopilot gate: policy must be configured (probe PolicyPage state; falls
+	// back to false until the policy API surfaces allow/deny rules).
+	const policyConfigured = useDashboardStore((s) => s.hasKey);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -109,6 +113,10 @@ export default function ChatHomePage() {
 					Send a task — the agent reads, plans, and executes inside this workspace.
 				</p>
 			</header>
+
+			<div style={{ marginBottom: 8 }}>
+				<ModePicker policyConfigured={policyConfigured} />
+			</div>
 
 			{capabilities && !capabilities.streaming && (
 				<div role="status" style={{ fontSize: 12, color: "var(--fg-muted)", textAlign: "center" }}>
@@ -197,21 +205,9 @@ export default function ChatHomePage() {
 					}}
 				/>
 				{activeTurnId ? (
-					<button
-						type="button"
-						onClick={cancelTurn}
-						style={{
-							background: "var(--surface)",
-							border: "1px solid var(--border)",
-							color: "inherit",
-							borderRadius: 10,
-							padding: "10px 16px",
-							fontSize: 13,
-							cursor: "pointer",
-						}}
-					>
-						Cancel
-					</button>
+					<>
+						<KillSwitch onCancel={cancelTurn} />
+					</>
 				) : (
 					<button
 						type="button"
