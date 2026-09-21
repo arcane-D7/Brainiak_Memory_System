@@ -2,7 +2,9 @@ import { useEffect, type RefObject } from "react";
 
 export function useFocusTrap(ref: RefObject<HTMLElement | null>, open: boolean) {
 	useEffect(() => {
-		if (!open || !ref.current) return;
+		if (!open) return;
+		const previous = document.activeElement as HTMLElement | null;
+		if (!ref.current) return;
 		const el = ref.current;
 		const focusable = el.querySelectorAll<HTMLElement>(
 			'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
@@ -23,6 +25,11 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, open: boolean) 
 			}
 		};
 		el.addEventListener("keydown", handler);
-		return () => el.removeEventListener("keydown", handler);
+		return () => {
+			el.removeEventListener("keydown", handler);
+			// Focus restore (audit §6.7): return focus to the trigger that
+			// opened the trap so keyboard users are not stranded.
+			previous?.focus?.();
+		};
 	}, [ref, open]);
 }
