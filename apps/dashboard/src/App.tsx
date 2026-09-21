@@ -1,5 +1,5 @@
 import React, { lazy, memo, Suspense } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { _apiKey, _keyInit } from "./api";
 import type { NavPage } from "./constants/navigation";
 import { usePersistedState } from "./hooks/usePersistedState";
@@ -172,6 +172,17 @@ function AppLayout() {
                 }
               />
               <Route path="*" element={<NotFoundPage />} />
+              {/* P7 consolidation redirects (audit §16.3 rule 7): legacy routes
+                  forward to successor surfaces for >= 2 releases. */}
+              <Route path="/providers" element={<Navigate to="/models" replace />} />
+              <Route path="/context-pack" element={<Navigate to="/memory" replace />} />
+              <Route path="/event-memory" element={<Navigate to="/memory" replace />} />
+              <Route path="/knowledge" element={<Navigate to="/memory" replace />} />
+              <Route path="/tech-stack" element={<Navigate to="/projects" replace />} />
+              <Route path="/approval-queue" element={<Navigate to="/policy" replace />} />
+              <Route path="/backup" element={<Navigate to="/audit" replace />} />
+              <Route path="/security" element={<Navigate to="/audit" replace />} />
+              <Route path="/gateway-metrics" element={<Navigate to="/audit" replace />} />
             </Routes>
           </Suspense>
         </main>
