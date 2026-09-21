@@ -66,7 +66,9 @@ export default function ContextPackPage() {
 	};
 
 	const overrideRedaction = async (_id: string) => {
-		// TODO: wire to API override endpoint
+		// Intentionally a no-op: no backend endpoint exists for redaction
+		// override (audit §16.4 — never display an action without a backend).
+		// The button below is hidden until the endpoint lands.
 	};
 
 	return (
@@ -276,13 +278,8 @@ export default function ContextPackPage() {
 													L{pii.line}:{pii.col}
 												</td>
 												<td>
-													<button
-														className="btn btn-ghost btn-sm"
-														onClick={() => overrideRedaction(pii.id)}
-														title="Allow this PII in the current session"
-													>
-														Override
-													</button>
+													{/* Hidden until a redaction-override endpoint
+													    exists (audit §16.4 — dead action removed). */}
 												</td>
 											</tr>
 										))}
