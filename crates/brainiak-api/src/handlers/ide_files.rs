@@ -50,7 +50,36 @@ pub(crate) fn safe_agent_dirs() -> Vec<std::path::PathBuf> {
 
 pub(crate) fn is_safe_path(path: &std::path::Path) -> bool {
     let safe = safe_agent_dirs();
-    safe.iter().any(|base| path.starts_with(base))
+    // Normalize both sides: clients may send paths with forward slashes,
+    // mixed separators, or `\\?\` prefixes; raw `starts_with` misses those.
+    // Lexical normalization keeps this cheap (no fs access on the deny path).
+    let normalized = normalize_path(path);
+    safe.iter().any(|base| {
+        normalized.starts_with(normalize_path(base))
+    })
+}
+
+/// Lexically normalize a path: forward slashes -> platform separators,
+/// resolve `.`/`..`, strip Windows verbatim prefixes. No filesystem calls.
+fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    let as_str = path.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR);
+    let as_str = as_str
+        .strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| as_str.strip_prefix(r"\\?\").map(str::to_string))
+        .unwrap_or(as_str);
+    let p = std::path::PathBuf::from(&as_str);
+    let mut out = std::path::PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 #[derive(serde::Serialize)]

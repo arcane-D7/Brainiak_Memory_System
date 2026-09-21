@@ -30,9 +30,27 @@ export default function ChatHomePage() {
 	const activeSessionId = useChatStore((s) => s.activeSessionId);
 	const workspaceId = useDashboardStore((s) => s.currentWorkspace);
 	const abortRef = useRef<AbortController | null>(null);
-	// Autopilot gate: policy must be configured (probe PolicyPage state; falls
-	// back to false until the policy API surfaces allow/deny rules).
-	const policyConfigured = useDashboardStore((s) => s.hasKey);
+	// Autopilot gate (audit §15.2 item 11): requires at least one active
+	// policy rule, i.e. a configured trust boundary. Without it, Autopilot
+	// stays locked in the mode picker.
+	const [policyConfigured, setPolicyConfigured] = useState(false);
+	const workspaceId2 = useDashboardStore((s) => s.currentWorkspace);
+	useEffect(() => {
+		let cancelled = false;
+		import("../api")
+			.then(({ api }) => api.policies.list())
+			.then((res) => {
+				if (!cancelled) {
+					setPolicyConfigured((res.policies ?? []).some((p) => p.active));
+				}
+			})
+			.catch(() => {
+				if (!cancelled) setPolicyConfigured(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [workspaceId2]);
 
 	useEffect(() => {
 		let cancelled = false;

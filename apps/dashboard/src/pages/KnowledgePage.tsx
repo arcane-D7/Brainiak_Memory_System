@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { EmptyState } from "../atoms/EmptyState";
@@ -319,7 +320,9 @@ function renderMarkdown(text: string): React.ReactNode {
 export default function KnowledgePage() {
 	const [facts, setFacts] = useState<Fact[]>([]);
 	const [total, setTotal] = useState(0);
-	const [query, setQuery] = useState("");
+	// Deep-link support (audit gap): /knowledge?q=<term> seeds the search.
+	const [searchParams] = useSearchParams();
+	const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
 	const [workspaceId, setWorkspaceId] = useState("global");
 	const [projectId, setProjectId] = useState("");
 	const [category, setCategory] = useState("");
