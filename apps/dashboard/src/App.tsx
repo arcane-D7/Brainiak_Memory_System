@@ -114,7 +114,6 @@ const PageFallback = memo(function PageFallback() {
 function AppLayout() {
   const current = useDashboardStore((s) => s.currentWorkspace);
   const setHasKey = useDashboardStore((s) => s.setHasKey);
-  const dataRevision = useDashboardStore((s) => s.dataRevision);
 
   // Keep zustand page in sync with the persisted setting (used by sidebar active state)
   const [page] = usePersistedState<NavPage>("brainiak:page", "Chat");
@@ -136,7 +135,7 @@ function AppLayout() {
       <Sidebar />
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
         <TopBar />
-        <main key={dataRevision} style={s.main}>
+        <main style={s.main}>
           {workspaceSync.error && (
             <div className="msg-err" role="alert">
               Unable to load workspaces: {workspaceSync.error}
