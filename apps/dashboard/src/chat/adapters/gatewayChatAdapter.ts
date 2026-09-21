@@ -5,7 +5,7 @@
 // capabilities() probes what the backend actually supports.
 // ---------------------------------------------------------------------------
 
-import { API_BASE, apiFetch } from "../../api";
+import { API_BASE, apiFetch, getApiKey } from "../../api";
 import type {
 	CancelTurnInput,
 	ChatCapabilities,
@@ -20,11 +20,47 @@ import type {
 
 async function* emptyStream(): AsyncIterable<ChatEvent> {}
 
-function notImplementedError(code: string, message: string) {
-	return Object.assign(new Error(message), {
-		code,
-		retryable: false,
-	});
+/** Parse an SSE body of `data: {json}` lines into ChatEvent. */
+async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncIterable<ChatEvent> {
+	const reader = body.getReader();
+	const decoder = new TextDecoder();
+	let buffer = "";
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		buffer += decoder.decode(value, { stream: true });
+		let idx: number;
+		// biome-ignore lint/correctness/noConstantCondition: bounded by stream end
+		while ((idx = buffer.indexOf("\n\n")) >= 0) {
+			const raw = buffer.slice(0, idx).trim();
+			buffer = buffer.slice(idx + 2);
+			if (!raw.startsWith("data:")) continue;
+			const payload = raw.slice(5).trim();
+			if (payload === "[DONE]") return;
+			try {
+				const parsed = JSON.parse(payload) as Record<string, unknown> & {
+					type: string;
+					sessionId: string;
+					turnId: string;
+					sequence: number;
+					requestId: string;
+					timestamp: string;
+				};
+				if (parsed.type) {
+					yield {
+						...parsed,
+						sessionId: parsed.sessionId,
+						turnId: parsed.turnId,
+						sequence: parsed.sequence,
+						requestId: parsed.requestId,
+						timestamp: parsed.timestamp,
+					} as unknown as ChatEvent;
+				}
+			} catch {
+				// ignore malformed frames
+			}
+		}
+	}
 }
 
 export const gatewayChatAdapter = {
@@ -52,30 +88,59 @@ export const gatewayChatAdapter = {
 	},
 
 	async createSession(input: CreateSessionInput): Promise<ChatSession> {
-		const res = (await apiFetch("/chat/sessions", {
+		const base = API_BASE.replace(/\/api\/v1$/, "");
+		const res = await fetch(`${base}/v1/chat/sessions`, {
 			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				...(getApiKey() ? { Authorization: `Bearer ${getApiKey()}` } : {}),
+			},
 			body: JSON.stringify(input),
-		})) as ChatSession;
-		return res;
+		});
+		if (!res.ok) {
+			throw Object.assign(new Error(`create session failed: ${res.status}`), {
+				code: "E_SESSION_CREATE",
+				retryable: res.status >= 500,
+			});
+		}
+		return (await res.json()) as ChatSession;
 	},
 
 	async listSessions(input: ListSessionsInput) {
+		const base = API_BASE.replace(/\/api\/v1$/, "");
 		const params = new URLSearchParams({ workspace: input.workspaceId });
-		if (input.projectId) params.set("project", input.projectId);
 		if (input.limit) params.set("limit", String(input.limit));
-		const res = (await apiFetch(`/chat/sessions?${params.toString()}`)) as {
+		const res = await fetch(`${base}/v1/chat/sessions?${params.toString()}`, {
+			headers: {
+				...(getApiKey() ? { Authorization: `Bearer ${getApiKey()}` } : {}),
+			},
+		});
+		if (!res.ok) return [];
+		const body = (await res.json()) as {
 			sessions: import("../chatTypes").ChatSessionSummary[];
 		};
-		return res.sessions ?? [];
+		return body.sessions ?? [];
 	},
 
-	async startTurn(_input: StartTurnInput, _signal?: AbortSignal): Promise<AsyncIterable<ChatEvent>> {
-		// Gateway chat API pending (audit gap #12). Structured error keeps the
-		// transcript honest instead of faking progress.
-		throw notImplementedError(
-			"E_CHAT_UNAVAILABLE",
-			"Gateway chat API is not available yet — implement /chat/sessions/:id/turn (SSE).",
-		);
+	async startTurn(input: StartTurnInput, signal?: AbortSignal): Promise<AsyncIterable<ChatEvent>> {
+		const base = API_BASE.replace(/\/api\/v1$/, "");
+		const res = await fetch(`${base}/v1/chat/sessions/${input.sessionId}/turns`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				...(getApiKey() ? { Authorization: `Bearer ${getApiKey()}` } : {}),
+			},
+			body: JSON.stringify({ message: input.message, mode: input.mode, model_id: input.modelId }),
+			signal,
+		});
+		if (!res.ok || !res.body) {
+			const err = (await res.json().catch(() => ({}))) as { error?: string };
+			throw Object.assign(new Error(err.error ?? `turn failed: ${res.status}`), {
+				code: "E_TURN_FAILED",
+				retryable: res.status >= 500 || res.status === 429,
+			});
+		}
+		return parseSseStream(res.body);
 	},
 
 	async resumeSession(_input: ResumeSessionInput, _signal?: AbortSignal): Promise<AsyncIterable<ChatEvent>> {
@@ -83,9 +148,11 @@ export const gatewayChatAdapter = {
 	},
 
 	async cancelTurn(input: CancelTurnInput): Promise<void> {
-		await fetch(`${API_BASE}/chat/sessions/${input.sessionId}/turns/${input.turnId}/cancel`, {
-			method: "POST",
-		});
+		const base = API_BASE.replace(/\/api\/v1$/, "");
+		await fetch(
+			`${base}/v1/chat/sessions/${input.sessionId}/turns/${input.turnId}/cancel`,
+			{ method: "POST" },
+		);
 	},
 
 	async resolveApproval(input: ResolveApprovalInput): Promise<void> {

@@ -78,6 +78,8 @@ pub struct GatewayState {
     pub pipeline: Option<Arc<crate::pipeline::GatewayPipeline>>,
     /// Persistent telemetry store for SQLite persistence (UX-4206).
     pub telemetry_store: Option<Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,
+    /// Chat session store for dashboard chat sessions (S91 P2/gap #12).
+    pub chat_sessions: Option<Arc<crate::routes::chat_sessions::SessionStore>>,
 }
 
 pub type SharedState = Arc<GatewayState>;
@@ -92,6 +94,7 @@ impl GatewayState {
             storage: None,
             pipeline: None,
             telemetry_store: None,
+            chat_sessions: Some(Arc::new(crate::routes::chat_sessions::SessionStore::new())),
         }
     }
 
@@ -107,6 +110,7 @@ impl GatewayState {
             storage: None,
             pipeline: None,
             telemetry_store: None,
+            chat_sessions: Some(Arc::new(crate::routes::chat_sessions::SessionStore::new())),
         }
     }
 
@@ -124,6 +128,7 @@ impl GatewayState {
             storage: Some(storage),
             pipeline: None,
             telemetry_store: None,
+            chat_sessions: Some(Arc::new(crate::routes::chat_sessions::SessionStore::new())),
         }
     }
 
@@ -144,6 +149,7 @@ impl GatewayState {
             storage: None,
             pipeline: Some(pipeline),
             telemetry_store: None,
+            chat_sessions: Some(Arc::new(crate::routes::chat_sessions::SessionStore::new())),
         }
     }
 
@@ -495,6 +501,10 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/health", get(routes::health))
         .route("/v1/models", get(routes::list_models))
         .route("/v1/chat/completions", post(routes::chat_completions))
+        .route("/v1/chat/sessions", post(routes::create_session).get(routes::list_sessions))
+        .route("/v1/chat/sessions/{id}", get(routes::get_session))
+        .route("/v1/chat/sessions/{id}/turns", post(routes::start_turn))
+        .route("/v1/chat/sessions/{id}/turns/{turn_id}/cancel", post(routes::cancel_turn))
         .route("/dashboard", get(routes::dashboard))
         .route("/metrics/models", get(routes::models))
         .route("/metrics/providers", get(routes::providers))
