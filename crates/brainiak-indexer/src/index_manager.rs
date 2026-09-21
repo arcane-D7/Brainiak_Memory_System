@@ -478,22 +478,35 @@ impl IndexManager {
             return Ok(self.status());
         }
 
+        let mut failed_paths: Vec<PathBuf> = Vec::new();
+        let mut last_error: Option<crate::IndexerError> = None;
         for path in &pending {
             if let Err(error) = update_index_for_file(
                 Arc::make_mut(&mut snapshot.index),
                 &mut cache,
                 &path.to_string_lossy(),
             ) {
-                let mut state = self.state.write().expect("index manager lock poisoned");
-                for pending_path in pending.into_iter().rev() {
-                    state.pending.push_front(pending_path);
-                }
-                state.status.pending_files = state.pending.len();
-                state.status.freshness = IndexFreshness::Failed;
-                state.status.stale_reason = Some(error.to_string());
-                state.status.ann_ready = false;
-                return Err(error);
+                // Resilience (S91 gap15): a single unreadable/corrupt file
+                // must not block the whole pending queue. Skip it, remember
+                // the failure for the stale reason, and keep reconciling.
+                failed_paths.push(path.clone());
+                last_error = Some(error);
             }
+        }
+        if failed_paths.len() == pending.len() {
+            // Everything failed: re-queue and surface Failed as before.
+            let error = last_error.unwrap_or_else(|| {
+                crate::IndexerError::NotFound("all pending files failed to reconcile".to_string())
+            });
+            let mut state = self.state.write().expect("index manager lock poisoned");
+            for pending_path in pending.into_iter().rev() {
+                state.pending.push_front(pending_path);
+            }
+            state.status.pending_files = state.pending.len();
+            state.status.freshness = IndexFreshness::Failed;
+            state.status.stale_reason = Some(error.to_string());
+            state.status.ann_ready = false;
+            return Err(error);
         }
 
         let Some(manifest) = snapshot.manifest.as_ref() else {
