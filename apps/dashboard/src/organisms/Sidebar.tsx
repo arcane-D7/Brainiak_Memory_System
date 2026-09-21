@@ -8,7 +8,8 @@ import { layoutStyles as s } from "../styles/layoutStyles";
 
 function navPageToPath(label: NavPage): string {
   const map: Record<NavPage, string> = {
-    Overview: "/",
+    Chat: "/",
+    Overview: "/overview",
     Workspaces: "/workspaces",
     "Model Providers": "/providers",
     "Model Management": "/models",

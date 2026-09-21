@@ -1,4 +1,5 @@
 export type NavPage =
+  | "Chat"
   | "Overview"
   | "Workspaces"
   | "Model Providers"
@@ -26,6 +27,7 @@ export const NAV_SECTIONS = [
   {
     heading: "Core",
     pages: [
+      "Chat",
       "Overview",
       "Workspaces",
       "Model Providers",
