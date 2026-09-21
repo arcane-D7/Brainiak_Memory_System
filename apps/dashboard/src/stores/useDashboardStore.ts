@@ -42,6 +42,15 @@ interface DashboardState {
   projects: Project[];
   setProjects: (projects: Project[]) => void;
 
+  // Single source of context (audit P4): workspace/project/model shared by
+  // every surface instead of per-page duplicated selectors.
+  projectId: string | null;
+  setProjectId: (id: string | null) => void;
+  modelId: string | null;
+  setModelId: (id: string | null) => void;
+  providerId: string | null;
+  setProviderId: (id: string | null) => void;
+
   // API key
   hasKey: boolean;
   setHasKey: (has: boolean) => void;
@@ -71,6 +80,13 @@ export const useDashboardStore = create<DashboardState>()(
       projects: [],
       setProjects: (projects) => set({ projects }),
 
+      projectId: null,
+      setProjectId: (projectId) => set({ projectId }),
+      modelId: null,
+      setModelId: (modelId) => set({ modelId }),
+      providerId: null,
+      setProviderId: (providerId) => set({ providerId }),
+
       hasKey: false,
       setHasKey: (hasKey) => set({ hasKey }),
 
@@ -89,6 +105,9 @@ export const useDashboardStore = create<DashboardState>()(
       partialize: (state) => ({
         page: state.page,
         currentWorkspace: state.currentWorkspace,
+        projectId: state.projectId,
+        modelId: state.modelId,
+        providerId: state.providerId,
       }),
     },
   ),
