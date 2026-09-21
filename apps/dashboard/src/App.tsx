@@ -15,7 +15,9 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { layoutStyles as s } from "./styles/layoutStyles";
 
 // Lazy-loaded pages for code splitting
+const ChatHomePage = lazy(() => import("./pages/ChatHomePage"));
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 const WorkspacesPage = lazy(() => import("./pages/WorkspacesPage"));
 const ProvidersPage = lazy(() => import("./pages/ProvidersPage"));
 const ModelManagementPage = lazy(() => import("./pages/ModelManagementPage"));
@@ -115,7 +117,7 @@ function AppLayout() {
   const dataRevision = useDashboardStore((s) => s.dataRevision);
 
   // Keep zustand page in sync with the persisted setting (used by sidebar active state)
-  const [page] = usePersistedState<NavPage>("brainiak:page", "Overview");
+  const [page] = usePersistedState<NavPage>("brainiak:page", "Chat");
   React.useEffect(() => {
     useDashboardStore.getState().setPage(page);
   }, [page]);
@@ -142,7 +144,8 @@ function AppLayout() {
           )}
           <Suspense fallback={<PageFallback />}>
             <Routes>
-              <Route path="/" element={<OverviewPage />} />
+              <Route path="/" element={<ChatHomePage />} />
+              <Route path="/overview" element={<OverviewPage />} />
               <Route path="/workspaces" element={<WorkspacesPage />} />
               <Route path="/providers" element={<ProvidersPage />} />
               <Route path="/models" element={<ModelManagementPage />} />
@@ -169,7 +172,7 @@ function AppLayout() {
                   <SettingsPage onSaved={() => useDashboardStore.getState().setHasKey(!!_apiKey)} />
                 }
               />
-              <Route path="*" element={<OverviewPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>
         </main>

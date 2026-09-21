@@ -24,7 +24,8 @@ type Entry = NavEntry | ActionEntry;
 
 function navPath(label: NavPage): string {
   const map: Record<NavPage, string> = {
-    Overview: "/",
+    Chat: "/",
+    Overview: "/overview",
     Workspaces: "/workspaces",
     "Model Providers": "/providers",
     "Model Management": "/models",

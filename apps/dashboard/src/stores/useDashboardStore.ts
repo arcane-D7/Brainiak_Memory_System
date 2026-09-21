@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import type { Project, Workspace } from "../types";
 
 export type NavPage =
+  | "Chat"
   | "Overview"
   | "Workspaces"
   | "Model Providers"
@@ -58,7 +59,7 @@ interface DashboardState {
 export const useDashboardStore = create<DashboardState>()(
   persist(
     (set, get) => ({
-      page: "Overview",
+      page: "Chat",
       setPage: (page) => set({ page }),
 
       workspaces: [],
