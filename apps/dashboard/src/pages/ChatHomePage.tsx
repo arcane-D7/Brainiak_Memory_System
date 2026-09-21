@@ -4,6 +4,7 @@ import { useChatStore } from "../chat/chatStore";
 import type { ChatCapabilities, ChatError, StartTurnInput } from "../chat/chatTypes";
 import { useDashboardStore } from "../stores/useDashboardStore";
 import { markTurnStarted, pushUserMessage } from "../chat/chatHelpers";
+import { ApprovalCard, TurnBlock } from "../components/transcript/TranscriptBlocks";
 
 const MODE_LABELS: Record<string, string> = {
 	ask: "Ask — read only",
@@ -48,6 +49,8 @@ export default function ChatHomePage() {
 	}, []);
 
 	const messages = messagesById[`${activeSessionId}:*:assistant`] ?? [];
+	const turns = useChatStore((s) => s.turns);
+	const activeTurn = activeTurnId ? turns[activeTurnId] : null;
 
 	const startTurn = useCallback(async () => {
 		const text = input.trim();
@@ -135,19 +138,23 @@ export default function ChatHomePage() {
 						{m.text}
 					</div>
 				))}
+				{activeTurn && <TurnBlock turn={activeTurn} />}
 				{pendingApproval && (
-					<div
-						role="alert"
-						style={{
-							border: "1px solid var(--gold, #d4a72c)",
-							borderRadius: 10,
-							padding: "10px 14px",
-							marginBottom: 8,
-							fontSize: 13,
+					<ApprovalCard
+						approval={pendingApproval}
+						onResolve={(decision) => {
+							if (!activeSessionId || !activeTurnId) return;
+							chatTransport
+								.resolveApproval({
+									sessionId: activeSessionId,
+									turnId: activeTurnId,
+									approvalId: pendingApproval.id,
+									decision,
+								})
+								.catch(() => {});
+							useChatStore.setState({ pendingApproval: null });
 						}}
-					>
-						<strong>Approval required:</strong> {pendingApproval.summary}
-					</div>
+					/>
 				)}
 				{turnError && (
 					<div
