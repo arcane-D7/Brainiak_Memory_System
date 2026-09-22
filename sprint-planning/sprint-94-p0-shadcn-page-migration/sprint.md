@@ -4,8 +4,8 @@
 
 | Field                 | Value                                              |
 | --------------------- | -------------------------------------------------- |
-| **Sprint Name**       | shadcn Page Migration: 24 Pages, 726 Inline Styles |
-| **Sprint Goal**       | All 24 pages consume only shadcn components + Tailwind utilities; zero `style={{}}` blocks and zero legacy CSS-string classes remain in `src/pages`. |
+| **Sprint Name**       | shadcn Page Migration: All UI Surfaces + Drop-in Plugin Platform |
+| **Sprint Goal**       | All UI surfaces (24 pages, organism internals, chat) consume only shadcn + Tailwind; zero `style={{}}` blocks remain outside canvas code; the design system becomes a drop-in platform that plugins consume (pages + theme token overrides). |
 | **Duration Estimate** | ~2 weeks (waves of parallel pages)                 |
 | **Priority**          | P0                                                 |
 | **Sprint Type**       | Refactor                                           |
@@ -42,28 +42,31 @@ pwsh -File scripts/health-check.ps1
 
 ## Tickets
 
-### S94-001 — Migration guide + ESLint guard against inline styles
+### S94-001 — Migration guide + app-wide inline-style guard
 
 | Field                | Value                     |
 | -------------------- | ------------------------- |
 | **Ticket ID**        | S94-001                   |
-| **Title**            | Tailwind migration guide + biome/biome-plugin guard |
+| **Title**            | Tailwind migration guide + app-wide lint guard against inline styles |
 | **Priority**         | P0                        |
 | **Type**             | Docs                      |
 | **Estimated Effort** | S                         |
-| **Source Finding**   | 726 inline styles need a consistent conversion pattern |
+| **Source Finding**   | 726 inline styles need a consistent conversion pattern — across ALL UI surfaces (pages, organisms, components, chat), not only pages |
 | **Status**           | ⏳ Planned                |
 
 #### Context
 
 Seven hundred conversion sites across 6 waves need one authoritative pattern
-sheet (spacing scale, color token → utility map, responsive rules) plus a lint
-rule that fails new `style={{}}` in `src/pages` so the count only goes down.
+sheet (spacing scale, color token → utility map, responsive rules). The guard
+must cover the whole UI tree — `src/pages`, `src/organisms`, `src/components`,
+`src/chat` — because the design system is application-wide and future plugin
+views will follow the same rules. Canvas/three imperative code (Graph3D body,
+OrbitCanvas) is the only allowlist.
 
 #### Acceptance Criteria
 
-- [ ] `docs/tailwind-migration.md` written: token→utility table, spacing, responsive, do/don't
-- [ ] Lint rule active: `style={{` in `src/pages/**` fails check (with allowlist for canvas/three imperative code)
+- [ ] `docs/tailwind-migration.md` written: token→utility table, spacing, responsive, do/don't, and the plugin-view styling contract (see S94-010)
+- [ ] Lint rule active: `style={{` fails in `src/pages/**`, `src/organisms/**`, `src/components/**`, `src/chat/**` (allowlist only: Graph3DPage canvas body, OrbitCanvas.tsx)
 - [ ] Guide linked from `AGENTS.md` dashboard section
 - [ ] Run the health check command successfully.
 
@@ -192,16 +195,16 @@ now, making the S95/S96 merge mechanical.
 - [ ] Screenshots compared to baseline; tests passing
 - [ ] Run the health check command successfully.
 
-### S94-007 — Wave 6: remaining pages (Subagents, Skills, Conversations, TechStack, ApprovalQueue, GatewayMetrics, Graph3D chrome, Orbit chrome)
+### S94-007 — Wave 6: remaining pages (Subagents, Skills, Conversations, TechStack, ApprovalQueue, GatewayMetrics, Graph3D chrome, Orbit chrome) + organisms
 
 | Field                | Value                     |
 | -------------------- | ------------------------- |
 | **Ticket ID**        | S94-007                   |
-| **Title**            | Wave 6: all remaining pages (chrome only for Graph3D/Orbit) |
+| **Title**            | Wave 6: all remaining pages + organism internals (canvas chrome only for Graph3D/Orbit) |
 | **Priority**         | P1                        |
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
-| **Source Finding**   | Wave plan — finish the pages directory |
+| **Source Finding**   | Wave plan — finish the pages directory AND organism internals not covered by S95-001 |
 | **Status**           | ⏳ Planned                |
 
 #### Context
@@ -209,13 +212,48 @@ now, making the S95/S96 merge mechanical.
 Graph3D and Orbit keep their canvas/three bodies untouched — only their page
 chrome (headers, controls, side panels) converts. ApprovalQueue/ContextPack/
 TechStack are redirect-only legacy routes (P7), so they get a minimal conversion
-just to satisfy the lint rule before they are deleted.
+just to satisfy the lint rule before they are deleted. Organism internals not
+restructured by S95-001 (e.g. TerminalPanel log rendering) convert here so the
+app-wide lint guard from S94-001 passes with an empty allowlist outside canvas
+code.
 
 #### Acceptance Criteria
 
-- [ ] Every file in `src/pages/**`: zero `style={{`, zero legacy CSS-string classes (lint passes with no allowlist entries for pages)
-- [ ] Canvas/three bodies in Graph3DPage/OrbitPage untouched (verified by diff scope)
+- [ ] Every file in `src/pages/**` AND `src/organisms/**`: zero `style={{`, zero legacy CSS-string classes (lint passes; allowlist = canvas/three bodies only)
+- [ ] Canvas/three bodies in Graph3DPage/OrbitPage/OrbitCanvas untouched (verified by diff scope)
 - [ ] Screenshots compared to baseline; all page tests passing
+- [ ] Run the health check command successfully.
+
+### S94-010 — Drop-in UI platform: theming + view styling contract for plugins
+
+| Field                | Value                     |
+| -------------------- | ------------------------- |
+| **Ticket ID**        | S94-010                   |
+| **Title**            | Plugin drop-in UI contract: theme tokens API + Tailwind preset for views |
+| **Priority**         | P0                        |
+| **Type**             | Feature                   |
+| **Estimated Effort** | L                         |
+| **Source Finding**   | User direction 2026-09-22: modularity is the drop-in concept — extensions add pages, override theme tokens; audit S88 ui.views[] v2 (`theme {tokens}`, shell slots rail/topbar/content/palette) |
+| **Status**           | ⏳ Planned                |
+
+#### Context
+
+The UI must stay modular: extensions can contribute pages (already supported
+by the S88 view host: declarative panels and sandboxed webviews) and override
+theme tokens. Making shadcn the host design system turns this into a real
+platform: plugins consume the host's Tailwind preset and token variables, and
+can scope-in overrides via the `theme.tokens` field of `ui.views[]` v2. The
+DeclarativeViewRenderer (already wired in App.tsx since S91) must render
+plugin panels using host primitives so plugin pages look native without
+bundling their own UI kit.
+
+#### Acceptance Criteria
+
+- [ ] `tailwind.theme` exported as a shareable preset (`apps/dashboard/tailwind.preset.ts` or CSS-variable import path) documented for plugin authors
+- [ ] `DeclarativeViewRenderer` panels (stat/table/list/text/chart/form) rebuilt on host shadcn primitives (table→ui/table, form→ui/input+ui/button, etc.)
+- [ ] `theme.tokens` overrides from a plugin manifest are applied as CSS-variable scope on the view root (e.g. `--primary` accent per plugin), never leaking to other surfaces; consent flow for theme override added to the existing `checkConsent` mechanism
+- [ ] A fixture plugin demonstrating: custom page via declarative panels + accent token override, committed under `audits/` or `crates/brainiak-plugins` fixtures and rendered via the view host in dev
+- [ ] Contract documented in `docs/plugin-abi.md` §3.3 (what a plugin may style, what it may not)
 - [ ] Run the health check command successfully.
 
 ### S94-008 — Chat + transcript surfaces on shadcn
@@ -275,15 +313,16 @@ S92-003 coexistence compromise).
 
 ```bash
 git add -A
-git commit -m "refactor(sprint-94): shadcn page migration — 24 pages, zero inline styles"
+git commit -m "refactor(sprint-94): shadcn migration — all UI surfaces, drop-in plugin UI platform"
 
-- S94-001: Migration guide + inline-style lint guard
+- S94-001: Migration guide + app-wide inline-style guard
 - S94-002: Wave 1 — Overview + Settings
 - S94-003: Wave 2 — Workspaces + Projects
 - S94-004: Wave 3 — Providers + Model Management
 - S94-005: Wave 4 — Memory Browser + Knowledge + Event Memory
 - S94-006: Wave 5 — Audit + Backup + Security + Policy (ops layout)
-- S94-007: Wave 6 — remaining pages (canvas chrome only)
+- S94-007: Wave 6 — remaining pages + organisms (canvas chrome only)
 - S94-008: Chat + transcript surfaces on shadcn
 - S94-009: Delete legacy CSS string, enable preflight
+- S94-010: Plugin drop-in UI contract — theme tokens API + view styling
 ```

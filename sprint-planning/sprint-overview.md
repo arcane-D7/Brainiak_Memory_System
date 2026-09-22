@@ -104,7 +104,7 @@ feat/sprint-80-execution
 | 91 | P0 | Interactive Orb: canvas-2D per-project orb explorer, one node kind at a time, sequential navigation | 5 | M | ✅ Complete (main, 2026-09-16) | [sprint](sprint-91-p0-interactive-orb/sprint.md) |
 | 92 | P0 | shadcn foundation: Tailwind v4, OKLCH token mapping, dual-mode CSS, 16 primitives installed | 4 | M | ⏳ Planned — **FRONT OF QUEUE** | [sprint](sprint-92-p0-shadcn-foundation/sprint.md) |
 | 93 | P0 | shadcn core components: replace 9 leaf primitives with drop-in shadcn delegates, gallery baseline | 10 | L | ⏳ Planned — depends S92 | [sprint](sprint-93-p0-shadcn-core-components/sprint.md) |
-| 94 | P0 | shadcn page migration: 24 pages, 726 inline styles → utilities, chat surfaces, delete legacy CSS | 9 | XXL | ⏳ Planned — depends S93 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
+| 94 | P0 | shadcn migration: all UI surfaces (pages + organisms + chat), 726 inline styles → utilities, drop-in plugin UI platform (theme tokens + view styling contract) | 10 | XXL | ⏳ Planned — depends S93 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
 | 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ⏳ Planned — depends S94 | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
 
 ## Harness Coverage Matrix
@@ -123,9 +123,11 @@ Maps the UI-migration requirements (audit §17 + migration assessment 2026-09-22
 | Exact primitive set installed (16) | 92 | S92-004 | Inventory-driven `components/ui/` |
 | Leaf components become shadcn delegates | 93 | S93-001..009 | 8 components + Alert, drop-in APIs |
 | Visual regression contract | 93 | S93-010 | `/dev/gallery` + committed baseline screenshots |
-| 24 pages converted (726 inline styles → 0) | 94 | S94-002..007 | 6 waves, lint guard prevents regressions |
+| 24 pages converted (726 inline styles → 0) | 94 | S94-002..007 | 6 waves, app-wide lint guard prevents regressions |
+| Organism internals converted (app-wide guard) | 94 | S94-007, S95-001 | src/organisms + src/components + src/chat under the same rule |
 | Chat surfaces on shadcn (inspector drawer) | 94 | S94-008 | ChatHome + transcript + composer |
 | Single styling system (legacy CSS deleted) | 94 | S94-009 | Preflight enabled app-wide |
+| **Drop-in plugin UI platform (pages + theme overrides)** | 94 | S94-010 | Tailwind preset for plugins, DeclarativeViewRenderer on host primitives, consent-gated `theme.tokens` overrides, fixture plugin |
 | Shell organisms (rail, topbar, terminal) | 95 | S95-001 | Tailwind + Sheet responsive |
 | Unified command palette (cmdk) | 95 | S95-002 | Palette + search merged, GlobalSearch deleted |
 | Theme parity + reduced motion app-wide | 95 | S95-003 | Sweep dark/light, a11y motion |
