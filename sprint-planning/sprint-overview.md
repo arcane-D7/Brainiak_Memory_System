@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-09-13 (sprints 76–80 implemented)
+**Last updated:** 2026-09-22 (sprints 92–95 planned — shadcn migration is now front of queue; S89/S90/S75 deferred behind it)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -99,13 +99,40 @@ feat/sprint-80-execution
 | 86 | P1 | Module marketplace: signed CI releases, update channel, discoverability, dev SDK, UI surfaces | 5 | L | ✅ Complete (main, 2026-09-15) | [sprint](sprint-86-p1-module-distribution/sprint.md) |
 | 87 | P0 | Real runners & wiring: backup/agent/driver binaries do real work, storage bridge end-to-end | 4 | XL | ✅ Complete (main, 2026-09-16) | [sprint](sprint-87-p0-runners-and-wiring/sprint.md) |
 | 88 | P0 | Base UI shell: Hermes-inspired view host, ui-base + settings-core plugins (UI itself is a plugin) | 5 | XXL | ✅ Complete (main, 2026-09-16) | [sprint](sprint-88-p0-ui-shell-plugin/sprint.md) |
-| 89 | P1 | Hermes UI polish + marketplace: official plugins private repo, external plugin trust tiers, signing readiness | 5 | XL | ⏳ Planned | [sprint](sprint-89-p1-hermes-ui-official-plugins/sprint.md) |
-| 90 | P0 | Zero-linkage finale: API handlers to modules, exceptions closed, empty-shell proof, MSIX installer | 5 | XXL | ⏳ Planned | [sprint](sprint-90-p0-zero-linkage-finale/sprint.md) |
+| 89 | P1 | Hermes UI polish + marketplace: official plugins private repo, external plugin trust tiers, signing readiness | 5 | XL | ⏳ Planned — **deferred behind S92–S95 shadcn migration** | [sprint](sprint-89-p1-hermes-ui-official-plugins/sprint.md) |
+| 90 | P0 | Zero-linkage finale: API handlers to modules, exceptions closed, empty-shell proof, MSIX installer | 5 | XXL | ⏳ Planned — **deferred behind S92–S95 shadcn migration** | [sprint](sprint-90-p0-zero-linkage-finale/sprint.md) |
 | 91 | P0 | Interactive Orb: canvas-2D per-project orb explorer, one node kind at a time, sequential navigation | 5 | M | ✅ Complete (main, 2026-09-16) | [sprint](sprint-91-p0-interactive-orb/sprint.md) |
+| 92 | P0 | shadcn foundation: Tailwind v4, OKLCH token mapping, dual-mode CSS, 16 primitives installed | 4 | M | ⏳ Planned — **FRONT OF QUEUE** | [sprint](sprint-92-p0-shadcn-foundation/sprint.md) |
+| 93 | P0 | shadcn core components: replace 9 leaf primitives with drop-in shadcn delegates, gallery baseline | 10 | L | ⏳ Planned — depends S92 | [sprint](sprint-93-p0-shadcn-core-components/sprint.md) |
+| 94 | P0 | shadcn page migration: 24 pages, 726 inline styles → utilities, chat surfaces, delete legacy CSS | 9 | XXL | ⏳ Planned — depends S93 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
+| 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ⏳ Planned — depends S94 | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
 
 ## Harness Coverage Matrix
 
 Maps the gaps from [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md) (W1–W9) to harness sprints:
+
+## shadcn Migration Coverage Matrix
+
+Maps the UI-migration requirements (audit §17 + migration assessment 2026-09-22) to sprints 92–95:
+
+| Requirement | Sprint | Tickets | Coverage |
+|---|---:|---|---|
+| Tailwind v4 + shadcn CLI + `components.json` | 92 | S92-001 | Foundation operational, smoke route proves render |
+| OKLCH Hermes tokens preserved in shadcn theme | 92 | S92-002 | Token map, both themes, side-by-side proof page |
+| Legacy CSS coexists during migration | 92 | S92-003 | Preflight scoped; pixel-identical baseline |
+| Exact primitive set installed (16) | 92 | S92-004 | Inventory-driven `components/ui/` |
+| Leaf components become shadcn delegates | 93 | S93-001..009 | 8 components + Alert, drop-in APIs |
+| Visual regression contract | 93 | S93-010 | `/dev/gallery` + committed baseline screenshots |
+| 24 pages converted (726 inline styles → 0) | 94 | S94-002..007 | 6 waves, lint guard prevents regressions |
+| Chat surfaces on shadcn (inspector drawer) | 94 | S94-008 | ChatHome + transcript + composer |
+| Single styling system (legacy CSS deleted) | 94 | S94-009 | Preflight enabled app-wide |
+| Shell organisms (rail, topbar, terminal) | 95 | S95-001 | Tailwind + Sheet responsive |
+| Unified command palette (cmdk) | 95 | S95-002 | Palette + search merged, GlobalSearch deleted |
+| Theme parity + reduced motion app-wide | 95 | S95-003 | Sweep dark/light, a11y motion |
+| Dead code + deps pruned | 95 | S95-004 | atoms/molecules slimmed to by-design set |
+| Docs reflect final system | 95 | S95-005 | dashboard-guide, AGENTS.md, audit §17.4 |
+
+## Harness Coverage Matrix (legacy)
 
 | Harness plan gap                                                  | Sprint | Tickets                   | Coverage                                                                       |
 | ----------------------------------------------------------------- | -----: | ------------------------- | ------------------------------------------------------------------------------ |
