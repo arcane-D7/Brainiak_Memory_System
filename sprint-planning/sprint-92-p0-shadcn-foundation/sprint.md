@@ -62,7 +62,7 @@ utilities, so both must be installed and configured before any component lands.
 
 #### Acceptance Criteria
 
-- [ ] `tailwindcss` v4 (+ `@tailwindcss/vite` plugin) installed and wired in `vite.config.ts`
+- [ ] `tailwindcss` v4 (+ `@tailwindcss/vite` plugin) installed and wired in `vite.config.ts`; token definitions structured so they can be exported as a shareable preset for plugin views (consumed by S94-010)
 - [ ] `components.json` (shadcn) present with `src/components/ui` alias, `cva` + `clsx` + `tailwind-merge` (`cn` util at `src/lib/utils.ts`)
 - [ ] `npx shadcn@latest add button` succeeds and outputs into `src/components/ui/button.tsx`
 - [ ] A dev-only route (`/dev/theme`) renders a shadcn Button styled by Tailwind

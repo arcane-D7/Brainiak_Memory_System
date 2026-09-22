@@ -170,6 +170,7 @@ describe shadcn + Tailwind, the folder boundary (`components/ui`), and the
 #### Acceptance Criteria
 
 - [ ] `docs/dashboard-guide.md` updated (component system, theme, adding a new shadcn primitive)
+- [ ] `docs/plugin-abi.md` §3.3 reflects the implemented drop-in contract (theme.tokens override semantics, allowed styling surface, consent gating) — cross-checked against the S94-010 implementation
 - [ ] `AGENTS.md` dashboard rules mention the lint guard and where primitives live
 - [ ] Audit §17.4 annotated with "implemented in S92–S95, commit range"
 - [ ] Run the health check command successfully.
