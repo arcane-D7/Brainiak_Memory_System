@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
 import { visualizer } from "rollup-plugin-visualizer";
 
 export default defineConfig({
@@ -56,6 +57,11 @@ export default defineConfig({
     },
   },
   plugins: [
+    // Tailwind v4 (S92-001): CSS-first config via @theme in index.css.
+    // Preflight is disabled for now (S92-003): the legacy CSS-string system
+    // still styles existing pages; preflight is enabled in S94-009 when the
+    // legacy classes are deleted.
+    tailwindcss(),
     process.env.ANALYZE &&
       visualizer({
         filename: "dist/stats.html",

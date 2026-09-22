@@ -1,0 +1,19 @@
+/*
+ * Tailwind v4 entry (S92-001).
+ *
+ * S92-003 coexistence: the legacy CSS-string system (injected by main.tsx)
+ * still styles existing pages, so Tailwind PREFLIGHT IS DISABLED for now.
+ * In Tailwind v4, preflight is part of the `import "tailwindcss"` cascade;
+ * we import only the layers we need and re-enable preflight in S94-009 when
+ * the legacy classes are deleted.
+ *
+ * Utilities are available app-wide; theme variables land in S92-002
+ * (shadcn-theme.css) and are imported here.
+ */
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* S92-002: OKLCH -> shadcn variable map (dark default, .light overrides). */
+@import "./styles/shadcn-theme.css";
