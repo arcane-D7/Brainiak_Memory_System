@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core                                      |
 | **Source**            | [audit visual-audit-orb-hermes](../../audits/visual-audit-orb-hermes-2026-09-16.md) §17.4, migration assessment 2026-09-22 |
 | **Depends On**        | None (front of queue; S89/S90/S75 deferred behind this) |
-| **Status**            | ⏳ Planned                                         |
+| **Status**            | ✅ Complete (main, 2026-09-22)                     |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -52,7 +52,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Migration assessment 2026-09-22 (726 inline styles, 0 UI lib) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                                        |
 
 #### Context
 
@@ -78,7 +78,7 @@ utilities, so both must be installed and configured before any component lands.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | audit §17.4 (keep OKLCH + `--bg`/`--surface`/`--rail` pair) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                                        |
 
 #### Context
 
@@ -106,7 +106,7 @@ gold accent, low-chrome surfaces.
 | **Type**             | Fix                       |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Migration assessment — 584 `className` usages on legacy CSS classes must not break |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                                        |
 
 #### Context
 
@@ -132,7 +132,7 @@ Migration happens over 2 sprints, so both systems must coexist.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory (below) — 12 of 16 local components map to shadcn primitives |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                                        |
 
 #### Context
 

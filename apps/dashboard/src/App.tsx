@@ -20,6 +20,8 @@ import { DeclarativeViewRenderer } from "./shell/DeclarativeViewRenderer";
 const ChatHomePage = lazy(() => import("./pages/ChatHomePage"));
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
+// Dev-only theme parity page (S92-002) — never linked from navigation.
+const DevThemePage = lazy(() => import("./pages/DevThemePage"));
 const WorkspacesPage = lazy(() => import("./pages/WorkspacesPage"));
 const ProvidersPage = lazy(() => import("./pages/ProvidersPage"));
 const ModelManagementPage = lazy(() => import("./pages/ModelManagementPage"));
@@ -166,6 +168,8 @@ function AppLayout() {
             <Routes>
               <Route path="/" element={<ChatHomePage />} />
               <Route path="/overview" element={<OverviewPage />} />
+              {/* Dev-only: token parity proof (S92-002) */}
+              <Route path="/dev/theme" element={<DevThemePage />} />
               <Route path="/workspaces" element={<WorkspacesPage />} />
               <Route path="/providers" element={<ProvidersPage />} />
               <Route path="/models" element={<ModelManagementPage />} />
