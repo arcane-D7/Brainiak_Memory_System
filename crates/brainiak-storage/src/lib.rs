@@ -948,6 +948,7 @@ impl Storage {
               secrets_detected INTEGER NOT NULL DEFAULT 0,
               placeholders_rehydrated INTEGER NOT NULL DEFAULT 0,
               policy_decision TEXT NOT NULL DEFAULT 'Allow',
+              context_profile TEXT NOT NULL DEFAULT 'default',
               timestamp TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_gateway_telemetry_request ON gateway_telemetry(request_id);
@@ -1091,6 +1092,14 @@ impl Storage {
         self.add_column_if_not_exists("memory_facts", "source_url", "TEXT")?;
         self.add_column_if_not_exists("event_memory", "embedding", "BLOB")?;
         self.add_column_if_not_exists("event_memory", "embedding_model", "TEXT")?;
+
+        // B-2 (training labels): budget profile selected by the context
+        // compiler for this request ("minimal" | "default" | "deep_debug").
+        self.add_column_if_not_exists(
+            "gateway_telemetry",
+            "context_profile",
+            "TEXT NOT NULL DEFAULT 'default'",
+        )?;
 
         // MCP-5902: FTS5 full-text search indexes for event_memory and audit_events.
         // These are external content tables — triggers sync data from source tables.

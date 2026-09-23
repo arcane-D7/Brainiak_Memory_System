@@ -91,6 +91,14 @@ pub struct CompiledContext {
     pub total_token_estimate: usize,
     /// Items that were discarded due to budget constraints.
     pub discarded_items: Vec<DiscardedContextItem>,
+    /// Budget profile selected for this request ("minimal" | "default" |
+    /// "deep_debug"). Persisted as a training label (B-2).
+    #[serde(default = "default_context_profile")]
+    pub context_profile: String,
+}
+
+fn default_context_profile() -> String {
+    "default".to_string()
 }
 
 impl CompiledContext {
@@ -149,6 +157,7 @@ mod tests {
             prior_decisions: vec![],
             total_token_estimate: 200,
             discarded_items: vec![],
+            context_profile: "default".to_string(),
         };
         assert!(!ctx.is_empty());
         assert_eq!(ctx.total_items(), 4);
@@ -184,6 +193,7 @@ mod tests {
                 reason: "budget_exceeded".to_string(),
                 token_count: 500,
             }],
+            context_profile: "deep_debug".to_string(),
         };
 
         let json = serde_json::to_string(&ctx).expect("serialize");

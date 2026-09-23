@@ -386,16 +386,18 @@ impl GatewayPipeline {
         );
 
         // ── Step 10: Compile context ─────────────────────────────────
-        let (context_tokens_injected, skills_injected) = if let Some(ref ws) = workspace_id {
-            let context = self.context_compiler.compile(&canonical, ws, &task_type);
-            let tokens = context.total_token_estimate as u32;
-            let skills = context.selected_skills.len() as u32;
-            tracing::debug!(step = 10, tokens, skills, "context compiled and injected");
-            (tokens, skills)
-        } else {
-            tracing::debug!(step = 10, "no workspace — skipping context compilation");
-            (0, 0)
-        };
+        let (context_tokens_injected, skills_injected, context_profile) =
+            if let Some(ref ws) = workspace_id {
+                let context = self.context_compiler.compile(&canonical, ws, &task_type);
+                let tokens = context.total_token_estimate as u32;
+                let skills = context.selected_skills.len() as u32;
+                let profile = context.context_profile.clone();
+                tracing::debug!(step = 10, tokens, skills, %profile, "context compiled and injected");
+                (tokens, skills, profile)
+            } else {
+                tracing::debug!(step = 10, "no workspace — skipping context compilation");
+                (0, 0, "default".to_string())
+            };
 
         // ── Step 12: Build provider request (handled by adapter) ─────
         // PassThroughProvider::chat() converts canonical → ChatRequest internally.
@@ -579,14 +581,20 @@ impl GatewayPipeline {
             model_requested: telemetry.model_requested.clone(),
             model_served: telemetry.model_served.clone(),
             status_code: telemetry.status_code,
-            ttft_ms: 0,
+            // B-4 (sync path): non-streaming responses have no separate TTFT
+            // event — total latency is the honest lower bound.
+            ttft_ms: total_latency_ms,
             total_latency_ms,
             input_tokens: telemetry.input_tokens,
             output_tokens: telemetry.output_tokens,
             reasoning_tokens: telemetry.reasoning_tokens.unwrap_or(0),
             cache_read_tokens: telemetry.cache_read_tokens.unwrap_or(0),
             cache_write_tokens: telemetry.cache_write_tokens.unwrap_or(0),
-            tokens_per_second: 0.0,
+            tokens_per_second: if total_latency_ms > 0 {
+                (telemetry.output_tokens as f64 / total_latency_ms as f64) * 1000.0
+            } else {
+                0.0
+            },
             retry_count: 0,
             rate_limit_count: 0,
             error_type: None,
@@ -600,6 +608,7 @@ impl GatewayPipeline {
             secrets_detected: redaction.secrets_detected as u32,
             placeholders_rehydrated: _rehydration_count as u32,
             policy_decision: format!("{:?}", policy_decision.kind),
+            context_profile,
             timestamp: telemetry.timestamp,
         };
 
@@ -792,24 +801,27 @@ impl GatewayPipeline {
         );
 
         // ── Step 10: Compile context ─────────────────────────────────
-        let (context_tokens_injected, skills_injected) = if let Some(ref ws) = workspace_id {
-            let context = self.context_compiler.compile(&canonical, ws, &task_type);
-            let tokens = context.total_token_estimate as u32;
-            let skills = context.selected_skills.len() as u32;
-            tracing::debug!(
-                step = 10,
-                tokens,
-                skills,
-                "context compiled and injected (streaming)"
-            );
-            (tokens, skills)
-        } else {
-            tracing::debug!(
-                step = 10,
-                "no workspace — skipping context compilation (streaming)"
-            );
-            (0, 0)
-        };
+        let (context_tokens_injected, skills_injected, context_profile) =
+            if let Some(ref ws) = workspace_id {
+                let context = self.context_compiler.compile(&canonical, ws, &task_type);
+                let tokens = context.total_token_estimate as u32;
+                let skills = context.selected_skills.len() as u32;
+                let profile = context.context_profile.clone();
+                tracing::debug!(
+                    step = 10,
+                    tokens,
+                    skills,
+                    %profile,
+                    "context compiled and injected (streaming)"
+                );
+                (tokens, skills, profile)
+            } else {
+                tracing::debug!(
+                    step = 10,
+                    "no workspace — skipping context compilation (streaming)"
+                );
+                (0, 0, "default".to_string())
+            };
 
         // ── Step 13: Inject headers ──────────────────────────────────
         if let (Some(pc), Some(mc)) = (&provider_config, &model_config) {
@@ -877,6 +889,7 @@ impl GatewayPipeline {
             secrets_detected: redaction.secrets_detected as u32,
             placeholders_rehydrated: 0,
             policy_decision: format!("{:?}", policy_decision.kind),
+            context_profile,
             timestamp: chrono::Utc::now(),
         };
 
@@ -1501,6 +1514,10 @@ impl GatewayPipeline {
             secrets_detected: 0,
             placeholders_rehydrated: 0,
             policy_decision: "Allow".to_string(),
+            // B-4: record_stream_completion has no production caller yet —
+            // the streaming completion path is still unwired. "default" here
+            // is a placeholder until StreamResult carries the profile.
+            context_profile: "default".to_string(),
             timestamp: chrono::Utc::now(),
         });
     }
