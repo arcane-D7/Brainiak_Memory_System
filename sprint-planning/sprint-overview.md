@@ -104,7 +104,7 @@ feat/sprint-80-execution
 | 91 | P0 | Interactive Orb: canvas-2D per-project orb explorer, one node kind at a time, sequential navigation | 5 | M | ✅ Complete (main, 2026-09-16) | [sprint](sprint-91-p0-interactive-orb/sprint.md) |
 | 92 | P0 | shadcn foundation: Tailwind v4, OKLCH token mapping, dual-mode CSS, 16 primitives installed | 4 | M | ✅ Complete (main, 2026-09-22) — parity verified dark+light on /dev/theme | [sprint](sprint-92-p0-shadcn-foundation/sprint.md) |
 | 93 | P0 | shadcn core components: replace 9 leaf primitives with drop-in shadcn delegates, gallery baseline | 10 | L | ✅ Complete (main, 2026-09-23) — 10 tickets, gallery baseline committed | [sprint](sprint-93-p0-shadcn-core-components/sprint.md) |
-| 94 | P0 | shadcn migration: all UI surfaces (pages + organisms + chat), 726 inline styles → utilities, drop-in plugin UI platform (theme tokens + view styling contract) | 10 | XXL | ⏳ Planned — depends S93 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
+| 94 | P0 | shadcn migration: all UI surfaces (pages + organisms + chat), 726 inline styles → utilities, drop-in plugin UI platform (theme tokens + view styling contract) | 10 | XXL | 🔄 Active — 610/659 blocks converted (93%); remaining 49 are canvas allowlist + dynamic values | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
 | 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ⏳ Planned — depends S94 | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
 
 ## Harness Coverage Matrix
