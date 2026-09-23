@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core                                      |
 | **Source**            | [audit visual-audit-orb-hermes](../../audits/visual-audit-orb-hermes-2026-09-16.md) §16–17, inventory in [sprint-92](../sprint-92-p0-shadcn-foundation/sprint.md) |
 | **Depends On**        | Sprint 93                                          |
-| **Status**            | ⏳ Planned                                         |
+| **Status**            | 🔄 Active — S94-001 done; 610/659 blocks converted (93%); 49 dynamic values remain |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
