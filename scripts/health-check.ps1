@@ -154,6 +154,9 @@ if (Test-Path $dashboardDir) {
     Write-Host "  Running biome check..." -ForegroundColor Yellow
     Invoke-Gate -Name "BIOME" -Block { Push-Location $dashboardDir; npx biome check src 2>&1; Pop-Location }
 
+    Write-Host "  Running inline-style guard (S94-001)..." -ForegroundColor Yellow
+    Invoke-Gate -Name "INLINE-STYLE" -Block { & (Join-Path $PSScriptRoot "check-inline-styles.ps1") 2>&1 }
+
     Write-Host "  Running pnpm audit (JS dependencies)..." -ForegroundColor Yellow
     Invoke-Gate -Name "AUDIT" -Block { Push-Location $dashboardDir; pnpm audit --audit-level high --prod 2>&1; Pop-Location }
 } else {
