@@ -174,13 +174,11 @@ export default function ConversationsPage() {
 			<div className="card">
 				<div className="frow">
 					<input
-						className="field"
-						style={{ flex: 1 }}
-						placeholder="Search messages…"
-						value={query}
-						onChange={(e) => setQuery(e.target.value)}
-						onKeyDown={(e) => e.key === "Enter" && doSearch()}
-					/>
+className="field flex-1" placeholder="Search messages…"
+value={query}
+onChange={(e) => setQuery(e.target.value)}
+onKeyDown={(e) => e.key === "Enter" && doSearch()}
+/>
 					<button
 						type="button"
 						className="btn-ghost"

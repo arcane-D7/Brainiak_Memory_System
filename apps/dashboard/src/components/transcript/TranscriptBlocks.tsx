@@ -12,30 +12,12 @@ export function ThinkingBlock({ thinking }: { thinking: ThinkingBlockData[] }) {
 				type="button"
 				onClick={() => setOpen((o) => !o)}
 				aria-expanded={open}
-				style={{
-					background: "none",
-					border: "none",
-					color: "var(--fg-muted)",
-					fontSize: 11,
-					cursor: "pointer",
-					padding: 0,
-				}}
+				className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--t2)]"
 			>
 				{open ? "▾" : "▸"} Thinking ({thinking.length})
 			</button>
 			{open && (
-				<pre
-					style={{
-						background: "var(--surface)",
-						border: "1px solid var(--border)",
-						borderRadius: 8,
-						padding: 10,
-						fontSize: 11,
-						whiteSpace: "pre-wrap",
-						maxHeight: 220,
-						overflowY: "auto",
-					}}
-				>
+				<pre className="max-h-[220px] overflow-y-auto rounded-lg border border-border bg-card p-2.5 text-[11px] whitespace-pre-wrap">
 					{thinking.map((t) => t.text).join("\n\n")}
 				</pre>
 			)}
@@ -54,14 +36,7 @@ export function ToolActivityBlock({ tool }: { tool: ToolActivityData }) {
 				type="button"
 				onClick={() => setOpen((o) => !o)}
 				aria-expanded={open}
-				style={{
-					background: "none",
-					border: "none",
-					color: statusColor,
-					fontSize: 12,
-					cursor: "pointer",
-					padding: 0,
-				}}
+				className={`cursor-pointer border-0 bg-transparent p-0 text-xs ${tool.status === "failed" ? "text-[#c0392b]" : "text-[var(--t2)]"}`}
 			>
 				{statusIcon} {tool.toolCall.name}
 				{tool.result?.durationMs != null && (
@@ -107,13 +82,7 @@ export function ApprovalCard({
 	return (
 		<div
 			role="alert"
-			style={{
-				border: "1px solid var(--gold, #d4a72c)",
-				borderRadius: 10,
-				padding: "10px 14px",
-				margin: "8px 0",
-				background: "var(--surface)",
-			}}
+			className="my-2 rounded-[10px] border border-[var(--gold,#d4a72c)] bg-card px-3.5 py-2.5"
 		>
 			<div className="text-[0.813rem]">
 				<strong>Approval required</strong> · {approval.toolName} · risk: {approval.risk}
@@ -147,15 +116,7 @@ export function CheckpointRow({ checkpointId, label }: { checkpointId: string; l
 				disabled={reverted}
 				onClick={() => setReverted(true)}
 				title={`Restore checkpoint ${checkpointId}`}
-				style={{
-					background: "none",
-					border: "1px solid var(--border)",
-					borderRadius: 6,
-					fontSize: 10,
-					padding: "1px 8px",
-					cursor: "pointer",
-					color: "inherit",
-				}}
+				className="cursor-pointer rounded-md border border-border bg-transparent px-2 py-px text-[10px] text-inherit"
 			>
 				{reverted ? "reverted" : "restore"}
 			</button>
@@ -168,18 +129,7 @@ export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 	return (
 		<div className="m-1.5">
 			<div className="text-[0.688rem] text-muted-foreground mb-0.5">{path}</div>
-			<pre
-				style={{
-					background: "var(--surface)",
-					border: "1px solid var(--border)",
-					borderRadius: 8,
-					padding: 10,
-					fontSize: 11,
-					whiteSpace: "pre-wrap",
-					maxHeight: 260,
-					overflowY: "auto",
-				}}
-			>
+			<pre className="max-h-[260px] overflow-y-auto rounded-lg border border-border bg-card p-2.5 text-[11px] whitespace-pre-wrap">
 				{diff}
 			</pre>
 		</div>
@@ -193,18 +143,7 @@ export function TerminalBlock({ command, output }: { command: string; output: st
 			<div className="font-mono text-[0.688rem] text-muted-foreground">
 				$ {command}
 			</div>
-			<pre
-				style={{
-					background: "var(--surface)",
-					border: "1px solid var(--border)",
-					borderRadius: 8,
-					padding: 10,
-					fontSize: 11,
-					whiteSpace: "pre-wrap",
-					maxHeight: 260,
-					overflowY: "auto",
-				}}
-			>
+			<pre className="max-h-[260px] overflow-y-auto rounded-lg border border-border bg-card p-2.5 text-[11px] whitespace-pre-wrap">
 				{output}
 			</pre>
 		</div>

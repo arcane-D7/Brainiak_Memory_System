@@ -201,6 +201,19 @@ const CONV = {
 	minHeight: (v) => (/^\d+px$/.test(String(v)) ? `min-h-[${v}]` : String(v) === "100vh" ? "min-h-screen" : null),
 	maxHeight: (v) => (/^\d+px$/.test(String(v)) ? `max-h-[${v}px]` : null),
 	maxWidth: (v) => (/^\d+px$/.test(String(v)) ? `max-w-[${v}px]` : null),
+	minWidth: (v) => (/^\d+px$/.test(String(v)) ? `min-w-[${v}px]` : null),
+	flex: (v) => {
+		const n = Number(v);
+		if (n === 1) return "flex-1";
+		if (n === 0) return "flex-none";
+		if (Number.isNaN(n)) return null;
+		return `flex-[${n}]`;
+	},
+	wordBreak: (v) => ({ "break-all": "break-all", "break-word": "break-words", normal: "break-normal" })[v] ?? null,
+	pointerEvents: (v) => ({ none: "pointer-events-none", auto: "pointer-events-auto" })[v] ?? null,
+	userSelect: (v) => ({ none: "select-none", text: "select-text" })[v] ?? null,
+	objectFit: (v) => ({ cover: "object-cover", contain: "object-contain", fill: "object-fill" })[v] ?? null,
+	zIndex: (v) => (/^\d+$/.test(String(v)) ? `z-[${v}]` : null),
 };
 
 // ---- scanner --------------------------------------------------------------

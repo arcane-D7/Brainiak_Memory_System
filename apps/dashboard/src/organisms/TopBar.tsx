@@ -58,21 +58,8 @@ export const TopBar = memo(function TopBar() {
   ];
 
   return (
-    <header
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 14,
-        padding: "0 20px",
-        height: 52,
-        borderBottom: "1px solid var(--border)",
-        background: "color-mix(in oklch, var(--surface) 72%, transparent)",
-        backdropFilter: "blur(12px)",
-        WebkitBackdropFilter: "blur(12px)",
-        flexShrink: 0,
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 0 }}>
+		<header className="flex h-[52px] shrink-0 items-center gap-3.5 border-b border-border bg-[color-mix(in_oklch,var(--surface)_72%,transparent)] px-5 backdrop-blur-[12px]">
+			<div className="min-w-0 flex-1">
         <GlobalSearch />
       </div>
 
@@ -85,34 +72,19 @@ aria-label="System status" className="flex items-center gap-0.5">
             type="button"
             onClick={s.onClick}
             title={`${s.label}: ${s.state} (click to open)`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 7,
-              padding: "5px 10px",
-              borderRadius: 6,
-              background: "transparent",
-              border: "1px solid transparent",
-              cursor: "pointer",
-              fontFamily: "inherit",
-              color: "var(--t2)",
-              transition: "background .15s, border-color .15s",
-            }}
+            className="flex cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2.5 py-1.5 text-[var(--t2)] transition-[background,border-color] duration-150"
           >
             <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: "50%",
-                background: s.color,
-                boxShadow: `0 0 6px ${s.color}`,
-                flexShrink: 0,
-              }}
+              className="size-1.5 shrink-0 rounded-full"
+              style={{ background: s.color, boxShadow: `0 0 6px ${s.color}` }}
             />
-            <span className="text-[0.037rem] font-semibold tracking-[0.1em] uppercase text-[var(--t3)]">
+            <span className="text-[0.67rem] font-semibold tracking-[0.1em] uppercase text-[var(--t3)]">
               {s.label}
             </span>
-            <span style={{ fontSize: "0.72rem", fontWeight: 600, color: s.color, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span
+              className="max-w-[140px] overflow-hidden text-ellipsis whitespace-nowrap text-[0.72rem] font-semibold"
+              style={{ color: s.color }}
+            >
               {s.state}
             </span>
           </button>

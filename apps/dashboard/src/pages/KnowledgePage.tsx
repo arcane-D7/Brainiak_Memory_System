@@ -164,12 +164,10 @@ rel="noopener noreferrer" className="text-primary">
 			const url = um[1].replace(/[.,;!?:]+$/, "");
 			tokens.push(
 				<a
-					key={k++}
-					href={url}
-					target="_blank"
-					rel="noopener noreferrer"
-					style={{ color: "var(--accent)", wordBreak: "break-all" }}
-				>
+key={k++}
+href={url}
+target="_blank"
+rel="noopener noreferrer" className="text-primary break-all">
 					{url}
 				</a>,
 			);
@@ -682,7 +680,7 @@ export default function KnowledgePage() {
 							🔤 {f.language}
 						</span>
 					)}
-					<div style={{ flex: 1 }} />
+					<div className="flex-1"/>
 					<span
 						title="Confidence"
 						style={{
@@ -1125,17 +1123,7 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 />
 						</div>
 						<div className="flex items-end gap-2.5">
-							<label
-								style={{
-									display: "inline-flex",
-									alignItems: "center",
-									gap: 4,
-									fontSize: "0.7rem",
-									color: "var(--t2)",
-									cursor: "pointer",
-									userSelect: "none",
-								}}
-							>
+							<label className="inline-flex items-center gap-1 text-[0.7rem] text-muted-foreground cursor-pointer select-none">
 								<input
 									type="checkbox"
 									checked={isTemplate}

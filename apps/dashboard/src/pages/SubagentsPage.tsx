@@ -257,12 +257,10 @@ export default function SubagentsPage() {
 					>
 						<div className="frow gap-1.5" >
 							<input
-								className="field"
-								style={{ flex: 1 }}
-								placeholder="Filter files…"
-								value={ideFilter}
-								onChange={(e) => setIdeFilter(e.target.value)}
-							/>
+className="field flex-1" placeholder="Filter files…"
+value={ideFilter}
+onChange={(e) => setIdeFilter(e.target.value)}
+/>
 							<button
 								type="button"
 								className="btn-ghost"
@@ -274,15 +272,7 @@ export default function SubagentsPage() {
 								{ideLoading ? "⟳" : "↻"}
 							</button>
 						</div>
-						<div
-							style={{
-								flex: 1,
-								overflowY: "auto",
-								display: "flex",
-								flexDirection: "column",
-								gap: 10,
-							}}
-						>
+						<div className="flex-1 overflow-y-auto flex flex-col gap-2.5">
 							{Object.entries(byIde).map(([ide, files]) => (
 								<div key={ide}>
 									<div
@@ -389,13 +379,7 @@ export default function SubagentsPage() {
 						{selectedFile ? (
 							<>
 								<div className="flex items-center justify-between flex-wrap gap-2">
-									<code
-										style={{
-											fontSize: "0.72rem",
-											color: "var(--t2)",
-											wordBreak: "break-all",
-										}}
-									>
+									<code className="text-[0.045rem] text-muted-foreground break-all">
 										{selectedFile.path}
 									</code>
 									<div className="frow gap-1.5" >
