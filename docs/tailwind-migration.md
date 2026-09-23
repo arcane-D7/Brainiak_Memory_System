@@ -82,6 +82,42 @@ below `lg`.
 - Don't fork shadcn primitives into `atoms/` copies — extend via `className`/variants.
 - Don't hardcode hex/oklch in components; add a token instead.
 
+## Component boundary (S95-004)
+
+After the migration, exactly two component locations exist:
+
+| Location | Contents | Rule |
+|---|---|---|
+| `src/components/ui/**` | shadcn primitives (button, badge, dialog, select, …) | **Copy-in, never forked.** Edit in place; do not re-wrap. |
+| `src/atoms/**` | `BrainakMark` (brand asset) + **drop-in delegates** that keep the legacy one-line API | Thin `ui/*` wrappers only. No new delegates. |
+| `src/molecules/**` | `ConfirmDialog`, `AuthWarningBanner` | Composite shells built on `ui/*`. |
+
+Retained delegates in `src/atoms` (kept **by design**, not dead code — imported
+by 25+ pages): `Button`, `Bdg`, `PageHead`, `Pagination`, `EmptyState`, `Icon`.
+Each delegates to a shadcn primitive and preserves the pre-migration call
+signature so page code was not churned. New code should import from
+`components/ui` directly.
+
+`Bdg`'s tone map (`g|b|p|a|r|m|c|v` → OKLCH background/color) is the documented
+color-map exception to the inline-style guard: the value is semantic data
+selected by a lookup key, never layout.
+
+## Bundle baseline (S95-004)
+
+Measured after S95 (`vite build`, production):
+
+| Asset | Raw | gzip |
+|---|---|---|
+| `index-*.js` (app shell) | 194.98 kB | 63.62 kB |
+| `vendor-react-*.js` | 211.41 kB | 67.67 kB |
+| `Graph3DPage-*.js` (three.js, lazy) | 560.02 kB | 140.70 kB |
+| `index-*.css` (Tailwind + tokens) | 64.63 kB | — |
+| Total JS | 1 215 kB | — |
+
+Delta vs. pre-migration: within the expected **≤ +50 kB gzip** budget for
+Tailwind + shadcn/radix + cmdk (three.js and vendor are unchanged by the
+migration). The shadcn primitives are tree-shaken per-route.
+
 ## Plugin view styling contract (S94-010)
 
 Plugin views consume the host design system — they do **not** bundle their own UI kit:

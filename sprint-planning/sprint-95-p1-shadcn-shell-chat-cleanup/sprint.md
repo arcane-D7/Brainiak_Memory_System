@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core                                      |
 | **Source**            | [audit visual-audit-orb-hermes](../../audits/visual-audit-orb-hermes-2026-09-16.md) §17.2, inventory in [sprint-92](../sprint-92-p0-shadcn-foundation/sprint.md) |
 | **Depends On**        | Sprint 94                                          |
-| **Status**            | ⏳ Planned                                         |
+| **Status**            | 🔄 In Progress                                     |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -52,7 +52,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Inventory rows 11–14; audit §17.2 rail spec |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete               |
 
 #### Context
 
@@ -79,7 +79,7 @@ bottom terminal; `BrainakMark` stays untouched (brand asset).
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Inventory rows 9, 13: two overlapping search surfaces |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete               |
 
 #### Context
 
@@ -105,7 +105,7 @@ Symbols, Files), recents, and fuzzy scoring — removing the duplicate molecule.
 | **Type**             | Test                      |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Audit §6.7 — structural a11y; S92-002 token mapping must hold everywhere |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete               |
 
 #### Context
 

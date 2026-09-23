@@ -212,7 +212,6 @@ pre code { background: transparent; padding: 0; color: inherit; }
 }
 .dot-g { background: var(--accent); box-shadow: 0 0 5px oklch(68% 0.11 152 / 0.5); }
 .dot-r { background: var(--danger); }
-.dot-m { background: var(--border-hi); }
 
 @keyframes pulse-glow {
   0%, 100% { box-shadow: 0 0 3px oklch(68% 0.11 152 / 0.4); opacity: 1; }
