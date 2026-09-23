@@ -132,7 +132,7 @@ export default function ChatHomePage() {
 				</p>
 			</header>
 
-			<div style={{ marginBottom: 8 }}>
+			<div className="mb-2">
 				<ModePicker policyConfigured={policyConfigured} />
 			</div>
 
@@ -198,7 +198,7 @@ export default function ChatHomePage() {
 				)}
 			</section>
 
-			<footer style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+			<footer className="flex gap-2 items-end">
 				<textarea
 					aria-label="Task input"
 					value={input}

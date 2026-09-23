@@ -69,13 +69,13 @@ export function PolicyPage() {
       )}
 
       {error && (
-        <div className="msg-err" style={{ marginBottom: 12 }}>
+        <div className="msg-err mb-3" >
           {error}
           <button onClick={() => setError("")} aria-label="Dismiss error" style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer", fontWeight: 700 }}>×</button>
         </div>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+      <div className="flex justify-end mb-3">
         <button className="btn" onClick={() => setEditing({
           id: '', name: '', kind: 'Allow', tool_pattern: '*',
           workspace_scope: 'all', priority: 0, active: true
@@ -84,11 +84,11 @@ export function PolicyPage() {
 
       {!loading && policies.length === 0 && (
         <div className="card" style={{ textAlign: "center", padding: "2rem" }}>
-          <p style={{ color: "var(--t3)" }}>No policies defined.</p>
-          <button className="btn" onClick={() => setEditing({
-            id: '', name: '', kind: 'Allow', tool_pattern: '*',
-            workspace_scope: 'all', priority: 0, active: true
-          })} style={{ marginTop: 8 }}>+ New Policy</button>
+          <p className="text-[var(--t3)]">No policies defined.</p>
+          <button className="btn mt-2" onClick={() => setEditing({
+id: '', name: '', kind: 'Allow', tool_pattern: '*',
+workspace_scope: 'all', priority: 0, active: true
+          })} >+ New Policy</button>
         </div>
       )}
 
@@ -111,7 +111,7 @@ export function PolicyPage() {
                 <td>{p.active ? '✅' : '❌'}</td>
                 <td>
                   <button className="btn btn-ghost btn-sm" onClick={() => setEditing(p)}>Edit</button>
-                  <button className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setShowDelete(p.id)}>Delete</button>
+                  <button className="btn btn-ghost btn-sm text-destructive" onClick={() => setShowDelete(p.id)}>Delete</button>
                 </td>
               </tr>
             ))}

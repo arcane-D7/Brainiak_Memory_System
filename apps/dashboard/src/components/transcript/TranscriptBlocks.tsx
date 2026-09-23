@@ -7,7 +7,7 @@ export function ThinkingBlock({ thinking }: { thinking: ThinkingBlockData[] }) {
 	const [open, setOpen] = useState(false);
 	if (thinking.length === 0) return null;
 	return (
-		<div className="thinking-block" style={{ margin: "4px 0" }}>
+		<div className="thinking-block m-1" >
 			<button
 				type="button"
 				onClick={() => setOpen((o) => !o)}
@@ -65,21 +65,13 @@ export function ToolActivityBlock({ tool }: { tool: ToolActivityData }) {
 			>
 				{statusIcon} {tool.toolCall.name}
 				{tool.result?.durationMs != null && (
-					<span style={{ color: "var(--fg-muted)", marginLeft: 6 }}>
+					<span className="text-[var(--fg-muted)] ml-1.5">
 						{(tool.result.durationMs / 1000).toFixed(1)}s
 					</span>
 				)}
 			</button>
 			{open && (
-				<div
-					style={{
-						background: "var(--surface)",
-						border: "1px solid var(--border)",
-						borderRadius: 8,
-						padding: 10,
-						marginTop: 4,
-					}}
-				>
+				<div className="bg-card border rounded-lg p-2.5 mt-1">
 					{tool.progressLines.map((line, i) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: static log lines
 						<div key={i} style={{ fontFamily: "monospace", fontSize: 11 }}>
@@ -129,7 +121,7 @@ export function ApprovalCard({
 			<div style={{ fontSize: 12, color: "var(--fg-muted)", margin: "4px 0 8px" }}>
 				{approval.summary}
 			</div>
-			<div style={{ display: "flex", gap: 8 }}>
+			<div className="flex gap-2">
 				<button type="button" disabled={busy} onClick={() => onResolve("allow")}>
 					Allow
 				</button>
@@ -183,7 +175,7 @@ export function CheckpointRow({ checkpointId, label }: { checkpointId: string; l
 /** Inline diff block (audit §17.3 — origin: Cursor, OpenHands). */
 export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 	return (
-		<div style={{ margin: "6px 0" }}>
+		<div className="m-1.5">
 			<div style={{ fontSize: 11, color: "var(--fg-muted)", marginBottom: 2 }}>{path}</div>
 			<pre
 				style={{
@@ -206,7 +198,7 @@ export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 /** Inline terminal output (audit §17.3 — origin: Cursor, Cascade). */
 export function TerminalBlock({ command, output }: { command: string; output: string }) {
 	return (
-		<div style={{ margin: "6px 0" }}>
+		<div className="m-1.5">
 			<div style={{ fontFamily: "monospace", fontSize: 11, color: "var(--fg-muted)" }}>
 				$ {command}
 			</div>
@@ -231,7 +223,7 @@ export function TerminalBlock({ command, output }: { command: string; output: st
 /** Turn summary block: thinking + tools + usage for one turn. */
 export function TurnBlock({ turn }: { turn: TurnRecord }) {
 	return (
-		<div style={{ margin: "8px 0" }}>
+		<div className="m-2">
 			{turn.thinking.length > 0 && <ThinkingBlock thinking={turn.thinking} />}
 			{turn.tools.map((t) => (
 				<ToolActivityBlock key={t.toolCall.id} tool={t} />
@@ -239,7 +231,7 @@ export function TurnBlock({ turn }: { turn: TurnRecord }) {
 			{turn.error && (
 				<div role="alert" style={{ color: "#c0392b", fontSize: 12, margin: "4px 0" }}>
 					{turn.error.code}: {turn.error.message}
-					{turn.error.retryable && <span style={{ color: "var(--fg-muted)" }}> (retryable)</span>}
+					{turn.error.retryable && <span className="text-[var(--fg-muted)]"> (retryable)</span>}
 				</div>
 			)}
 			{turn.usage && (

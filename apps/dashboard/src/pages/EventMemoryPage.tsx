@@ -200,7 +200,7 @@ export default function EventMemoryPage() {
 					</button>
 				</div>
 				{events.length > 0 && (
-					<div style={{ fontSize: "0.7rem", color: "var(--t3)", marginTop: 8 }}>
+					<div className="text-[0.7rem] text-[var(--t3)] mt-2">
 						{events.length} events{eventType ? ` · type: ${eventType}` : ""}
 					</div>
 				)}
@@ -208,8 +208,8 @@ export default function EventMemoryPage() {
 
 			{/* Table */}
 			{events.length > 0 ? (
-				<div className="card" style={{ padding: 0, overflow: "auto" }}>
-					<table className="tbl" style={{ margin: 0 }}>
+				<div className="card p-0 overflow-auto" >
+					<table className="tbl m-0" >
 						<thead>
 							<tr>
 								<th scope="col">Type</th>
@@ -223,10 +223,7 @@ export default function EventMemoryPage() {
 						<tbody>
 							{pagedEvents.map((e) => (
 								<tr
-									key={e.id}
-									style={{ cursor: "pointer" }}
-									onClick={() => setSelected(e)}
-								>
+key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 									<td>
 										<Bdg c="a">{e.event_type}</Bdg>
 									</td>
@@ -283,7 +280,7 @@ export default function EventMemoryPage() {
 				>
 					{wsId ? (
 						<>
-							<div style={{ fontSize: "2rem", marginBottom: 10 }}>📭</div>
+							<div className="text-3xl mb-2.5">📭</div>
 							<div>No events found.</div>
 							<div style={{ fontSize: "0.72rem", marginTop: 4 }}>
 								Record events via MCP tools or{" "}
@@ -333,13 +330,7 @@ export default function EventMemoryPage() {
 						onClick={(e) => e.stopPropagation()}
 						onKeyDown={(e) => e.stopPropagation()}
 					>
-						<div
-							style={{
-								display: "flex",
-								justifyContent: "space-between",
-								marginBottom: 14,
-							}}
-						>
+						<div className="flex justify-between mb-3.5">
 							<Bdg c="a">{selected.event_type}</Bdg>
 							<button
 								type="button"
@@ -378,7 +369,7 @@ export default function EventMemoryPage() {
 									>
 										{k}
 									</span>
-									<span style={{ color: "var(--t1)" }}>{v}</span>
+									<span className="text-foreground">{v}</span>
 								</>
 							))}
 						</div>
@@ -396,7 +387,7 @@ export default function EventMemoryPage() {
 				</div>
 			)}
 			{error && (
-				<div className="msg-err" style={{ marginTop: 8 }}>
+				<div className="msg-err mt-2" >
 					{error}
 					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
 				</div>

@@ -97,8 +97,8 @@ export const GlobalSearch = memo(function GlobalSearch() {
   }, [doSearch, dataRevision]);
 
   return (
-    <div style={{ position: "relative", marginRight: 16 }}>
-      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+    <div className="relative mr-4">
+      <div className="flex gap-1.5 items-center">
         <input
           className="field"
           style={{ width: 220, fontSize: "0.76rem", padding: "4px 10px" }}
@@ -126,7 +126,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
           <option value="symbol">Symbol</option>
           <option value="file">File</option>
         </select>
-        {busy && <span style={{ fontSize: "0.7rem", color: "var(--t3)" }}>⟳</span>}
+        {busy && <span className="text-[0.7rem] text-[var(--t3)]">⟳</span>}
       </div>
       {open && results.length > 0 && (
         <div
@@ -167,15 +167,15 @@ export const GlobalSearch = memo(function GlobalSearch() {
                 cursor: "pointer",
               }}
             >
-              <span style={{ color: "var(--accent)", marginRight: 6 }}>
+              <span className="text-primary mr-1.5">
                 {r.kind === "symbol" ? "◆" : "📄"}
               </span>
-              {r.name && <span style={{ fontWeight: 600 }}>{r.name}</span>}
+              {r.name && <span className="font-semibold">{r.name}</span>}
               {r.symbol_kind && (
-                <span style={{ color: "var(--t3)", marginLeft: 4 }}>({r.symbol_kind})</span>
+                <span className="text-[var(--t3)] ml-1">({r.symbol_kind})</span>
               )}
               {(r.file || r.path) && (
-                <span style={{ marginLeft: 8, color: "var(--t3)" }}>
+                <span className="ml-2 text-[var(--t3)]">
                   {r.file || r.path}
                   {r.line ? `:${r.line}` : ""}
                 </span>

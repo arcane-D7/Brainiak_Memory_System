@@ -19,7 +19,7 @@ export default function NotFoundPage() {
 			<p style={{ color: "var(--fg-muted)", margin: 0, fontSize: 14 }}>
 				This page does not exist. It may have moved during the UI consolidation.
 			</p>
-			<div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+			<div className="flex gap-2.5 mt-2">
 				<Link
 					to="/"
 					style={{

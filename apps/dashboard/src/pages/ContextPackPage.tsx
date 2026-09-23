@@ -41,10 +41,10 @@ export default function ContextPackPage() {
 	}) => {
 		if (items.length === 0 && !empty) return null;
 		return (
-			<div style={{ marginTop: 14 }}>
+			<div className="mt-3.5">
 				<div className="sub-label">{title}</div>
 				{items.length === 0 ? (
-					<div style={{ color: "var(--t3)", fontSize: "0.8rem" }}>{empty}</div>
+					<div className="text-[var(--t3)] text-[0.8rem]">{empty}</div>
 				) : (
 					<ul style={{ paddingLeft: "1.1rem" }}>
 						{items.map((it) => (
@@ -106,7 +106,7 @@ export default function ContextPackPage() {
 					</button>
 				</div>
 				{error && (
-					<div className="msg-err" style={{ marginTop: 8 }}>
+					<div className="msg-err mt-2" >
 						{error}
 					</div>
 				)}
@@ -114,15 +114,7 @@ export default function ContextPackPage() {
 
 			{result && (
 				<div className="card">
-					<div
-						style={{
-							display: "flex",
-							gap: 8,
-							flexWrap: "wrap",
-							marginBottom: 12,
-							alignItems: "center",
-						}}
-					>
+					<div className="flex gap-2 flex-wrap mb-3 items-center">
 						<span
 							style={{
 								fontFamily: "'JetBrains Mono', monospace",
@@ -150,14 +142,14 @@ export default function ContextPackPage() {
 								color: "var(--t2)",
 							}}
 						>
-							<span style={{ color: "var(--t3)" }}>intent — </span>
+							<span className="text-[var(--t3)]">intent — </span>
 							{result.intent}
 						</div>
 					)}
 					<div>
 						<div className="sub-label">Files ({result.files.length})</div>
 						{result.files.length === 0 ? (
-							<div style={{ color: "var(--t3)", fontSize: "0.8rem" }}>
+							<div className="text-[var(--t3)] text-[0.8rem]">
 								No files indexed. Run{" "}
 								<code>brainiak index rebuild --workspace {wsId}</code> first.
 							</div>
@@ -165,8 +157,8 @@ export default function ContextPackPage() {
 							result.files.map((f, _i) => {
 								const snips = result.snippets.filter((s) => s.file === f);
 								return (
-									<div key={f} className="card" style={{ marginBottom: 4 }}>
-										<code style={{ fontSize: "0.8rem", color: "var(--blue)" }}>
+									<div key={f} className="card mb-1" >
+										<code className="text-[0.8rem] text-[var(--blue)]">
 											{f}
 										</code>
 										{snips.length === 0 && (
@@ -182,9 +174,7 @@ export default function ContextPackPage() {
 										)}
 										{snips.map((s) => (
 											<div
-												key={`${s.file}-${s.reason}`}
-												style={{ marginTop: 6 }}
-											>
+key={`${s.file}-${s.reason}`} className="mt-1.5">
 												<div
 													style={{ color: "var(--t3)", fontSize: "0.73rem" }}
 												>
@@ -216,7 +206,7 @@ export default function ContextPackPage() {
 						items={result.provider_constraints}
 					/>
 					{result.excluded.length > 0 && (
-						<div style={{ marginTop: 14 }}>
+						<div className="mt-3.5">
 							<div className="sub-label">
 								Excluded ({result.excluded.length})
 							</div>
@@ -230,7 +220,7 @@ export default function ContextPackPage() {
 											marginBottom: 3,
 										}}
 									>
-										<code style={{ color: "var(--t2)" }}>{ex.path}</code> —{" "}
+										<code className="text-muted-foreground">{ex.path}</code> —{" "}
 										{ex.reason}
 									</li>
 								))}
@@ -241,7 +231,7 @@ export default function ContextPackPage() {
 					{/* RAI-2502 – PII Scan Results */}
 					{result.pii_scan_results && result.pii_scan_results.length > 0 && (
 						<details className="card" style={{ marginTop: "1rem" }}>
-							<summary style={{ cursor: "pointer", fontWeight: 600 }}>
+							<summary className="cursor-pointer font-semibold">
 								🔒 PII Scan Results ({result.pii_scan_results.length} items found)
 							</summary>
 							<div style={{ marginTop: "0.5rem" }}>
@@ -292,7 +282,7 @@ export default function ContextPackPage() {
 					{/* RAI-2504 — Budget Breakdown */}
 					{result && (
 						<details className="card" style={{ marginTop: "1rem" }}>
-							<summary style={{ cursor: "pointer", fontWeight: 600 }}>
+							<summary className="cursor-pointer font-semibold">
 								📊 Budget Breakdown
 							</summary>
 							<div
@@ -324,9 +314,7 @@ export default function ContextPackPage() {
 								<div>
 									<div className="stat-label">Tokens Dropped</div>
 									<div
-										className="stat-value"
-										style={{ color: "var(--danger)" }}
-									>
+className="stat-value text-destructive"  >
 										{result.tokens_dropped || 0}
 									</div>
 								</div>

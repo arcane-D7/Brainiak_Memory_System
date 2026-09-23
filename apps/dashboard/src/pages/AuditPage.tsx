@@ -174,7 +174,7 @@ export default function AuditPage() {
 						marginBottom: doctor ? 14 : 0,
 					}}
 				>
-					<div className="card-title" style={{ marginBottom: 0 }}>
+					<div className="card-title mb-0" >
 						System Doctor
 					</div>
 					<button
@@ -188,21 +188,14 @@ export default function AuditPage() {
 				</div>
 				{doctor && (
 					<>
-						<div
-							style={{
-								marginBottom: 10,
-								display: "flex",
-								gap: 8,
-								alignItems: "center",
-							}}
-						>
+						<div className="mb-2.5 flex gap-2 items-center">
 							<Bdg c={doctor.status === "ok" ? "g" : "r"}>{doctor.status}</Bdg>
-							<span style={{ color: "var(--t3)", fontSize: "0.78rem" }}>
+							<span className="text-[var(--t3)] text-[0.78rem]">
 								{doctor.workspace_count} workspace
 								{doctor.workspace_count !== 1 ? "s" : ""}
 							</span>
 						</div>
-						<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+						<div className="flex flex-col gap-1.5">
 							{doctor.checks.map((c, i) => (
 								<div
 									// biome-ignore lint/suspicious/noArrayIndexKey: checks are stable
@@ -257,7 +250,7 @@ export default function AuditPage() {
 			</div>
 
 			{/* Knowledge Audit */}
-			<div className="card" style={{ marginTop: 16 }}>
+			<div className="card mt-4" >
 				<div
 					style={{
 						display: "flex",
@@ -266,7 +259,7 @@ export default function AuditPage() {
 						marginBottom: knowledgeAudit ? 14 : 0,
 					}}
 				>
-					<div className="card-title" style={{ marginBottom: 0 }}>
+					<div className="card-title mb-0" >
 						Knowledge Audit
 					</div>
 					<button
@@ -279,8 +272,8 @@ export default function AuditPage() {
 					</button>
 				</div>
 				{knowledgeAudit && (
-					<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-						<div className="frow" style={{ gap: 8, flexWrap: "wrap" }}>
+					<div className="flex flex-col gap-2.5">
+						<div className="frow gap-2 flex-wrap" >
 							<Bdg color="b">{knowledgeAudit.total_facts} facts</Bdg>
 							{knowledgeAudit.duplicate_facts > 0 && (
 								<Bdg color="r">{knowledgeAudit.duplicate_facts} duplicates</Bdg>
@@ -307,7 +300,7 @@ export default function AuditPage() {
 								>
 									Categories
 								</div>
-								<div className="frow" style={{ gap: 6, flexWrap: "wrap" }}>
+								<div className="frow gap-1.5 flex-wrap" >
 									{knowledgeAudit.categories.map((c) => (
 										<Bdg key={c.category} color="g">
 											{c.category}: {c.count}
@@ -321,15 +314,9 @@ export default function AuditPage() {
 			</div>
 
 			{/* Deduplication */}
-			<div className="card" style={{ marginTop: 16 }}>
-				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "space-between",
-					}}
-				>
-					<div className="card-title" style={{ marginBottom: 0 }}>
+			<div className="card mt-4" >
+				<div className="flex items-center justify-between">
+					<div className="card-title mb-0" >
 						Deduplication
 					</div>
 					<button
@@ -342,7 +329,7 @@ export default function AuditPage() {
 					</button>
 				</div>
 				{dupError && (
-					<div style={{ color: "var(--danger)", fontSize: "0.82rem", marginTop: 8 }}>
+					<div className="text-destructive text-[0.82rem] mt-2">
 						⚠️ {dupError}
 					</div>
 				)}
@@ -354,14 +341,7 @@ export default function AuditPage() {
 					</div>
 				)}
 				{dupGroups.length > 0 && (
-					<div
-						style={{
-							display: "flex",
-							flexDirection: "column",
-							gap: 10,
-							marginTop: 12,
-						}}
-					>
+					<div className="flex flex-col gap-2.5 mt-3">
 						{dupGroups.map((group) => {
 							const keepId = group.ids[0];
 							const mergeIds = group.ids.slice(1);
@@ -376,20 +356,14 @@ export default function AuditPage() {
 										background: "oklch(14% 0.009 210)",
 									}}
 								>
-									<div
-										style={{
-											fontSize: "0.82rem",
-											color: "var(--t2)",
-											marginBottom: 8,
-										}}
-									>
+									<div className="text-[0.82rem] text-muted-foreground mb-2">
 										{group.fact_text.substring(0, 120)}
 										{group.fact_text.length > 120 ? "…" : ""}
-										<span style={{ color: "var(--t3)", marginLeft: 8 }}>
+										<span className="text-[var(--t3)] ml-2">
 											({group.ids.length} copies)
 										</span>
 									</div>
-									<div className="frow" style={{ gap: 6, flexWrap: "wrap" }}>
+									<div className="frow gap-1.5 flex-wrap" >
 										{group.items.map((item) => (
 											<div
 												key={item.id}
@@ -415,7 +389,7 @@ export default function AuditPage() {
 										))}
 									</div>
 									{mergeIds.length > 0 && (
-										<div style={{ marginTop: 10 }}>
+										<div className="mt-2.5">
 											<button
 												type="button"
 												className="btn"
@@ -437,16 +411,9 @@ export default function AuditPage() {
 			</div>
 
 			{/* Audit log */}
-			<div className="card" style={{ marginTop: 16 }}>
-				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "space-between",
-						marginBottom: 14,
-					}}
-				>
-					<div className="card-title" style={{ marginBottom: 0 }}>
+			<div className="card mt-4" >
+				<div className="flex items-center justify-between mb-3.5">
+					<div className="card-title mb-0" >
 						Audit Trail
 					</div>
 						<button
@@ -461,9 +428,7 @@ export default function AuditPage() {
 
 				{/* Filter bar */}
 				<div
-					className="frow"
-					style={{ gap: 10, flexWrap: "wrap", marginBottom: 14, alignItems: "center" }}
-				>
+className="frow gap-2.5 flex-wrap mb-3.5 items-center"  >
 					<select
 						value={filters.eventType}
 						onChange={(e) => {
@@ -498,26 +463,22 @@ export default function AuditPage() {
 					</select>
 
 					<input
-						type="date"
-						value={filters.dateFrom}
-						onChange={(e) => {
-							setFilters((prev) => ({ ...prev, dateFrom: e.target.value }));
-							setPage(1);
+type="date"
+value={filters.dateFrom}
+onChange={(e) => {
+setFilters((prev) => ({ ...prev, dateFrom: e.target.value }));
+setPage(1);
 						}}
-						className="select"
-						style={{ fontSize: "0.78rem" }}
-					/>
-					<span style={{ color: "var(--t3)", fontSize: "0.78rem" }}>→</span>
+className="select text-[0.78rem]" />
+					<span className="text-[var(--t3)] text-[0.78rem]">→</span>
 					<input
-						type="date"
-						value={filters.dateTo}
-						onChange={(e) => {
-							setFilters((prev) => ({ ...prev, dateTo: e.target.value }));
-							setPage(1);
+type="date"
+value={filters.dateTo}
+onChange={(e) => {
+setFilters((prev) => ({ ...prev, dateTo: e.target.value }));
+setPage(1);
 						}}
-						className="select"
-						style={{ fontSize: "0.78rem" }}
-					/>
+className="select text-[0.78rem]" />
 				</div>
 
 				{auditLoading && <div className="msg-info">Loading audit data…</div>}
@@ -546,7 +507,7 @@ export default function AuditPage() {
 									<td>
 										<Bdg c="a">{e.event_type}</Bdg>
 									</td>
-									<td style={{ color: "var(--t2)" }}>{e.detail}</td>
+									<td className="text-muted-foreground">{e.detail}</td>
 									<td
 										style={{
 											color: "var(--t3)",

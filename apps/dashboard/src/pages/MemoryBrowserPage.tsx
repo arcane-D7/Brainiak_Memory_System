@@ -98,7 +98,7 @@ export default function MemoryBrowserPage() {
       {/* Record new memory */}
       <div className="card">
         <div className="card-title">Record Memory Event</div>
-        <div className="frow" style={{ marginBottom: 8 }}>
+        <div className="frow mb-2" >
           <select
             className="field"
             style={{ width: "auto", minWidth: 160 }}
@@ -170,12 +170,12 @@ export default function MemoryBrowserPage() {
           </button>
         </div>
         {error && (
-          <div className="msg-err" style={{ marginTop: 8 }}>
+          <div className="msg-err mt-2" >
             {error}
           </div>
         )}
         {episodes.length > 0 && (
-          <div style={{ fontSize: "0.7rem", color: "var(--t3)", marginTop: 6 }}>
+          <div className="text-[0.7rem] text-[var(--t3)] mt-1.5">
             {episodes.length} episodes
           </div>
         )}
@@ -216,14 +216,7 @@ export default function MemoryBrowserPage() {
                       setExpandedId(isExp ? null : ep.id || null);
                   }}
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      marginBottom: 6,
-                    }}
-                  >
+                  <div className="flex justify-between items-start mb-1.5">
                     <div
                       style={{
                         display: "flex",
@@ -267,7 +260,7 @@ export default function MemoryBrowserPage() {
                     {isExp ? body : body.length > 200 ? `${body.slice(0, 200)}…` : body}
                   </div>
                   {ep.themes && ep.themes.length > 0 && (
-                    <div className="tag-row" style={{ marginTop: 8 }}>
+                    <div className="tag-row mt-2" >
                       {ep.themes.map((t) => (
                         <Bdg key={t} color="b">
                           {t}
@@ -276,7 +269,7 @@ export default function MemoryBrowserPage() {
                     </div>
                   )}
                   {ep.tags && ep.tags.length > 0 && (
-                    <div className="tag-row" style={{ marginTop: 6 }}>
+                    <div className="tag-row mt-1.5" >
                       {ep.tags.map((t) => (
                         <Bdg key={t} color="a">
                           {t}
@@ -330,8 +323,8 @@ export default function MemoryBrowserPage() {
               color: "var(--t3)",
             }}
           >
-            <div style={{ fontSize: "2rem", marginBottom: 10 }}>🧠</div>
-            <div style={{ fontSize: "0.9rem", marginBottom: 6 }}>No memory episodes yet</div>
+            <div className="text-3xl mb-2.5">🧠</div>
+            <div className="text-[0.9rem] mb-1.5">No memory episodes yet</div>
             <div style={{ fontSize: "0.72rem" }}>
               Record events above or run <code>brainiak memory add-episode</code>
             </div>

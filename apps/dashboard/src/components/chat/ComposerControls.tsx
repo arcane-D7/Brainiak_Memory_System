@@ -25,7 +25,7 @@ export function ModePicker({ policyConfigured }: { policyConfigured: boolean }) 
 	}, [active]);
 
 	return (
-		<div role="radiogroup" aria-label="Autonomy mode" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+		<div role="radiogroup" aria-label="Autonomy mode" className="flex gap-1.5 flex-wrap">
 			{MODES.map((m) => {
 				const locked = m.id === "autopilot" && !policyConfigured;
 				return (

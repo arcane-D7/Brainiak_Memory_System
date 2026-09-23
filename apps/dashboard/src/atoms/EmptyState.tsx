@@ -43,7 +43,7 @@ export const Skeleton: React.FC<{ rows?: number; height?: number }> = ({
   rows = 4,
   height = 48,
 }) => (
-  <div role="status" aria-label="Loading" style={{ display: "grid", gap: 10 }}>
+  <div role="status" aria-label="Loading" className="grid gap-2.5">
     {Array.from({ length: rows }, (_, i) => (
       <div
         key={i}

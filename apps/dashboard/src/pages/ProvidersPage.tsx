@@ -89,7 +89,7 @@ export default function ProvidersPage() {
 			{error && <div className="msg-err">{error}</div>}
 			<div className="card">
 				<div className="card-title">Register Provider</div>
-				<div className="fg2" style={{ marginBottom: 10 }}>
+				<div className="fg2 mb-2.5" >
 					<input
 						className="field"
 						placeholder="Provider ID"
@@ -164,16 +164,9 @@ export default function ProvidersPage() {
 								>
 									{p.base_url}
 								</td>
-								<td style={{ color: "var(--t3)" }}>{p.default_model ?? "—"}</td>
-								<td style={{ textAlign: "right" }}>
-									<div
-										style={{
-											display: "flex",
-											gap: 8,
-											justifyContent: "flex-end",
-											alignItems: "center",
-										}}
-									>
+								<td className="text-[var(--t3)]">{p.default_model ?? "—"}</td>
+								<td className="text-right">
+									<div className="flex gap-2 justify-end items-center">
 										{testing[p.id] && (
 											<span
 												style={{

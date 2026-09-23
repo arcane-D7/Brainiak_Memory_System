@@ -82,7 +82,7 @@ export default function WorkspacesPage() {
       {error && <div className="msg-err">{error}</div>}
       <div className="card">
         <div className="card-title">New Workspace</div>
-        <div className="fg2" style={{ marginBottom: 10 }}>
+        <div className="fg2 mb-2.5" >
           <input
             className="field"
             placeholder="ID — lowercase slug"
@@ -140,7 +140,7 @@ export default function WorkspacesPage() {
                 <td>
                   <Bdg color="p">{String(ws.runtime_mode ?? "")}</Bdg>
                 </td>
-                <td style={{ textAlign: "right" }}>
+                <td className="text-right">
                   <button type="button" className="btn-danger" onClick={() => setShowDelete(ws.id)}>
                     Delete
                   </button>

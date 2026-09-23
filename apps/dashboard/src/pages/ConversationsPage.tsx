@@ -191,7 +191,7 @@ export default function ConversationsPage() {
 					</button>
 				</div>
 				{searchResults.length > 0 && (
-					<div style={{ marginTop: 12 }}>
+					<div className="mt-3">
 						<div
 							style={{
 								fontSize: "0.72rem",
@@ -214,7 +214,7 @@ export default function ConversationsPage() {
 								}}
 							>
 								<Bdg c={m.role === "user" ? "b" : "g"}>{m.role}</Bdg>
-								<span style={{ color: "var(--t2)" }}>
+								<span className="text-muted-foreground">
 									{m.content?.slice(0, 300)}
 								</span>
 							</div>
@@ -225,8 +225,8 @@ export default function ConversationsPage() {
 
 			{/* Conversations list */}
 			{convs.length > 0 ? (
-				<div className="card" style={{ padding: 0, overflow: "auto" }}>
-					<table className="tbl" style={{ margin: 0 }}>
+				<div className="card p-0 overflow-auto" >
+					<table className="tbl m-0" >
 						<thead>
 							<tr>
 								<th scope="col">Title</th>
@@ -239,10 +239,8 @@ export default function ConversationsPage() {
 						<tbody>
 							{pagedConvs.map((c) => (
 								<tr
-									key={c.id}
-									onClick={() => openMessages(c.id)}
-									style={{ cursor: "pointer" }}
-								>
+key={c.id}
+onClick={() => openMessages(c.id)} className="cursor-pointer">
 									<td>
 										<span style={{ fontWeight: 500, fontSize: "0.83rem" }}>
 											{c.title ?? "Untitled"}
@@ -299,7 +297,7 @@ export default function ConversationsPage() {
 							padding: "40px 20px",
 						}}
 					>
-						<div style={{ fontSize: "2rem", marginBottom: 10 }}>💬</div>
+						<div className="text-3xl mb-2.5">💬</div>
 						<div>
 							No conversations yet. Click "Sync VS Code" to import chat history.
 						</div>
@@ -344,16 +342,9 @@ export default function ConversationsPage() {
 						onClick={(e) => e.stopPropagation()}
 						onKeyDown={(e) => e.stopPropagation()}
 					>
-						<div
-							style={{
-								display: "flex",
-								justifyContent: "space-between",
-								marginBottom: 16,
-								alignItems: "center",
-							}}
-						>
+						<div className="flex justify-between mb-4 items-center">
 							<div>
-								<div style={{ fontWeight: 600 }}>
+								<div className="font-semibold">
 									{convs.find((c) => c.id === openConvId)?.title ??
 										"Conversation"}
 								</div>
@@ -468,7 +459,7 @@ export default function ConversationsPage() {
 				</div>
 			)}
 			{error && (
-				<div className="msg-err" style={{ marginTop: 8 }}>
+				<div className="msg-err mt-2" >
 					{error}
 					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
 				</div>

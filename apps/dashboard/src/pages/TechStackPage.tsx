@@ -96,12 +96,12 @@ export default function TechStackPage() {
 				</div>
 			)}
 
-			<div className="card" style={{ marginBottom: 16 }}>
-				<div className="frow" style={{ justifyContent: "space-between" }}>
-					<span style={{ fontSize: "0.82rem", color: "var(--t2)" }}>
+			<div className="card mb-4" >
+				<div className="frow justify-between" >
+					<span className="text-[0.82rem] text-muted-foreground">
 						{stack ? "Stack loaded — refresh or detect to update" : "No stack detected yet"}
 					</span>
-					<div className="frow" style={{ gap: 8 }}>
+					<div className="frow gap-2" >
 						<button
 							type="button"
 							className="btn"
@@ -132,9 +132,9 @@ export default function TechStackPage() {
 
 			{/* ── Global Summary ── */}
 			{stack && (
-				<div className="card" style={{ marginBottom: 16 }}>
+				<div className="card mb-4" >
 					<div className="card-title">Global Summary</div>
-					<div className="frow" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+					<div className="frow gap-2 flex-wrap mb-2" >
 						{languages.map((l) => (
 							<Bdg key={l} color="b">{l}</Bdg>
 						))}
@@ -154,7 +154,7 @@ export default function TechStackPage() {
 
 			{/* ── Project Panels ── */}
 			{stack?.projects.length ? (
-				<div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+				<div className="flex flex-col gap-3">
 					{stack.projects.map((p) => (
 						<ProjectPanel
 							key={p.name}
@@ -183,27 +183,19 @@ function ProjectPanel({
 	onToggle: () => void;
 }) {
 	return (
-		<div className="card" style={{ padding: 14 }}>
-			<div
-				style={{
-					display: "flex",
-					alignItems: "center",
-					justifyContent: "space-between",
-					cursor: "pointer",
-				}}
-				onClick={onToggle}
-			>
+		<div className="card p-3.5" >
+			<div onClick={onToggle} className="flex items-center justify-between cursor-pointer">
 				<div>
 					<div style={{ fontWeight: 700, fontSize: "0.92rem" }}>{project.name}</div>
 					<code style={{ fontSize: "0.68rem", color: "var(--t3)", display: "block", marginTop: 2 }}>
 						{project.root_path}
 					</code>
 				</div>
-				<div className="frow" style={{ gap: 6 }}>
+				<div className="frow gap-1.5" >
 					{project.language && <Bdg color="b">{project.language}</Bdg>}
 					{project.framework && <Bdg color="g">{project.framework}</Bdg>}
 						{project.build_tool && <Bdg color="p">{project.build_tool}</Bdg>}
-					<span style={{ fontSize: "0.75rem", color: "var(--t3)", marginLeft: 4 }}>
+					<span className="text-xs text-[var(--t3)] ml-1">
 						{expanded ? "▾" : "▸"}
 					</span>
 				</div>
@@ -212,7 +204,7 @@ function ProjectPanel({
 			{expanded && (
 				<div style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
 					{project.test_framework && (
-						<div style={{ marginBottom: 8 }}>
+						<div className="mb-2">
 							<span style={{ fontSize: "0.72rem", color: "var(--t3)" }}>Test:</span>{" "}
 							<Bdg color="p">{project.test_framework}</Bdg>
 						</div>
@@ -233,7 +225,7 @@ function DependencyTable({ deps }: { deps: TechStackDependency[] }) {
 		);
 	}
 	return (
-		<table className="tbl" style={{ fontSize: "0.75rem" }}>
+		<table className="tbl text-xs" >
 			<thead>
 				<tr>
 					<th>Name</th>

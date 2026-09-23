@@ -97,9 +97,9 @@ export function ProjectOrbGrid({
   if (orbs.length === 0) {
     return (
       <div className="card" style={{ textAlign: "center", padding: "40px 20px" }}>
-        <p style={{ marginBottom: 8 }}>No projects yet. Discover projects to populate this workspace.</p>
+        <p className="mb-2">No projects yet. Discover projects to populate this workspace.</p>
         <p className="bdg" style={{ justifySelf: "center" }}>
-          <span className="dot" style={{ background: "var(--accent)" }} />
+          <span className="dot bg-primary" />
           Try: discover projects
         </p>
       </div>
@@ -177,7 +177,7 @@ export function ProjectOrbGrid({
             >
               {project.name}
             </div>
-            <div style={{ fontSize: "0.7rem", color: "var(--t3)", marginTop: 2 }}>
+            <div className="text-[0.7rem] text-[var(--t3)] mt-0.5">
               {total} nodes
             </div>
           </button>

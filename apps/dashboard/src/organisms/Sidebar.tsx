@@ -48,7 +48,7 @@ export const Sidebar = memo(function Sidebar() {
     <nav style={s.sidebar} aria-label="Primary">
       {/* Brand */}
       <div style={{ ...s.sidebarHead, paddingBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="flex items-center gap-2.5">
           <BrainakMark />
           <div>
             <span
@@ -260,7 +260,7 @@ export const Sidebar = memo(function Sidebar() {
             fontFamily: "'JetBrains Mono', monospace",
           }}
         >
-          <span style={{ color: "var(--accent)", fontWeight: 600 }}>●</span>
+          <span className="text-primary font-semibold">●</span>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             brainiak · local
           </span>
