@@ -34,13 +34,65 @@ brainiak api --addr 127.0.0.1:7747
 
 ## Navigation
 
-The current navigation contains 20 pages in three sections:
+The rail lists 16 pages in three sections (`apps/dashboard/src/constants/navigation.ts`):
 
-- **Core:** Overview, Workspaces, Model Providers, Subagents.
-- **Intelligence:** Context Pack, Memory Browser, Graph, Projects, Conversations, Skills, Event Memory, Knowledge, Tech Stack, Approval Queue.
-- **Operations:** Backup, Audit, Security, Policy, Gateway Metrics, Settings.
+- **Core:** Chat, Overview, Workspaces, Model Providers, Model Management, Subagents.
+- **Intelligence:** Memory Browser, Code Galaxy, Orbit, Projects, Conversations, Skills.
+- **Operations:** Audit, Policy, Settings.
 
-The source of truth for names and ordering is `apps/dashboard/src/constants/navigation.ts`.
+Several legacy routes are consolidated and **redirect** (audit §16.3 rule 7):
+`/providers`→`/models`, `/context-pack`→`/memory`, `/event-memory`→`/memory`,
+`/knowledge`→`/memory`, `/tech-stack`→`/projects`, `/approval-queue`→`/policy`,
+`/backup`→`/audit`, `/security`→`/audit`, `/gateway-metrics`→`/audit`. The full
+route table is in `apps/dashboard/src/App.tsx`.
+
+## Component system
+
+The dashboard uses **Tailwind CSS v4** with **shadcn/ui** primitives. There is
+no third-party component library — shadcn components are copied into the repo.
+
+- **Primitives** live in `src/components/ui/**` (button, badge, card, dialog,
+  select, table, tabs, tooltip, dropdown-menu, sheet, command, …). They are
+  **copy-in**: edit them in place, do not fork or re-wrap them.
+- **`src/atoms/**`** holds `BrainakMark` (brand asset) plus a small set of
+  *drop-in delegates* (`Button`, `Bdg`, `PageHead`, `Pagination`, `EmptyState`,
+  `Icon`) that keep the legacy one-line call signature for existing pages. New
+  code should import from `components/ui` directly.
+- **`src/molecules/**`** holds composite shells (`ConfirmDialog`,
+  `AuthWarningBanner`).
+- **`src/organisms/**`** holds app-specific surfaces (Sidebar, TopBar,
+  CommandPalette, TerminalPanel).
+
+Styling rule (enforced by the health check): no inline `style={{}}` for layout
+or color. Use utilities, `cn(...)` for conditionals, and semantic tokens
+(`bg-card`, `text-muted-foreground`). The one exception is color-map tables
+where the value is semantic data (e.g. `Bdg`'s tone map). See
+[the Tailwind migration guide](tailwind-migration.md).
+
+### Theme
+
+Theming is token-driven. `src/styles/shadcn-theme.css` maps the Hermes OKLCH
+design tokens (`--bg`, `--surface`, `--rail`, `--gold`, `--accent`, `--t1/t2/t3`)
+onto the shadcn CSS variables (`--background`, `--card`, `--sidebar`, `--primary`,
+`--foreground`, …). Dark is the default (`:root`/`.dark`); light is the `.light`
+class, toggled by `ThemeToggle`. Both the shadcn layer and the legacy surfaces
+read the same variables, so one toggle switches the whole app.
+
+### Adding a new shadcn primitive
+
+```bash
+cd apps/dashboard
+npx shadcn@latest add <component>
+```
+
+The CLI generates files into `src/components/ui/`. Two repo-specific notes:
+
+- Generated imports use bare specifiers (`from "cn"`, `from "radix-ui"`); these
+  are resolved by the `tsconfig` path map plus the Vite/Vitest aliases. Keep
+  them as generated.
+- Tailwind preflight is **disabled** (S92-003) so the new system coexists with
+  the remaining legacy CSS; `src/index.css` imports only
+  `tailwindcss/theme.css` + `tailwindcss/utilities.css`.
 
 ## API groups used by the UI
 
