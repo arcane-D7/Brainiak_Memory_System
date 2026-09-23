@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { GlobalSearch } from "../molecules/GlobalSearch";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useDashboardStore } from "../stores/useDashboardStore";
 import { api } from "../api";
@@ -59,9 +58,35 @@ export const TopBar = memo(function TopBar() {
 
   return (
     <header className="flex h-[52px] shrink-0 items-center gap-3.5 border-b border-border bg-[color-mix(in_oklch,var(--surface)_72%,transparent)] px-5 backdrop-blur-[12px]">
-      <div className="min-w-0 flex-1">
-        <GlobalSearch />
-      </div>
+      {/* S95-002: the search box is replaced by a palette trigger — symbols,
+          files, pages and commands all live in one cmdk surface (Ctrl+K). */}
+      <button
+        type="button"
+        onClick={() =>
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }),
+          )
+        }
+        aria-label="Open search and commands (Ctrl+K)"
+        className="flex h-8 min-w-0 max-w-[420px] flex-1 cursor-pointer items-center gap-2 rounded-md border border-border bg-background px-2.5 text-[0.78rem] text-[var(--t3)] transition-colors hover:border-[var(--border-hi)]"
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          className="shrink-0"
+        >
+          <circle cx="7" cy="7" r="4.5" />
+          <line x1="10.5" y1="10.5" x2="14" y2="14" />
+        </svg>
+        <span className="flex-1 text-left">Search symbols, files, commands…</span>
+        <span className="shrink-0 rounded border border-border bg-muted px-[5px] py-px font-mono text-[0.6rem]">
+          Ctrl K
+        </span>
+      </button>
 
       <div
 role="status"
