@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { visualizer } from "rollup-plugin-visualizer";
 
@@ -69,4 +70,11 @@ export default defineConfig({
         gzipSize: true,
       }),
   ].filter(Boolean),
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      // shadcn CLI v4 emits `import { cn } from "cn"`; map it to our util.
+      cn: fileURLToPath(new URL("./src/lib/utils.ts", import.meta.url)),
+    },
+  },
 });

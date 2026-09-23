@@ -1,9 +1,10 @@
 import React from "react";
+import { Card } from "@/components/ui/card";
 
 /**
- * Audit F11: shared empty-state component (Impeccable pass).
- * Replaces scattered "No X yet" text with a consistent, actionable
- * pattern: icon, title, hint, and an optional action button.
+ * S93-006 — rebuilt on shadcn Card. Same audit-F11 contract: icon, title,
+ * hint, optional action. Props API unchanged; also reused by chat empty
+ * states (S94-008).
  */
 export const EmptyState: React.FC<{
   icon?: string;
@@ -12,47 +13,25 @@ export const EmptyState: React.FC<{
   actionLabel?: string;
   onAction?: () => void;
 }> = ({ icon = "◇", title, hint, actionLabel, onAction }) => (
-  <div
+  <Card
     role="status"
-    style={{
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      padding: "48px 24px",
-      textAlign: "center",
-      border: "1px dashed var(--border)",
-      borderRadius: 8,
-      background: "var(--surface)",
-      margin: "16px 0",
-    }}
+    className="mx-0 my-4 flex flex-col items-center justify-center gap-2 rounded-lg border-dashed px-6 py-12 text-center"
   >
-    <span aria-hidden style={{ fontSize: "1.6rem", opacity: 0.5, lineHeight: 1 }}>
+    <span aria-hidden className="text-[1.6rem] leading-none opacity-50">
       {icon}
     </span>
-    <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.9rem" }}>{title}</span>
-    {hint && <span style={{ color: "var(--t3)", fontSize: "0.78rem", maxWidth: 360 }}>{hint}</span>}
+    <span className="text-[0.9rem] font-semibold text-[var(--t1)]">{title}</span>
+    {hint && <span className="max-w-90 text-[0.78rem] text-[var(--t3)]">{hint}</span>}
     {actionLabel && onAction && (
       <button
         type="button"
         onClick={onAction}
-        style={{
-          marginTop: 8,
-          padding: "6px 14px",
-          background: "var(--accent-lo)",
-          color: "var(--accent)",
-          border: "1px solid var(--accent-dim)",
-          borderRadius: 6,
-          cursor: "pointer",
-          fontSize: "0.78rem",
-          fontWeight: 600,
-        }}
+        className="mt-2 cursor-pointer rounded-md border border-[var(--accent-dim)] bg-[var(--accent-lo)] px-3.5 py-1.5 text-[0.78rem] font-semibold text-[var(--accent)]"
       >
         {actionLabel}
       </button>
     )}
-  </div>
+  </Card>
 );
 
 /**

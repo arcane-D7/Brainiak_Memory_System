@@ -1,6 +1,19 @@
 import React, { useEffect, useRef } from "react";
-import { useFocusTrap } from "../hooks/useFocusTrap";
+import {
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+	DialogDescription,
+	DialogFooter,
+} from "@/components/ui/dialog";
+import { Button } from "../atoms/Button";
 
+/**
+ * S93-008 — replaced by shadcn Dialog (Radix). Gains aria-modal, initial
+ * focus, focus trap, focus restore and Escape handling from Radix. Props
+ * API unchanged; the 10 consumer pages are untouched.
+ */
 interface ConfirmDialogProps {
 	title: string;
 	message: string;
@@ -23,61 +36,36 @@ export function ConfirmDialog({
 	const confirmRef = useRef<HTMLButtonElement>(null);
 	const dialogRef = useRef<HTMLDivElement>(null);
 
-	useFocusTrap(dialogRef, true);
-
 	useEffect(() => {
 		confirmRef.current?.focus();
-		const handleKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onCancel();
-		};
-		window.addEventListener("keydown", handleKey);
-		return () => window.removeEventListener("keydown", handleKey);
-	}, [onCancel]);
+	}, []);
 
 	return (
-		<div
-			ref={dialogRef}
-			style={{
-				position: "fixed",
-				inset: 0,
-				zIndex: 1000,
-				display: "flex",
-				alignItems: "center",
-				justifyContent: "center",
-				background: "rgba(0,0,0,0.5)",
-			}}
-			onClick={(e) => {
-				if (e.target === e.currentTarget) onCancel();
-			}}
-			role="dialog"
-			aria-modal="true"
-			aria-label={title}
-		>
-			<div className="card" style={{ maxWidth: 420, width: "90%", padding: "1.5rem" }}>
-				<h3 style={{ margin: "0 0 0.5rem" }}>{title}</h3>
-				<p
-					style={{
-						margin: "0 0 1rem",
-						fontSize: "0.85rem",
-						color: "var(--t2)",
-						lineHeight: 1.5,
-					}}
-				>
-					{message}
-				</p>
-				<div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
-					<button className="btn btn-ghost" onClick={onCancel}>
+		<Dialog open onOpenChange={(open) => !open && onCancel()}>
+			<DialogContent
+				ref={dialogRef as React.Ref<HTMLDivElement>}
+				className="max-w-[420px]"
+				aria-label={title}
+			>
+				<DialogHeader>
+					<DialogTitle>{title}</DialogTitle>
+					<DialogDescription className="text-[0.85rem] leading-relaxed">
+						{message}
+					</DialogDescription>
+				</DialogHeader>
+				<DialogFooter className="gap-2">
+					<Button variant="ghost" onClick={onCancel}>
 						{cancelLabel}
-					</button>
-					<button
-						ref={confirmRef}
-						className={`btn ${variant === "danger" ? "btn-danger" : ""}`}
+					</Button>
+					<Button
+						ref={confirmRef as React.Ref<HTMLButtonElement>}
+						variant={variant === "danger" ? "danger" : "primary"}
 						onClick={onConfirm}
 					>
 						{confirmLabel}
-					</button>
-				</div>
-			</div>
-		</div>
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }
