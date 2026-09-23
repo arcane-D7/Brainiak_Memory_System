@@ -12,7 +12,7 @@
 | **Primary Owner**     | Platform reliability and release engineering                                                                                                                |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.9, 5.11, 11.3, and 12 Phase 9 |
 | **Depends On**        | Sprint 73 and Sprint 74                                                                                                                                     |
-| **Status**            | 🔄 Active — privacy/recovery/audit implemented and tested; packaging validation and release promotion blocked on clean-install/device evidence               |
+| **Status**            | 🔄 Active — privacy/recovery/audit implemented and tested; packaging validation and release promotion blocked on clean-install/device evidence (external: dedicated clean Windows machine + real NPU/GPU) |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 

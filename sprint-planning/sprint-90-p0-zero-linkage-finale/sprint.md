@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | Sprint 86 wrap-up audit — 42 transitive violations; 7 CLI direct exceptions documented in docs/cli-dispatch.md |
 | **Depends On**        | Sprint 87 (real runners), Sprint 89 (repo split, driver adoption) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ⏳ Blocked — depends on S89 repo split (external private repo) and is a multi-week brainiak-api boundary refactor (42 transitive violations) |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
