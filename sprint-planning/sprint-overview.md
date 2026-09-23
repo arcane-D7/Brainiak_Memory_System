@@ -107,6 +107,17 @@ feat/sprint-80-execution
 | 94 | P0 | shadcn migration: all UI surfaces (pages + organisms + chat), 726 inline styles → utilities, drop-in plugin UI platform (theme tokens + view styling contract) | 10 | XXL | ✅ Complete (main, 2026-09-23) — 633/659 blocks converted (96%); plugin platform landed; legacy CSS retirement deferred to S96 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
 | 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ✅ Complete (main, 2026-09-23) — 5 tickets, shell+palette on shadcn, dead CSS pruned, docs updated | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
 
+## Blocked sprints (require external resources)
+
+These sprints cannot be completed from this workspace alone. Each lists the
+concrete external resource that unblocks it.
+
+| Sprint | Blocked tickets | External requirement |
+| -----: | --------------- | -------------------- |
+| 75 | S75-003 (full kill-injection), S75-004 (packaging) | A **dedicated clean Windows machine** for install/upgrade/uninstall validation and **real NPU/GPU device evidence**. S75-001/002/005 are complete. |
+| 89 | S89-002, S89-003, S89-004, S89-005 | The **private `brainiak-official-plugins` repository** (registry URL + deploy key) for the repo split, trust tiers, marketplace catalog, and signing readiness. S89-001 is complete. |
+| 90 | all | Depends on S89 (repo split) and is a multi-week `brainiak-api` boundary refactor (42 transitive violations reported by `scripts/check-host-boundary.ps1`). |
+
 ## Harness Coverage Matrix
 
 Maps the gaps from [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md) (W1–W9) to harness sprints:

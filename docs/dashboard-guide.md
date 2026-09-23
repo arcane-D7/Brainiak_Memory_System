@@ -94,6 +94,42 @@ The CLI generates files into `src/components/ui/`. Two repo-specific notes:
   the remaining legacy CSS; `src/index.css` imports only
   `tailwindcss/theme.css` + `tailwindcss/utilities.css`.
 
+## Internationalization (S89-001)
+
+The UI supports **English, Portuguese (pt-BR), and Spanish** via `i18next`.
+
+- **English is bundled inline** (`src/i18n/resources.ts`) so `t()` resolves
+  synchronously with no network round-trip. This also makes component tests
+  render real strings.
+- **pt/es load lazily** through `i18next-http-backend` from
+  `public/locales/<lng>/common.json`.
+- The active language is stored in `localStorage` under `brainiak-lang`,
+  auto-detected from the browser on first visit, and switchable in **Settings →
+  Language**. Use `setLanguage()` from `src/i18n`.
+- Navigation labels are translated at render time via `navLabelKey()` in
+  `src/constants/navigation.ts`; the `NavPage` value stays an untranslated store
+  key (routing/persistence), only the visible text is localized.
+- Plugin manifests may provide per-language titles (`title_i18n` on views and
+  panels); the host resolves them with `resolveLocalized()` against the active
+  language, falling back to the plain `title`.
+
+Keep `src/i18n/resources.ts` in sync with `public/locales/en/common.json`.
+
+## Accessibility
+
+`apps/dashboard/scripts/a11y-contrast.mjs` computes WCAG 2.1 contrast ratios
+directly from the OKLCH design tokens (dark and light) and exits non-zero if any
+key text/background pair drops below its threshold (4.5:1 body text, 3:1
+large/label text and non-text UI). Run it after any token change:
+
+```bash
+cd apps/dashboard
+node scripts/a11y-contrast.mjs
+```
+
+Reduced motion is honored globally (`prefers-reduced-motion`) for both the
+legacy CSS animations and the Tailwind-driven animations.
+
 ## API groups used by the UI
 
 The dashboard calls workspaces, providers, subagents, context, graph, memory, knowledge, projects, conversations, skills, approvals, policies, telemetry, settings, and gateway metrics. The complete server contract is in [the REST API reference](rest-api-reference.md).
