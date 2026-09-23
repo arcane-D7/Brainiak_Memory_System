@@ -908,7 +908,14 @@ Total: **9 rotas** (incluindo `/history`), contra 22 atuais. Cada rota tem um pr
 
 ### 17.4 Design tokens e sistema
 
-- Manter OKLCH e o par `--bg`/`--surface`/`--rail` (já validado no redesign Hermes).
+> **STATUS (S95-005): IMPLEMENTADO em S92–S95** (commits `a984f35`…`02c14f8`,
+> branch `main`). O mapa de tokens Hermes→shadcn vive em
+> `apps/dashboard/src/styles/shadcn-theme.css`; a fronteira de componentes e o
+> contrato de estilo estão em `docs/tailwind-migration.md`. Os tokens de turno
+> (`--turn-*`), diff (`--diff-*`) e densidade são da fase de reconstrução do
+> Chat (S96+) e ainda não existem.
+
+- Manter OKLCH e o par `--bg`/`--surface`/`--rail` (já validado no redesign Hermes). ✅ mapeado para shadcn em S92-002.
 - Adicionar tokens semânticos de turno: `--turn-user`, `--turn-assistant`, `--turn-tool`, `--turn-error`, `--turn-approval`, `--turn-thinking`.
 - Adicionar tokens de diff: `--diff-add`, `--diff-del`, `--diff-hunk`.
 - Adicionar densidade: `--density-comfortable` / `--density-compact` (transcript longo precisa de modo compacto).

@@ -52,6 +52,21 @@ npx biome check
 
 The Vite development server uses port `4173` and proxies the REST API at `127.0.0.1:7747`.
 
+### Dashboard component system
+
+The dashboard uses **Tailwind CSS v4 + shadcn/ui** (copy-in primitives, no
+third-party component library):
+
+- Primitives: `apps/dashboard/src/components/ui/**` — edit in place, never fork.
+- `src/atoms/**`: `BrainakMark` + drop-in delegates (`Button`, `Bdg`,
+  `PageHead`, `Pagination`, `EmptyState`, `Icon`) kept for existing pages.
+- `src/molecules/**`, `src/organisms/**`: composites and app surfaces.
+- **No inline `style={{}}`** for layout/color — use utilities, `cn(...)`, and
+  semantic tokens. Enforced by the `INLINE-STYLE` gate
+  (`scripts/check-inline-styles.ps1`, allowlist in `scripts/inline-style-baseline.json`).
+- Full rules: [docs/dashboard-guide.md](docs/dashboard-guide.md) and
+  [docs/tailwind-migration.md](docs/tailwind-migration.md).
+
 ### Documentation
 
 Current product documentation lives in `docs/`. Superseded public guides are preserved in `docs/deprecated/`. Audit reports, internal proposals, changelogs, and sprint plans remain historical records and should not be rewritten to describe later code.
@@ -103,7 +118,7 @@ Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `buil
 ## Editing Rules
 
 - Rust crates: follow existing module boundaries, re-exports, and crate-level visibility.
-- Dashboard: React 19 Server Components where possible, use existing design system.
+- Dashboard: React 19, Tailwind v4 + shadcn/ui primitives (`components/ui`), no inline styles (see the component-system section above).
 - Desktop: Tauri v2 patterns, state managed via Tauri events/commands.
 - Do not invent new crate structure without architectural discussion.
 
