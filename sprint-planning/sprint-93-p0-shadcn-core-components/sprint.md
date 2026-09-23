@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core                                      |
 | **Source**            | [audit visual-audit-orb-hermes](../../audits/visual-audit-orb-hermes-2026-09-16.md) §17.3, inventory in [sprint-92](../sprint-92-p0-shadcn-foundation/sprint.md) |
 | **Depends On**        | Sprint 92                                          |
-| **Status**            | ⏳ Planned                                         |
+| **Status**            | ✅ Complete (main, 2026-09-23)                     |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -52,7 +52,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Drop-in strategy — pages must not change imports in S93 |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -77,7 +77,7 @@ where the file moves.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory row 1: primary→default, ghost→ghost, danger→destructive |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -104,7 +104,7 @@ rendered element becomes the shadcn `Button` with cva variants.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory row 2: used in 20 pages |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -129,7 +129,7 @@ Badge covers default/secondary/destructive/outline; tones map to those plus a
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory row 3: used in all 24 pages |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -154,7 +154,7 @@ because it is one component, 24 pages upgrade simultaneously.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory row 4: used in 4 pages |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -179,7 +179,7 @@ not change.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory row 5; also required by chat empty states |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -203,7 +203,7 @@ home will reuse it in S94-008.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Inventory row 6: ~30 usages; shadcn convention is lucide |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -229,7 +229,7 @@ for new code.
 | **Type**             | Feature                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Inventory row 8: used in 10 pages; gains Radix a11y for free |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -255,7 +255,7 @@ restore). The 10 consumer pages keep the same props.
 | **Type**             | Feature                   |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | Inventory row 10 |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -278,7 +278,7 @@ primitive for error banners everywhere.
 | **Type**             | Test                      |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Audit §6.6 — regressions found visually, not by tests |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 

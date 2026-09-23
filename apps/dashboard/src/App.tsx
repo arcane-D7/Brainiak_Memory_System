@@ -22,6 +22,8 @@ const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 // Dev-only theme parity page (S92-002) — never linked from navigation.
 const DevThemePage = lazy(() => import("./pages/DevThemePage"));
+// Dev-only primitive gallery (S93-010) — visual regression baseline.
+const DevGalleryPage = lazy(() => import("./pages/DevGalleryPage"));
 const WorkspacesPage = lazy(() => import("./pages/WorkspacesPage"));
 const ProvidersPage = lazy(() => import("./pages/ProvidersPage"));
 const ModelManagementPage = lazy(() => import("./pages/ModelManagementPage"));
@@ -170,6 +172,8 @@ function AppLayout() {
               <Route path="/overview" element={<OverviewPage />} />
               {/* Dev-only: token parity proof (S92-002) */}
               <Route path="/dev/theme" element={<DevThemePage />} />
+              {/* Dev-only: primitive gallery baseline (S93-010) */}
+              <Route path="/dev/gallery" element={<DevGalleryPage />} />
               <Route path="/workspaces" element={<WorkspacesPage />} />
               <Route path="/providers" element={<ProvidersPage />} />
               <Route path="/models" element={<ModelManagementPage />} />

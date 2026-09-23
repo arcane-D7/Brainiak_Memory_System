@@ -17,6 +17,8 @@ const badgeVariants = cva(
           "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         link: "text-primary underline-offset-4 [a&]:hover:underline",
+        // S93-003: Hermes brand gold accent (Bdg "a" tone equivalent).
+        gold: "bg-[color-mix(in_oklab,var(--gold)_14%,transparent)] text-[var(--gold)]",
       },
     },
     defaultVariants: {

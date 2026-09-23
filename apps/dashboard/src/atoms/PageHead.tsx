@@ -1,5 +1,10 @@
 import { memo } from "react";
+import { Separator } from "@/components/ui/separator";
 
+/**
+ * S93-004 — rebuilt on shadcn Separator + Tailwind typography utilities.
+ * Props API unchanged; all 24 pages upgrade through this single component.
+ */
 interface PageHeadProps {
 	prefix: string;
 	title: string;
@@ -10,35 +15,16 @@ export const PageHead = memo(function PageHead({
 	title,
 }: PageHeadProps) {
 	return (
-		<div
-			style={{
-				display: "flex",
-				alignItems: "baseline",
-				gap: 10,
-				marginBottom: 22,
-			}}
-		>
-			<span
-				style={{
-					fontFamily: "'JetBrains Mono', monospace",
-					fontSize: "0.67rem",
-					color: "var(--accent)",
-					letterSpacing: "0.1em",
-					textTransform: "uppercase",
-				}}
-			>
-				{prefix}
-			</span>
-			<h1
-				style={{
-					fontSize: "1.2rem",
-					fontWeight: 700,
-					letterSpacing: "-0.02em",
-					color: "var(--t1)",
-				}}
-			>
-				{title}
-			</h1>
+		<div className="mb-5">
+			<div className="flex items-baseline gap-2.5">
+				<span className="font-mono text-[0.67rem] uppercase tracking-[0.1em] text-[var(--accent)]">
+					{prefix}
+				</span>
+				<h1 className="text-[1.2rem] font-bold tracking-[-0.02em] text-[var(--t1)]">
+					{title}
+				</h1>
+			</div>
+			<Separator className="mt-2 opacity-60" />
 		</div>
 	);
 });
