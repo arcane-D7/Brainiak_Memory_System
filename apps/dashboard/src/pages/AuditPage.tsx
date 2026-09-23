@@ -223,10 +223,10 @@ export default function AuditPage() {
 										{c.ok ? "✓" : "✗"}
 									</span>
 									<div>
-										<div className="text-[0.049rem] text-foreground font-semibold">
+										<div className="text-[0.79rem] text-foreground font-semibold">
 											{c.check}
 										</div>
-										<div className="text-[0.046rem] text-[var(--t3)] mt-0.5">
+										<div className="text-[0.74rem] text-[var(--t3)] mt-0.5">
 											{c.detail}
 										</div>
 									</div>
@@ -279,7 +279,7 @@ export default function AuditPage() {
 						</div>
 						{knowledgeAudit.categories.length > 0 && (
 							<div>
-								<div className="text-[0.048rem] text-[var(--t3)] mb-1.5">
+								<div className="text-[0.76rem] text-[var(--t3)] mb-1.5">
 									Categories
 								</div>
 								<div className="frow gap-1.5 flex-wrap" >
@@ -365,7 +365,7 @@ key={group.fact_text} className="p-3 rounded-lg border bg-[oklch(14% 0.009 210)]
 										<div className="mt-2.5">
 											<button
 type="button"
-className="btn text-[0.048rem]"
+className="btn text-[0.76rem]"
 onClick={() => mergeGroup(keepId, mergeIds)}
 disabled={isMerging}  >
 												{isMerging
@@ -473,7 +473,7 @@ className="select text-[0.78rem]" />
 										<Bdg c="a">{e.event_type}</Bdg>
 									</td>
 									<td className="text-muted-foreground">{e.detail}</td>
-									<td className="text-[var(--t3)] font-mono text-[0.046rem]">
+									<td className="text-[var(--t3)] font-mono text-[0.74rem]">
 										{e.created_at ?? "—"}
 									</td>
 								</tr>

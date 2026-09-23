@@ -7,17 +7,15 @@ export function ThinkingBlock({ thinking }: { thinking: ThinkingBlockData[] }) {
 	const [open, setOpen] = useState(false);
 	if (thinking.length === 0) return null;
 	return (
-		<div className="thinking-block m-1" >
+		<div className="thinking-block" style={{ margin: "4px 0" }}>
 			<button
-				type="button"
-				onClick={() => setOpen((o) => !o)}
-				aria-expanded={open}
-				className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--t2)]"
-			>
+type="button"
+onClick={() => setOpen((o) => !o)}
+aria-expanded={open} className="bg-transparent border-0 text-muted-foreground text-[0.688rem] cursor-pointer p-0">
 				{open ? "▾" : "▸"} Thinking ({thinking.length})
 			</button>
 			{open && (
-				<pre className="max-h-[220px] overflow-y-auto rounded-lg border border-border bg-card p-2.5 text-[11px] whitespace-pre-wrap">
+				<pre className="bg-card border rounded-lg p-2.5 text-[0.688rem] whitespace-pre-wrap max-h-[220px] overflow-y-auto">
 					{thinking.map((t) => t.text).join("\n\n")}
 				</pre>
 			)}
@@ -31,16 +29,23 @@ export function ToolActivityBlock({ tool }: { tool: ToolActivityData }) {
 	const statusIcon = tool.status === "running" ? "◌" : tool.status === "finished" ? "✓" : "✗";
 	const statusColor = tool.status === "failed" ? "#c0392b" : "var(--fg-muted)";
 	return (
-		<div className="m-1 text-[0.75rem]">
+		<div style={{ margin: "4px 0", fontSize: 12 }}>
 			<button
 				type="button"
 				onClick={() => setOpen((o) => !o)}
 				aria-expanded={open}
-				className={`cursor-pointer border-0 bg-transparent p-0 text-xs ${tool.status === "failed" ? "text-[#c0392b]" : "text-[var(--t2)]"}`}
+				style={{
+					background: "none",
+					border: "none",
+					color: statusColor,
+					fontSize: 12,
+					cursor: "pointer",
+					padding: 0,
+				}}
 			>
 				{statusIcon} {tool.toolCall.name}
 				{tool.result?.durationMs != null && (
-					<span className="text-[var(--fg-muted)] ml-1.5">
+					<span className="text-muted-foreground ml-1.5">
 						{(tool.result.durationMs / 1000).toFixed(1)}s
 					</span>
 				)}
@@ -82,12 +87,18 @@ export function ApprovalCard({
 	return (
 		<div
 			role="alert"
-			className="my-2 rounded-[10px] border border-[var(--gold,#d4a72c)] bg-card px-3.5 py-2.5"
+			style={{
+				border: "1px solid var(--gold, #d4a72c)",
+				borderRadius: 10,
+				padding: "10px 14px",
+				margin: "8px 0",
+				background: "var(--surface)",
+			}}
 		>
 			<div className="text-[0.813rem]">
 				<strong>Approval required</strong> · {approval.toolName} · risk: {approval.risk}
 			</div>
-			<div className="text-[0.75rem] text-muted-foreground m-1">
+			<div style={{ fontSize: 12, color: "var(--fg-muted)", margin: "4px 0 8px" }}>
 				{approval.summary}
 			</div>
 			<div className="flex gap-2">
@@ -109,15 +120,22 @@ export function ApprovalCard({
 export function CheckpointRow({ checkpointId, label }: { checkpointId: string; label: string }) {
 	const [reverted, setReverted] = useState(false);
 	return (
-		<div className="flex items-center gap-2 text-[0.688rem] text-muted-foreground m-1">
+		<div
+			style={{
+				display: "flex",
+				alignItems: "center",
+				gap: 8,
+				fontSize: 11,
+				color: "var(--fg-muted)",
+				margin: "4px 0",
+			}}
+		>
 			<span>⌂ checkpoint · {label}</span>
 			<button
-				type="button"
-				disabled={reverted}
-				onClick={() => setReverted(true)}
-				title={`Restore checkpoint ${checkpointId}`}
-				className="cursor-pointer rounded-md border border-border bg-transparent px-2 py-px text-[10px] text-inherit"
-			>
+type="button"
+disabled={reverted}
+onClick={() => setReverted(true)}
+title={`Restore checkpoint ${checkpointId}`} className="bg-transparent border rounded-md text-[0.625rem] px-[8px] py-[1px] cursor-pointer text-inherit">
 				{reverted ? "reverted" : "restore"}
 			</button>
 		</div>
@@ -127,9 +145,9 @@ export function CheckpointRow({ checkpointId, label }: { checkpointId: string; l
 /** Inline diff block (audit §17.3 — origin: Cursor, OpenHands). */
 export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 	return (
-		<div className="m-1.5">
+		<div style={{ margin: "6px 0" }}>
 			<div className="text-[0.688rem] text-muted-foreground mb-0.5">{path}</div>
-			<pre className="max-h-[260px] overflow-y-auto rounded-lg border border-border bg-card p-2.5 text-[11px] whitespace-pre-wrap">
+			<pre className="bg-card border rounded-lg p-2.5 text-[0.688rem] whitespace-pre-wrap max-h-[260px] overflow-y-auto">
 				{diff}
 			</pre>
 		</div>
@@ -139,11 +157,11 @@ export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 /** Inline terminal output (audit §17.3 — origin: Cursor, Cascade). */
 export function TerminalBlock({ command, output }: { command: string; output: string }) {
 	return (
-		<div className="m-1.5">
+		<div style={{ margin: "6px 0" }}>
 			<div className="font-mono text-[0.688rem] text-muted-foreground">
 				$ {command}
 			</div>
-			<pre className="max-h-[260px] overflow-y-auto rounded-lg border border-border bg-card p-2.5 text-[11px] whitespace-pre-wrap">
+			<pre className="bg-card border rounded-lg p-2.5 text-[0.688rem] whitespace-pre-wrap max-h-[260px] overflow-y-auto">
 				{output}
 			</pre>
 		</div>
@@ -153,15 +171,15 @@ export function TerminalBlock({ command, output }: { command: string; output: st
 /** Turn summary block: thinking + tools + usage for one turn. */
 export function TurnBlock({ turn }: { turn: TurnRecord }) {
 	return (
-		<div className="m-2">
+		<div style={{ margin: "8px 0" }}>
 			{turn.thinking.length > 0 && <ThinkingBlock thinking={turn.thinking} />}
 			{turn.tools.map((t) => (
 				<ToolActivityBlock key={t.toolCall.id} tool={t} />
 			))}
 			{turn.error && (
-				<div role="alert" className="text-[#c0392b] text-[0.75rem] m-1">
+				<div role="alert" style={{ color: "#c0392b", fontSize: 12, margin: "4px 0" }}>
 					{turn.error.code}: {turn.error.message}
-					{turn.error.retryable && <span className="text-[var(--fg-muted)]"> (retryable)</span>}
+					{turn.error.retryable && <span className="text-muted-foreground"> (retryable)</span>}
 				</div>
 			)}
 			{turn.usage && (

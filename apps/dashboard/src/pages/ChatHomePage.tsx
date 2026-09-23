@@ -114,10 +114,20 @@ export default function ChatHomePage() {
 	}, []);
 
 	return (
-		<div className="mx-auto flex h-full max-w-[860px] flex-col gap-3 px-3 py-4">
-			<header className="pt-6 pb-2 text-center">
-				<h1 className="m-0 text-[22px] tracking-[0.2px]">What should we work on?</h1>
-				<p className="text-muted-foreground m-2 text-[0.813rem]">
+		<div
+			style={{
+				display: "flex",
+				flexDirection: "column",
+				height: "100%",
+				maxWidth: 860,
+				margin: "0 auto",
+				padding: "16px 12px",
+				gap: 12,
+			}}
+		>
+			<header className="text-center pt-6 px-0 pb-2">
+				<h1 style={{ fontSize: 22, margin: 0, letterSpacing: 0.2 }}>What should we work on?</h1>
+				<p style={{ color: "var(--fg-muted)", margin: "8px 0 0", fontSize: 13 }}>
 					Send a task — the agent reads, plans, and executes inside this workspace.
 				</p>
 			</header>
@@ -140,9 +150,7 @@ export default function ChatHomePage() {
 				)}
 				{messages.map((m, i) => (
 					<div
-						key={`${m.id}:${i}`}
-						className="mb-2 whitespace-pre-wrap rounded-[10px] border border-border bg-card px-3.5 py-2.5 text-[13px]"
-					>
+key={`${m.id}:${i}`} className="bg-card border rounded-[10px] px-3.5 py-2.5 mb-2 whitespace-pre-wrap text-[0.813rem]">
 						{m.text}
 					</div>
 				))}
@@ -166,9 +174,7 @@ export default function ChatHomePage() {
 				)}
 				{turnError && (
 					<div
-						role="alert"
-						className="mb-2 rounded-[10px] border border-[#c0392b] px-3.5 py-2.5 text-[13px]"
-					>
+role="alert" className="border border-[#c0392b] rounded-[10px] px-3.5 py-2.5 mb-2 text-[0.813rem]">
 						<strong>{turnError.code}</strong>: {turnError.message}
 					</div>
 				)}
@@ -176,19 +182,17 @@ export default function ChatHomePage() {
 
 			<footer className="flex gap-2 items-end">
 				<textarea
-					aria-label="Task input"
-					value={input}
-					onChange={(e) => setInput(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.shiftKey) {
-							e.preventDefault();
-							startTurn();
+aria-label="Task input"
+value={input}
+onChange={(e) => setInput(e.target.value)}
+onKeyDown={(e) => {
+if (e.key === "Enter" && !e.shiftKey) {
+e.preventDefault();
+startTurn();
 						}
 					}}
-					placeholder="Describe a task…"
-					rows={2}
-					className="flex-1 resize-y rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px] text-inherit"
-				/>
+placeholder="Describe a task…"
+rows={2} className="flex-1 bg-card border rounded-[10px] text-inherit px-3 py-2.5 text-[0.813rem] resize-y"/>
 				{activeTurnId ? (
 					<>
 						<KillSwitch onCancel={cancelTurn} />
@@ -198,9 +202,16 @@ export default function ChatHomePage() {
 						type="button"
 						onClick={startTurn}
 						disabled={!input.trim() || starting || !workspaceId}
-						className={`rounded-[10px] border-0 bg-primary px-5 py-2.5 text-[13px] text-primary-foreground ${
-							input.trim() && !starting ? "cursor-pointer opacity-100" : "cursor-default opacity-50"
-						}`}
+						style={{
+							background: "var(--accent, #2f6f3f)",
+							color: "#fff",
+							border: "none",
+							borderRadius: 10,
+							padding: "10px 20px",
+							fontSize: 13,
+							cursor: input.trim() && !starting ? "pointer" : "default",
+							opacity: input.trim() && !starting ? 1 : 0.5,
+						}}
 					>
 						{starting ? "…" : "Send"}
 					</button>

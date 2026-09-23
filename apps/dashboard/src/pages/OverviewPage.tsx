@@ -164,7 +164,7 @@ onChange={(e) => setCurrent(e.target.value)}
           </button>
         </div>
         {(cmdResult.index || cmdResult.graph || cmdResult.doctor) && (
-          <pre className="font-mono text-[0.048rem] text-muted-foreground bg-[oklch(10% 0.007 210)] border rounded-md px-3.5 py-2.5 whitespace-pre-wrap m-0">
+          <pre className="font-mono text-[0.76rem] text-muted-foreground bg-[oklch(10% 0.007 210)] border rounded-md px-3.5 py-2.5 whitespace-pre-wrap m-0">
             {[cmdResult.index, cmdResult.graph, cmdResult.doctor].filter(Boolean).join("\n\n")}
           </pre>
         )}
@@ -214,7 +214,7 @@ onChange={(e) => setCurrent(e.target.value)}
               >
                 {n}
               </span>
-              <span className="text-[0.052rem] text-muted-foreground flex-1">{label}</span>
+              <span className="text-[0.83rem] text-muted-foreground flex-1">{label}</span>
               <code>{cmd}</code>
             </div>
           ))}

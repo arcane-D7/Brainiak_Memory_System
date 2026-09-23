@@ -59,9 +59,9 @@ function RecipeDetails({ recipe }: { recipe: ModelRecipe }) {
 
 function Detail({ label, value }: { label: string; value: string }) {
 	return (
-		<div className="border-l-2 pl-2 min-w-0">
-			<div className="text-[var(--t3)] text-[0.04rem] uppercase tracking-[0.08em]">{label}</div>
-			<div className="text-muted-foreground text-[0.048rem] mt-[3px] wrap-anywhere">{value}</div>
+		<div className="border-l-2 pl-2 min-w-[0px]">
+			<div className="text-[var(--t3)] text-[0.64rem] uppercase tracking-[0.08em]">{label}</div>
+			<div className="text-muted-foreground text-[0.76rem] mt-[3px] wrap-anywhere">{value}</div>
 		</div>
 	);
 }
@@ -99,7 +99,7 @@ function ModelCard({
 	return (
 		<article className="card border-[var(--border-hi)]" >
 			<div className="flex justify-between gap-3.5 items-start flex-wrap">
-				<div className="min-w-0 flex-1">
+				<div className="min-w-[0px] flex-1">
 					<div className="flex items-center gap-[9px] flex-wrap">
 						<h2 className="m-0 text-base text-foreground">{descriptor.display_name}</h2>
 						<Bdg color="m">{descriptor.publisher}</Bdg>
@@ -123,7 +123,7 @@ function ModelCard({
 			</div>
 
 			{descriptor.limitations.length > 0 && (
-				<div className="msg-info mt-3 text-[0.046rem]" >
+				<div className="msg-info mt-3 text-[0.74rem]" >
 					{descriptor.limitations.join(" ")}
 				</div>
 			)}
@@ -136,9 +136,9 @@ function ModelCard({
 					return (
 						<div key={recipe.id} className="border-t pt-[11px]">
 							<div className="flex justify-between gap-3 items-center flex-wrap">
-								<div className="min-w-0">
+								<div className="min-w-[0px]">
 									<strong className="text-muted-foreground text-[0.8rem]">{recipe.id}</strong>
-									<div className="text-[var(--t3)] text-[0.043rem] mt-[3px]">revision {recipe.revision}</div>
+									<div className="text-[var(--t3)] text-[0.68rem] mt-[3px]">revision {recipe.revision}</div>
 								</div>
 								<div className="flex gap-[5px] flex-wrap justify-end">
 									<Status label="installed" value={state?.installed === true} />
@@ -345,7 +345,7 @@ export default function ModelManagementPage() {
 				<div className="flex justify-between gap-3.5 items-start flex-wrap">
 					<div>
 						<div className="card-title mb-[5px]" >Stack control</div>
-						<div className="text-[var(--t3)] text-[0.046rem]">{currentStack ? `${currentStack.bindings.length} role bindings in ${currentStack.stack_id}` : "No persisted stack bindings for this workspace"}</div>
+						<div className="text-[var(--t3)] text-[0.74rem]">{currentStack ? `${currentStack.bindings.length} role bindings in ${currentStack.stack_id}` : "No persisted stack bindings for this workspace"}</div>
 					</div>
 					<div className="flex gap-1.5 items-center flex-wrap">
 						<Bdg color={currentStack?.active ? "g" : "m"}>active: {currentStack?.active ? "yes" : "no"}</Bdg>
@@ -367,7 +367,7 @@ export default function ModelManagementPage() {
 					<button type="button" className="btn" disabled={!workspaceId || !loadConsent || !!busy} onClick={activateStack}>Activate stack</button>
 				</div>
 				{preview && (
-					<pre className="m-3.5 p-[11px] overflow-auto bg-[var(--bg2)] border text-muted-foreground text-[0.7rem] whitespace-pre-wrap">
+					<pre style={{ margin: "14px 0 0", padding: 11, overflow: "auto", background: "var(--bg2)", border: "1px solid var(--border)", color: "var(--t2)", fontSize: "0.7rem", whiteSpace: "pre-wrap" }}>
 						{JSON.stringify(preview, null, 2)}
 					</pre>
 				)}

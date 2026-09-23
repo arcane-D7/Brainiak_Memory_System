@@ -138,7 +138,7 @@ export default function ProjectsPage() {
 									</td>
 									<td>{p.name}</td>
 									<td>
-										<code className="text-[0.045rem]">{p.root_path}</code>
+										<code className="text-[0.72rem]">{p.root_path}</code>
 									</td>
 									<td>
 										<Bdg color="m">{p.role}</Bdg>
@@ -190,10 +190,10 @@ export default function ProjectsPage() {
 						{/* Header */}
 						<div className="px-[22px] py-[18px] border-b flex items-center justify-between">
 							<div>
-								<div className="text-[0.059rem] font-bold text-foreground">
+								<div className="text-[0.95rem] font-bold text-foreground">
 									Discover Projects
 								</div>
-								<div className="text-[0.045rem] text-[var(--t3)] mt-[3px]">
+								<div className="text-[0.72rem] text-[var(--t3)] mt-[3px]">
 									Found {candidates.length} candidate
 									{candidates.length !== 1 ? "s" : ""} in workspace roots
 								</div>
@@ -243,7 +243,7 @@ className="check-row mb-2.5 px-0 py-1.5 border-b"  >
 										onChange={() => toggleCandidate(c.id)}
 									/>
 									<div className="flex-1">
-										<div className="font-semibold text-foreground text-[0.052rem]">
+										<div className="font-semibold text-foreground text-[0.84rem]">
 											{c.name}
 										</div>
 										<div className="text-[0.7rem] text-[var(--t3)] font-mono mt-0.5">

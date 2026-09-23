@@ -83,7 +83,7 @@ export function PolicyPage() {
       </div>
 
       {!loading && policies.length === 0 && (
-        <div className="card text-center p-0.5" >
+        <div className="card text-center p-[2rem]" >
           <p className="text-[var(--t3)]">No policies defined.</p>
           <button className="btn mt-2" onClick={() => setEditing({
 id: '', name: '', kind: 'Allow', tool_pattern: '*',
@@ -122,7 +122,7 @@ workspace_scope: 'all', priority: 0, active: true
       {editing && (
         <div ref={editRef} role="dialog" aria-modal="true" aria-label={editing.id ? 'Edit Policy' : 'New Policy'} style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'oklch(0% 0 0 / 0.65)' }}
           onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); }}>
-          <div className="card max-w-[500px] w-[90%] p-[1.5px]" >
+          <div className="card max-w-[500px] w-[90%] p-[1.5rem]" >
             <h3>{editing.id ? 'Edit Policy' : 'New Policy'}</h3>
             <div className="field-row"><label>Name</label><input className="field" value={editing.name} onChange={e => setEditing({...editing, name: e.target.value})} /></div>
             <div className="field-row">
@@ -140,7 +140,7 @@ workspace_scope: 'all', priority: 0, active: true
             </div>
             <div className="field-row"><label>Priority</label><input className="field" type="number" value={editing.priority} onChange={e => setEditing({...editing, priority: parseInt(e.target.value) || 0})} /></div>
             <div className="field-row"><label>Active</label><input type="checkbox" checked={editing.active} onChange={e => setEditing({...editing, active: e.target.checked})} /></div>
-            <div className="flex gap-[0.5rem] justify-end mt-[1px]">
+            <div className="flex gap-[0.5rem] justify-end mt-[1rem]">
               <button className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
               <button className="btn" onClick={() => savePolicy(editing)}>Save</button>
             </div>
@@ -148,13 +148,13 @@ workspace_scope: 'all', priority: 0, active: true
         </div>
       )}
 
-      <div className="card mt-[1rempx]" >
+      <div className="card mt-[1rem]" >
         <h3>Test Policy</h3>
         <div className="flex gap-[0.5rem] items-center">
           <input className="field flex-1" placeholder="Tool name (e.g. write_file)" value={testToolName} onChange={e => setTestToolName(e.target.value)} />
           <button className="btn" onClick={() => { if (testToolName) testPolicy(testToolName); }}>Test</button>
         </div>
-        {testResult && <p className="mt-[0.5rempx] text-sm">Result: {testResult}</p>}
+        {testResult && <p className="mt-[0.5rem] text-sm">Result: {testResult}</p>}
       </div>
 
       {showDelete && (

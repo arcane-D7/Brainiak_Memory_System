@@ -170,7 +170,7 @@ className="card h-[220px] animate-pulse" aria-hidden="true"
               />
             </div>
             <div
-className="mono mt-2.5 text-[0.045rem] text-muted-foreground"  >
+className="mono mt-2.5 text-[0.72rem] text-muted-foreground"  >
               {project.name}
             </div>
             <div className="text-[0.7rem] text-[var(--t3)] mt-0.5">

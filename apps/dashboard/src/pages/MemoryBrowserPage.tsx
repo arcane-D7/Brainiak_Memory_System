@@ -203,7 +203,7 @@ setExpandedId(isExp ? null : ep.id || null);
                       {ep.sensitivity && ep.sensitivity !== "internal" && (
                         <Bdg color="m">{ep.sensitivity}</Bdg>
                       )}
-                      <span className="font-semibold text-[0.052rem] text-foreground">
+                      <span className="font-semibold text-[0.83rem] text-foreground">
                         {title}
                       </span>
                     </div>
@@ -218,7 +218,7 @@ setExpandedId(isExp ? null : ep.id || null);
                       {ep.created_at?.slice(0, 16)}
                     </span>
                   </div>
-                  <div className="text-[0.051rem] text-muted-foreground leading-relaxed">
+                  <div className="text-[0.81rem] text-muted-foreground leading-relaxed">
                     {isExp ? body : body.length > 200 ? `${body.slice(0, 200)}…` : body}
                   </div>
                   {ep.themes && ep.themes.length > 0 && (
@@ -240,20 +240,29 @@ setExpandedId(isExp ? null : ep.id || null);
                     </div>
                   )}
                   {isExp && ep.id && (
-                    <div className="mt-2 text-[0.043rem] text-[var(--t3)] font-mono">
+                    <div className="mt-2 text-[0.68rem] text-[var(--t3)] font-mono">
                       id: {ep.id}
                     </div>
                   )}
                 </button>
                 <button
-type="button"
-className="btn btn-ghost btn-sm absolute top-[8px] right-[8px] text-destructive text-xs px-1.5 py-0.5"
-onClick={(e) => {
-e.stopPropagation();
-setShowDelete(ep.id);
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowDelete(ep.id);
                   }}
-aria-label="Delete memory episode"
-title="Delete episode"  >
+                  aria-label="Delete memory episode"
+                  title="Delete episode"
+                  style={{
+                    position: "absolute",
+                    top: 8,
+                    right: 8,
+                    color: "var(--danger)",
+                    fontSize: "0.75rem",
+                    padding: "2px 6px",
+                  }}
+                >
                   🗑️
                 </button>
               </div>
@@ -265,7 +274,7 @@ title="Delete episode"  >
           <div className="px-5 py-10 text-center text-[var(--t3)]">
             <div className="text-3xl mb-2.5">🧠</div>
             <div className="text-[0.9rem] mb-1.5">No memory episodes yet</div>
-            <div className="text-[0.045rem]">
+            <div className="text-[0.72rem]">
               Record events above or run <code>brainiak memory add-episode</code>
             </div>
           </div>

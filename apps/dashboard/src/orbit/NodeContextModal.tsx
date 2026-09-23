@@ -123,10 +123,10 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
         onClick={(e) => e.stopPropagation()}
       >
         <div className="pt-4 px-[18px] pb-2.5 border-b">
-          <div className="mono text-[0.039rem] text-[var(--t3)] tracking-[0.08em] uppercase" >
+          <div className="mono text-[0.62rem] text-[var(--t3)] tracking-[0.08em] uppercase" >
             sys.orbit · {mode?.tag ?? modeId}
           </div>
-          <h3 className="m-1.5 text-[0.066rem] font-semibold leading-normal wrap-anywhere">
+          <h3 style={{ margin: "6px 0 0", fontSize: "1.05rem", fontWeight: 600, lineHeight: 1.25, overflowWrap: "anywhere" }}>
             {node.label}
           </h3>
         </div>
@@ -143,7 +143,7 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
               ))}
           </div>
           {node.path ? (
-            <div className="mono text-[0.045rem] text-muted-foreground wrap-anywhere" >
+            <div className="mono text-[0.72rem] text-muted-foreground wrap-anywhere" >
               {node.path}
             </div>
           ) : null}
@@ -157,21 +157,21 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
 
         <div className="px-[18px] py-[12px] flex gap-2 flex-wrap border-t">
           {modeCanOpenDoc(modeId) && node.path ? (
-            <button className="btn flex-[1_1_140px] min-w-0" onClick={openDoc} disabled={docLoading} >
+            <button className="btn flex-[1_1_140px] min-w-[0px]" onClick={openDoc} disabled={docLoading} >
               {docLoading ? "Opening…" : "Open document"}
             </button>
           ) : null}
           {showMemories ? (
-            <button className="btn-ghost flex-[1_1_128px] min-w-0" onClick={goMemories} >
+            <button className="btn-ghost flex-[1_1_128px] min-w-[0px]" onClick={goMemories} >
               Show memories
             </button>
           ) : null}
           {showRelated ? (
-            <button className="btn-ghost flex-[1_1_128px] min-w-0" onClick={goRelated} >
+            <button className="btn-ghost flex-[1_1_128px] min-w-[0px]" onClick={goRelated} >
               Show related
             </button>
           ) : null}
-          <button className="btn-ghost flex-[1_1_84px] min-w-0" onClick={onClose} >
+          <button className="btn-ghost flex-[1_1_84px] min-w-[0px]" onClick={onClose} >
             Close
           </button>
         </div>
@@ -228,7 +228,7 @@ aria-label="Document"
 className="card w-[min(760px,_100%)] h-[min(72vh,_620px)] flex flex-col p-0 border" onClick={(e) => e.stopPropagation()}
       >
         <div className="px-[18px] py-[12px] border-b flex gap-2.5 items-center">
-          <div className="mono text-[0.045rem] text-muted-foreground flex-1 wrap-anywhere" >
+          <div className="mono text-[0.72rem] text-muted-foreground flex-1 wrap-anywhere" >
             {doc?.path ?? ""}
           </div>
           <button className="btn-ghost" onClick={onClose} aria-label="Close document">

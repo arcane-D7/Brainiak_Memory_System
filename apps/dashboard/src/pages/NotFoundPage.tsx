@@ -4,22 +4,27 @@ import { Link } from "react-router-dom";
  * §16.4). Offers suggestions instead of a dead end. */
 export default function NotFoundPage() {
 	return (
-		<div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">
-			<h1 className="m-0 text-5xl opacity-50">404</h1>
-			<p className="m-0 text-sm text-[var(--t2)]">
+		<div className="flex flex-col items-center justify-center min-h-[50vh] gap-3 text-center">
+			<h1 style={{ fontSize: 48, margin: 0, opacity: 0.5 }}>404</h1>
+			<p className="text-muted-foreground m-0 text-[0.875rem]">
 				This page does not exist. It may have moved during the UI consolidation.
 			</p>
-			<div className="mt-2 flex gap-2.5">
+			<div className="flex gap-2.5 mt-2">
 				<Link
 					to="/"
-					className="rounded-lg bg-primary px-4 py-2 text-[13px] no-underline text-primary-foreground"
+					style={{
+						background: "var(--accent, #2f6f3f)",
+						color: "#fff",
+						borderRadius: 8,
+						padding: "8px 16px",
+						textDecoration: "none",
+						fontSize: 13,
+					}}
 				>
 					Go to Chat
 				</Link>
 				<Link
-					to="/overview"
-					className="rounded-lg border border-border bg-card px-4 py-2 text-[13px] no-underline text-foreground"
-				>
+to="/overview" className="bg-card text-inherit border rounded-lg px-4 py-2 no-underline text-[0.813rem]">
 					System Status
 				</Link>
 			</div>

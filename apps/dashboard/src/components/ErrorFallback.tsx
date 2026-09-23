@@ -10,8 +10,8 @@ export const ErrorFallback: React.FC<FallbackProps> = ({
 
 	return (
 		<div
-role="alert" className="flex flex-col items-center justify-center min-h-screen p-6 bg-background text-foreground">
-			<h1 className="text-[0.094rem] font-semibold mb-2">
+role="alert" className="flex flex-col items-center justify-center min-h-[100vh] p-6 bg-background text-foreground">
+			<h1 className="text-[1.5rem] font-semibold mb-2">
 				Something went wrong
 			</h1>
 			<p className="mb-6 text-center max-w-[400px] text-muted-foreground">
@@ -30,7 +30,7 @@ onClick={() => setShowTech((s) => !s)} className="bg-transparent border-0 text-[
 				{showTech ? "Hide technical details" : "Show technical details"}
 			</button>
 			{showTech && (
-				<pre className="mt-4 p-4 rounded-md bg-card text-xs overflow-auto max-w-12 w-full border text-muted-foreground">
+				<pre className="mt-4 p-4 rounded-md bg-card text-xs overflow-auto max-w-[48rem] w-full border text-muted-foreground">
 					{err.stack}
 				</pre>
 			)}

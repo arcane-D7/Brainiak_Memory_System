@@ -41,7 +41,7 @@ function SyntaxHighlightedJson({ json }: { json: string }) {
 	}, [json]);
 
 	return (
-		<pre className="bg-[#0d1117] rounded-md px-3.5 py-2.5 text-[0.045rem] overflow-x-auto text-[#c9d1d9] leading-relaxed m-0 font-mono">
+		<pre className="bg-[#0d1117] rounded-md px-3.5 py-2.5 text-[0.72rem] overflow-x-auto text-[#c9d1d9] leading-relaxed m-0 font-mono">
 			{lines.map((ln, i) => (
 				<div key={i} style={{ paddingLeft: ln.indent * 7 }}>
 					{ln.isKeyValue ? (
@@ -218,7 +218,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 									>
 										{e.source}
 									</td>
-									<td className="text-[var(--t3)] text-[0.045rem]">
+									<td className="text-[var(--t3)] text-[0.72rem]">
 										{e.project_id?.slice(0, 14) ?? "—"}
 									</td>
 									<td
@@ -229,7 +229,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 											whiteSpace: "nowrap" as const,
 										}}
 									>
-										<code className="text-[0.045rem] text-muted-foreground">
+										<code className="text-[0.72rem] text-muted-foreground">
 											{payloadPreview(e.payload_json)}
 										</code>
 									</td>
@@ -264,7 +264,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 						<>
 							<div className="text-3xl mb-2.5">📭</div>
 							<div>No events found.</div>
-							<div className="text-[0.045rem] mt-1">
+							<div className="text-[0.72rem] mt-1">
 								Record events via MCP tools or{" "}
 								<code>brainiak memory record-event</code>.
 							</div>
@@ -299,7 +299,7 @@ ref={jsonModalRef}
 role="dialog"
 aria-modal="true"
 aria-label="Event detail" onClick={(e) => e.stopPropagation()}
-onKeyDown={(e) => e.stopPropagation()} className="bg-card border rounded-[10px] max-w-[720px] w-full max-h-[85px] overflow-auto p-6">
+onKeyDown={(e) => e.stopPropagation()} className="bg-card border rounded-[10px] max-w-[720px] w-full max-h-[85vh] overflow-auto p-6">
 						<div className="flex justify-between mb-3.5">
 							<Bdg c="a">{selected.event_type}</Bdg>
 							<button
@@ -336,7 +336,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setSelected(null)}
 								</>
 							))}
 						</div>
-						<div className="text-[0.045rem] text-[var(--t3)] mb-[5px]">
+						<div className="text-[0.72rem] text-[var(--t3)] mb-[5px]">
 							Payload JSON
 						</div>
 						<SyntaxHighlightedJson json={selected.payload_json} />

@@ -217,7 +217,7 @@ export default function SubagentsPage() {
 								{agents.map((a) => (
 									<tr key={a.id}>
 										<td>
-											<code className="text-[0.046rem]">
+											<code className="text-[0.74rem]">
 												{a.id.slice(0, 8)}…
 											</code>
 										</td>
@@ -267,7 +267,7 @@ disabled={ideLoading} aria-label="Refresh IDE agent files"
 						<div className="flex-1 overflow-y-auto flex flex-col gap-2.5">
 							{Object.entries(byIde).map(([ide, files]) => (
 								<div key={ide}>
-									<div className="text-[0.041rem] font-bold tracking-[0.12em] uppercase text-[var(--t3)] mb-[5px] pl-1">
+									<div className="text-[0.66rem] font-bold tracking-[0.12em] uppercase text-[var(--t3)] mb-[5px] pl-1">
 										<Bdg color={IDE_COLOR[ide] ?? "m"}>{ide}</Bdg>
 										<span className="ml-1.5">{files.length} files</span>
 									</div>
@@ -306,7 +306,7 @@ disabled={ideLoading} aria-label="Refresh IDE agent files"
 											<div className="text-[0.78rem] text-foreground font-mono overflow-hidden text-ellipsis whitespace-nowrap">
 												{f.name}
 											</div>
-											<div className="text-[0.041rem] text-[var(--t3)] mt-0.5">
+											<div className="text-[0.66rem] text-[var(--t3)] mt-0.5">
 												{(f.size / 1024).toFixed(1)} KB
 											</div>
 										</button>
@@ -314,13 +314,13 @@ disabled={ideLoading} aria-label="Refresh IDE agent files"
 								</div>
 							))}
 							{Object.keys(byIde).length === 0 && !ideLoading && (
-								<div className="text-[var(--t3)] text-[0.051rem] px-1 py-3">
+								<div className="text-[var(--t3)] text-[0.81rem] px-1 py-3">
 									No agent files found. Check that VS Code / Cursor is
 									installed.
 								</div>
 							)}
 							{ideLoading && (
-								<div className="text-[var(--t3)] text-[0.051rem] px-1 py-3">
+								<div className="text-[var(--t3)] text-[0.81rem] px-1 py-3">
 									Loading…
 								</div>
 							)}
@@ -328,11 +328,11 @@ disabled={ideLoading} aria-label="Refresh IDE agent files"
 					</div>
 
 					{/* File editor panel */}
-					<div className="flex-1 flex flex-col gap-2 min-w-0">
+					<div className="flex-1 flex flex-col gap-2 min-w-[0px]">
 						{selectedFile ? (
 							<>
 								<div className="flex items-center justify-between flex-wrap gap-2">
-									<code className="text-[0.045rem] text-muted-foreground break-all">
+									<code className="text-[0.72rem] text-muted-foreground break-all">
 										{selectedFile.path}
 									</code>
 									<div className="frow gap-1.5" >
@@ -364,7 +364,7 @@ onChange={(e) => setFileContent(e.target.value)}
 spellCheck={false} className="flex-1 w-full resize-none bg-[oklch(10% 0.007 210)] border rounded-md text-foreground font-mono text-[0.78rem] leading-relaxed px-3.5 py-3 outline-none"/>
 							</>
 						) : (
-							<div className="flex items-center justify-center h-full text-[var(--t3)] text-[0.052rem]">
+							<div className="flex items-center justify-center h-full text-[var(--t3)] text-[0.83rem]">
 								Select a file to view or edit
 							</div>
 						)}

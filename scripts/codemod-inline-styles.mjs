@@ -82,6 +82,8 @@ const textSize = (v) => {
 	if (map[s]) return map[s];
 	// em units -> arbitrary (inherits the parent font size).
 	if (/^[\d.]+em$/.test(s)) return `text-[${s}]`;
+	// rem units already absolute -> keep verbatim (never divide by 16 again).
+	if (/^[\d.]+rem$/.test(s)) return `text-[${s}]`;
 	// numeric px values: rem = px/16
 	const n = typeof v === "number" ? v : Number.parseFloat(s);
 	if (!Number.isNaN(n) && n > 0 && n <= 64) {
@@ -140,6 +142,45 @@ const colorUtil = (prop, v) => {
 };
 const fontWeight = (v) =>
 	({ 400: "font-normal", 500: "font-medium", 600: "font-semibold", 700: "font-bold", 800: "font-extrabold" })[v] ?? null;
+
+/** Position util that preserves the source unit (px/vh/vw/%/rem/em). */
+const posUtil = (prop, v) => {
+	if (v === 0) return `${prop}-0`;
+	const s = String(v);
+	const m = s.match(/^(-?[\d.]+)(px|vh|vw|%|rem|em)$/);
+	if (!m) return null;
+	const [, num, unit] = m;
+	// Bare numbers were px in the legacy inline styles.
+	return `${prop}-[${num}${unit}]`;
+};
+
+/** Size util (width/height/min/max) that preserves the source unit. */
+const sizeUtil = (prefix, v) => {
+	const s = String(v);
+	if (s === "auto") return `${prefix}-auto`;
+	if (s === "100%") return prefix === "w" ? "w-full" : "h-full";
+	if (/^min\(/.test(s)) return `${prefix}-[${s.replace(/\s+/g, "_")}]`;
+	const m = s.match(/^([\d.]+)(px|vh|vw|%|rem|em)$/);
+	if (m) return `${prefix}-[${m[1]}${m[2]}]`;
+	// Bare numeric: legacy inline styles used px.
+	if (/^\d+(\.\d+)?$/.test(s)) return `${prefix}-[${s}px]`;
+	return null;
+};
+
+/** Margin util preserving the source unit (px default for bare numbers). */
+const marginUtil = (prefix, v) => {
+	const s = String(v);
+	if (s === "0" || v === 0) return `${prefix}-0`;
+	if (s === "auto") return `${prefix}-auto`;
+	const rem = s.match(/^([\d.]+)rem$/);
+	if (rem) return `${prefix}-[${s}]`;
+	const px = s.match(/^([\d.]+)(px)?$/);
+	if (px) {
+		const sp = spacing(Number.parseFloat(px[1]));
+		return sp ? `${prefix}-${sp}` : `${prefix}-[${px[1]}px]`;
+	}
+	return null;
+};
 
 const CONV = {
 	fontSize: textSize,
@@ -202,11 +243,25 @@ const CONV = {
 	paddingTop: (v) => { const s = spacing(v); return s ? `pt-${s}` : `pt-[${v}px]`; },
 	paddingBottom: (v) => { const s = spacing(v); return s ? `pb-${s}` : `pb-[${v}px]`; },
 	padding: (v) => {
-		// Values may be "10px 14px", "0 4px", or numeric 10. Extract px numbers.
-		const parts = String(v)
-			.split(/\s+/)
-			.map((p) => Number.parseFloat(p));
-		if (parts.some(Number.isNaN)) return null;
+		// Values may be "10px 14px", "0 4px", "1rem", or numeric 10. Preserve the unit.
+		const tokens = String(v).split(/\s+/);
+		// Non-px units (rem/em/%/vh) go straight to arbitrary utilities.
+		if (tokens.some((t) => /(rem|em|%|vh|vw)$/.test(t))) {
+			const arb = tokens.map((t) => t).join("_");
+			if (tokens.length === 1) return `p-[${tokens[0]}]`;
+			if (tokens.length === 2) return `px-[${tokens[1]}] py-[${tokens[0]}]`;
+			if (tokens.length === 4) {
+				const [t, r, b, l] = tokens;
+				return `pt-[${t}] pr-[${r}] pb-[${b}] pl-[${l}]`;
+			}
+			return `p-[${arb}]`;
+		}
+		const pxOf = (t) => {
+			const m = String(t).match(/^([\d.]+)(px)?$/);
+			return m ? Number.parseFloat(m[1]) : null;
+		};
+		const parts = tokens.map(pxOf);
+		if (parts.some((p) => p === null)) return null;
 		const arb = (px) => `[${px}px]`;
 		if (parts.length === 1) {
 			const s = spacing(parts[0]);
@@ -226,11 +281,11 @@ const CONV = {
 		}
 		return null;
 	},
-	margin: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `m-${s}` : `m-[${n}px]`; },
-	marginTop: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `mt-${s}` : `mt-[${n}px]`; },
-	marginBottom: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `mb-${s}` : `mb-[${n}px]`; },
-	marginLeft: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `ml-${s}` : `ml-[${n}px]`; },
-	marginRight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `mr-${s}` : `mr-[${n}px]`; },
+	margin: (v) => marginUtil("m", v),
+	marginTop: (v) => marginUtil("mt", v),
+	marginBottom: (v) => marginUtil("mb", v),
+	marginLeft: (v) => marginUtil("ml", v),
+	marginRight: (v) => marginUtil("mr", v),
 	border: (v) => {
 		const s = String(v);
 		if (/^1px solid var\(--[\w-]+\)$/.test(s)) return "border";
@@ -246,30 +301,12 @@ const CONV = {
 	borderLeft: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-l" : /^2px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-l-2" : null),
 	borderRight: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-r" : /^2px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-r-2" : null),
 	borderColor: (v) => colorUtil("borderColor", v),
-	width: (v) => {
-		const s = String(v);
-		if (s === "100%") return "w-full";
-		if (s === "auto") return "w-auto";
-		if (/^min\(/.test(s)) return `w-[${s.replace(/\s+/g, "_")}]`;
-		if (/^\d+px$/.test(s) || /^[\d.]+(em|rem)$/.test(s)) return `w-[${s}]`;
-		if (/^\d+$/.test(s)) return `w-[${s}px]`;
-		if (/^\d+%$/.test(s)) return `w-[${s}]`;
-		return null;
-	},
-	height: (v) => {
-		const s = String(v);
-		if (s === "100%") return "h-full";
-		if (s === "auto") return "h-auto";
-		if (/^min\(/.test(s)) return `h-[${s.replace(/\s+/g, "_")}]`;
-		if (/^\d+px$/.test(s) || /^[\d.]+(em|rem)$/.test(s)) return `h-[${s}]`;
-		if (/^\d+$/.test(s)) return `h-[${s}px]`;
-		if (/^\d+%$/.test(s)) return `h-[${s}]`;
-		return null;
-	},
-	minHeight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `min-h-${s}` : `min-h-[${n}px]`; },
-	maxHeight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `max-h-${s}` : `max-h-[${n}px]`; },
-	maxWidth: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `max-w-${s}` : `max-w-[${n}px]`; },
-	minWidth: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `min-w-${s}` : `min-w-[${n}px]`; },
+	width: (v) => sizeUtil("w", v),
+	height: (v) => sizeUtil("h", v),
+	minHeight: (v) => sizeUtil("min-h", v),
+	maxHeight: (v) => sizeUtil("max-h", v),
+	maxWidth: (v) => sizeUtil("max-w", v),
+	minWidth: (v) => sizeUtil("min-w", v),
 	textOverflow: (v) => ({ ellipsis: "text-ellipsis", clip: "text-clip" })[v] ?? null,
 	overflowWrap: (v) => ({ anywhere: "wrap-anywhere", "break-word": "wrap-break-word" })[v] ?? null,
 	float: (v) => ({ left: "float-left", right: "float-right", none: "float-none" })[v] ?? null,
@@ -286,10 +323,11 @@ const CONV = {
 		return m ? `accent-[var(${m[1]})]` : null;
 	},
 	boxShadow: (v) => (String(v) === "none" ? "shadow-none" : null),
-	top: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "top-0" : Number.isNaN(n) ? null : `top-[${n}px]`; },
-	bottom: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "bottom-0" : Number.isNaN(n) ? null : `bottom-[${n}px]`; },
-	left: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "left-0" : Number.isNaN(n) ? null : `left-[${n}px]`; },
-	right: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "right-0" : Number.isNaN(n) ? null : `right-[${n}px]`; },
+	// Position helpers: preserve the ORIGINAL unit (px/vh/vw/%). Never assume px.
+	top: (v) => posUtil("top", v),
+	bottom: (v) => posUtil("bottom", v),
+	left: (v) => posUtil("left", v),
+	right: (v) => posUtil("right", v),
 	flex: (v) => {
 		const s = String(v);
 		const m = s.match(/^1 1 (\d+)px$/);

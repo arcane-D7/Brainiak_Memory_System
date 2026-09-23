@@ -12,7 +12,6 @@ import { CommandPalette } from "./organisms/CommandPalette";
 import { TerminalPanel } from "./organisms/TerminalPanel";
 import { useDashboardStore } from "./stores/useDashboardStore";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { layoutStyles as s } from "./styles/layoutStyles";
 import { loadResolvedViews, type ResolvedViews } from "./shell/viewHost";
 import { DeclarativeViewRenderer } from "./shell/DeclarativeViewRenderer";
 
@@ -47,70 +46,21 @@ const PolicyPage = lazy(() => import("./pages/PolicyPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const PageFallback = memo(function PageFallback() {
   return (
-    <div style={{ padding: "20px 4px" }} aria-label="Loading page">
+    <div className="px-1 py-5" aria-label="Loading page">
       {/* Skeleton header */}
-      <div
-        style={{
-          width: 40,
-          height: 10,
-          borderRadius: 4,
-          background: "var(--border)",
-          marginBottom: 10,
-          animation: "skelPulse 1.4s ease-in-out infinite",
-        }}
-      />
-      <div
-        style={{
-          width: 180,
-          height: 24,
-          borderRadius: 6,
-          background: "var(--border)",
-          marginBottom: 22,
-          animation: "skelPulse 1.4s ease-in-out infinite 120ms",
-        }}
-      />
+      <div className="mb-2.5 h-2.5 w-10 rounded bg-border [animation:skelPulse_1.4s_ease-in-out_infinite]" />
+      <div className="mb-[22px] h-6 w-45 rounded-md bg-border [animation:skelPulse_1.4s_ease-in-out_infinite_120ms]" />
       {/* Skeleton cards */}
       {[0, 1, 2].map((i) => (
         <div
           key={i}
-          style={{
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            padding: 20,
-            marginBottom: 12,
-            animation: "skelPulse 1.4s ease-in-out infinite",
-            animationDelay: `${i * 160}ms`,
-          }}
+          className={`mb-3 rounded-[10px] border border-border bg-card p-5 [animation:skelPulse_1.4s_ease-in-out_infinite] ${
+            i === 0 ? "[animation-delay:0ms]" : i === 1 ? "[animation-delay:160ms]" : "[animation-delay:320ms]"
+          }`}
         >
-          <div
-            style={{
-              width: "30%",
-              height: 12,
-              borderRadius: 4,
-              background: "var(--border)",
-              marginBottom: 14,
-            }}
-          />
-          <div
-            style={{
-              width: "88%",
-              height: 10,
-              borderRadius: 4,
-              background: "var(--border)",
-              marginBottom: 8,
-              opacity: 0.7,
-            }}
-          />
-          <div
-            style={{
-              width: "72%",
-              height: 10,
-              borderRadius: 4,
-              background: "var(--border)",
-              opacity: 0.5,
-            }}
-          />
+          <div className="mb-3.5 h-3 w-[30%] rounded bg-border" />
+          <div className="mb-2 h-2.5 w-[88%] rounded bg-border opacity-70" />
+          <div className="h-2.5 w-[72%] rounded bg-border opacity-50" />
         </div>
       ))}
     </div>
@@ -155,12 +105,12 @@ function AppLayout() {
   }, [setHasKey]);
 
   return (
-    <div style={s.root}>
+    <div className="flex h-screen overflow-hidden">
       <AuthWarningBanner />
       <Sidebar />
-      <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+      <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main style={s.main}>
+        <main className="flex-1 overflow-auto px-8 py-7">
           {workspaceSync.error && (
             <div className="msg-err" role="alert">
               Unable to load workspaces: {workspaceSync.error}

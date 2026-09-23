@@ -99,7 +99,7 @@ export default function OrbitPage() {
   };
 
   return (
-    <div className="page pt-0 px-6 pb-10 max-w-[1200px] m-0" >
+    <div className="page" style={{ padding: "0 24px 40px", maxWidth: 1200, margin: "0 auto" }}>
       <PageHead prefix="sys.orbit" title={level === "grid" ? "Orb" : "Project orb"} />
 
       {/* level 0 — project orbs */}
@@ -121,19 +121,19 @@ export default function OrbitPage() {
           {/* breadcrumb + nav */}
           <div
 className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
-            <button className="btn-ghost text-[0.045rem]" onClick={backToGrid} >
+            <button className="btn-ghost text-[0.72rem]" onClick={backToGrid} >
               All projects
             </button>
-            <span className="mono text-[0.045rem] text-[var(--t3)]" >
+            <span className="mono text-[0.72rem] text-[var(--t3)]" >
               /
             </span>
             {crumbs.map((c, i) => (
               <span key={i} className="frow gap-1 items-center" >
-                <span className="mono text-[0.045rem] text-muted-foreground" >
+                <span className="mono text-[0.72rem] text-muted-foreground" >
                   {c.label}
                 </span>
                 {i < crumbs.length - 1 ? (
-                  <span className="mono text-[0.045rem] text-[var(--t3)]" >
+                  <span className="mono text-[0.72rem] text-[var(--t3)]" >
                     /
                   </span>
                 ) : null}
@@ -141,7 +141,7 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
             ))}
             <div className="fg1" />
             {stack.length > 1 ? (
-              <button className="btn-ghost text-[0.045rem]" onClick={back} >
+              <button className="btn-ghost text-[0.72rem]" onClick={back} >
                 Back
               </button>
             ) : null}

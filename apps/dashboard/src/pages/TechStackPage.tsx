@@ -145,7 +145,7 @@ export default function TechStackPage() {
 							<Bdg key={b} color="p">{b}</Bdg>
 						))}
 					</div>
-					<div className="text-[0.045rem] text-[var(--t3)]">
+					<div className="text-[0.72rem] text-[var(--t3)]">
 						{stack.projects.length} project{stack.projects.length !== 1 ? "s" : ""} ·{" "}
 						{allDeps.length} total dependencies
 					</div>
@@ -186,8 +186,8 @@ function ProjectPanel({
 		<div className="card p-3.5" >
 			<div onClick={onToggle} className="flex items-center justify-between cursor-pointer">
 				<div>
-					<div className="font-bold text-[0.058rem]">{project.name}</div>
-					<code className="text-[0.043rem] text-[var(--t3)] block mt-0.5">
+					<div className="font-bold text-[0.92rem]">{project.name}</div>
+					<code className="text-[0.68rem] text-[var(--t3)] block mt-0.5">
 						{project.root_path}
 					</code>
 				</div>
@@ -205,7 +205,7 @@ function ProjectPanel({
 				<div className="mt-3 border-t pt-3">
 					{project.test_framework && (
 						<div className="mb-2">
-							<span className="text-[0.045rem] text-[var(--t3)]">Test:</span>{" "}
+							<span className="text-[0.72rem] text-[var(--t3)]">Test:</span>{" "}
 							<Bdg color="p">{project.test_framework}</Bdg>
 						</div>
 					)}
@@ -219,7 +219,7 @@ function ProjectPanel({
 function DependencyTable({ deps }: { deps: TechStackDependency[] }) {
 	if (!deps.length) {
 		return (
-			<div className="text-[0.045rem] text-[var(--t3)] px-0 py-1">
+			<div className="text-[0.72rem] text-[var(--t3)] px-0 py-1">
 				No dependencies detected.
 			</div>
 		);
@@ -239,7 +239,7 @@ function DependencyTable({ deps }: { deps: TechStackDependency[] }) {
 						<td>{d.name}</td>
 						<td><code>{d.version}</code></td>
 						<td>
-							<code className="text-[0.043rem]">{d.source_file}</code>
+							<code className="text-[0.68rem]">{d.source_file}</code>
 						</td>
 					</tr>
 				))}

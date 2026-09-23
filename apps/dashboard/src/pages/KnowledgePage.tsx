@@ -210,7 +210,7 @@ function renderMarkdown(text: string): React.ReactNode {
 // biome-ignore lint/suspicious/noArrayIndexKey: segments are derived from parsed markdown, order is stable
 key={si} className="bg-[oklch(10% 0.008 220)] border border-[oklch(22%0.01220)] rounded-md px-3 py-2 text-xs overflow-x-auto text-[oklch(80% 0.06 220)] font-mono mt-2 mb-2">
 							{seg.lang && (
-								<span className="text-[0.037rem] text-[var(--t3)] block mb-1">
+								<span className="text-[0.6rem] text-[var(--t3)] block mb-1">
 									{seg.lang}
 								</span>
 							)}
@@ -254,7 +254,7 @@ key={si} className="bg-[oklch(10% 0.008 220)] border border-[oklch(22%0.01220)] 
 									<div
 // biome-ignore lint/suspicious/noArrayIndexKey: line positions are stable within a segment
 key={li} className="flex gap-1.5 pl-2.5 mb-0.5 leading-relaxed">
-										<span className="text-[var(--t3)] min-w-2.5 mt-[1px]">
+										<span className="text-[var(--t3)] min-w-[10px] mt-[1px]">
 											·
 										</span>
 										<span>{_mdInline(listm[1])}</span>
@@ -520,7 +520,7 @@ export default function KnowledgePage() {
 
 	const tagChip = (t: string) => (
 		<span
-key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.037rem] bg-[var(--border)] text-[var(--t3)] font-mono">
+key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.6rem] bg-[var(--border)] text-[var(--t3)] font-mono">
 			{t}
 		</span>
 	);
@@ -569,7 +569,7 @@ key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.037rem] bg-[var
 					<span className="text-lg">{ci.icon}</span>
 					{categoryBadge(f.category, "sm")}
 					{f.source && (
-						<span className="text-[0.039rem] text-[oklch(72% 0.11 280)] bg-[oklch(72% 0.11 280 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] text-[oklch(72% 0.11 280)] bg-[oklch(72% 0.11 280 / 0.12)] px-[7px] py-[1px] rounded">
 							📎 {f.source}
 						</span>
 					)}
@@ -577,28 +577,28 @@ key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.037rem] bg-[var
 						<a
 href={f.source_url}
 target="_blank"
-rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-[0.039rem] text-primary bg-[oklch(60% 0.15 250 / 0.12)] px-[7px] py-[1px] rounded no-underline">
+rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-[0.62rem] text-primary bg-[oklch(60% 0.15 250 / 0.12)] px-[7px] py-[1px] rounded no-underline">
 							🔗 Link
 						</a>
 					)}
 					{f.is_template && (
-						<span className="text-[0.039rem] text-[oklch(70% 0.12 300)] bg-[oklch(70% 0.12 300 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] text-[oklch(70% 0.12 300)] bg-[oklch(70% 0.12 300 / 0.12)] px-[7px] py-[1px] rounded">
 							📌 Template
 						</span>
 					)}
 					{f.project_id && (
-						<span className="text-[0.039rem] font-semibold text-[oklch(73% 0.13 72)] bg-[oklch(73% 0.13 72 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] font-semibold text-[oklch(73% 0.13 72)] bg-[oklch(73% 0.13 72 / 0.12)] px-[7px] py-[1px] rounded">
 							📦 {f.project_id}
 						</span>
 					)}
 					{f.language && (
-						<span className="text-[0.039rem] text-[oklch(72% 0.12 198)] bg-[oklch(72% 0.12 198 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] text-[oklch(72% 0.12 198)] bg-[oklch(72% 0.12 198 / 0.12)] px-[7px] py-[1px] rounded">
 							🔤 {f.language}
 						</span>
 					)}
 					<div className="flex-1"/>
 					<span
-title="Confidence" className="text-[0.039rem] text-[var(--t3)] flex items-center gap-[3px]">
+title="Confidence" className="text-[0.62rem] text-[var(--t3)] flex items-center gap-[3px]">
 						<span
 							style={{
 								background:
@@ -613,7 +613,7 @@ title="Confidence" className="text-[0.039rem] text-[var(--t3)] flex items-center
 					</span>
 					<button
 type="button"
-className="btn-ghost text-[0.039rem] px-[7px] py-[1px]" onClick={(e) => {
+className="btn-ghost text-[0.62rem] px-[7px] py-[1px]" onClick={(e) => {
 e.stopPropagation();
 setModalFact(f);
 						}}
@@ -622,7 +622,7 @@ setModalFact(f);
 					</button>
 					<button
 type="button"
-className="btn-ghost text-[0.039rem] px-[7px] py-[1px] text-destructive" onClick={(e) => {
+className="btn-ghost text-[0.62rem] px-[7px] py-[1px] text-destructive" onClick={(e) => {
 e.stopPropagation();
 setShowDelete(f.id);
 						}}
@@ -655,7 +655,7 @@ title="Delete fact"
 				)}
 
 				{/* Timestamp */}
-				<div className="flex justify-between mt-1.5 text-[0.039rem] text-[var(--t3)]">
+				<div className="flex justify-between mt-1.5 text-[0.62rem] text-[var(--t3)]">
 					<span>{ts(f.created_at)}</span>
 					<span>{f.sensitivity}</span>
 				</div>
@@ -791,7 +791,7 @@ aria-label="Search facts"
 				))}
 				<button
 type="button"
-className="btn-ghost text-[0.043rem] px-[10px] py-[3px] rounded-[14px]" onClick={() => setShowAdd(!showAdd)}
+className="btn-ghost text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={() => setShowAdd(!showAdd)}
 				>
 					{showAdd ? "✕ Cancel" : "+ Add Fact"}
 				</button>
@@ -826,7 +826,7 @@ className="btn-ghost text-[0.043rem] px-[10px] py-[3px] rounded-[14px]" onClick=
 						</div>
 					)}
 					{sessions.length === 0 && !sessionBusy && !sessionError && (
-						<div className="px-[12px] py-[28px] text-center text-[var(--t3)] text-[0.048rem]">
+						<div className="px-[12px] py-[28px] text-center text-[var(--t3)] text-[0.76rem]">
 							No analysis sessions found.
 						</div>
 					)}
@@ -856,15 +856,15 @@ className="btn-ghost text-[0.043rem] px-[10px] py-[3px] rounded-[14px]" onClick=
 									fontFamily: "inherit",
 								}}
 							>
-								<span className="font-mono text-[0.043rem]">
+								<span className="font-mono text-[0.68rem]">
 									📂 {s.session_id.slice(0, 16)}…
 								</span>
 								<div className="flex items-center gap-2">
 									<Bdg c="b">{s.fact_count} facts</Bdg>
-									<span className="text-[0.037rem] text-[var(--t3)]">
+									<span className="text-[0.6rem] text-[var(--t3)]">
 										{new Date(s.updated_at).toLocaleDateString()}
 									</span>
-									<span className="text-[0.037rem] text-[var(--t3)]">
+									<span className="text-[0.6rem] text-[var(--t3)]">
 										{s.session_id === selectedSession ? "▲" : "▼"}
 									</span>
 								</div>
@@ -875,7 +875,7 @@ className="btn-ghost text-[0.043rem] px-[10px] py-[3px] rounded-[14px]" onClick=
 					{/* Expanded session facts */}
 					{selectedSession && sessionFacts.length > 0 && (
 						<div className="mt-2.5 px-3.5 py-3 bg-card rounded-md border flex flex-col gap-2">
-							<div className="text-[0.045rem] text-[var(--t3)] font-semibold mb-1">
+							<div className="text-[0.72rem] text-[var(--t3)] font-semibold mb-1">
 								Facts in session
 							</div>
 							{sessionFacts.map(renderFact)}
@@ -984,7 +984,7 @@ onChange={(e) => setIsTemplate(e.target.checked)} className="accent-[var(--accen
 							</label>
 							<button
 type="button"
-className="btn h-[30px] text-[0.045rem]" onClick={handleAddFact}
+className="btn h-[30px] text-[0.72rem]" onClick={handleAddFact}
 disabled={addingFact || !newFact.trim()}
 							>
 								{addingFact ? "Saving…" : "Save Fact"}
@@ -1174,7 +1174,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setModalFact(null)}
 											</div>
 										)}
 										{structured.summary && (
-											<div className="text-[0.055rem] text-muted-foreground leading-relaxed mb-3">
+											<div className="text-[0.88rem] text-muted-foreground leading-relaxed mb-3">
 												{structured.summary}
 											</div>
 										)}
@@ -1192,7 +1192,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setModalFact(null)}
 										)}
 										{structured.examples && structured.examples.length > 0 && (
 											<div className="mt-3.5">
-												<div className="text-[0.045rem] text-[var(--t3)] mb-1.5 font-semibold">
+												<div className="text-[0.72rem] text-[var(--t3)] mb-1.5 font-semibold">
 													EXAMPLES
 												</div>
 												{structured.examples.map((ex, i) => (
@@ -1206,7 +1206,7 @@ key={i} className="bg-[oklch(10% 0.008 210)] rounded-md px-3 py-2 text-xs overfl
 										)}
 										{structured.links && structured.links.length > 0 && (
 											<div className="mt-3">
-												<div className="text-[0.045rem] text-[var(--t3)] mb-1.5 font-semibold">
+												<div className="text-[0.72rem] text-[var(--t3)] mb-1.5 font-semibold">
 													LINKS
 												</div>
 												{structured.links.map((l, i) => (
@@ -1234,7 +1234,7 @@ rel="noopener noreferrer" className="text-primary text-[0.8rem]">
 						})()}
 
 						{/* Metadata footer */}
-						<div className="border-t pt-3 grid grid-cols-[100px_1fr] gap-1 text-[0.045rem]">
+						<div className="border-t pt-3 grid grid-cols-[100px_1fr] gap-1 text-[0.72rem]">
 							{[
 								["ID", modalFact.id],
 								["Workspace", modalFact.workspace_id],
@@ -1244,7 +1244,7 @@ rel="noopener noreferrer" className="text-primary text-[0.8rem]">
 							].map(([k, v]) => (
 								<React.Fragment key={k}>
 									<span className="text-[var(--t3)]">{k}</span>
-									<span className="text-muted-foreground font-mono text-[0.043rem]">
+									<span className="text-muted-foreground font-mono text-[0.69rem]">
 										{v}
 									</span>
 								</React.Fragment>
