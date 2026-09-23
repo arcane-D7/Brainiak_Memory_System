@@ -72,6 +72,7 @@ pwsh -File scripts/health-check.ps1
 | TSC       | `tsc --noEmit`                            | Dashboard TypeScript |
 | DASH-TEST | `vitest run`                              | React tests          |
 | BIOME     | `biome check`                             | Lint + format        |
+| INLINE-STYLE | `scripts/check-inline-styles.ps1`      | No inline styles (S94-001 ratchet) |
 | TAURI     | `cargo build -p brainiak-desktop`         | Desktop binary       |
 
 - Exit code 0 = all passed, can commit.
