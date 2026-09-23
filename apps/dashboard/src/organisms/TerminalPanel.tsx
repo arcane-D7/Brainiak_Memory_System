@@ -61,18 +61,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 				Terminal
 			</span>
 			{logs.length > 0 && (
-				<span
-					style={{
-						background: "var(--accent)",
-						color: "oklch(10% 0.01 210)",
-						borderRadius: 999,
-						fontSize: "0.62rem",
-						fontWeight: 700,
-						padding: "1px 6px",
-						minWidth: 18,
-						textAlign: "center",
-					}}
-				>
+				<span className="bg-primary text-[oklch(10% 0.01 210)] rounded-[999px] text-[0.039rem] font-bold px-[6px] py-[1px] min-w-[18px] text-center">
 					{logs.length}
 				</span>
 			)}
@@ -102,53 +91,27 @@ export const TerminalPanel = memo(function TerminalPanel() {
 				animation: "fadeSlideUp 0.15s ease",
 			}}
 		>
-			<div
-				style={{
-					display: "flex",
-					alignItems: "center",
-					justifyContent: "space-between",
-					padding: "8px 14px",
-					borderBottom: "1px solid var(--border)",
-					background: "oklch(11% 0.012 215)",
-				}}
-			>
+			<div className="flex items-center justify-between px-3.5 py-2 border-b bg-[oklch(11% 0.012 215)]">
 				<span className="text-[0.048rem] font-bold tracking-[0.1em] text-muted-foreground">
 					OPERATIONS LOG
 				</span>
 				<div className="flex gap-2">
 					<button
-						type="button"
-						className="btn-ghost"
-						onClick={() => setLogs([])}
-						style={{ padding: "3px 8px", fontSize: "0.72rem" }}
-					>
+type="button"
+className="btn-ghost px-[8px] py-[3px] text-[0.045rem]"
+onClick={() => setLogs([])}  >
 						Clear
 					</button>
 					<button
-						type="button"
-						className="btn-ghost"
-						onClick={() => setExpanded(false)}
-						style={{ padding: "3px 8px", fontSize: "0.72rem" }}
-					>
+type="button"
+className="btn-ghost px-[8px] py-[3px] text-[0.045rem]"
+onClick={() => setExpanded(false)}  >
 						✕
 					</button>
 				</div>
 			</div>
 			<div
-				ref={logRef}
-				style={{
-					flex: 1,
-					overflowY: "auto",
-					padding: "10px 14px",
-					fontFamily: "'JetBrains Mono', monospace",
-					fontSize: "0.76rem",
-					lineHeight: 1.8,
-					color: "var(--t2)",
-					display: "flex",
-					flexDirection: "column",
-					gap: 0,
-				}}
-			>
+ref={logRef} className="flex-1 overflow-y-auto px-3.5 py-2.5 font-mono text-[0.048rem] leading-loose text-muted-foreground flex flex-col gap-0">
 				{logs.length === 0 ? (
 					<span className="text-[var(--t3)]">
 						No output yet. Run Rebuild Index, Build Graph, or Doctor.

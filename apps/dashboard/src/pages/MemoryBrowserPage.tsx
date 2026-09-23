@@ -100,10 +100,8 @@ export default function MemoryBrowserPage() {
         <div className="card-title">Record Memory Event</div>
         <div className="frow mb-2" >
           <select
-            className="field"
-            style={{ width: "auto", minWidth: 160 }}
-            value={wsId}
-            onChange={(e) => setWsId(e.target.value)}
+className="field w-auto min-w-[160px]" value={wsId}
+onChange={(e) => setWsId(e.target.value)}
           >
             <option value="">Select workspace…</option>
             {workspaces.map((w) => (
@@ -113,10 +111,8 @@ export default function MemoryBrowserPage() {
             ))}
           </select>
           <select
-            className="field"
-            style={{ width: "auto", minWidth: 160 }}
-            value={recType}
-            onChange={(e) => setRecType(e.target.value)}
+className="field w-auto min-w-[160px]" value={recType}
+onChange={(e) => setRecType(e.target.value)}
           >
             <option value="manual.entry">Manual Entry</option>
             <option value="decision.made">Decision Made</option>
@@ -126,17 +122,10 @@ export default function MemoryBrowserPage() {
           </select>
         </div>
         <textarea
-          className="field"
-          style={{
-            minHeight: 80,
-            resize: "vertical",
-            fontFamily: "inherit",
-            marginBottom: 8,
-          }}
-          placeholder="Describe what you want to remember…"
-          value={recContent}
-          onChange={(e) => setRecContent(e.target.value)}
-        />
+className="field min-h-[80px] resize-y font-inherit mb-2" placeholder="Describe what you want to remember…"
+value={recContent}
+onChange={(e) => setRecContent(e.target.value)}
+/>
         <div className="frow">
           <button type="button" className="btn" onClick={recordMemory} disabled={recBusy}>
             {recBusy ? "Recording…" : "+ Record"}
@@ -158,13 +147,11 @@ export default function MemoryBrowserPage() {
       <div className="card">
         <div className="frow">
           <input
-            className="field"
-            style={{ flex: 1, minWidth: 180 }}
-            placeholder="Search memory — leave empty for all episodes"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && search()}
-          />
+className="field flex-1 min-w-[180px]" placeholder="Search memory — leave empty for all episodes"
+value={query}
+onChange={(e) => setQuery(e.target.value)}
+onKeyDown={(e) => e.key === "Enter" && search()}
+/>
           <button type="button" className="btn-ghost" onClick={search} disabled={loading}>
             {loading ? "Searching…" : "Search"}
           </button>
@@ -297,13 +284,7 @@ export default function MemoryBrowserPage() {
         </div>
       ) : (
         !loading && (
-          <div
-            style={{
-              padding: "40px 20px",
-              textAlign: "center",
-              color: "var(--t3)",
-            }}
-          >
+          <div className="px-5 py-10 text-center text-[var(--t3)]">
             <div className="text-3xl mb-2.5">🧠</div>
             <div className="text-[0.9rem] mb-1.5">No memory episodes yet</div>
             <div className="text-[0.045rem]">

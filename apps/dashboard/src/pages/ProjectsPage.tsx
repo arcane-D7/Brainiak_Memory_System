@@ -92,9 +92,7 @@ export default function ProjectsPage() {
 			)}
 
 			{!current && (
-				<div
-					style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
-				>
+				<div className="text-[var(--t3)] text-[0.82rem] px-0 py-5">
 					Select a workspace in the sidebar to view projects.
 				</div>
 			)}
@@ -151,9 +149,7 @@ export default function ProjectsPage() {
 					</table>
 				</div>
 			) : current ? (
-				<div
-					style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
-				>
+				<div className="text-[var(--t3)] text-[0.82rem] px-0 py-5">
 					No projects found for workspace {current}. Click "Discover Projects"
 					to scan.
 				</div>
@@ -192,15 +188,7 @@ export default function ProjectsPage() {
 						}}
 					>
 						{/* Header */}
-						<div
-							style={{
-								padding: "18px 22px",
-								borderBottom: "1px solid var(--border)",
-								display: "flex",
-								alignItems: "center",
-								justifyContent: "space-between",
-							}}
-						>
+						<div className="px-[22px] py-[18px] border-b flex items-center justify-between">
 							<div>
 								<div className="text-[0.059rem] font-bold text-foreground">
 									Discover Projects
@@ -211,25 +199,17 @@ export default function ProjectsPage() {
 								</div>
 							</div>
 							<button
-								type="button"
-								className="btn-ghost"
-								onClick={() => setShowModal(false)}
-								style={{ padding: "4px 10px", fontSize: "0.8rem" }}
-							>
+type="button"
+className="btn-ghost px-2.5 py-1 text-[0.8rem]"
+onClick={() => setShowModal(false)}  >
 								✕
 							</button>
 						</div>
 
 						{/* Candidate list */}
-						<div style={{ flex: 1, overflowY: "auto", padding: "12px 22px" }}>
+						<div className="flex-1 overflow-y-auto px-[22px] py-[12px]">
 							<label
-								className="check-row"
-								style={{
-									marginBottom: 10,
-									padding: "6px 0",
-									borderBottom: "1px solid var(--border)",
-								}}
-							>
+className="check-row mb-2.5 px-0 py-1.5 border-b"  >
 								<input
 									type="checkbox"
 									checked={
@@ -275,15 +255,7 @@ export default function ProjectsPage() {
 						</div>
 
 						{/* Footer */}
-						<div
-							style={{
-								padding: "14px 22px",
-								borderTop: "1px solid var(--border)",
-								display: "flex",
-								gap: 10,
-								justifyContent: "flex-end",
-							}}
-						>
+						<div className="px-[22px] py-[14px] border-t flex gap-2.5 justify-end">
 							<button
 								type="button"
 								className="btn-ghost"

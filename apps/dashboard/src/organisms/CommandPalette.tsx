@@ -242,37 +242,20 @@ export const CommandPalette = memo(function CommandPalette() {
           animation: "paletteDrop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1)",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", borderBottom: "1px solid var(--border)", padding: "14px 16px", gap: 10 }}>
+        <div className="flex items-center border-b px-4 py-3.5 gap-2.5">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ color: "var(--t3)", flexShrink: 0 }}>
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
           </svg>
-          <input
-            ref={inputRef}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setHighlightedIndex(0);
-            }}
-            placeholder="Type a command, page, or action…"
-            aria-label="Search commands"
-            style={{
-              flex: 1,
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              color: "var(--t1)",
-              fontSize: "0.92rem",
-              fontFamily: "inherit",
-            }}
-          />
-          <span style={{ color: "var(--t3)", fontSize: "0.62rem", fontFamily: "'JetBrains Mono', monospace", border: "1px solid var(--border)", borderRadius: 4, padding: "2px 6px" }}>
+          <inputref={inputRef}value={q}onChange={(e) => {setQ(e.target.value);setHighlightedIndex(0);
+            }}placeholder="Type a command, page, or action…"aria-label="Search commands" className="flex-1 bg-transparent border-0 outline-none text-foreground text-[0.058rem] font-inherit"/>
+          <span className="text-[var(--t3)] text-[0.039rem] font-mono border rounded px-1.5 py-0.5">
             ESC
           </span>
         </div>
-        <div ref={listRef} role="listbox" aria-label="Commands" style={{ maxHeight: "46vh", overflowY: "auto", padding: 6 }}>
+        <div ref={listRef} role="listbox" aria-label="Commands" className="max-h-[46px] overflow-y-auto p-1.5">
           {results.length === 0 && (
-            <div style={{ padding: "20px 16px", color: "var(--t3)", fontSize: "0.82rem", textAlign: "center" }}>
+            <div className="px-4 py-5 text-[var(--t3)] text-[0.82rem] text-center">
               No matches for “{q}”
             </div>
           )}

@@ -14,14 +14,7 @@ role="alert" className="flex flex-col items-center justify-center min-h-screen p
 			<h1 className="text-[0.094rem] font-semibold mb-2">
 				Something went wrong
 			</h1>
-			<p
-				style={{
-					marginBottom: 24,
-					textAlign: "center",
-					maxWidth: 400,
-					color: "var(--t2)",
-				}}
-			>
+			<p className="mb-6 text-center max-w-[400px] text-muted-foreground">
 				The dashboard encountered an unexpected error. You can try again or
 				check the technical details below.
 			</p>
@@ -32,34 +25,12 @@ className="btn mb-4"  >
 				Try Again
 			</button>
 			<button
-				type="button"
-				onClick={() => setShowTech((s) => !s)}
-				style={{
-					background: "none",
-					border: "none",
-					fontSize: "0.82rem",
-					textDecoration: "underline",
-					color: "var(--t3)",
-					cursor: "pointer",
-				}}
-			>
+type="button"
+onClick={() => setShowTech((s) => !s)} className="bg-transparent border-0 text-[0.82rem] underline text-[var(--t3)] cursor-pointer">
 				{showTech ? "Hide technical details" : "Show technical details"}
 			</button>
 			{showTech && (
-				<pre
-					style={{
-						marginTop: 16,
-						padding: 16,
-						borderRadius: 6,
-						background: "var(--surface)",
-						fontSize: "0.75rem",
-						overflow: "auto",
-						maxWidth: "48rem",
-						width: "100%",
-						border: "1px solid var(--border)",
-						color: "var(--t2)",
-					}}
-				>
+				<pre className="mt-4 p-4 rounded-md bg-card text-xs overflow-auto max-w-12 w-full border text-muted-foreground">
 					{err.stack}
 				</pre>
 			)}

@@ -96,9 +96,9 @@ export function ProjectOrbGrid({
   }
   if (orbs.length === 0) {
     return (
-      <div className="card" style={{ textAlign: "center", padding: "40px 20px" }}>
+      <div className="card text-center px-5 py-10" >
         <p className="mb-2">No projects yet. Discover projects to populate this workspace.</p>
-        <p className="bdg" style={{ justifySelf: "center" }}>
+        <p className="bdg justify-self-center" >
           <span className="dot bg-primary" />
           Try: discover projects
         </p>

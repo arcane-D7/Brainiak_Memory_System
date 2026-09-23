@@ -99,7 +99,7 @@ export default function OrbitPage() {
   };
 
   return (
-    <div className="page" style={{ padding: "0 24px 40px", maxWidth: 1200, margin: "0 auto" }}>
+    <div className="page pt-0 px-6 pb-10 max-w-[1200px] m-0" >
       <PageHead prefix="sys.orbit" title={level === "grid" ? "Orb" : "Project orb"} />
 
       {/* level 0 — project orbs */}
@@ -120,15 +120,7 @@ export default function OrbitPage() {
         <div className="grid gap-3.5">
           {/* breadcrumb + nav */}
           <div
-            className="frow"
-            style={{
-              alignItems: "center",
-              gap: 8,
-              flexWrap: "wrap",
-              borderBottom: "1px solid var(--border)",
-              paddingBottom: 10,
-            }}
-          >
+className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
             <button className="btn-ghost text-[0.045rem]" onClick={backToGrid} >
               All projects
             </button>

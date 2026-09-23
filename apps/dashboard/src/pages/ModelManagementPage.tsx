@@ -32,7 +32,7 @@ function Status({ label, value, color = "g" }: { label: string; value: boolean; 
 
 function CapabilityBadges({ capabilities }: { capabilities: string[] }) {
 	return (
-		<div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+		<div className="flex flex-wrap gap-[5px]">
 			{capabilities.map((capability) => (
 				<Bdg key={capability} color={capability === "embedding" ? "b" : capability === "generation" ? "a" : "p"}>
 					{capability}
@@ -59,9 +59,9 @@ function RecipeDetails({ recipe }: { recipe: ModelRecipe }) {
 
 function Detail({ label, value }: { label: string; value: string }) {
 	return (
-		<div style={{ borderLeft: "2px solid var(--border)", paddingLeft: 8, minWidth: 0 }}>
-			<div style={{ color: "var(--t3)", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</div>
-			<div style={{ color: "var(--t2)", fontSize: "0.76rem", marginTop: 3, overflowWrap: "anywhere" }}>{value}</div>
+		<div className="border-l-2 pl-2 min-w-0">
+			<div className="text-[var(--t3)] text-[0.04rem] uppercase tracking-[0.08em]">{label}</div>
+			<div className="text-muted-foreground text-[0.048rem] mt-[3px] wrap-anywhere">{value}</div>
 		</div>
 	);
 }
@@ -97,17 +97,17 @@ function ModelCard({
 }) {
 	const { descriptor } = entry;
 	return (
-		<article className="card" style={{ borderColor: "var(--border-hi)" }}>
+		<article className="card border-[var(--border-hi)]" >
 			<div className="flex justify-between gap-3.5 items-start flex-wrap">
-				<div style={{ minWidth: 0, flex: 1 }}>
-					<div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+				<div className="min-w-0 flex-1">
+					<div className="flex items-center gap-[9px] flex-wrap">
 						<h2 className="m-0 text-base text-foreground">{descriptor.display_name}</h2>
 						<Bdg color="m">{descriptor.publisher}</Bdg>
 					</div>
 					<div className="text-[var(--t3)] font-mono text-[0.7rem] mt-1">{descriptor.id}</div>
 					<div className="mt-[9px]"><CapabilityBadges capabilities={descriptor.capabilities} /></div>
 				</div>
-				<div style={{ display: "flex", flexWrap: "wrap", gap: 5, justifyContent: "flex-end" }}>
+				<div className="flex flex-wrap gap-[5px] justify-end">
 					<Bdg color={descriptor.supports_code ? "c" : "m"}>code: {descriptor.supports_code ? "yes" : "no"}</Bdg>
 					<Bdg color="a">license: {descriptor.license}</Bdg>
 				</div>
@@ -128,19 +128,19 @@ function ModelCard({
 				</div>
 			)}
 
-			<div style={{ marginTop: 14, display: "grid", gap: 9 }}>
+			<div className="mt-3.5 grid gap-[9px]">
 				{entry.recipes.map((recipe) => {
 					const state = installed.find((item) => item.model_id === descriptor.id && item.recipe_id === recipe.id);
 					const binding = stack?.bindings.find((item) => item.model_id === descriptor.id);
 					const key = `${descriptor.id}:${recipe.id}`;
 					return (
-						<div key={recipe.id} style={{ borderTop: "1px solid var(--border)", paddingTop: 11 }}>
+						<div key={recipe.id} className="border-t pt-[11px]">
 							<div className="flex justify-between gap-3 items-center flex-wrap">
-								<div style={{ minWidth: 0 }}>
+								<div className="min-w-0">
 									<strong className="text-muted-foreground text-[0.8rem]">{recipe.id}</strong>
 									<div className="text-[var(--t3)] text-[0.043rem] mt-[3px]">revision {recipe.revision}</div>
 								</div>
-								<div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
+								<div className="flex gap-[5px] flex-wrap justify-end">
 									<Status label="installed" value={state?.installed === true} />
 									<Status label="verified" value={state?.verified === true} />
 									<Status label="enabled" value={state?.enabled === true} />
@@ -341,7 +341,7 @@ export default function ModelManagementPage() {
 			{error && <div className="msg-err" role="alert">{error}</div>}
 			{!workspaceId && <div className="msg-info">Select a workspace to manage resident roles and stack state.</div>}
 
-			<section className="card" style={{ borderColor: "oklch(68% 0.12 152 / 0.45)" }}>
+			<section className="card border-[oklch(68% 0.12 152 / 0.45)]" >
 				<div className="flex justify-between gap-3.5 items-start flex-wrap">
 					<div>
 						<div className="card-title mb-[5px]" >Stack control</div>
@@ -362,7 +362,7 @@ export default function ModelManagementPage() {
 					<label><input type="checkbox" checked={licenseAccepted} onChange={(event) => setLicenseAccepted(event.target.checked)} /> Accept model license</label>
 					<label><input type="checkbox" checked={loadConsent} onChange={(event) => setLoadConsent(event.target.checked)} /> Consent to resident loading</label>
 				</div>
-				<div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 13 }}>
+				<div className="flex gap-[7px] flex-wrap mt-[13px]">
 					<button type="button" className="btn" disabled={!workspaceId || !!busy} onClick={previewStack}>Preview admission</button>
 					<button type="button" className="btn" disabled={!workspaceId || !loadConsent || !!busy} onClick={activateStack}>Activate stack</button>
 				</div>
@@ -412,7 +412,7 @@ export default function ModelManagementPage() {
 			{benchmarkRuns.length > 0 && (
 				<section className="card mt-4" >
 					<div className="card-title">Benchmark evidence</div>
-					<div style={{ overflowX: "auto" }}>
+					<div className="overflow-x-auto">
 						<table className="tbl">
 							<thead><tr><th scope="col">Model / recipe</th><th scope="col">Role</th><th scope="col">Provider / device</th><th scope="col">Corpus</th><th scope="col">Status</th><th scope="col">Date</th></tr></thead>
 							<tbody>{benchmarkRuns.map((run) => <tr key={run.id}><td><code>{run.model_id} / {run.recipe_id}</code></td><td>{run.role}</td><td>{run.provider} / {run.device}</td><td>{run.corpus_id}@{run.corpus_revision}{run.synthetic ? " (synthetic)" : ""}</td><td><Bdg color={run.status === "production_recommended" ? "g" : run.status === "failed" ? "r" : "a"}>{run.status}</Bdg></td><td>{new Date(run.created_at).toLocaleString()}</td></tr>)}</tbody>
