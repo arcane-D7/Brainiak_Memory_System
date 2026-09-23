@@ -132,10 +132,9 @@ onChange={(e) => setRecContent(e.target.value)}
           </button>
           {recMsg && (
             <span
-              style={{
-                color: recMsg.startsWith("Error") ? "var(--danger)" : "var(--accent)",
-                fontSize: "0.78rem",
-              }}
+              className={`text-[0.78rem] ${
+                recMsg.startsWith("Error") ? "text-destructive" : "text-primary"
+              }`}
             >
               {recMsg}
             </span>
@@ -178,11 +177,7 @@ onKeyDown={(e) => e.key === "Enter" && search()}
             return (
               <div
                 key={ep.id || `ep-${i}`}
-                className="card"
-                style={{
-                  position: "relative",
-                  borderLeft: `3px solid var(--accent)`,
-                }}
+                className="card relative border-l-[3px] border-l-[var(--accent)]"
               >
                 <button
 type="button" onClick={() => setExpandedId(isExp ? null : ep.id || null)}
@@ -233,21 +228,13 @@ setExpandedId(isExp ? null : ep.id || null);
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="btn btn-ghost btn-sm absolute top-2 right-2 px-1.5 py-0.5 text-[0.75rem] text-destructive"
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowDelete(ep.id);
                   }}
                   aria-label="Delete memory episode"
                   title="Delete episode"
-                  style={{
-                    position: "absolute",
-                    top: 8,
-                    right: 8,
-                    color: "var(--danger)",
-                    fontSize: "0.75rem",
-                    padding: "2px 6px",
-                  }}
                 >
                   🗑️
                 </button>

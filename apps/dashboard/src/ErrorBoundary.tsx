@@ -26,18 +26,18 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '2rem', textAlign: 'center' }}>
+        <div className="p-8 text-center">
           <h1>Something went wrong</h1>
           <p>The dashboard encountered an unexpected error.</p>
-          <details style={{ marginTop: '1rem', textAlign: 'left' }}>
+          <details className="mt-4 text-left">
             <summary>Error details</summary>
-            <pre style={{ overflow: 'auto', marginTop: '0.5rem' }}>
+            <pre className="mt-2 overflow-auto">
               {this.state.error?.toString()}
             </pre>
           </details>
           <button
             onClick={() => window.location.reload()}
-            style={{ marginTop: '1rem', padding: '0.5rem 1rem', cursor: 'pointer' }}
+            className="mt-4 cursor-pointer rounded-md border border-border bg-card px-4 py-2"
           >
             Reload
           </button>

@@ -264,15 +264,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setSelected(null)}
 								✕
 							</button>
 						</div>
-						<div
-							style={{
-								display: "grid",
-								gridTemplateColumns: "120px 1fr",
-								gap: "5px 12px",
-								fontSize: "0.78rem",
-								marginBottom: 14,
-							}}
-						>
+						<div className="mb-3.5 grid grid-cols-[120px_1fr] gap-x-3 gap-y-[5px] text-[0.78rem]">
 							{(
 								[
 									["ID", selected.id],

@@ -118,20 +118,10 @@ export default function SubagentsPage() {
 				setTab(id);
 				if (id === "ide" && ideFiles.length === 0) loadIdeFiles();
 			}}
-			style={{
-				padding: "6px 18px",
-				background: "transparent",
-				border: "none",
-				borderBottom: `2px solid ${tab === id ? "var(--gold)" : "transparent"}`,
-				color: tab === id ? "var(--t1)" : "var(--t3)",
-				cursor: "pointer",
-				fontSize: "0.78rem",
-				fontWeight: 600,
-				letterSpacing: "0.05em",
-				textTransform: "uppercase",
-				fontFamily: "inherit",
-				transition: "color 0.15s",
-			}}
+			className={`cursor-pointer border-0 bg-transparent px-[18px] py-1.5 font-inherit text-[0.78rem] font-semibold tracking-[0.05em] uppercase transition-colors ${
+				tab === id ? "text-foreground" : "text-[var(--t3)]"
+			}`}
+			style={{ borderBottom: `2px solid ${tab === id ? "var(--gold)" : "transparent"}` }}
 		>
 			{label}
 		</button>

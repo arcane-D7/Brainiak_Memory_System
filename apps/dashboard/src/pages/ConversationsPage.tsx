@@ -148,12 +148,9 @@ onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					</button>
 					{syncMsg && (
 						<span
-							style={{
-								fontSize: "0.78rem",
-								color: syncMsg.startsWith("Error")
-									? "var(--danger)"
-									: "var(--accent)",
-							}}
+							className={`text-[0.78rem] ${
+								syncMsg.startsWith("Error") ? "text-destructive" : "text-primary"
+							}`}
 						>
 							{syncMsg}
 						</span>
@@ -308,22 +305,14 @@ aria-label="Close conversation viewer"
 										<div
 											// biome-ignore lint/suspicious/noArrayIndexKey: messages are append-only
 											key={i}
-											style={{
-												display: "flex",
-												flexDirection: "column" as const,
-												alignItems: isUser ? "flex-end" : "flex-start",
-											}}
+											className={`flex flex-col ${
+												isUser ? "items-end" : "items-start"
+											}`}
 										>
 											<div
-												style={{
-													display: "flex",
-													gap: 6,
-													alignItems: "center",
-													marginBottom: 4,
-													flexDirection: isUser
-														? ("row-reverse" as const)
-														: ("row" as const),
-												}}
+												className={`mb-1 flex items-center gap-1.5 ${
+													isUser ? "flex-row-reverse" : "flex-row"
+												}`}
 											>
 												<Bdg c={isUser ? "b" : "g"}>{m.role}</Bdg>
 												{model && <Bdg c="a">{model}</Bdg>}
@@ -334,22 +323,11 @@ aria-label="Close conversation viewer"
 												)}
 											</div>
 											<div
-												style={{
-													background: isUser
-														? "oklch(25% 0.04 230)"
-														: "oklch(16% 0.005 210)",
-													border: "1px solid var(--border)",
-													borderRadius: isUser
-														? "12px 4px 12px 12px"
-														: "4px 12px 12px 12px",
-													padding: "8px 14px",
-													fontSize: "0.82rem",
-													lineHeight: 1.6,
-													color: "var(--t1)",
-													maxWidth: "90%",
-													whiteSpace: "pre-wrap" as const,
-													wordBreak: "break-word" as const,
-												}}
+												className={`max-w-[90%] border border-border px-3.5 py-2 text-[0.82rem] leading-relaxed whitespace-pre-wrap break-words text-[var(--t1)] ${
+													isUser
+														? "rounded-[12px_4px_12px_12px] bg-[oklch(25%_0.04_230)]"
+														: "rounded-[4px_12px_12px_12px] bg-[oklch(16%_0.005_210)]"
+												}`}
 											>
 												{m.content}
 											</div>
