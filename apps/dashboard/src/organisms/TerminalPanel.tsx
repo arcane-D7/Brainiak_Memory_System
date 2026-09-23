@@ -76,7 +76,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 					{logs.length}
 				</span>
 			)}
-			<span style={{ fontSize: "0.72rem", color: "var(--t3)" }}>
+			<span className="text-[0.045rem] text-[var(--t3)]">
 				{expanded ? "▼" : "▲"}
 			</span>
 		</button>
@@ -112,14 +112,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 					background: "oklch(11% 0.012 215)",
 				}}
 			>
-				<span
-					style={{
-						fontSize: "0.76rem",
-						fontWeight: 700,
-						letterSpacing: "0.1em",
-						color: "var(--t2)",
-					}}
-				>
+				<span className="text-[0.048rem] font-bold tracking-[0.1em] text-muted-foreground">
 					OPERATIONS LOG
 				</span>
 				<div className="flex gap-2">

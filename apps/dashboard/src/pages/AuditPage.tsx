@@ -223,22 +223,10 @@ export default function AuditPage() {
 										{c.ok ? "✓" : "✗"}
 									</span>
 									<div>
-										<div
-											style={{
-												fontSize: "0.79rem",
-												color: "var(--t1)",
-												fontWeight: 600,
-											}}
-										>
+										<div className="text-[0.049rem] text-foreground font-semibold">
 											{c.check}
 										</div>
-										<div
-											style={{
-												fontSize: "0.74rem",
-												color: "var(--t3)",
-												marginTop: 2,
-											}}
-										>
+										<div className="text-[0.046rem] text-[var(--t3)] mt-0.5">
 											{c.detail}
 										</div>
 									</div>
@@ -291,13 +279,7 @@ export default function AuditPage() {
 						</div>
 						{knowledgeAudit.categories.length > 0 && (
 							<div>
-								<div
-									style={{
-										fontSize: "0.76rem",
-										color: "var(--t3)",
-										marginBottom: 6,
-									}}
-								>
+								<div className="text-[0.048rem] text-[var(--t3)] mb-1.5">
 									Categories
 								</div>
 								<div className="frow gap-1.5 flex-wrap" >
@@ -348,14 +330,7 @@ export default function AuditPage() {
 							const isMerging = merging.has(keepId);
 							return (
 								<div
-									key={group.fact_text}
-									style={{
-										padding: 12,
-										borderRadius: 8,
-										border: "1px solid var(--border)",
-										background: "oklch(14% 0.009 210)",
-									}}
-								>
+key={group.fact_text} className="p-3 rounded-lg border bg-[oklch(14% 0.009 210)]">
 									<div className="text-[0.82rem] text-muted-foreground mb-2">
 										{group.fact_text.substring(0, 120)}
 										{group.fact_text.length > 120 ? "…" : ""}
@@ -391,12 +366,10 @@ export default function AuditPage() {
 									{mergeIds.length > 0 && (
 										<div className="mt-2.5">
 											<button
-												type="button"
-												className="btn"
-												onClick={() => mergeGroup(keepId, mergeIds)}
-												disabled={isMerging}
-												style={{ fontSize: "0.76rem" }}
-											>
+type="button"
+className="btn text-[0.048rem]"
+onClick={() => mergeGroup(keepId, mergeIds)}
+disabled={isMerging}  >
 												{isMerging
 													? "⟳ Merging…"
 													: `🗑️ Merge ${mergeIds.length} duplicate${mergeIds.length > 1 ? "s" : ""}`}
@@ -508,13 +481,7 @@ className="select text-[0.78rem]" />
 										<Bdg c="a">{e.event_type}</Bdg>
 									</td>
 									<td className="text-muted-foreground">{e.detail}</td>
-									<td
-										style={{
-											color: "var(--t3)",
-											fontFamily: "'JetBrains Mono', monospace",
-											fontSize: "0.74rem",
-										}}
-									>
+									<td className="text-[var(--t3)] font-mono text-[0.046rem]">
 										{e.created_at ?? "—"}
 									</td>
 								</tr>

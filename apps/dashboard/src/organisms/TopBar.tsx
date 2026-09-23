@@ -109,7 +109,7 @@ aria-label="System status" className="flex items-center gap-0.5">
                 flexShrink: 0,
               }}
             />
-            <span style={{ fontSize: "0.6rem", fontWeight: 600, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--t3)" }}>
+            <span className="text-[0.037rem] font-semibold tracking-[0.1em] uppercase text-[var(--t3)]">
               {s.label}
             </span>
             <span style={{ fontSize: "0.72rem", fontWeight: 600, color: s.color, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>

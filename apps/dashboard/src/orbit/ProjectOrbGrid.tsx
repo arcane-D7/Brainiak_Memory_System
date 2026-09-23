@@ -172,9 +172,7 @@ export function ProjectOrbGrid({
               />
             </div>
             <div
-              className="mono"
-              style={{ marginTop: 10, fontSize: "0.72rem", color: "var(--t2)" }}
-            >
+className="mono mt-2.5 text-[0.045rem] text-muted-foreground"  >
               {project.name}
             </div>
             <div className="text-[0.7rem] text-[var(--t3)] mt-0.5">

@@ -308,10 +308,10 @@ export const CommandPalette = memo(function CommandPalette() {
                 </span>
                 <span style={{ fontSize: "0.84rem", fontWeight: isHighlight ? 600 : 500, flex: 1 }}>{title}</span>
                 {entry.kind === "page" && (
-                  <span style={{ color: "var(--t3)", fontSize: "0.62rem", fontFamily: "'JetBrains Mono', monospace" }}>{entry.path}</span>
+                  <span className="text-[var(--t3)] text-[0.039rem] font-mono">{entry.path}</span>
                 )}
                 {entry.kind === "action" && (
-                  <span style={{ color: "var(--t3)", fontSize: "0.62rem", fontFamily: "'JetBrains Mono', monospace" }}>{entry.hint}</span>
+                  <span className="text-[var(--t3)] text-[0.039rem] font-mono">{entry.hint}</span>
                 )}
               </div>
             );

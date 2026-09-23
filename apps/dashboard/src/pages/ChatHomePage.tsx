@@ -127,7 +127,7 @@ export default function ChatHomePage() {
 		>
 			<header style={{ textAlign: "center", padding: "24px 0 8px" }}>
 				<h1 style={{ fontSize: 22, margin: 0, letterSpacing: 0.2 }}>What should we work on?</h1>
-				<p style={{ color: "var(--fg-muted)", margin: "8px 0 0", fontSize: 13 }}>
+				<p className="text-muted-foreground m-2 text-[0.813rem]">
 					Send a task — the agent reads, plans, and executes inside this workspace.
 				</p>
 			</header>
@@ -137,14 +137,14 @@ export default function ChatHomePage() {
 			</div>
 
 			{capabilities && !capabilities.streaming && (
-				<div role="status" style={{ fontSize: 12, color: "var(--fg-muted)", textAlign: "center" }}>
+				<div role="status" className="text-[0.75rem] text-muted-foreground text-center">
 					Gateway chat API pending — transcript will stream once implemented.
 				</div>
 			)}
 
 			<section aria-label="Transcript" style={{ flex: 1, overflowY: "auto" }}>
 				{messages.length === 0 && !turnError && (
-					<p style={{ color: "var(--fg-muted)", textAlign: "center", marginTop: 40, fontSize: 13 }}>
+					<p className="text-muted-foreground text-center mt-10 text-[0.813rem]">
 						No turns yet.
 					</p>
 				)}
@@ -246,7 +246,7 @@ export default function ChatHomePage() {
 					</button>
 				)}
 			</footer>
-			<div style={{ fontSize: 11, color: "var(--fg-muted)", textAlign: "center" }}>
+			<div className="text-[0.688rem] text-muted-foreground text-center">
 				Mode: {MODE_LABELS[useChatStore.getState().mode] ?? useChatStore.getState().mode} ·
 				connection: {connectionState}
 			</div>

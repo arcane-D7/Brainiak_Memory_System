@@ -49,7 +49,7 @@ export function ToolActivityBlock({ tool }: { tool: ToolActivityData }) {
 	const statusIcon = tool.status === "running" ? "◌" : tool.status === "finished" ? "✓" : "✗";
 	const statusColor = tool.status === "failed" ? "#c0392b" : "var(--fg-muted)";
 	return (
-		<div style={{ margin: "4px 0", fontSize: 12 }}>
+		<div className="m-1 text-[0.75rem]">
 			<button
 				type="button"
 				onClick={() => setOpen((o) => !o)}
@@ -74,17 +74,17 @@ export function ToolActivityBlock({ tool }: { tool: ToolActivityData }) {
 				<div className="bg-card border rounded-lg p-2.5 mt-1">
 					{tool.progressLines.map((line, i) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: static log lines
-						<div key={i} style={{ fontFamily: "monospace", fontSize: 11 }}>
+						<div key={i} className="font-mono text-[0.688rem]">
 							{line}
 						</div>
 					))}
 					{tool.result?.output && (
-						<pre style={{ fontFamily: "monospace", fontSize: 11, whiteSpace: "pre-wrap" }}>
+						<pre className="font-mono text-[0.688rem] whitespace-pre-wrap">
 							{tool.result.output}
 						</pre>
 					)}
 					{tool.error && (
-						<div style={{ color: "#c0392b", fontSize: 11 }}>
+						<div className="text-[#c0392b] text-[0.688rem]">
 							{tool.error.code}: {tool.error.message}
 						</div>
 					)}
@@ -115,10 +115,10 @@ export function ApprovalCard({
 				background: "var(--surface)",
 			}}
 		>
-			<div style={{ fontSize: 13 }}>
+			<div className="text-[0.813rem]">
 				<strong>Approval required</strong> · {approval.toolName} · risk: {approval.risk}
 			</div>
-			<div style={{ fontSize: 12, color: "var(--fg-muted)", margin: "4px 0 8px" }}>
+			<div className="text-[0.75rem] text-muted-foreground m-1">
 				{approval.summary}
 			</div>
 			<div className="flex gap-2">
@@ -140,16 +140,7 @@ export function ApprovalCard({
 export function CheckpointRow({ checkpointId, label }: { checkpointId: string; label: string }) {
 	const [reverted, setReverted] = useState(false);
 	return (
-		<div
-			style={{
-				display: "flex",
-				alignItems: "center",
-				gap: 8,
-				fontSize: 11,
-				color: "var(--fg-muted)",
-				margin: "4px 0",
-			}}
-		>
+		<div className="flex items-center gap-2 text-[0.688rem] text-muted-foreground m-1">
 			<span>⌂ checkpoint · {label}</span>
 			<button
 				type="button"
@@ -176,7 +167,7 @@ export function CheckpointRow({ checkpointId, label }: { checkpointId: string; l
 export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 	return (
 		<div className="m-1.5">
-			<div style={{ fontSize: 11, color: "var(--fg-muted)", marginBottom: 2 }}>{path}</div>
+			<div className="text-[0.688rem] text-muted-foreground mb-0.5">{path}</div>
 			<pre
 				style={{
 					background: "var(--surface)",
@@ -199,7 +190,7 @@ export function DiffBlock({ path, diff }: { path: string; diff: string }) {
 export function TerminalBlock({ command, output }: { command: string; output: string }) {
 	return (
 		<div className="m-1.5">
-			<div style={{ fontFamily: "monospace", fontSize: 11, color: "var(--fg-muted)" }}>
+			<div className="font-mono text-[0.688rem] text-muted-foreground">
 				$ {command}
 			</div>
 			<pre
@@ -229,13 +220,13 @@ export function TurnBlock({ turn }: { turn: TurnRecord }) {
 				<ToolActivityBlock key={t.toolCall.id} tool={t} />
 			))}
 			{turn.error && (
-				<div role="alert" style={{ color: "#c0392b", fontSize: 12, margin: "4px 0" }}>
+				<div role="alert" className="text-[#c0392b] text-[0.75rem] m-1">
 					{turn.error.code}: {turn.error.message}
 					{turn.error.retryable && <span className="text-[var(--fg-muted)]"> (retryable)</span>}
 				</div>
 			)}
 			{turn.usage && (
-				<div style={{ fontSize: 10, color: "var(--fg-muted)" }}>
+				<div className="text-[0.625rem] text-muted-foreground">
 					{turn.usage.inputTokens != null && `in ${turn.usage.inputTokens} · `}
 					{turn.usage.outputTokens != null && `out ${turn.usage.outputTokens} · `}
 					{turn.usage.cacheHitRate != null && `cache ${(turn.usage.cacheHitRate * 100).toFixed(0)}%`}

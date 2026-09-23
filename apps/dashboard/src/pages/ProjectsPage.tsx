@@ -140,7 +140,7 @@ export default function ProjectsPage() {
 									</td>
 									<td>{p.name}</td>
 									<td>
-										<code style={{ fontSize: "0.72rem" }}>{p.root_path}</code>
+										<code className="text-[0.045rem]">{p.root_path}</code>
 									</td>
 									<td>
 										<Bdg color="m">{p.role}</Bdg>
@@ -202,22 +202,10 @@ export default function ProjectsPage() {
 							}}
 						>
 							<div>
-								<div
-									style={{
-										fontSize: "0.95rem",
-										fontWeight: 700,
-										color: "var(--t1)",
-									}}
-								>
+								<div className="text-[0.059rem] font-bold text-foreground">
 									Discover Projects
 								</div>
-								<div
-									style={{
-										fontSize: "0.72rem",
-										color: "var(--t3)",
-										marginTop: 3,
-									}}
-								>
+								<div className="text-[0.045rem] text-[var(--t3)] mt-[3px]">
 									Found {candidates.length} candidate
 									{candidates.length !== 1 ? "s" : ""} in workspace roots
 								</div>
@@ -275,23 +263,10 @@ export default function ProjectsPage() {
 										onChange={() => toggleCandidate(c.id)}
 									/>
 									<div style={{ flex: 1 }}>
-										<div
-											style={{
-												fontWeight: 600,
-												color: "var(--t1)",
-												fontSize: "0.84rem",
-											}}
-										>
+										<div className="font-semibold text-foreground text-[0.052rem]">
 											{c.name}
 										</div>
-										<div
-											style={{
-												fontSize: "0.7rem",
-												color: "var(--t3)",
-												fontFamily: "'JetBrains Mono', monospace",
-												marginTop: 2,
-											}}
-										>
+										<div className="text-[0.7rem] text-[var(--t3)] font-mono mt-0.5">
 											{c.root_path}
 										</div>
 									</div>

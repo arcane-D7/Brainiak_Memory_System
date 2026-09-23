@@ -104,8 +104,8 @@ function ModelCard({
 						<h2 className="m-0 text-base text-foreground">{descriptor.display_name}</h2>
 						<Bdg color="m">{descriptor.publisher}</Bdg>
 					</div>
-					<div style={{ color: "var(--t3)", fontFamily: "'JetBrains Mono', monospace", fontSize: "0.7rem", marginTop: 4 }}>{descriptor.id}</div>
-					<div style={{ marginTop: 9 }}><CapabilityBadges capabilities={descriptor.capabilities} /></div>
+					<div className="text-[var(--t3)] font-mono text-[0.7rem] mt-1">{descriptor.id}</div>
+					<div className="mt-[9px]"><CapabilityBadges capabilities={descriptor.capabilities} /></div>
 				</div>
 				<div style={{ display: "flex", flexWrap: "wrap", gap: 5, justifyContent: "flex-end" }}>
 					<Bdg color={descriptor.supports_code ? "c" : "m"}>code: {descriptor.supports_code ? "yes" : "no"}</Bdg>
@@ -123,7 +123,7 @@ function ModelCard({
 			</div>
 
 			{descriptor.limitations.length > 0 && (
-				<div className="msg-info" style={{ marginTop: 12, fontSize: "0.74rem" }}>
+				<div className="msg-info mt-3 text-[0.046rem]" >
 					{descriptor.limitations.join(" ")}
 				</div>
 			)}
@@ -138,7 +138,7 @@ function ModelCard({
 							<div className="flex justify-between gap-3 items-center flex-wrap">
 								<div style={{ minWidth: 0 }}>
 									<strong className="text-muted-foreground text-[0.8rem]">{recipe.id}</strong>
-									<div style={{ color: "var(--t3)", fontSize: "0.68rem", marginTop: 3 }}>revision {recipe.revision}</div>
+									<div className="text-[var(--t3)] text-[0.043rem] mt-[3px]">revision {recipe.revision}</div>
 								</div>
 								<div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
 									<Status label="installed" value={state?.installed === true} />
@@ -344,8 +344,8 @@ export default function ModelManagementPage() {
 			<section className="card" style={{ borderColor: "oklch(68% 0.12 152 / 0.45)" }}>
 				<div className="flex justify-between gap-3.5 items-start flex-wrap">
 					<div>
-						<div className="card-title" style={{ marginBottom: 5 }}>Stack control</div>
-						<div style={{ color: "var(--t3)", fontSize: "0.74rem" }}>{currentStack ? `${currentStack.bindings.length} role bindings in ${currentStack.stack_id}` : "No persisted stack bindings for this workspace"}</div>
+						<div className="card-title mb-[5px]" >Stack control</div>
+						<div className="text-[var(--t3)] text-[0.046rem]">{currentStack ? `${currentStack.bindings.length} role bindings in ${currentStack.stack_id}` : "No persisted stack bindings for this workspace"}</div>
 					</div>
 					<div className="flex gap-1.5 items-center flex-wrap">
 						<Bdg color={currentStack?.active ? "g" : "m"}>active: {currentStack?.active ? "yes" : "no"}</Bdg>
@@ -357,7 +357,7 @@ export default function ModelManagementPage() {
 					<input className="field" inputMode="numeric" placeholder="RAM budget bytes" aria-label="RAM budget bytes" value={ramBudget} onChange={(event) => setRamBudget(event.target.value)} />
 					<input className="field" inputMode="numeric" placeholder="Disk budget bytes" aria-label="Disk budget bytes" value={diskBudget} onChange={(event) => setDiskBudget(event.target.value)} />
 				</div>
-				<div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 11, color: "var(--t2)", fontSize: "0.75rem" }}>
+				<div className="flex gap-4 flex-wrap mt-[11px] text-muted-foreground text-xs">
 					<label><input type="checkbox" checked={allowModelDownload} onChange={(event) => setAllowModelDownload(event.target.checked)} /> Allow model download</label>
 					<label><input type="checkbox" checked={licenseAccepted} onChange={(event) => setLicenseAccepted(event.target.checked)} /> Accept model license</label>
 					<label><input type="checkbox" checked={loadConsent} onChange={(event) => setLoadConsent(event.target.checked)} /> Consent to resident loading</label>
@@ -367,7 +367,7 @@ export default function ModelManagementPage() {
 					<button type="button" className="btn" disabled={!workspaceId || !loadConsent || !!busy} onClick={activateStack}>Activate stack</button>
 				</div>
 				{preview && (
-					<pre style={{ margin: "14px 0 0", padding: 11, overflow: "auto", background: "var(--bg2)", border: "1px solid var(--border)", color: "var(--t2)", fontSize: "0.7rem", whiteSpace: "pre-wrap" }}>
+					<pre className="m-3.5 p-[11px] overflow-auto bg-[var(--bg2)] border text-muted-foreground text-[0.7rem] whitespace-pre-wrap">
 						{JSON.stringify(preview, null, 2)}
 					</pre>
 				)}

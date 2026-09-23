@@ -108,15 +108,9 @@ export default function BackupPage() {
 							{backups.map((b) => (
 								<tr key={b.id}>
 									<td>
-										<code style={{ fontSize: "0.74rem" }}>{b.id}</code>
+										<code className="text-[0.046rem]">{b.id}</code>
 									</td>
-									<td
-										style={{
-											color: "var(--t3)",
-											fontFamily: "'JetBrains Mono', monospace",
-											fontSize: "0.76rem",
-										}}
-									>
+									<td className="text-[var(--t3)] font-mono text-[0.048rem]">
 										{b.created_at ?? "—"}
 									</td>
 									<td className="text-right">
@@ -185,7 +179,7 @@ export default function BackupPage() {
 						</span>
 					)}
 				</div>
-				<p style={{ color: "var(--t3)", fontSize: "0.76rem", marginTop: 8 }}>
+				<p className="text-[var(--t3)] text-[0.048rem] mt-2">
 					Scheduled backups run via the API server daemon.
 				</p>
 			</div>

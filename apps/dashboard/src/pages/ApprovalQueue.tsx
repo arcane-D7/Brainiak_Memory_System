@@ -156,24 +156,11 @@ className="card flex items-center justify-between mb-4"  >
 									<Bdg color="c">{req.agent_id}</Bdg>
 									{ws && <Bdg color="p">{ws.name || ws.id}</Bdg>}
 								</div>
-								<span
-									style={{
-										fontSize: "0.7rem",
-										color: "var(--t3)",
-										fontFamily: "'JetBrains Mono', monospace",
-										whiteSpace: "nowrap",
-									}}
-								>
+								<span className="text-[0.7rem] text-[var(--t3)] font-mono whitespace-nowrap">
 									{new Date(req.created_at).toLocaleTimeString()}
 								</span>
 							</div>
-							<p
-								style={{
-									margin: "0.5rem 0",
-									fontSize: "0.83rem",
-									color: "var(--t2)",
-								}}
-							>
+							<p className="m-[0.5rem 0px] text-[0.052rem] text-muted-foreground">
 								{req.reason}
 							</p>
 							<pre

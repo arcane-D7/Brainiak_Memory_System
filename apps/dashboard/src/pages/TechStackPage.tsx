@@ -90,7 +90,7 @@ export default function TechStackPage() {
 
 			{error && (
 				<div className="card" style={{ marginBottom: 16, borderColor: "oklch(55% 0.18 22)" }}>
-					<span style={{ color: "oklch(70% 0.15 22)", fontSize: "0.82rem" }}>
+					<span className="text-[oklch(70% 0.15 22)] text-[0.82rem]">
 						⚠️ {error}
 					</span>
 				</div>
@@ -145,7 +145,7 @@ export default function TechStackPage() {
 							<Bdg key={b} color="p">{b}</Bdg>
 						))}
 					</div>
-					<div style={{ fontSize: "0.72rem", color: "var(--t3)" }}>
+					<div className="text-[0.045rem] text-[var(--t3)]">
 						{stack.projects.length} project{stack.projects.length !== 1 ? "s" : ""} ·{" "}
 						{allDeps.length} total dependencies
 					</div>
@@ -186,8 +186,8 @@ function ProjectPanel({
 		<div className="card p-3.5" >
 			<div onClick={onToggle} className="flex items-center justify-between cursor-pointer">
 				<div>
-					<div style={{ fontWeight: 700, fontSize: "0.92rem" }}>{project.name}</div>
-					<code style={{ fontSize: "0.68rem", color: "var(--t3)", display: "block", marginTop: 2 }}>
+					<div className="font-bold text-[0.058rem]">{project.name}</div>
+					<code className="text-[0.043rem] text-[var(--t3)] block mt-0.5">
 						{project.root_path}
 					</code>
 				</div>
@@ -205,7 +205,7 @@ function ProjectPanel({
 				<div style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
 					{project.test_framework && (
 						<div className="mb-2">
-							<span style={{ fontSize: "0.72rem", color: "var(--t3)" }}>Test:</span>{" "}
+							<span className="text-[0.045rem] text-[var(--t3)]">Test:</span>{" "}
 							<Bdg color="p">{project.test_framework}</Bdg>
 						</div>
 					)}
@@ -239,7 +239,7 @@ function DependencyTable({ deps }: { deps: TechStackDependency[] }) {
 						<td>{d.name}</td>
 						<td><code>{d.version}</code></td>
 						<td>
-							<code style={{ fontSize: "0.68rem" }}>{d.source_file}</code>
+							<code className="text-[0.043rem]">{d.source_file}</code>
 						</td>
 					</tr>
 				))}

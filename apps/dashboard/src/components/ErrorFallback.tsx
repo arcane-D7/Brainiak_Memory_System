@@ -10,19 +10,8 @@ export const ErrorFallback: React.FC<FallbackProps> = ({
 
 	return (
 		<div
-			role="alert"
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				alignItems: "center",
-				justifyContent: "center",
-				minHeight: "100vh",
-				padding: 24,
-				background: "var(--bg)",
-				color: "var(--t1)",
-			}}
-		>
-			<h1 style={{ fontSize: "1.5rem", fontWeight: 600, marginBottom: 8 }}>
+role="alert" className="flex flex-col items-center justify-center min-h-screen p-6 bg-background text-foreground">
+			<h1 className="text-[0.094rem] font-semibold mb-2">
 				Something went wrong
 			</h1>
 			<p
