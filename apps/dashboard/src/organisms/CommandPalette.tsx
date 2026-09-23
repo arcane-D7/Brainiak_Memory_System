@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { NAV_SECTIONS, type NavPage } from "../constants/navigation";
+import { NAV_SECTIONS, type NavPage, navLabelKey } from "../constants/navigation";
 import { useDashboardStore } from "../stores/useDashboardStore";
 import { Icons } from "../atoms/Icon";
 import { api } from "../api";
@@ -72,6 +73,7 @@ function pushRecent(label: string) {
 }
 
 export const CommandPalette = memo(function CommandPalette() {
+	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const setPage = useDashboardStore((s) => s.setPage);
 	const currentWorkspace = useDashboardStore((s) => s.currentWorkspace);
@@ -148,7 +150,7 @@ export const CommandPalette = memo(function CommandPalette() {
 		() => [
 			{
 				id: "toggle-theme",
-				label: "Toggle theme",
+				labelKey: "palette.toggleTheme",
 				hint: "dark/light",
 				run: () => {
 					const root = document.documentElement;
@@ -161,13 +163,13 @@ export const CommandPalette = memo(function CommandPalette() {
 			},
 			{
 				id: "go-settings",
-				label: "Go to Settings",
+				labelKey: "palette.goSettings",
 				hint: "config",
 				run: () => navigate("/settings"),
 			},
 			{
 				id: "go-workspaces",
-				label: "Go to Workspaces",
+				labelKey: "palette.goWorkspaces",
 				hint: "manage",
 				run: () => navigate("/workspaces"),
 			},
@@ -189,18 +191,18 @@ export const CommandPalette = memo(function CommandPalette() {
 	}, []);
 
 	return (
-		<CommandDialog open={open} onOpenChange={setOpen} title="Command palette">
+		<CommandDialog open={open} onOpenChange={setOpen} title={t("palette.title")}>
 			<CommandInput
-				placeholder="Search pages, commands, symbols…"
-				aria-label="Search commands"
+				placeholder={t("palette.placeholder")}
+				aria-label={t("palette.searchAria")}
 				value={query}
 				onValueChange={setQuery}
 			/>
 			<CommandList>
-				<CommandEmpty>No results found.</CommandEmpty>
+				<CommandEmpty>{t("palette.noResults")}</CommandEmpty>
 				{searchResults.length > 0 && (
 					<>
-						<CommandGroup heading="Symbols & Files">
+						<CommandGroup heading={t("palette.groupSymbols")}>
 							{searchResults.map((r, i) => (
 								<CommandItem
 									// biome-ignore lint/suspicious/noArrayIndexKey: search hits are ephemeral
@@ -221,9 +223,10 @@ export const CommandPalette = memo(function CommandPalette() {
 						<CommandSeparator />
 					</>
 				)}
-				<CommandGroup heading="Pages">
+				<CommandGroup heading={t("palette.groupPages")}>
 					{pages.map((p) => {
 						const Ic = Icons[p.label];
+						const labelKey = navLabelKey(p.label);
 						return (
 							<CommandItem
 								key={p.label}
@@ -231,24 +234,24 @@ export const CommandPalette = memo(function CommandPalette() {
 								onSelect={() => runPage(p.label, p.path)}
 							>
 								{Ic && <Ic />}
-								<span className="flex-1">{p.label}</span>
+								<span className="flex-1">{labelKey ? t(labelKey, p.label) : p.label}</span>
 								<span className="font-mono text-[0.62rem] text-[var(--t3)]">{p.path}</span>
 							</CommandItem>
 						);
 					})}
 				</CommandGroup>
 				<CommandSeparator />
-				<CommandGroup heading="Actions">
+				<CommandGroup heading={t("palette.groupActions")}>
 					{actions.map((a) => (
 						<CommandItem
 							key={a.id}
-							value={`${a.label} ${a.hint}`}
+							value={`${t(a.labelKey)} ${a.hint}`}
 							onSelect={() => {
 								setOpen(false);
 								a.run();
 							}}
 						>
-							<span className="flex-1">{a.label}</span>
+							<span className="flex-1">{t(a.labelKey)}</span>
 							<span className="font-mono text-[0.62rem] text-[var(--t3)]">{a.hint}</span>
 						</CommandItem>
 					))}

@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useDashboardStore } from "../stores/useDashboardStore";
@@ -27,6 +28,7 @@ function useGatewayHealth() {
 }
 
 export const TopBar = memo(function TopBar() {
+  const { t } = useTranslation();
   const current = useDashboardStore((s) => s.currentWorkspace);
   const hasKey = useDashboardStore((s) => s.hasKey);
   const health = useGatewayHealth();
@@ -34,23 +36,27 @@ export const TopBar = memo(function TopBar() {
 
   const status = [
     {
-      label: "gateway",
+      id: "gateway",
+      label: t("topbar.gateway"),
       ok: health === "ok",
-      state: health === "unknown" ? "…" : health === "ok" ? "online" : "offline",
+      state:
+        health === "unknown" ? "…" : health === "ok" ? t("topbar.online") : t("topbar.offline"),
       color: health === "ok" ? "var(--accent)" : health === "down" ? "var(--danger)" : "var(--t3)",
       onClick: () => navigate("/gateway-metrics"),
     },
     {
-      label: "workspace",
+      id: "workspace",
+      label: t("topbar.workspace"),
       ok: !!current,
-      state: current || "none",
+      state: current || t("topbar.none"),
       color: current ? "var(--cyan)" : "var(--t3)",
       onClick: () => navigate("/workspaces"),
     },
     {
-      label: "auth",
+      id: "auth",
+      label: t("topbar.auth"),
       ok: hasKey,
-      state: hasKey ? "configured" : "no key",
+      state: hasKey ? t("topbar.configured") : t("topbar.noKey"),
       color: hasKey ? "var(--violet)" : "var(--amber)",
       onClick: () => navigate("/settings"),
     },
@@ -67,7 +73,7 @@ export const TopBar = memo(function TopBar() {
             new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }),
           )
         }
-        aria-label="Open search and commands (Ctrl+K)"
+        aria-label={t("topbar.openSearch")}
         className="flex h-8 min-w-0 max-w-[420px] flex-1 cursor-pointer items-center gap-2 rounded-md border border-border bg-background px-2.5 text-[0.78rem] text-[var(--t3)] transition-colors hover:border-[var(--border-hi)]"
       >
         <svg
@@ -82,7 +88,7 @@ export const TopBar = memo(function TopBar() {
           <circle cx="7" cy="7" r="4.5" />
           <line x1="10.5" y1="10.5" x2="14" y2="14" />
         </svg>
-        <span className="flex-1 text-left">Search symbols, files, commands…</span>
+        <span className="flex-1 text-left">{t("palette.placeholder")}</span>
         <span className="shrink-0 rounded border border-border bg-muted px-[5px] py-px font-mono text-[0.6rem]">
           Ctrl K
         </span>
@@ -93,7 +99,7 @@ role="status"
 aria-label="System status" className="flex items-center gap-0.5">
         {status.map((s) => (
           <button
-key={s.label}
+key={s.id}
 type="button"
 onClick={s.onClick}
 title={`${s.label}: ${s.state} (click to open)`} className="flex items-center gap-[7px] px-[10px] py-[5px] rounded-md bg-transparent border border-transparent cursor-pointer font-inherit text-muted-foreground transition-colors">

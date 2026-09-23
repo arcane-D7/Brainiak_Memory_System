@@ -7,7 +7,8 @@
  * with retry, reduced-motion respect, aria-busy/focus management.
  */
 import React from "react";
-import { ViewDef, fetchBindings, checkConsent } from "./viewHost";
+import i18n from "../i18n";
+import { ViewDef, fetchBindings, checkConsent, resolveLocalized } from "./viewHost";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Table,
@@ -44,6 +45,9 @@ export const DeclarativeViewRenderer: React.FC<{
   const [denied, setDenied] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [attempt, setAttempt] = React.useState(0);
+  // S89-001 — manifest-localized titles resolved against the active language.
+  const lang = i18n.resolvedLanguage ?? i18n.language ?? "en";
+  const viewTitle = resolveLocalized(view.title_i18n, lang, view.title);
 
   React.useEffect(() => {
     // Consent gate on the first binding endpoint (scoped by prefix).
@@ -75,11 +79,11 @@ export const DeclarativeViewRenderer: React.FC<{
 
   if (loading) {
     return (
-      <div className="grid gap-3" aria-busy="true" aria-label={`Loading ${view.title}`}>
+      <div className="grid gap-3" aria-busy="true" aria-label={`Loading ${viewTitle}`}>
         {view.panels.map((p, i) => (
           <Card key={i}>
             <CardHeader>
-              <CardTitle>{p.title}</CardTitle>
+              <CardTitle>{resolveLocalized(p.title_i18n, lang, p.title)}</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-2">
               <Skeleton className="h-3 w-4/5" />
@@ -95,7 +99,7 @@ export const DeclarativeViewRenderer: React.FC<{
     return (
       <EmptyState
         title="Consent required"
-        hint={`This view (${view.title}) needs permission to load its data.`}
+        hint={`This view (${viewTitle}) needs permission to load its data.`}
       />
     );
   }
@@ -103,7 +107,7 @@ export const DeclarativeViewRenderer: React.FC<{
     return (
       <Card role="alert" className="p-4">
         <p className="mb-2 text-sm text-destructive">
-          Failed to load {view.title}: {error}
+          Failed to load {viewTitle}: {error}
         </p>
         <Button size="sm" onClick={() => setAttempt((a) => a + 1)}>
           Retry
@@ -114,13 +118,13 @@ export const DeclarativeViewRenderer: React.FC<{
 
   return (
     <div className="grid gap-3" style={themeScopeStyle(view)}>
-      <h2 className="m-0 text-[1.2rem] font-bold">{view.title}</h2>
+      <h2 className="m-0 text-[1.2rem] font-bold">{viewTitle}</h2>
       {view.panels.map((p, i) => {
         const data = bindings[p.source];
         return (
           <Card key={i}>
             <CardHeader>
-              <CardTitle>{p.title}</CardTitle>
+              <CardTitle>{resolveLocalized(p.title_i18n, lang, p.title)}</CardTitle>
             </CardHeader>
             <CardContent>{renderPanel(p.kind, data)}</CardContent>
           </Card>
