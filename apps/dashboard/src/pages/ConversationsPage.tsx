@@ -425,7 +425,7 @@ aria-label="Close conversation viewer"
 			{error && (
 				<div className="msg-err mt-2" >
 					{error}
-					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
+					<button onClick={() => setError("")} className="float-right bg-transparent border-0 text-inherit cursor-pointer">×</button>
 				</div>
 			)}
 			{showDelete && wsId && (

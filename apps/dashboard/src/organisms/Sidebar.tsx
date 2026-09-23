@@ -84,24 +84,9 @@ onChange={(e) => setCurrent(e.target.value)}
       {/* Command palette hint */}
       <div className="pt-0 px-3 pb-1.5">
         <button
-          type="button"
-          onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-          aria-label="Open command palette (Ctrl+K)"
-          style={{
-            width: "100%",
-            borderRadius: 7,
-            border: "1px solid var(--border)",
-            background: "var(--bg)",
-            color: "var(--t3)",
-            fontSize: "0.72rem",
-            padding: "6px 10px",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            cursor: "pointer",
-            transition: "border-color .15s, background .15s, color .15s",
-          }}
-        >
+type="button"
+onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
+aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] border bg-background text-[var(--t3)] text-[0.045rem] px-2.5 py-1.5 flex items-center gap-2 cursor-pointer transition-colors">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ flexShrink: 0 }}>
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />

@@ -185,24 +185,11 @@ onKeyDown={(e) => e.key === "Enter" && search()}
                 }}
               >
                 <button
-                  type="button"
-                  style={{
-                    cursor: "pointer",
-                    textAlign: "left",
-                    width: "100%",
-                    fontFamily: "inherit",
-                    fontSize: "inherit",
-                    color: "inherit",
-                    background: "transparent",
-                    border: "none",
-                    padding: 0,
-                  }}
-                  onClick={() => setExpandedId(isExp ? null : ep.id || null)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ")
-                      setExpandedId(isExp ? null : ep.id || null);
-                  }}
-                >
+type="button" onClick={() => setExpandedId(isExp ? null : ep.id || null)}
+onKeyDown={(e) => {
+if (e.key === "Enter" || e.key === " ")
+setExpandedId(isExp ? null : ep.id || null);
+                  }} className="cursor-pointer text-left w-full font-inherit text-inherit text-inherit bg-transparent border-0 p-0">
                   <div className="flex justify-between items-start mb-1.5">
                     <div
                       style={{
@@ -259,23 +246,14 @@ onKeyDown={(e) => e.key === "Enter" && search()}
                   )}
                 </button>
                 <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowDelete(ep.id);
+type="button"
+className="btn btn-ghost btn-sm absolute top-[8px] right-[8px] text-destructive text-xs px-1.5 py-0.5"
+onClick={(e) => {
+e.stopPropagation();
+setShowDelete(ep.id);
                   }}
-                  aria-label="Delete memory episode"
-                  title="Delete episode"
-                  style={{
-                    position: "absolute",
-                    top: 8,
-                    right: 8,
-                    color: "var(--danger)",
-                    fontSize: "0.75rem",
-                    padding: "2px 6px",
-                  }}
-                >
+aria-label="Delete memory episode"
+title="Delete episode"  >
                   🗑️
                 </button>
               </div>

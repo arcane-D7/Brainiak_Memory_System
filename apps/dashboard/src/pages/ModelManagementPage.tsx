@@ -44,7 +44,7 @@ function CapabilityBadges({ capabilities }: { capabilities: string[] }) {
 
 function RecipeDetails({ recipe }: { recipe: ModelRecipe }) {
 	return (
-		<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, marginTop: 10 }}>
+		<div className="grid grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-2 mt-2.5">
 			<Detail label="Runtime" value={recipe.runtime.name} />
 			<Detail label="Format" value={recipe.format} />
 			<Detail label="Providers" value={recipe.execution_providers.join(", ") || "provider-managed"} />
@@ -113,7 +113,7 @@ function ModelCard({
 				</div>
 			</div>
 
-			<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 8, marginTop: 15 }}>
+			<div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2 mt-[15px]">
 				<Detail label="Languages" value={descriptor.languages.join(", ") || "not declared"} />
 				<Detail label="Context" value={descriptor.context_tokens ? `${descriptor.context_tokens.toLocaleString()} tokens` : "not declared"} />
 				<Detail label="Dimensions" value={descriptor.supported_dimensions.join(", ") || "not applicable"} />
@@ -352,7 +352,7 @@ export default function ModelManagementPage() {
 						<button type="button" className="btn-ghost" disabled={!workspaceId || !!busy} onClick={deactivateStack}>Deactivate</button>
 					</div>
 				</div>
-				<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 9, marginTop: 14 }}>
+				<div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-[9px] mt-3.5">
 					<input className="field" placeholder="Local artifact source directory" aria-label="Local artifact source directory" value={sourceDir} onChange={(event) => setSourceDir(event.target.value)} />
 					<input className="field" inputMode="numeric" placeholder="RAM budget bytes" aria-label="RAM budget bytes" value={ramBudget} onChange={(event) => setRamBudget(event.target.value)} />
 					<input className="field" inputMode="numeric" placeholder="Disk budget bytes" aria-label="Disk budget bytes" value={diskBudget} onChange={(event) => setDiskBudget(event.target.value)} />

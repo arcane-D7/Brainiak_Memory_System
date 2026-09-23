@@ -244,14 +244,7 @@ key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 							<summary className="cursor-pointer font-semibold">
 								📊 Budget Breakdown
 							</summary>
-							<div
-								style={{
-									marginTop: "0.5rem",
-									display: "grid",
-									gridTemplateColumns: "1fr 1fr",
-									gap: "1rem",
-								}}
-							>
+							<div className="mt-[0.5px] grid grid-cols-2 gap-[1rem]">
 								<div>
 									<div className="stat-label">Total Candidates</div>
 									<div className="stat-value">

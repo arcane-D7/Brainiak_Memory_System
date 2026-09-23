@@ -346,7 +346,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setSelected(null)}
 			{error && (
 				<div className="msg-err mt-2" >
 					{error}
-					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
+					<button onClick={() => setError("")} className="float-right bg-transparent border-0 text-inherit cursor-pointer">×</button>
 				</div>
 			)}
 		</div>

@@ -96,15 +96,7 @@ className="card flex items-center justify-between mb-4"  >
 				<div className="flex items-center gap-3">
 					{isPolling && (
 						<span title="Auto-polling active" className="inline-flex items-center gap-1.5 text-[0.78rem] text-primary">
-							<span
-								style={{
-									width: 8,
-									height: 8,
-									borderRadius: "50%",
-									background: "var(--accent)",
-									animation: "pulse 2s ease-in-out infinite",
-								}}
-							/>
+							<span className="w-[8px] h-[8px] rounded-[50px] bg-primary animate-pulse"/>
 							Live
 						</span>
 					)}
