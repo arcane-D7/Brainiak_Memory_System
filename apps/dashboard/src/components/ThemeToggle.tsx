@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 type Theme = "dark" | "light";
 
 export const ThemeToggle: React.FC = () => {
+  const { t } = useTranslation();
   const [theme, setThemeState] = useState<Theme>(() => {
     const stored = localStorage.getItem("brainiak-theme");
     if (stored === "light" || stored === "dark") return stored;
@@ -27,8 +29,8 @@ export const ThemeToggle: React.FC = () => {
     <button
       type="button"
       onClick={() => setThemeState((p) => (p === "dark" ? "light" : "dark"))}
-      title={`Theme: ${theme}`}
-      aria-label={`Switch theme (currently ${theme})`}
+      title={`${t("theme.label")}: ${t(`theme.${theme}`)}`}
+      aria-label={t("theme.switch", { theme: t(`theme.${theme}`) })}
       className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-muted text-[0.95rem] leading-none text-[var(--t2)] transition-[border-color,color] duration-150"
     >
       {icons[theme]}

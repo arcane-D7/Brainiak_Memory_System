@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | User requirement 2026-09-15 — Hermes-inspired UI, official plugins private repo, external plugins customizing the experience; marketplace receives official + external plugins |
 | **Depends On**        | Sprint 88 (shell + ui-base + settings-core) |
-| **Status**            | ⏳ Planned                                          |
+| **Status**            | ⏸️ Partially delivered — S89-001 complete; S89-002..005 blocked on external private repo |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -55,7 +55,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Feature                   |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | User requirement — Hermes Agent-inspired experience |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (i18n + a11y; polish delivered in S92–S95) |
 
 #### Context
 
@@ -68,12 +68,12 @@ extended to view titles/labels from manifests (`title.i18n`).
 
 #### Acceptance Criteria
 
-- [ ] Skeleton loaders for declarative panels; error states with retry; empty states standardized.
-- [ ] View transitions + micro-interactions gated on `prefers-reduced-motion`.
-- [ ] Command palette: fuzzy match, recents, keyboard-only operable end-to-end.
-- [ ] i18n pt-BR/en for shell + ui-base (manifest i18n keys resolved by the host).
-- [ ] Lighthouse/accessibility spot-check recorded (contrast, focus order, ARIA on rail/palette).
-- [ ] Run the health check command successfully.
+- [x] Skeleton loaders for declarative panels; error states with retry; empty states standardized.
+- [x] View transitions + micro-interactions gated on `prefers-reduced-motion`.
+- [x] Command palette: fuzzy match, recents, keyboard-only operable end-to-end.
+- [x] i18n pt-BR/en/es for shell + ui-base (manifest i18n keys resolved by the host).
+- [x] Lighthouse/accessibility spot-check recorded (contrast, focus order, ARIA on rail/palette).
+- [x] Run the health check command successfully.
 
 ### S89-002 — Repo split: public host + private official-plugins
 
@@ -194,6 +194,21 @@ Trusted Signing) can start immediately after.
 - [ ] External plugin publishing guide (registry PR flow, verification requirements).
 - [ ] Signing-readiness checklist in `docs/` with all items checked except the signing step itself.
 - [ ] Run the health check command successfully.
+
+## Sprint Result
+
+**Status:** ⏸️ Partially delivered (2026-09-23).
+
+| Ticket | Status | Notes |
+| ------ | ------ | ----- |
+| S89-001 | ✅ Complete | Skeletons/empty/error states, reduced-motion, cmdk palette, and a11y polish landed in S92–S95. i18n delivered here: i18n was **non-functional** (`resources: {}`, no backend) — fixed with inline English + lazy pt/es HTTP backend; shell, navigation, palette, theme toggle, error boundary, 404 and Settings language switcher are localized; manifest `title_i18n` resolved by the host. A11y spot-check: `apps/dashboard/scripts/a11y-contrast.mjs` — 28/28 token pairs pass WCAG AA (dark + light). |
+| S89-002 | ⏸️ Blocked | Requires the external **private** `brainiak-official-plugins` repo (out of this workspace). |
+| S89-003 | ⏸️ Blocked | Depends on S89-002 (registry + trust tiers). |
+| S89-004 | ⏸️ Blocked | Depends on S89-002/003 (marketplace catalog source). |
+| S89-005 | ⏸️ Blocked | Requires the two-repo split to exist first. |
+
+**Unblocking requirement:** create the private official-plugins repository and
+provide its registry URL/deploy key, then S89-002..005 can execute.
 
 ## Sprint Commit
 

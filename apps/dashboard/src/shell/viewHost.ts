@@ -20,6 +20,8 @@ export interface NavSection {
 export interface ViewPanel {
   kind: string; // text | table | stat | chart | list | form
   title: string;
+  /** S89-001 — optional per-language titles resolved by the host. */
+  title_i18n?: Record<string, string>;
   source: string;
 }
 
@@ -37,6 +39,9 @@ export interface ViewAction {
 export interface ViewDef {
   id: string;
   title: string;
+  /** S89-001 — optional per-language titles (e.g. `{ "pt": "Memória" }`)
+   * resolved by the host against the active UI language. */
+  title_i18n?: Record<string, string>;
   route: string;
   kind: ViewKind;
   entry: string;
@@ -46,6 +51,20 @@ export interface ViewDef {
   bindings: ViewBinding[];
   actions: ViewAction[];
   theme: Record<string, string>;
+}
+
+/**
+ * S89-001 — resolve a manifest-localized string. Tries the exact language,
+ * then its base code (e.g. `pt-BR` -> `pt`), then `en`, then the fallback.
+ */
+export function resolveLocalized(
+  map: Record<string, string> | undefined,
+  lang: string,
+  fallback: string,
+): string {
+  if (!map) return fallback;
+  const base = lang.slice(0, 2).toLowerCase();
+  return map[lang] ?? map[base] ?? map.en ?? fallback;
 }
 
 export interface ResolvedViews {

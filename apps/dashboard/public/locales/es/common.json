@@ -1,4 +1,69 @@
 {
+	"nav": {
+		"sections": {
+			"core": "Núcleo",
+			"intelligence": "Inteligencia",
+			"operations": "Operaciones"
+		},
+		"chat": "Chat",
+		"overview": "Resumen",
+		"workspaces": "Workspaces",
+		"providers": "Proveedores de Modelo",
+		"models": "Gestión de Modelos",
+		"subagents": "Subagentes",
+		"memory": "Navegador de Memoria",
+		"galaxy": "Galaxia de Código",
+		"orbit": "Órbita",
+		"projects": "Proyectos",
+		"conversations": "Conversaciones",
+		"skills": "Habilidades",
+		"audit": "Auditoría",
+		"policy": "Política",
+		"settings": "Configuración"
+	},
+	"shell": {
+		"brandSubtitle": "Sistema de Memoria",
+		"primaryNav": "Navegación principal",
+		"workspace": "Workspace",
+		"selectWorkspace": "Seleccionar workspace",
+		"noWorkspaces": "— sin workspaces —",
+		"commands": "Comandos",
+		"openPalette": "Abrir paleta de comandos (Ctrl+K)",
+		"apiKeyActive": "Clave de API activa",
+		"noApiKey": "Sin clave de API",
+		"configureInSettings": "Configure en Configuración",
+		"footer": "brainiak · local"
+	},
+	"topbar": {
+		"openSearch": "Abrir búsqueda y comandos (Ctrl+K)",
+		"gateway": "gateway",
+		"workspace": "workspace",
+		"auth": "autenticación",
+		"online": "en línea",
+		"offline": "desconectado",
+		"none": "ninguno",
+		"configured": "configurado",
+		"noKey": "sin clave"
+	},
+	"palette": {
+		"title": "Paleta de comandos",
+		"placeholder": "Buscar páginas, comandos, símbolos…",
+		"searchAria": "Buscar comandos",
+		"noResults": "No se encontraron resultados.",
+		"groupSymbols": "Símbolos y Archivos",
+		"groupPages": "Páginas",
+		"groupActions": "Acciones",
+		"toggleTheme": "Cambiar tema",
+		"goSettings": "Ir a Configuración",
+		"goWorkspaces": "Ir a Workspaces"
+	},
+	"theme": {
+		"label": "Tema",
+		"dark": "Oscuro",
+		"light": "Claro",
+		"system": "Sistema",
+		"switch": "Cambiar tema (actualmente {{theme}})"
+	},
 	"errorBoundary": {
 		"title": "Algo salió mal",
 		"description": "El dashboard encontró un error inesperado. Intente de nuevo o revise los detalles técnicos a continuación.",
@@ -6,11 +71,16 @@
 		"showTech": "Mostrar detalles técnicos",
 		"hideTech": "Ocultar detalles técnicos"
 	},
+	"notFound": {
+		"message": "Esta página no existe. Puede haberse movido durante la consolidación de la UI.",
+		"goChat": "Ir al Chat",
+		"status": "Estado del Sistema"
+	},
 	"settings": {
-		"language": "Idioma"
+		"language": "Idioma",
+		"languageHint": "El idioma de la interfaz. Se guarda localmente en este dispositivo."
 	},
 	"searchModalTitle": "Buscar workspace",
-	"theme": "Tema",
 	"dark": "Oscuro",
 	"light": "Claro",
 	"system": "Sistema"

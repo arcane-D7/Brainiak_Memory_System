@@ -1,8 +1,14 @@
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { BrainakMark } from "../atoms/BrainakMark";
 import { Icons } from "../atoms/Icon";
-import { NAV_SECTIONS, type NavPage } from "../constants/navigation";
+import {
+  NAV_SECTIONS,
+  type NavPage,
+  navLabelKey,
+  navSectionKey,
+} from "../constants/navigation";
 import { useDashboardStore } from "../stores/useDashboardStore";
 
 function navPageToPath(label: NavPage): string {
@@ -35,6 +41,7 @@ function navPageToPath(label: NavPage): string {
 }
 
 export const Sidebar = memo(function Sidebar() {
+  const { t } = useTranslation();
   const location = useLocation();
   const page = useDashboardStore((s) => s.page);
   const setPage = useDashboardStore((s) => s.setPage);
@@ -44,7 +51,7 @@ export const Sidebar = memo(function Sidebar() {
   const hasKey = useDashboardStore((s) => s.hasKey);
 
   return (
-    <nav className="flex h-screen w-56 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar" aria-label="Primary">
+    <nav className="flex h-screen w-56 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar" aria-label={t("shell.primaryNav")}>
       {/* Brand */}
       <div className="border-b border-border px-4 pt-5 pb-3.5">
         <div className="flex items-center gap-2.5">
@@ -54,7 +61,7 @@ export const Sidebar = memo(function Sidebar() {
               Brainiak
             </span>
             <span className="text-[0.58rem] text-[var(--t3)] tracking-[0.16em] uppercase font-medium block mt-0.5">
-              Memory System
+              {t("shell.brandSubtitle")}
             </span>
           </div>
         </div>
@@ -63,14 +70,14 @@ export const Sidebar = memo(function Sidebar() {
       {/* Workspace selector */}
       <div className="pt-0.5 px-3 pb-2.5">
         <span className="text-[0.56rem] font-semibold tracking-[0.12em] uppercase text-[var(--t3)] block mb-1 px-0.5 py-0">
-          Workspace
+          {t("shell.workspace")}
         </span>
         <select
-aria-label="Select workspace"
+aria-label={t("shell.selectWorkspace")}
 className="field w-full text-[0.72rem] px-2 py-1.5 rounded-[7px] border-[var(--border)] bg-background cursor-pointer" value={current}
 onChange={(e) => setCurrent(e.target.value)}
         >
-          {workspaces.length === 0 && <option value="">— no workspaces —</option>}
+          {workspaces.length === 0 && <option value="">{t("shell.noWorkspaces")}</option>}
           {workspaces.map((w) => (
             <option key={w.id} value={w.id}>
               {w.name || w.id}
@@ -84,12 +91,12 @@ onChange={(e) => setCurrent(e.target.value)}
         <button
 type="button"
 onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] border bg-background text-[var(--t3)] text-[0.72rem] px-2.5 py-1.5 flex items-center gap-2 cursor-pointer transition-colors">
+aria-label={t("shell.openPalette")} className="w-full rounded-[7px] border bg-background text-[var(--t3)] text-[0.72rem] px-2.5 py-1.5 flex items-center gap-2 cursor-pointer transition-colors">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="shrink-0">
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
           </svg>
-          <span className="flex-1 text-left">Commands</span>
+          <span className="flex-1 text-left">{t("shell.commands")}</span>
           <span className="shrink-0 rounded border border-border bg-muted px-[5px] py-px font-mono text-[0.56rem] text-[var(--t3)]">
             Ctrl K
           </span>
@@ -102,12 +109,13 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
           <div key={heading}>
             <div className="flex items-center gap-2 px-4 pt-3 pb-1 text-[0.57rem] font-bold tracking-[0.14em] uppercase text-[var(--t3)]">
               <span className="h-px w-2.5 shrink-0 bg-[var(--border-hi)]" />
-              {heading}
+              {t(navSectionKey(heading), heading)}
             </div>
             {pages.map((label: NavPage) => {
               const Ic = Icons[label];
               const path = navPageToPath(label);
               const isActive = location.pathname === path;
+              const key = navLabelKey(label);
               return (
                 <Link
                   key={label}
@@ -119,7 +127,7 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
                     <span className="absolute -left-2 top-1/2 h-[18px] w-[3px] -translate-y-1/2 rounded-sm bg-primary shadow-[0_0_8px_oklch(68%_0.11_152_/_0.6)]" />
                   )}
                   {Ic && <Ic />}
-                  {label}
+                  {key ? t(key, label) : label}
                 </Link>
               );
             })}
@@ -134,17 +142,17 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
           style={{ color: hasKey ? "var(--accent)" : "var(--danger)" }}
         >
           <span className={`dot ${hasKey ? "dot-g dot-live" : "dot-r"}`} />
-          {hasKey ? "API key active" : "No API key"}
+          {hasKey ? t("shell.apiKeyActive") : t("shell.noApiKey")}
         </div>
         {!hasKey && (
           <div className="text-[var(--t3)] text-[0.65rem] mt-[3px]">
-            Configure in Settings
+            {t("shell.configureInSettings")}
           </div>
         )}
         <div className="mt-2.5 pt-2 border-t flex items-center gap-1.5 text-[var(--t3)] text-[0.6rem] font-mono">
           <span className="text-primary font-semibold">●</span>
           <span className="overflow-hidden text-ellipsis whitespace-nowrap">
-            brainiak · local
+            {t("shell.footer")}
           </span>
         </div>
       </div>

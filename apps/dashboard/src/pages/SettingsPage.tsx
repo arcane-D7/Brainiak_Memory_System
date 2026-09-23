@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { _apiKey, api, setApiKey } from "../api";
 import { PageHead } from "../atoms/PageHead";
 import { useDashboardStore } from "../stores/useDashboardStore";
+import { SUPPORTED_LANGS, type SupportedLang, setLanguage } from "../i18n";
 
 export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
+	const { t, i18n } = useTranslation();
+	const [lang, setLang] = useState<SupportedLang>(() => {
+		const cur = i18n.resolvedLanguage?.slice(0, 2) ?? "en";
+		return (SUPPORTED_LANGS as readonly string[]).includes(cur)
+			? (cur as SupportedLang)
+			: "en";
+	});
 	const [key, setKey] = useState(_apiKey);
 	const [keySaved, setKeySaved] = useState(false);
 	const [settings, setSettings] = useState({
@@ -137,6 +146,25 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 			<div className="card">
 				<div className="card-title">Application</div>
 				<div className="fg2 mb-3.5" >
+					<div>
+						<div className="sub-label">{t("settings.language")}</div>
+						<select
+							className="field"
+							value={lang}
+							onChange={(e) => {
+								const next = e.target.value as SupportedLang;
+								setLang(next);
+								setLanguage(next);
+							}}
+						>
+							<option value="en">English</option>
+							<option value="pt">Português (BR)</option>
+							<option value="es">Español</option>
+						</select>
+						<p className="text-[var(--t3)] text-[0.72rem] mt-1 mb-0">
+							{t("settings.languageHint")}
+						</p>
+					</div>
 					<div>
 						<div className="sub-label">Startup Mode</div>
 						<select
