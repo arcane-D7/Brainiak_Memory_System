@@ -92,26 +92,10 @@ export function ApprovalQueue() {
 
 			{/* Toolbar */}
 			<div
-				className="card"
-				style={{
-					display: "flex",
-					alignItems: "center",
-					justifyContent: "space-between",
-					marginBottom: 16,
-				}}
-			>
-				<div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+className="card flex items-center justify-between mb-4"  >
+				<div className="flex items-center gap-3">
 					{isPolling && (
-						<span
-							style={{
-								display: "inline-flex",
-								alignItems: "center",
-								gap: 6,
-								fontSize: "0.78rem",
-								color: "var(--accent)",
-							}}
-							title="Auto-polling active"
-						>
+						<span title="Auto-polling active" className="inline-flex items-center gap-1.5 text-[0.78rem] text-primary">
 							<span
 								style={{
 									width: 8,
@@ -125,12 +109,12 @@ export function ApprovalQueue() {
 						</span>
 					)}
 					{lastUpdated && (
-						<span style={{ fontSize: "0.7rem", color: "var(--t3)" }}>
+						<span className="text-[0.7rem] text-[var(--t3)]">
 							Updated {lastUpdated.toLocaleTimeString()}
 						</span>
 					)}
 				</div>
-				<div style={{ display: "flex", gap: 8 }}>
+				<div className="flex gap-2">
 					<button
 						type="button"
 						className="btn-ghost"
@@ -163,10 +147,10 @@ export function ApprovalQueue() {
 					const ws = wsMap.get(req.workspace_id);
 					const isBusy = busyIds.has(req.id);
 					return (
-						<div key={req.id} className="card" style={{ marginBottom: 12 }}>
-							<div className="frow" style={{ justifyContent: "space-between" }}>
-								<div className="frow" style={{ gap: 8, flexWrap: "wrap" }}>
-									<strong style={{ fontSize: "0.85rem" }}>
+						<div key={req.id} className="card mb-3" >
+							<div className="frow justify-between" >
+								<div className="frow gap-2 flex-wrap" >
+									<strong className="text-sm">
 										{req.tool_name}
 									</strong>
 									<Bdg color="c">{req.agent_id}</Bdg>
@@ -203,7 +187,7 @@ export function ApprovalQueue() {
 							>
 								{JSON.stringify(req.arguments, null, 2)}
 							</pre>
-							<div className="frow" style={{ gap: 8, marginTop: 8 }}>
+							<div className="frow gap-2 mt-2" >
 								<button
 									type="button"
 									className="btn btn-danger"

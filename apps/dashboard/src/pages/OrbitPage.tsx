@@ -117,7 +117,7 @@ export default function OrbitPage() {
 
       {/* level 1 — a single project orb */}
       {level === "project" && current ? (
-        <div style={{ display: "grid", gap: 14 }}>
+        <div className="grid gap-3.5">
           {/* breadcrumb + nav */}
           <div
             className="frow"
@@ -136,7 +136,7 @@ export default function OrbitPage() {
               /
             </span>
             {crumbs.map((c, i) => (
-              <span key={i} className="frow" style={{ gap: 4, alignItems: "center" }}>
+              <span key={i} className="frow gap-1 items-center" >
                 <span className="mono" style={{ fontSize: "0.72rem", color: "var(--t2)" }}>
                   {c.label}
                 </span>
@@ -156,7 +156,7 @@ export default function OrbitPage() {
           </div>
 
           {/* mode switch */}
-          <div className="frow" style={{ gap: 6, flexWrap: "wrap" }}>
+          <div className="frow gap-1.5 flex-wrap" >
             {(Object.keys(ORB_MODES) as OrbModeId[]).map((m) => {
               const mode = ORB_MODES[m];
               const active = current.mode === m;
@@ -179,7 +179,7 @@ export default function OrbitPage() {
               );
             })}
             <div className="fg1" />
-            <span className="mono" style={{ fontSize: "0.7rem", color: "var(--t3)" }}>
+            <span className="mono text-[0.7rem] text-[var(--t3)]" >
               {activeNodes.length.toLocaleString()} {ORB_MODES[current.mode].label.toLowerCase()}
             </span>
           </div>

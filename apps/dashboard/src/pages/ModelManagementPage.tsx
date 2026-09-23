@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
@@ -97,10 +98,10 @@ function ModelCard({
 	const { descriptor } = entry;
 	return (
 		<article className="card" style={{ borderColor: "var(--border-hi)" }}>
-			<div style={{ display: "flex", justifyContent: "space-between", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+			<div className="flex justify-between gap-3.5 items-start flex-wrap">
 				<div style={{ minWidth: 0, flex: 1 }}>
 					<div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
-						<h2 style={{ margin: 0, fontSize: "1rem", color: "var(--t1)" }}>{descriptor.display_name}</h2>
+						<h2 className="m-0 text-base text-foreground">{descriptor.display_name}</h2>
 						<Bdg color="m">{descriptor.publisher}</Bdg>
 					</div>
 					<div style={{ color: "var(--t3)", fontFamily: "'JetBrains Mono', monospace", fontSize: "0.7rem", marginTop: 4 }}>{descriptor.id}</div>
@@ -134,9 +135,9 @@ function ModelCard({
 					const key = `${descriptor.id}:${recipe.id}`;
 					return (
 						<div key={recipe.id} style={{ borderTop: "1px solid var(--border)", paddingTop: 11 }}>
-							<div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+							<div className="flex justify-between gap-3 items-center flex-wrap">
 								<div style={{ minWidth: 0 }}>
-									<strong style={{ color: "var(--t2)", fontSize: "0.8rem" }}>{recipe.id}</strong>
+									<strong className="text-muted-foreground text-[0.8rem]">{recipe.id}</strong>
 									<div style={{ color: "var(--t3)", fontSize: "0.68rem", marginTop: 3 }}>revision {recipe.revision}</div>
 								</div>
 								<div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -152,11 +153,11 @@ function ModelCard({
 							</div>
 							<RecipeDetails recipe={recipe} />
 							{binding && (
-								<div style={{ color: "var(--t3)", fontSize: "0.7rem", marginTop: 8 }}>
+								<div className="text-[var(--t3)] text-[0.7rem] mt-2">
 									Role <Bdg color="b">{binding.role}</Bdg> policy <Bdg color="a">{binding.load_policy}</Bdg> provider {binding.execution_policy.preferred_provider ?? "auto"} data-flow <Bdg color={binding.data_flow === "remote_confirmed" ? "r" : "g"}>{binding.data_flow ?? "local_only"}</Bdg>
 								</div>
 							)}
-							<div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+							<div className="flex gap-1.5 flex-wrap mt-2.5">
 								{!state?.installed && recipe.format !== "remote_open_ai_compatible" && (
 									<button type="button" className="btn" disabled={!sourceDir || !licenseAccepted || !allowModelDownload || busy === key} onClick={() => onInstall(descriptor.id, recipe)}>
 										{busy === key ? "Installing..." : "Install"}
@@ -341,12 +342,12 @@ export default function ModelManagementPage() {
 			{!workspaceId && <div className="msg-info">Select a workspace to manage resident roles and stack state.</div>}
 
 			<section className="card" style={{ borderColor: "oklch(68% 0.12 152 / 0.45)" }}>
-				<div style={{ display: "flex", justifyContent: "space-between", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+				<div className="flex justify-between gap-3.5 items-start flex-wrap">
 					<div>
 						<div className="card-title" style={{ marginBottom: 5 }}>Stack control</div>
 						<div style={{ color: "var(--t3)", fontSize: "0.74rem" }}>{currentStack ? `${currentStack.bindings.length} role bindings in ${currentStack.stack_id}` : "No persisted stack bindings for this workspace"}</div>
 					</div>
-					<div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+					<div className="flex gap-1.5 items-center flex-wrap">
 						<Bdg color={currentStack?.active ? "g" : "m"}>active: {currentStack?.active ? "yes" : "no"}</Bdg>
 						<button type="button" className="btn-ghost" disabled={!workspaceId || !!busy} onClick={deactivateStack}>Deactivate</button>
 					</div>
@@ -373,7 +374,7 @@ export default function ModelManagementPage() {
 			</section>
 
 			{progress && (
-				<div className={progress.error_code ? "msg-err" : "msg-info"} role="status" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+				<div className={cn(progress.error_code ? "msg-err" : "msg-info", "flex justify-between gap-3 flex-wrap")} role="status" >
 					<span>{progress.status}{progress.role ? ` / ${progress.role}` : ""}{progress.provider ? ` / ${progress.provider}` : ""}{progress.device ? ` / ${progress.device}` : ""}</span>
 					<span>{progress.percentage != null ? `${progress.percentage}%` : `event ${progress.sequence}`}{progress.error_code ? ` · ${progress.error_code}` : ""}</span>
 				</div>
@@ -407,9 +408,9 @@ export default function ModelManagementPage() {
 					onRemove={(modelId, recipe) => setRemoveTarget({ modelId, recipe })}
 				/>
 			))}
-			{catalog && catalog.entries.length === 0 && <div className="card" style={{ textAlign: "center", color: "var(--t3)" }}>No catalog entries available.</div>}
+			{catalog && catalog.entries.length === 0 && <div className="card text-center text-[var(--t3)]" >No catalog entries available.</div>}
 			{benchmarkRuns.length > 0 && (
-				<section className="card" style={{ marginTop: 16 }}>
+				<section className="card mt-4" >
 					<div className="card-title">Benchmark evidence</div>
 					<div style={{ overflowX: "auto" }}>
 						<table className="tbl">

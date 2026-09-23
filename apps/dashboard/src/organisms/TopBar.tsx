@@ -77,10 +77,8 @@ export const TopBar = memo(function TopBar() {
       </div>
 
       <div
-        role="status"
-        aria-label="System status"
-        style={{ display: "flex", alignItems: "center", gap: 2 }}
-      >
+role="status"
+aria-label="System status" className="flex items-center gap-0.5">
         {status.map((s) => (
           <button
             key={s.label}

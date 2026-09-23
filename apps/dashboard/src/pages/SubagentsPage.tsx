@@ -158,7 +158,7 @@ export default function SubagentsPage() {
 				<>
 					<div className="card">
 						<div className="card-title">New Subagent Profile</div>
-						<div className="fg2" style={{ marginBottom: 10 }}>
+						<div className="fg2 mb-2.5" >
 							<select
 								className="field"
 								value={form.profile}
@@ -231,7 +231,7 @@ export default function SubagentsPage() {
 										<td>
 											<Bdg color="b">{a.provider}</Bdg>
 										</td>
-										<td style={{ color: "var(--t3)" }}>{a.workspace}</td>
+										<td className="text-[var(--t3)]">{a.workspace}</td>
 										<td>
 											<Bdg color="p">{String(a.provider_kind ?? "")}</Bdg>
 										</td>
@@ -255,7 +255,7 @@ export default function SubagentsPage() {
 							gap: 8,
 						}}
 					>
-						<div className="frow" style={{ gap: 6 }}>
+						<div className="frow gap-1.5" >
 							<input
 								className="field"
 								style={{ flex: 1 }}
@@ -297,7 +297,7 @@ export default function SubagentsPage() {
 										}}
 									>
 										<Bdg color={IDE_COLOR[ide] ?? "m"}>{ide}</Bdg>
-										<span style={{ marginLeft: 6 }}>{files.length} files</span>
+										<span className="ml-1.5">{files.length} files</span>
 									</div>
 									{files.map((f) => (
 										<button
@@ -394,15 +394,7 @@ export default function SubagentsPage() {
 					>
 						{selectedFile ? (
 							<>
-								<div
-									style={{
-										display: "flex",
-										alignItems: "center",
-										justifyContent: "space-between",
-										flexWrap: "wrap",
-										gap: 8,
-									}}
-								>
+								<div className="flex items-center justify-between flex-wrap gap-2">
 									<code
 										style={{
 											fontSize: "0.72rem",
@@ -412,7 +404,7 @@ export default function SubagentsPage() {
 									>
 										{selectedFile.path}
 									</code>
-									<div className="frow" style={{ gap: 6 }}>
+									<div className="frow gap-1.5" >
 										{fileSaveMsg && (
 											<span
 												style={{

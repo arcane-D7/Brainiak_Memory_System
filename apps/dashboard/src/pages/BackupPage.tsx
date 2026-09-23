@@ -119,7 +119,7 @@ export default function BackupPage() {
 									>
 										{b.created_at ?? "—"}
 									</td>
-									<td style={{ textAlign: "right" }}>
+									<td className="text-right">
 										<button
 											type="button"
 											className="btn-ghost"
@@ -137,9 +137,7 @@ export default function BackupPage() {
 			)}
 			<div className="card">
 				<div className="card-title">Restore Latest</div>
-				<p
-					style={{ color: "var(--t3)", fontSize: "0.82rem", marginBottom: 12 }}
-				>
+				<p className="text-[var(--t3)] text-[0.82rem] mb-3">
 					Restore the most recent snapshot. CLI:{" "}
 					<code>brainiak backup restore --workspace &lt;id&gt;</code>
 				</p>
@@ -182,7 +180,7 @@ export default function BackupPage() {
 						Save Schedule
 					</button>
 					{schedSaved && (
-						<span style={{ color: "var(--accent)", fontSize: "0.78rem" }}>
+						<span className="text-primary text-[0.78rem]">
 							Saved ✓
 						</span>
 					)}

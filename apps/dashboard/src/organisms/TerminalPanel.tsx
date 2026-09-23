@@ -56,10 +56,8 @@ export const TerminalPanel = memo(function TerminalPanel() {
 				(e.currentTarget as HTMLElement).style.transform = "scale(1)";
 			}}
 		>
-			<span style={{ fontSize: "0.82rem" }}>⌨</span>
-			<span
-				style={{ fontSize: "0.75rem", color: "var(--t2)", fontWeight: 600 }}
-			>
+			<span className="text-[0.82rem]">⌨</span>
+			<span className="text-xs text-muted-foreground font-semibold">
 				Terminal
 			</span>
 			{logs.length > 0 && (
@@ -124,7 +122,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 				>
 					OPERATIONS LOG
 				</span>
-				<div style={{ display: "flex", gap: 8 }}>
+				<div className="flex gap-2">
 					<button
 						type="button"
 						className="btn-ghost"
@@ -159,7 +157,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 				}}
 			>
 				{logs.length === 0 ? (
-					<span style={{ color: "var(--t3)" }}>
+					<span className="text-[var(--t3)]">
 						No output yet. Run Rebuild Index, Build Graph, or Doctor.
 					</span>
 				) : (

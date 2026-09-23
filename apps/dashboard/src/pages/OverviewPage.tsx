@@ -110,13 +110,13 @@ export default function OverviewPage() {
           </div>
           <div className="stat-cell">
             <div className="stat-label">Version</div>
-            <div className="stat-value" style={{ color: "var(--t3)", fontSize: "0.8rem" }}>
+            <div className="stat-value text-[var(--t3)] text-[0.8rem]" >
               {health?.version ?? "—"}
             </div>
           </div>
           <div className="stat-cell">
             <div className="stat-label">Mode</div>
-            <div className="stat-value" style={{ color: "var(--t3)", fontSize: "0.8rem" }}>
+            <div className="stat-value text-[var(--t3)] text-[0.8rem]" >
               local
             </div>
           </div>
@@ -126,15 +126,7 @@ export default function OverviewPage() {
       {/* Quick Actions */}
       <div className="card">
         <div className="card-title">Quick Actions</div>
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            alignItems: "center",
-            flexWrap: "wrap",
-            marginBottom: 12,
-          }}
-        >
+        <div className="flex gap-2.5 items-center flex-wrap mb-3">
           <select
             className="field"
             style={{ width: "auto", minWidth: 160 }}
@@ -232,7 +224,7 @@ export default function OverviewPage() {
               ["05", "Attach MCP server", "brainiak mcp start"],
             ] as [string, string, string][]
           ).map(([n, label, cmd]) => (
-            <div key={n} style={{ display: "flex", gap: 14, alignItems: "baseline" }}>
+            <div key={n} className="flex gap-3.5 items-baseline">
               <span
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",

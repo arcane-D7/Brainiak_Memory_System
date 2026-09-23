@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
@@ -63,12 +64,10 @@ export default function SecurityPage() {
 				<div className="card-title">
 					API Password {pwdSet && <Bdg c="g">Set</Bdg>}
 				</div>
-				<p
-					style={{ color: "var(--t3)", fontSize: "0.82rem", marginBottom: 12 }}
-				>
+				<p className="text-[var(--t3)] text-[0.82rem] mb-3">
 					Protects the API server with a password. Required on startup when set.
 				</p>
-				<div className="fg2" style={{ marginBottom: 10 }}>
+				<div className="fg2 mb-2.5" >
 					{pwdSet && (
 						<input
 							className="field"
@@ -78,7 +77,7 @@ export default function SecurityPage() {
 							onChange={(e) => setCurPwd(e.target.value)}
 						/>
 					)}
-					<div style={{ display: "flex", gap: 4 }}>
+					<div className="flex gap-1">
 						<input
 							className="field"
 							type={showPassword ? "text" : "password"}
@@ -106,7 +105,7 @@ export default function SecurityPage() {
 					{newPwd && (() => {
 						const strength = passwordStrength(newPwd);
 						return (
-							<div style={{ marginTop: 4 }}>
+							<div className="mt-1">
 								<div
 									style={{
 										height: 4,
@@ -125,7 +124,7 @@ export default function SecurityPage() {
 										}}
 									/>
 								</div>
-								<span style={{ fontSize: "0.75rem", color: "var(--t3)" }}>
+								<span className="text-xs text-[var(--t3)]">
 									{strength.label}
 								</span>
 							</div>
@@ -137,9 +136,7 @@ export default function SecurityPage() {
 				</button>
 				{pwdMsg && (
 					<div
-						className={`msg-${pwdMsg.startsWith("Error") ? "err" : "ok"}`}
-						style={{ marginTop: 8 }}
-					>
+className={cn(`msg-${pwdMsg.startsWith("Error") ? "err" : "ok"}`, "mt-2")}  >
 						{pwdMsg}
 					</div>
 				)}
@@ -170,7 +167,7 @@ export default function SecurityPage() {
 									<Bdg c="p">{lvl}</Bdg>
 								</td>
 								<td>{action}</td>
-								<td style={{ color: "var(--t3)" }}>{desc}</td>
+								<td className="text-[var(--t3)]">{desc}</td>
 							</tr>
 						))}
 					</tbody>
@@ -178,14 +175,7 @@ export default function SecurityPage() {
 			</div>
 			<div className="card">
 				<div className="card-title">Always Protected Paths</div>
-				<div
-					style={{
-						display: "flex",
-						gap: "6px 10px",
-						flexWrap: "wrap",
-						marginTop: 4,
-					}}
-				>
+				<div className="flex gap-1.5 flex-wrap mt-1">
 					{[
 						".env",
 						".ssh",

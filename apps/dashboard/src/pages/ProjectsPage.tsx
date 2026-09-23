@@ -86,7 +86,7 @@ export default function ProjectsPage() {
 		<div className="page">
 			<PageHead prefix="sys.12" title="Projects" />
 			{error && (
-				<div className="msg-err" style={{ marginBottom: 12 }}>
+				<div className="msg-err mb-3" >
 					{error}
 				</div>
 			)}
@@ -100,9 +100,9 @@ export default function ProjectsPage() {
 			)}
 
 			{current && (
-				<div className="card" style={{ marginBottom: 16 }}>
-					<div className="frow" style={{ justifyContent: "space-between" }}>
-						<span style={{ fontSize: "0.82rem", color: "var(--t2)" }}>
+				<div className="card mb-4" >
+					<div className="frow justify-between" >
+						<span className="text-[0.82rem] text-muted-foreground">
 							{projects.length} project{projects.length !== 1 ? "s" : ""}{" "}
 							registered
 						</span>
@@ -249,7 +249,7 @@ export default function ProjectsPage() {
 									}
 									onChange={toggleAll}
 								/>
-								<span style={{ fontWeight: 600, color: "var(--t2)" }}>
+								<span className="font-semibold text-muted-foreground">
 									Select all ({candidates.length})
 								</span>
 							</label>

@@ -37,11 +37,9 @@ export const ErrorFallback: React.FC<FallbackProps> = ({
 				check the technical details below.
 			</p>
 			<button
-				type="button"
-				onClick={resetErrorBoundary}
-				className="btn"
-				style={{ marginBottom: 16 }}
-			>
+type="button"
+onClick={resetErrorBoundary}
+className="btn mb-4"  >
 				Try Again
 			</button>
 			<button

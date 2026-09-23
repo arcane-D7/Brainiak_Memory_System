@@ -114,13 +114,11 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 			{/* API Key */}
 			<div className="card">
 				<div className="card-title">API Authentication</div>
-				<p
-					style={{ color: "var(--t3)", fontSize: "0.82rem", marginBottom: 12 }}
-				>
+				<p className="text-[var(--t3)] text-[0.82rem] mb-3">
 					Paste the key printed by <code>brainiak api</code> on startup, or run{" "}
 					<code>brainiak api-key</code>.
 				</p>
-				<div className="frow" style={{ marginBottom: 8 }}>
+				<div className="frow mb-2" >
 					<input
 						className="field"
 						style={{
@@ -144,7 +142,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 			{/* App settings */}
 			<div className="card">
 				<div className="card-title">Application</div>
-				<div className="fg2" style={{ marginBottom: 14 }}>
+				<div className="fg2 mb-3.5" >
 					<div>
 						<div className="sub-label">Startup Mode</div>
 						<select
@@ -186,7 +184,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						</select>
 					</div>
 					<div>
-						<div className="sub-label" style={{ marginBottom: 10 }}>
+						<div className="sub-label mb-2.5" >
 							System Tray
 						</div>
 						<label className="check-row">
@@ -202,7 +200,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 					</div>
 				</div>
 				{settingsErr && (
-					<div className="msg-err" style={{ marginBottom: 8 }}>
+					<div className="msg-err mb-2" >
 						{settingsErr}
 					</div>
 				)}
@@ -211,7 +209,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						{saving ? "Loading…" : "Save Settings"}
 					</button>
 					{settingsSaved && (
-						<span style={{ color: "var(--accent)", fontSize: "0.78rem" }}>
+						<span className="text-primary text-[0.78rem]">
 							Saved ✓
 						</span>
 					)}
@@ -221,7 +219,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 			{/* Password */}
 			<div className="card">
 				<div className="card-title">Password</div>
-				<div className="fg2" style={{ marginBottom: 14 }}>
+				<div className="fg2 mb-3.5" >
 					<input
 						className="field"
 						type="password"
@@ -244,13 +242,13 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
 					/>
 				</div>
-				{pwErr && <div className="msg-err" style={{ marginBottom: 8 }}>{pwErr}</div>}
+				{pwErr && <div className="msg-err mb-2" >{pwErr}</div>}
 				<div className="frow">
 					<button type="button" className="btn" onClick={savePassword}>
 						Save Password
 					</button>
 					{pwSaved && (
-						<span style={{ color: "var(--accent)", fontSize: "0.78rem" }}>
+						<span className="text-primary text-[0.78rem]">
 							Saved ✓
 						</span>
 					)}
@@ -272,8 +270,8 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						lineHeight: "1.5",
 					}}
 				>
-					<h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1rem" }}>Privacy Notice</h3>
-					<p style={{ margin: 0 }}>
+					<h3 className="m-0 text-base">Privacy Notice</h3>
+					<p className="m-0">
 						Brainiak Memory System operates entirely locally. Your code, API keys,
 						and workspace data never leave your machine unless you explicitly
 						configure a remote provider.
@@ -302,24 +300,24 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 					</ul>
 				</div>
 
-				<div className="check-row" style={{ marginBottom: 12 }}>
+				<div className="check-row mb-3" >
 					<input
 						id="telemetry-toggle"
 						type="checkbox"
 						checked={telemetryEnabled}
 						onChange={(e) => toggleTelemetry(e.target.checked)}
 					/>
-					<label htmlFor="telemetry-toggle" style={{ fontSize: "0.82rem" }}>
+					<label htmlFor="telemetry-toggle" className="text-[0.82rem]">
 						Collect anonymous usage telemetry
 					</label>
 					{telemetrySaved && (
-						<span style={{ color: "var(--accent)", fontSize: "0.78rem", marginLeft: 8 }}>
+						<span className="text-primary text-[0.78rem] ml-2">
 							Saved ✓
 						</span>
 					)}
 				</div>
 				{telemetryErr && (
-					<div className="msg-err" style={{ marginBottom: 8 }}>
+					<div className="msg-err mb-2" >
 						{telemetryErr}
 					</div>
 				)}
@@ -331,7 +329,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 
 			<div className="card">
 				<div className="card-title">CLI Reference</div>
-				<div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+				<div className="flex flex-col gap-2">
 					{(
 						[
 							["Initialize", "brainiak init --password <pass>"],
@@ -343,9 +341,7 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 						] as [string, string][]
 					).map(([label, cmd]) => (
 						<div
-							key={label}
-							style={{ display: "flex", gap: 14, alignItems: "baseline" }}
-						>
+key={label} className="flex gap-3.5 items-baseline">
 							<span
 								style={{
 									fontSize: "0.81rem",

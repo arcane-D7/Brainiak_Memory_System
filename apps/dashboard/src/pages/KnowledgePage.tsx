@@ -104,7 +104,7 @@ function _mdInline(text: string): React.ReactNode[] {
 		const bm = s.match(/^\*\*(.+?)\*\*/);
 		if (bm) {
 			tokens.push(
-				<strong key={k++} style={{ color: "var(--t1)", fontWeight: 700 }}>
+				<strong key={k++} className="text-foreground font-bold">
 					{bm[1]}
 				</strong>,
 			);
@@ -115,7 +115,7 @@ function _mdInline(text: string): React.ReactNode[] {
 		const im = s.match(/^\*([^*\n]+)\*/);
 		if (im) {
 			tokens.push(
-				<em key={k++} style={{ color: "var(--t2)" }}>
+				<em key={k++} className="text-muted-foreground">
 					{im[1]}
 				</em>,
 			);
@@ -148,12 +148,10 @@ function _mdInline(text: string): React.ReactNode[] {
 		if (lm) {
 			tokens.push(
 				<a
-					key={k++}
-					href={lm[2]}
-					target="_blank"
-					rel="noopener noreferrer"
-					style={{ color: "var(--accent)" }}
-				>
+key={k++}
+href={lm[2]}
+target="_blank"
+rel="noopener noreferrer" className="text-primary">
 					{lm[1]}
 				</a>,
 			);
@@ -618,7 +616,7 @@ export default function KnowledgePage() {
 						flexWrap: "wrap" as const,
 					}}
 				>
-					<span style={{ fontSize: "1.1rem" }}>{ci.icon}</span>
+					<span className="text-lg">{ci.icon}</span>
 					{categoryBadge(f.category, "sm")}
 					{f.source && (
 						<span
@@ -809,7 +807,7 @@ export default function KnowledgePage() {
 						<div>
 							<b>Themes:</b> {(f.themes ?? []).join(", ") || "—"}
 						</div>
-						<div style={{ marginTop: 6, color: "var(--t2)" }}>
+						<div className="mt-1.5 text-muted-foreground">
 							{renderMarkdown(f.fact)}
 						</div>
 					</div>
@@ -823,15 +821,7 @@ export default function KnowledgePage() {
 			<PageHead prefix="sys.08" title="Global Knowledge" />
 
 			{/* ── Selectors row ── */}
-			<div
-				style={{
-					display: "flex",
-					gap: 10,
-					alignItems: "flex-end",
-					flexWrap: "wrap",
-					marginBottom: 10,
-				}}
-			>
+			<div className="flex gap-2.5 items-end flex-wrap mb-2.5">
 				{/* Workspace */}
 				<div style={{ minWidth: 160 }}>
 					<div className="sub-label">Workspace</div>
@@ -877,21 +867,19 @@ export default function KnowledgePage() {
 				<div style={{ flex: 1, minWidth: 160 }}>
 					<div className="sub-label">Search</div>
 					<input
-						className="field"
-						style={{ width: "100%" }}
-						placeholder="Search facts…"
-						value={query}
-						onChange={(e) => setQuery(e.target.value)}
-						onKeyDown={(e) => {
-							if (e.key === "Enter") {
-								setExpandedId(null);
-								load(0);
+className="field w-full" placeholder="Search facts…"
+value={query}
+onChange={(e) => setQuery(e.target.value)}
+onKeyDown={(e) => {
+if (e.key === "Enter") {
+setExpandedId(null);
+load(0);
 							}
 						}}
-					/>
+/>
 				</div>
 
-				<div style={{ display: "flex", alignItems: "flex-end" }}>
+				<div className="flex items-end">
 					<button
 						type="button"
 						className="btn"
@@ -909,9 +897,7 @@ export default function KnowledgePage() {
 			</div>
 
 			{/* ── Category filter chips ── */}
-			<div
-				style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}
-			>
+			<div className="flex gap-1.5 flex-wrap mb-3">
 				{CATEGORIES.map((c) => (
 					<button
 						type="button"
@@ -952,7 +938,7 @@ export default function KnowledgePage() {
 
 			{/* ── Sessions panel ── */}
 			{!showAdd && (
-				<div className="card" style={{ marginBottom: 14 }}>
+				<div className="card mb-3.5" >
 					<div
 						style={{
 							display: "flex",
@@ -961,7 +947,7 @@ export default function KnowledgePage() {
 							marginBottom: sessions.length > 0 ? 12 : 0,
 						}}
 					>
-						<div className="card-title" style={{ marginBottom: 0 }}>
+						<div className="card-title mb-0" >
 							Analysis Sessions · {sessions.length}
 						</div>
 						<button
@@ -974,7 +960,7 @@ export default function KnowledgePage() {
 						</button>
 					</div>
 					{sessionError && (
-						<div className="msg-err" style={{ marginTop: 8 }}>
+						<div className="msg-err mt-2" >
 							{sessionError}
 						</div>
 					)}
@@ -990,7 +976,7 @@ export default function KnowledgePage() {
 							No analysis sessions found.
 						</div>
 					)}
-					<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+					<div className="flex flex-col gap-1.5">
 						{sessions.map((s) => (
 							<button
 								type="button"
@@ -1024,7 +1010,7 @@ export default function KnowledgePage() {
 								>
 									📂 {s.session_id.slice(0, 16)}…
 								</span>
-								<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+								<div className="flex items-center gap-2">
 									<Bdg c="b">{s.fact_count} facts</Bdg>
 									<span style={{ fontSize: "0.6rem", color: "var(--t3)" }}>
 										{new Date(s.updated_at).toLocaleDateString()}
@@ -1069,28 +1055,13 @@ export default function KnowledgePage() {
 
 			{/* ── Add Fact form ── */}
 			{showAdd && (
-				<div
-					style={{
-						background: "var(--surface-hi)",
-						border: "1px solid var(--accent-dim)",
-						borderRadius: 8,
-						padding: 14,
-						marginBottom: 14,
-					}}
-				>
-					<div
-						style={{
-							fontSize: "0.78rem",
-							fontWeight: 600,
-							marginBottom: 10,
-							color: "var(--t1)",
-						}}
-					>
+				<div className="bg-muted border rounded-lg p-3.5 mb-3.5">
+					<div className="text-[0.78rem] font-semibold mb-2.5 text-foreground">
 						✏️ Add Knowledge Fact
 					</div>
 
 					{/* Template picker */}
-					<div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+					<div className="flex gap-1.5 flex-wrap mb-2.5">
 						{(Object.keys(TEMPLATES) as TemplateKey[]).map((tk) => {
 							const t = TEMPLATES[tk];
 							const active = selectedTemplate === tk;
@@ -1136,7 +1107,7 @@ export default function KnowledgePage() {
 						value={newFact}
 						onChange={(e) => setNewFact(e.target.value)}
 					/>
-					<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+					<div className="flex gap-2.5 flex-wrap">
 						<div style={{ minWidth: 120 }}>
 							<div className="sub-label">Category</div>
 							<select
@@ -1159,34 +1130,28 @@ export default function KnowledgePage() {
 						<div style={{ flex: 1, minWidth: 120 }}>
 							<div className="sub-label">Themes</div>
 							<input
-								className="field"
-								style={{ width: "100%" }}
-								placeholder="e.g. rust, axum, testing"
-								value={newThemes}
-								onChange={(e) => setNewThemes(e.target.value)}
-							/>
+className="field w-full" placeholder="e.g. rust, axum, testing"
+value={newThemes}
+onChange={(e) => setNewThemes(e.target.value)}
+/>
 						</div>
 						<div style={{ flex: 1, minWidth: 120 }}>
 							<div className="sub-label">Source</div>
 							<input
-								className="field"
-								style={{ width: "100%" }}
-								placeholder="e.g. VS Code conversation, GitHub"
-								value={newSource}
-								onChange={(e) => setNewSource(e.target.value)}
-							/>
+className="field w-full" placeholder="e.g. VS Code conversation, GitHub"
+value={newSource}
+onChange={(e) => setNewSource(e.target.value)}
+/>
 						</div>
 						<div style={{ flex: 1, minWidth: 120 }}>
 							<div className="sub-label">Source URL</div>
 							<input
-								className="field"
-								style={{ width: "100%" }}
-								placeholder="https://..."
-								value={newSourceUrl}
-								onChange={(e) => setNewSourceUrl(e.target.value)}
-							/>
+className="field w-full" placeholder="https://..."
+value={newSourceUrl}
+onChange={(e) => setNewSourceUrl(e.target.value)}
+/>
 						</div>
-						<div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
+						<div className="flex items-end gap-2.5">
 							<label
 								style={{
 									display: "inline-flex",
@@ -1223,16 +1188,7 @@ export default function KnowledgePage() {
 			{error && <div className="msg-err">{error}</div>}
 
 			{/* ── Stats bar ── */}
-			<div
-				style={{
-					marginBottom: 8,
-					fontSize: "0.7rem",
-					color: "var(--t3)",
-					display: "flex",
-					justifyContent: "space-between",
-					alignItems: "center",
-				}}
-			>
+			<div className="mb-2 text-[0.7rem] text-[var(--t3)] flex justify-between items-center">
 				<span>
 					{total} facts {query || category || projectId ? "· filtered" : ""}
 				</span>
@@ -1257,15 +1213,7 @@ export default function KnowledgePage() {
 
 			{/* ── Pagination ── */}
 			{totalPages > 1 && (
-				<div
-					style={{
-						display: "flex",
-						justifyContent: "center",
-						gap: 6,
-						marginTop: 20,
-						marginBottom: 10,
-					}}
-				>
+				<div className="flex justify-center gap-1.5 mt-5 mb-2.5">
 					<button
 						type="button"
 						className="btn-ghost"
@@ -1382,13 +1330,7 @@ export default function KnowledgePage() {
 						onKeyDown={(e) => e.stopPropagation()}
 					>
 						{/* Modal header */}
-						<div
-							style={{
-								display: "flex",
-								justifyContent: "space-between",
-								alignItems: "flex-start",
-							}}
-						>
+						<div className="flex justify-between items-start">
 							<div
 								style={{
 									display: "flex",
@@ -1437,14 +1379,7 @@ export default function KnowledgePage() {
 								return (
 									<div>
 										{structured.title && (
-											<div
-												style={{
-													fontSize: "1.1rem",
-													fontWeight: 700,
-													color: "var(--t1)",
-													marginBottom: 8,
-												}}
-											>
+											<div className="text-lg font-bold text-foreground mb-2">
 												{structured.title}
 											</div>
 										)}
@@ -1473,7 +1408,7 @@ export default function KnowledgePage() {
 											</div>
 										)}
 										{structured.examples && structured.examples.length > 0 && (
-											<div style={{ marginTop: 14 }}>
+											<div className="mt-3.5">
 												<div
 													style={{
 														fontSize: "0.72rem",
@@ -1504,7 +1439,7 @@ export default function KnowledgePage() {
 											</div>
 										)}
 										{structured.links && structured.links.length > 0 && (
-											<div style={{ marginTop: 12 }}>
+											<div className="mt-3">
 												<div
 													style={{
 														fontSize: "0.72rem",
@@ -1519,14 +1454,9 @@ export default function KnowledgePage() {
 													// biome-ignore lint/suspicious/noArrayIndexKey: links are append-only
 													<div key={i}>
 														<a
-															href={l}
-															target="_blank"
-															rel="noopener noreferrer"
-															style={{
-																color: "var(--accent)",
-																fontSize: "0.8rem",
-															}}
-														>
+href={l}
+target="_blank"
+rel="noopener noreferrer" className="text-primary text-[0.8rem]">
 															{l}
 														</a>
 													</div>
@@ -1569,7 +1499,7 @@ export default function KnowledgePage() {
 								["Created", ts(modalFact.created_at)],
 							].map(([k, v]) => (
 								<React.Fragment key={k}>
-									<span style={{ color: "var(--t3)" }}>{k}</span>
+									<span className="text-[var(--t3)]">{k}</span>
 									<span
 										style={{
 											color: "var(--t2)",

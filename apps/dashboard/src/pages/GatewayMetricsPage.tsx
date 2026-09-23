@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { PageHead } from "../atoms/PageHead";
 
@@ -181,20 +182,18 @@ export default function GatewayMetricsPage() {
 	return (
 		<div className="page">
 			<PageHead prefix="gw.01" title="Gateway Metrics" />
-			<div style={{ fontSize: "0.75rem", color: "var(--t3)", marginBottom: 8 }} aria-live="polite">
+			<div aria-live="polite"className="text-xs text-[var(--t3)] mb-2">
 				Auto-refresh every 10s while this tab is visible.
 			</div>
 
 			{error && <div className="msg-err">{error}</div>}
 
-			<div className="tag-row" style={{ marginBottom: 16, flexWrap: "wrap" }}>
+			<div className="tag-row mb-4 flex-wrap" >
 				{tabs.map((t) => (
 					<button
-						key={t.id}
-						className={`btn ${tab === t.id ? "" : "btn-ghost"}`}
-						onClick={() => setTab(t.id)}
-						style={{ fontSize: "0.8rem" }}
-					>
+key={t.id}
+className={cn(`btn ${tab === t.id ? "" : "btn-ghost"}`, "text-[0.8rem]")}
+onClick={() => setTab(t.id)}  >
 						{t.label}
 					</button>
 				))}
@@ -266,7 +265,7 @@ export default function GatewayMetricsPage() {
 
 						<div className="card">
 							<div className="card-title">Context Injection</div>
-							<div className="stat-strip" style={{ marginTop: 8 }}>
+							<div className="stat-strip mt-2" >
 								<div className="stat-cell">
 									<div className="stat-label">Total Tokens</div>
 									<div className="stat-value">{contextStats?.total_context_tokens ?? 0}</div>
@@ -403,7 +402,7 @@ export default function GatewayMetricsPage() {
 						<tbody>
 							{requestLog.entries.map((e) => (
 								<tr key={e.request_id}>
-									<td style={{ fontSize: "0.75rem", color: "var(--t3)" }}>{e.timestamp.slice(11, 19)}</td>
+									<td className="text-xs text-[var(--t3)]">{e.timestamp.slice(11, 19)}</td>
 									<td style={{ fontFamily: "var(--mono)", fontSize: "0.75rem" }}>{e.request_id.slice(0, 12)}…</td>
 									<td>{e.provider}</td>
 									<td>{e.model}</td>
@@ -466,7 +465,7 @@ export default function GatewayMetricsPage() {
 							<tbody>
 								{toolEvents.recent.map((e, i) => (
 									<tr key={i}>
-										<td style={{ fontSize: "0.75rem", color: "var(--t3)" }}>{e.timestamp.slice(11, 19)}</td>
+										<td className="text-xs text-[var(--t3)]">{e.timestamp.slice(11, 19)}</td>
 										<td>{e.tool_name}</td>
 										<td><span className="bdg">{e.result_status}</span></td>
 										<td>{e.duration_ms}ms</td>

@@ -110,9 +110,9 @@ export default function SkillsPage() {
 							}}
 							onClick={() => toggle(s.id)}
 						>
-							<div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+							<div className="flex gap-2.5 items-center">
 								<Bdg c={STATUS_COLOR[s.status] ?? "m"}>{s.status}</Bdg>
-								<span style={{ fontWeight: 600, fontSize: "0.9rem" }}>
+								<span className="font-semibold text-[0.9rem]">
 									{s.name}
 								</span>
 								<span style={{ color: "var(--t3)", fontSize: "0.72rem" }}>
@@ -144,7 +144,7 @@ export default function SkillsPage() {
 									<pre className="snippet">{s.instructions}</pre>
 								)}
 								{s.trigger_conditions.length > 0 && (
-									<div style={{ marginTop: 10 }}>
+									<div className="mt-2.5">
 										<div className="sub-label">Triggers</div>
 										<div className="tag-row">
 											{s.trigger_conditions.map((t) => (
@@ -156,7 +156,7 @@ export default function SkillsPage() {
 									</div>
 								)}
 								{s.recommended_tools.length > 0 && (
-									<div style={{ marginTop: 10 }}>
+									<div className="mt-2.5">
 										<div className="sub-label">Tools</div>
 										<div className="tag-row">
 											{s.recommended_tools.map((t) => (
@@ -186,7 +186,7 @@ export default function SkillsPage() {
 				</div>
 			)}
 			{error && (
-				<div className="msg-err" style={{ marginTop: 8 }}>
+				<div className="msg-err mt-2" >
 					{error}
 					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
 				</div>

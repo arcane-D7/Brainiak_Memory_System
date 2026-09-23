@@ -132,7 +132,7 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
         </div>
 
         <div style={{ padding: "14px 18px", overflowY: "auto", display: "grid", gap: 10 }}>
-          <div className="frow" style={{ gap: 6, flexWrap: "wrap" }}>
+          <div className="frow gap-1.5 flex-wrap" >
             {[node.kind, node.path ? "doc" : null, node.edgeCount != null ? `${node.edgeCount} edges` : null]
               .filter(Boolean)
               .map((b) => (
@@ -245,7 +245,7 @@ function DocModal({
           </button>
         </div>
         <div style={{ flex: 1, overflow: "auto", padding: "14px 18px" }}>
-          {loading ? <p style={{ color: "var(--t2)" }}>Reading file…</p> : null}
+          {loading ? <p className="text-muted-foreground">Reading file…</p> : null}
           {error ? <p className="msg-err">{error}</p> : null}
           {doc ? (
             <pre
