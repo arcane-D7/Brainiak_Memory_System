@@ -542,11 +542,22 @@ complex: multi-file refactor with tests; max: architecture-level work.";
             Err(_) => EffortClass::Medium,
         };
 
+        // B-1 fix: emit the EffortClass itself, not None. The effort_mix
+        // metric (metrics.rs) matches on "simple"/"medium"/"complex"/"max" —
+        // emitting ThinkingEffort would collapse Complex|Max into "high" and
+        // lose the router's distinction. Provenance: which model did triage.
+        let wire = match class {
+            EffortClass::Simple => "simple",
+            EffortClass::Medium => "medium",
+            EffortClass::Complex => "complex",
+            EffortClass::Max => "max",
+        };
+
         let _ = self
             .event_tx
             .send(HarnessEvent::Thinking {
-                effort: None,
-                model: None,
+                effort: Some(wire.to_owned()),
+                model: self.config.triage_model.clone(),
                 rationale: Some(format!("{class:?}")),
                 content_digest: None,
             })
