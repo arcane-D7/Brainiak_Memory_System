@@ -8,8 +8,7 @@
  * interaction the user asked for.
  */
 import { useMemo } from "react";
-import type { CSSProperties } from "react";
-import type { ProjectOrbSummary } from "./useOrbitData";
+import type { CSSProperties } from "react";import type { ProjectOrbSummary } from "./useOrbitData";
 import { OrbDot } from "./OrbitCanvas";
 
 const LANG_COLORS: Record<string, string> = {
@@ -72,14 +71,11 @@ export function ProjectOrbGrid({
     },
     [maxTotal],
   );
-  const gridStyle: CSSProperties = {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-    gap: "16px",
-  };
+  const GRID_CLASS =
+    "grid [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))] gap-4";
   if (loading) {
     return (
-      <div style={gridStyle} role="status" aria-label="Loading project orbs">
+      <div className={GRID_CLASS} role="status" aria-label="Loading project orbs">
         {[0, 1, 2, 3].map((i) => (
           <div
 key={i}
@@ -105,7 +101,7 @@ className="card h-[220px] animate-pulse" aria-hidden="true"
   }
 
   return (
-    <div style={gridStyle}>
+    <div className={GRID_CLASS}>
       {orbs.map(({ project, total, sample }) => {
         const lang = (langs && langs[project.id]) ?? "typescript";
         const colorVar = LANG_COLORS[lang.toLowerCase()] ?? "var(--t2)";
@@ -114,63 +110,24 @@ className="card h-[220px] animate-pulse" aria-hidden="true"
         return (
           <button
             key={project.id}
-            className="card orb-card"
-            style={{
-              cursor: "pointer",
-              textAlign: "center",
-              padding: "20px 18px 16px",
-              display: "block",
-              width: "100%",
-              background: "transparent",
-              border: "1px solid var(--border)",
-              borderRadius: 8,
-              transition:
-                "opacity 200ms cubic-bezier(0.16,1,0.3,1), transform 200ms cubic-bezier(0.16,1,0.3,1), border-color 150ms ease",
-              opacity: openingId && openingId !== project.id ? 0.2 : 1,
-              transform: openingId === project.id ? "scale(0.96)" : "none",
-              outline: "none",
-            }}
-            onFocus={(e) => {
-              // visible focus ring for keyboard users only (focus-visible)
-              e.currentTarget.style.outlineColor = "var(--accent)";
-              e.currentTarget.style.outlineStyle = "solid";
-              e.currentTarget.style.outlineWidth = "2px";
-              e.currentTarget.style.outlineOffset = "2px";
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.outlineColor = "";
-              e.currentTarget.style.outlineStyle = "";
-              e.currentTarget.style.outlineWidth = "";
-              e.currentTarget.style.outlineOffset = "";
-            }}
+            className={`orb-card block w-full cursor-pointer rounded-lg border border-border bg-transparent px-[18px] pt-5 pb-4 text-center outline-none transition-[opacity,transform,border-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+              openingId && openingId !== project.id ? "opacity-20" : "opacity-100"
+            } ${openingId === project.id ? "scale-[0.96]" : "scale-100"}`}
             onClick={() => onOpen(project.id, label)}
             aria-label={`Open ${label} orb`}
           >
             <div
-              style={{
-                width: size,
-                height: size,
-                margin: "0 auto",
-                position: "relative",
-                display: "grid",
-                placeItems: "center",
-              }}
+              className="relative mx-auto grid place-items-center"
+              style={{ width: size, height: size }}
             >
               <OrbDot nodes={sample} colorVar={colorVar} radius={size / 2} />
               {/* center ring accent */}
               <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  borderRadius: "50%",
-                  border: `1px solid ${colorVar}`,
-                  opacity: 0.35,
-                  pointerEvents: "none",
-                }}
+                className="pointer-events-none absolute inset-0 rounded-full opacity-35"
+                style={{ border: `1px solid ${colorVar}` }}
               />
             </div>
-            <div
-className="mono mt-2.5 text-[0.72rem] text-muted-foreground"  >
+            <div className="mono mt-2.5 text-[0.72rem] text-muted-foreground">
               {project.name}
             </div>
             <div className="text-[0.7rem] text-[var(--t3)] mt-0.5">

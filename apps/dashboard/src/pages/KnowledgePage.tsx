@@ -498,19 +498,13 @@ export default function KnowledgePage() {
 		const ci = catInfo(cat);
 		return (
 			<span
+				className={`inline-flex items-center gap-[3px] rounded font-mono font-semibold tracking-[0.04em] ${
+					size === "sm" ? "px-[7px] py-px text-[0.62rem]" : "px-2.5 py-[3px] text-[0.7rem]"
+				}`}
 				style={{
-					display: "inline-flex",
-					alignItems: "center",
-					gap: 3,
-					padding: size === "sm" ? "1px 7px" : "3px 10px",
-					borderRadius: 4,
-					fontSize: size === "sm" ? "0.62rem" : "0.7rem",
-					fontWeight: 600,
-					letterSpacing: "0.04em",
 					background: `${ci.color}18`,
 					color: ci.color,
 					border: `1px solid ${ci.color}40`,
-					fontFamily: "'JetBrains Mono', monospace",
 				}}
 			>
 				{ci.icon} {ci.label}
@@ -533,39 +527,16 @@ key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.6rem] bg-[var(-
 			<button
 				key={f.id}
 				type="button"
-				style={{
-					background: "var(--surface)",
-					border: "1px solid var(--border)",
-					borderRadius: 8,
-					padding: "12px 16px",
-					marginBottom: 8,
-					cursor: "pointer",
-					transition: "border-color 0.18s, background 0.18s",
-					borderLeft: `3px solid ${ci.color}`,
-					textAlign: "left",
-					width: "100%",
-					fontFamily: "inherit",
-					fontSize: "inherit",
-					color: "inherit",
-					...(isExpanded
-						? {
-								borderColor: "var(--accent-dim)",
-								background: "var(--surface-hi)",
-							}
-						: {}),
-				}}
+				className={`mb-2 w-full cursor-pointer rounded-lg border border-border px-4 py-3 text-left text-inherit transition-[border-color,background] duration-200 ${
+					isExpanded
+						? "border-[var(--accent-dim)] bg-muted"
+						: "bg-card"
+				}`}
+				style={{ borderLeft: `3px solid ${ci.color}` }}
 				onClick={() => setExpandedId(isExpanded ? null : f.id)}
 			>
 				{/* Top row: icon + category + project + language */}
-				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						gap: 8,
-						marginBottom: 8,
-						flexWrap: "wrap" as const,
-					}}
-				>
+				<div className="mb-2 flex flex-wrap items-center gap-2">
 					<span className="text-lg">{ci.icon}</span>
 					{categoryBadge(f.category, "sm")}
 					{f.source && (
@@ -642,14 +613,7 @@ title="Delete fact"
 
 				{/* Tags row */}
 				{f.tags && f.tags.length > 0 && (
-					<div
-						style={{
-							display: "flex",
-							gap: 4,
-							marginTop: 8,
-							flexWrap: "wrap" as const,
-						}}
-					>
+					<div className="mt-2 flex flex-wrap gap-1">
 						{f.tags.map(tagChip)}
 					</div>
 				)}
@@ -1089,36 +1053,14 @@ onKeyDown={(e) => {
 if (e.key === "Escape") setModalFact(null);
 					}} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.78)] z-[1100] flex items-center justify-center p-5">
 					<div
-						ref={modalRef}
-						role="dialog"
-						aria-modal="true"
-						aria-label="Fact detail"
-						style={{
-							background: "var(--surface)",
-							border: "1px solid var(--border)",
-							borderRadius: 12,
-							maxWidth: 760,
-							width: "100%",
-							maxHeight: "88vh",
-							overflow: "auto",
-							padding: 28,
-							display: "flex",
-							flexDirection: "column" as const,
-							gap: 16,
-						}}
-						onClick={(e) => e.stopPropagation()}
-						onKeyDown={(e) => e.stopPropagation()}
-					>
+ref={modalRef}
+role="dialog"
+aria-modal="true"
+aria-label="Fact detail" onClick={(e) => e.stopPropagation()}
+onKeyDown={(e) => e.stopPropagation()} className="bg-card border rounded-xl max-w-[760px] w-full max-h-[88vh] overflow-auto p-[28px] flex flex-col gap-4">
 						{/* Modal header */}
 						<div className="flex justify-between items-start">
-							<div
-								style={{
-									display: "flex",
-									gap: 8,
-									flexWrap: "wrap" as const,
-									alignItems: "center",
-								}}
-							>
+							<div className="flex gap-2 flex-wrap items-center">
 								{categoryBadge(modalFact.category, "md")}
 								{modalFact.language && <Bdg c="b">{modalFact.language}</Bdg>}
 								{modalFact.sensitivity !== "internal" && (
@@ -1167,14 +1109,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setModalFact(null)}
 											</div>
 										)}
 										{structured.description && (
-											<div
-												style={{
-													fontSize: "0.83rem",
-													color: "var(--t2)",
-													lineHeight: 1.7,
-													whiteSpace: "pre-wrap" as const,
-												}}
-											>
+											<div className="text-[0.83rem] text-muted-foreground leading-relaxed whitespace-pre-wrap">
 												{structured.description}
 											</div>
 										)}

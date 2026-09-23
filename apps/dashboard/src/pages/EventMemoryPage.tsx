@@ -127,14 +127,7 @@ export default function EventMemoryPage() {
 
 			{/* Filters */}
 			<div className="card">
-				<div
-					style={{
-						display: "flex",
-						gap: 8,
-						flexWrap: "wrap" as const,
-						alignItems: "center",
-					}}
-				>
+				<div className="flex gap-2 flex-wrap items-center">
 					<select
 className="field w-auto min-w-[160px]" value={wsId}
 onChange={(e) => setWsId(e.target.value)}
@@ -209,26 +202,13 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 									<td>
 										<Bdg c="a">{e.event_type}</Bdg>
 									</td>
-									<td
-										style={{
-											color: "var(--t3)",
-											fontSize: "0.72rem",
-											whiteSpace: "nowrap" as const,
-										}}
-									>
+									<td className="text-[var(--t3)] text-[0.72rem] whitespace-nowrap">
 										{e.source}
 									</td>
 									<td className="text-[var(--t3)] text-[0.72rem]">
 										{e.project_id?.slice(0, 14) ?? "—"}
 									</td>
-									<td
-										style={{
-											maxWidth: 280,
-											overflow: "hidden",
-											textOverflow: "ellipsis",
-											whiteSpace: "nowrap" as const,
-										}}
-									>
+									<td className="max-w-[280px] overflow-hidden text-ellipsis whitespace-nowrap">
 										<code className="text-[0.72rem] text-muted-foreground">
 											{payloadPreview(e.payload_json)}
 										</code>
@@ -238,13 +218,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 											{e.sensitivity}
 										</Bdg>
 									</td>
-									<td
-										style={{
-											color: "var(--t3)",
-											fontSize: "0.72rem",
-											whiteSpace: "nowrap" as const,
-										}}
-									>
+									<td className="text-[var(--t3)] text-[0.72rem] whitespace-nowrap">
 										{e.created_at?.slice(0, 16)}
 									</td>
 								</tr>
@@ -252,14 +226,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 						</tbody>
 					</table>					<Pagination page={page} totalPages={totalPages} onPageChange={setPage} />				</div>
 			) : (
-				<div
-					style={{
-						color: "var(--t3)",
-						fontSize: "0.82rem",
-						padding: "40px 20px",
-						textAlign: "center" as const,
-					}}
-				>
+				<div className="text-[var(--t3)] text-[0.82rem] px-5 py-10 text-center">
 					{wsId ? (
 						<>
 							<div className="text-3xl mb-2.5">📭</div>

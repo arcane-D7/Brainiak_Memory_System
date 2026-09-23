@@ -58,21 +58,8 @@ export const TopBar = memo(function TopBar() {
   ];
 
   return (
-    <header
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 14,
-        padding: "0 20px",
-        height: 52,
-        borderBottom: "1px solid var(--border)",
-        background: "color-mix(in oklch, var(--surface) 72%, transparent)",
-        backdropFilter: "blur(12px)",
-        WebkitBackdropFilter: "blur(12px)",
-        flexShrink: 0,
-      }}
-    >
-      <div className="flex-1 min-w-[0px]">
+    <header className="flex h-[52px] shrink-0 items-center gap-3.5 border-b border-border bg-[color-mix(in_oklch,var(--surface)_72%,transparent)] px-5 backdrop-blur-[12px]">
+      <div className="min-w-0 flex-1">
         <GlobalSearch />
       </div>
 
@@ -86,19 +73,16 @@ type="button"
 onClick={s.onClick}
 title={`${s.label}: ${s.state} (click to open)`} className="flex items-center gap-[7px] px-[10px] py-[5px] rounded-md bg-transparent border border-transparent cursor-pointer font-inherit text-muted-foreground transition-colors">
             <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: "50%",
-                background: s.color,
-                boxShadow: `0 0 6px ${s.color}`,
-                flexShrink: 0,
-              }}
+              className="size-1.5 shrink-0 rounded-full"
+              style={{ background: s.color, boxShadow: `0 0 6px ${s.color}` }}
             />
             <span className="text-[0.6rem] font-semibold tracking-[0.1em] uppercase text-[var(--t3)]">
               {s.label}
             </span>
-            <span style={{ fontSize: "0.72rem", fontWeight: 600, color: s.color, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span
+              className="max-w-[140px] overflow-hidden text-ellipsis whitespace-nowrap text-[0.72rem] font-semibold"
+              style={{ color: s.color }}
+            >
               {s.state}
             </span>
           </button>

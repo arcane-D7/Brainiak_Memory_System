@@ -118,14 +118,7 @@ export default function ConversationsPage() {
 
 			{/* Controls */}
 			<div className="card">
-				<div
-					style={{
-						display: "flex",
-						gap: 8,
-						flexWrap: "wrap" as const,
-						alignItems: "center",
-					}}
-				>
+				<div className="flex gap-2 flex-wrap items-center">
 					<select
 className="field w-auto min-w-[180px]" value={wsId}
 onChange={(e) => { setWsId(e.target.value); setPage(1); }}
@@ -231,19 +224,13 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 											{c.id?.slice(0, 18)}…
 										</div>
 									</td>
-									<td style={{ textAlign: "center" as const }}>
+									<td className="text-center">
 										{c.message_count}
 									</td>
 									<td>
 										<Bdg c="v">{c.source}</Bdg>
 									</td>
-									<td
-										style={{
-											color: "var(--t3)",
-											fontSize: "0.72rem",
-											whiteSpace: "nowrap" as const,
-										}}
-									>
+									<td className="text-[var(--t3)] text-[0.72rem] whitespace-nowrap">
 										{c.imported_at?.slice(0, 16)}
 									</td>
 									<td>
@@ -264,13 +251,7 @@ openMessages(c.id);
 			) : (
 				!loading &&
 				wsId && (
-					<div
-						style={{
-							color: "var(--t3)",
-							textAlign: "center" as const,
-							padding: "40px 20px",
-						}}
-					>
+					<div className="text-[var(--t3)] text-center px-5 py-10">
 						<div className="text-3xl mb-2.5">💬</div>
 						<div>
 							No conversations yet. Click "Sync VS Code" to import chat history.
@@ -287,24 +268,11 @@ role="presentation"
 tabIndex={-1} onClick={() => setOpenConvId(null)}
 onKeyDown={(e) => { if (e.key === "Escape") setOpenConvId(null); }} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.75)] z-[1000] flex items-stretch justify-end">
 					<div
-						ref={msgPanelRef}
-						role="dialog"
-						aria-modal="true"
-						aria-label="Conversation messages"
-						style={{
-							background: "var(--surface)",
-							borderLeft: "1px solid var(--border)",
-							width: "100%",
-							maxWidth: 640,
-							overflow: "auto",
-							padding: 24,
-							display: "flex",
-							flexDirection: "column" as const,
-							gap: 0,
-						}}
-						onClick={(e) => e.stopPropagation()}
-						onKeyDown={(e) => e.stopPropagation()}
-					>
+ref={msgPanelRef}
+role="dialog"
+aria-modal="true"
+aria-label="Conversation messages" onClick={(e) => e.stopPropagation()}
+onKeyDown={(e) => e.stopPropagation()} className="bg-card border-l w-full max-w-[640px] overflow-auto p-6 flex flex-col gap-0">
 						<div className="flex justify-between mb-4 items-center">
 							<div>
 								<div className="font-semibold">
@@ -324,33 +292,15 @@ aria-label="Close conversation viewer"
 							</button>
 						</div>
 						{msgLoading ? (
-							<div
-								style={{
-									color: "var(--t3)",
-									textAlign: "center" as const,
-									padding: 40,
-								}}
-							>
+							<div className="text-[var(--t3)] text-center p-10">
 								Loading messages…
 							</div>
 						) : messages.length === 0 ? (
-							<div
-								style={{
-									color: "var(--t3)",
-									textAlign: "center" as const,
-									padding: 40,
-								}}
-							>
+							<div className="text-[var(--t3)] text-center p-10">
 								No messages found.
 							</div>
 						) : (
-							<div
-								style={{
-									display: "flex",
-									flexDirection: "column" as const,
-									gap: 12,
-								}}
-							>
+							<div className="flex flex-col gap-3">
 								{messages.map((m, i) => {
 									const isUser = m.role === "user";
 									const model = getModel(m);
