@@ -88,6 +88,24 @@ CSP-restrictive, path-traversal rejected.
 Views are **not** WASM (no DOM in extism). Every view install and every view
 API call is consent-gated like tool plugins.
 
+#### Drop-in UI contract (implemented S94-010)
+
+The host owns the design system (shadcn/ui + Tailwind + the Hermes OKLCH
+tokens). Plugin views are **consumers**, not UI-kit authors:
+
+| Rule | Detail |
+| ---- | ------ |
+| **Panels render on host primitives** | `DeclarativeViewRenderer` composes `ui/card`, `ui/table`, `ui/button`, `ui/skeleton` — a plugin page looks native with no bundled CSS |
+| **Theme overrides are scoped** | `theme.tokens` is applied as inline CSS custom properties **on the view root only**; it cannot leak to other surfaces. Example: `{"--primary": "oklch(70% 0.15 300)"}` recolors that plugin's accent |
+| **Theme override is consent-gated** | The same `checkConsent(viewId, endpoint)` gate that protects bindings also protects token overrides |
+| **Allowed styling surface** | A plugin may restyle its own view subtree (tokens + the primitives' `className`). It may **not** target global selectors, `:root`, `body`, or other views |
+| **Webviews get no tokens by default** | Sandboxed webviews must request the token bridge explicitly (consent); otherwise they render with browser defaults |
+| **Panel kinds** | `stat` → typography; `table` → `ui/table`; `list` → `<ul>`; `text`/`form`/`chart` → host primitives (chart pending S89) |
+
+A fixture plugin demonstrating a declarative page + accent override lives under
+`crates/brainiak-plugins/fixtures/ui-theme-demo/` and renders through the view
+host in dev (`/dev/gallery` → plugin section, or the plugin's `route`).
+
 ### 3.4 Provider driver manifest v1 (`drivers/<name>/manifest.json`)
 
 ```jsonc

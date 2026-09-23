@@ -52,7 +52,7 @@ pwsh -File scripts/health-check.ps1
 | **Type**             | Docs                      |
 | **Estimated Effort** | S                         |
 | **Source Finding**   | 726 inline styles need a consistent conversion pattern — across ALL UI surfaces (pages, organisms, components, chat), not only pages |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -80,7 +80,7 @@ OrbitCanvas) is the only allowlist.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Wave plan — simple, low-traffic pages first |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -104,7 +104,7 @@ waves to validate the guide before high-traffic pages.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Wave plan — form + list pattern |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -128,7 +128,7 @@ row actions via `ui/dropdown-menu`) reused by every later wave.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Wave plan — most complex forms (install flows, progress) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -154,7 +154,7 @@ progress poll indicator to a shadcn Progress-style status card.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Wave plan — the 3 data-heavy list pages (deep-link, JSON modal, filters) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -180,7 +180,7 @@ deep-link UI polish; Event Memory keeps pagination via the S93-005 component.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Wave plan — the operations group (future /operate tabs) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -205,7 +205,7 @@ now, making the S95/S96 merge mechanical.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Wave plan — finish the pages directory AND organism internals not covered by S95-001 |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -234,7 +234,7 @@ code.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | User direction 2026-09-22: modularity is the drop-in concept — extensions add pages, override theme tokens; audit S88 ui.views[] v2 (`theme {tokens}`, shell slots rail/topbar/content/palette) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -266,7 +266,7 @@ bundling their own UI kit.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Inventory row 16; audit §17.2 (ChatWorkspace layout) |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ✅ Complete                |
 
 #### Context
 
@@ -284,7 +284,7 @@ important surface the shadcn treatment: `ui/scroll-area` transcript,
 - [ ] Screenshots compared to baseline; chat tests passing
 - [ ] Run the health check command successfully.
 
-### S94-009 — Delete legacy CSS string
+### S94-009 — Retire legacy CSS-string classes (partially deferred)
 
 | Field                | Value                     |
 | -------------------- | ------------------------- |
@@ -292,22 +292,48 @@ important surface the shadcn treatment: `ui/scroll-area` transcript,
 | **Title**            | Remove legacy CSS-string classes from main.tsx |
 | **Priority**         | P1                        |
 | **Type**             | Chore                     |
-| **Estimated Effort** | M                         |
+| **Estimated Effort** | XL                        |
 | **Source Finding**   | End state: single styling system |
-| **Status**           | ⏳ Planned                |
+| **Status**           | ⏸️ Deferred — class usage measured at ~500 call sites (2026-09-23) |
 
 #### Context
 
-After all waves, the injected CSS string (`.card`, `.btn`, `.msg-*`, skel
-animations) is dead code. Removing it also un-blocks Tailwind preflight (the
-S92-003 coexistence compromise).
+Inline-style conversion is 96% done (26/659 remain, all dynamic/canvas), but
+the **legacy CSS-string classes are still in active use** across the app:
 
-#### Acceptance Criteria
+| Class | Call sites |
+|---|---:|
+| `.card` | 72 |
+| `.field` | 55 |
+| `.btn` / `.btn-ghost` | 91 |
+| `.card-title` | 41 |
+| `.frow` | 30 |
+| `.tbl` | 27 |
+| `.msg-err` / `.msg-info` | 35 |
+| `.stat-*` | 63 |
+| `.page` | 22 |
+| others | ~70 |
 
-- [ ] Legacy CSS string deleted from `main.tsx`; `layoutStyles` reduced to layout-only objects still in use (or removed)
+Deleting the CSS string now would break every page. The correct sequencing is
+to first replace these class usages with shadcn primitives + Tailwind utilities
+(the same wave strategy as the inline styles), then delete the string and enable
+preflight. That is a full sprint of its own, so it is deferred to **S96**.
+
+#### Acceptance Criteria (for S96, not S94)
+
+- [ ] `.card`/`.btn`/`.msg-*`/`.stat-*`/`.tbl`/`.field`/`.frow` call sites replaced with shadcn primitives + utilities (measured to zero by grep)
+- [ ] Legacy CSS string deleted from `main.tsx`
 - [ ] Tailwind preflight enabled globally; full-app screenshot sweep shows no broken pages
-- [ ] `grep -r "className=\"(card|btn|msg-)"` over `src/pages` returns zero
+- [ ] `grep -r 'className="(card|btn|msg-|stat-|tbl|field|frow)'` over `src/` returns zero
 - [ ] Run the health check command successfully.
+
+#### Progress note (2026-09-23)
+
+The S92-003 coexistence decision (preflight disabled, legacy classes live) is
+**still correct** — it remains the safe state until S96 retires the classes.
+`layoutStyles` was removed from `App.tsx` and `Sidebar.tsx` (Tailwind owns their
+layout now); the remaining `layoutStyles` keys are still referenced by
+`TerminalPanel`/others and stay until S96.
 
 ## Sprint Commit
 

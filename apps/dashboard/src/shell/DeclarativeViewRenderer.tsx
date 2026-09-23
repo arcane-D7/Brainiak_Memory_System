@@ -8,6 +8,31 @@
  */
 import React from "react";
 import { ViewDef, fetchBindings, checkConsent } from "./viewHost";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "../atoms/EmptyState";
+
+/**
+ * S94-010 — plugin view renderer on host primitives. Plugin pages look native
+ * because panels compose the host design system (Card/Table/Button), not a
+ * bundled UI kit. `view.theme.tokens` is applied as a scoped CSS-variable
+ * override on the view root only — overrides never leak to other surfaces.
+ */
+function themeScopeStyle(view: ViewDef): React.CSSProperties | undefined {
+	const tokens = (view as ViewDef & { theme?: { tokens?: Record<string, string> } }).theme?.tokens;
+	if (!tokens || Object.keys(tokens).length === 0) return undefined;
+	// Scope token overrides to this subtree via inline CSS custom properties.
+	return tokens as React.CSSProperties;
+}
 
 export const DeclarativeViewRenderer: React.FC<{
   base: string;
@@ -50,54 +75,62 @@ export const DeclarativeViewRenderer: React.FC<{
 
   if (loading) {
     return (
-      <div className="shell-skeletons" aria-busy="true" aria-label={`Loading ${view.title}`}>
+      <div className="grid gap-3" aria-busy="true" aria-label={`Loading ${view.title}`}>
         {view.panels.map((p, i) => (
-          <section key={i} className={`shell-panel shell-panel-${p.kind} shell-skeleton`}>
-            <h3>{p.title}</h3>
-            <div className="shell-skeleton-lines" aria-hidden="true">
-              <div className="shell-skel shell-skel-lg" />
-              <div className="shell-skel shell-skel-md" />
-              <div className="shell-skel shell-skel-sm" />
-            </div>
-          </section>
+          <Card key={i}>
+            <CardHeader>
+              <CardTitle>{p.title}</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-2">
+              <Skeleton className="h-3 w-4/5" />
+              <Skeleton className="h-3 w-3/5" />
+              <Skeleton className="h-3 w-2/5" />
+            </CardContent>
+          </Card>
         ))}
       </div>
     );
   }
   if (denied) {
     return (
-      <div className="shell-empty" role="alert">
-        Consent required to load {view.title}.
-      </div>
+      <EmptyState
+        title="Consent required"
+        hint={`This view (${view.title}) needs permission to load its data.`}
+      />
     );
   }
   if (error) {
     return (
-      <div className="shell-error" role="alert">
-        <p>Failed to load {view.title}: {error}</p>
-        <button className="shell-action" onClick={() => setAttempt((a) => a + 1)}>
+      <Card role="alert" className="p-4">
+        <p className="mb-2 text-sm text-destructive">
+          Failed to load {view.title}: {error}
+        </p>
+        <Button size="sm" onClick={() => setAttempt((a) => a + 1)}>
           Retry
-        </button>
-      </div>
+        </Button>
+      </Card>
     );
   }
 
   return (
-    <div className="shell-page">
-      <h2 className="shell-page-title">{view.title}</h2>
+    <div className="grid gap-3" style={themeScopeStyle(view)}>
+      <h2 className="m-0 text-[1.2rem] font-bold">{view.title}</h2>
       {view.panels.map((p, i) => {
         const data = bindings[p.source];
         return (
-          <section key={i} className={`shell-panel shell-panel-${p.kind}`}>
-            <h3>{p.title}</h3>
-            {renderPanel(p.kind, data)}
-          </section>
+          <Card key={i}>
+            <CardHeader>
+              <CardTitle>{p.title}</CardTitle>
+            </CardHeader>
+            <CardContent>{renderPanel(p.kind, data)}</CardContent>
+          </Card>
         );
       })}
       {view.actions.map((a) => (
-        <button
+        <Button
           key={a.id}
-          className="shell-action"
+          size="sm"
+          className="justify-self-start"
           onClick={async () => {
             try {
               await fetch(`${base}${a.endpoint}`, {
@@ -114,7 +147,7 @@ export const DeclarativeViewRenderer: React.FC<{
           }}
         >
           {a.label}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -122,45 +155,51 @@ export const DeclarativeViewRenderer: React.FC<{
 
 function renderPanel(kind: string, data: unknown): React.ReactNode {
   if (data == null || (typeof data === "object" && "error" in (data as object))) {
-    return <div className="shell-empty">No data.</div>;
+    return <p className="m-0 text-sm text-muted-foreground">No data.</p>;
   }
   switch (kind) {
     case "stat": {
       const value = extractStatValue(data);
-      return <div className="shell-stat">{value}</div>;
+      return <div className="text-2xl font-bold tabular-nums">{value}</div>;
     }
     case "table": {
       const rows = extractRows(data);
-      if (rows.length === 0) return <div className="shell-empty">Empty.</div>;
+      if (rows.length === 0) return <p className="m-0 text-sm text-muted-foreground">Empty.</p>;
       const cols = Object.keys(rows[0]);
       return (
-        <table className="shell-table">
-          <thead>
-            <tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow>{cols.map((c) => <TableHead key={c}>{c}</TableHead>)}</TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.slice(0, 50).map((r, i) => (
-              <tr key={i}>{cols.map((c) => <td key={c}>{String(r[c] ?? "")}</td>)}</tr>
+              // biome-ignore lint/suspicious/noArrayIndexKey: plugin rows are read-only
+              <TableRow key={i}>{cols.map((c) => <TableCell key={c}>{String(r[c] ?? "")}</TableCell>)}</TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       );
     }
     case "list": {
       const rows = extractRows(data);
       return (
-        <ul className="shell-list">
+        <ul className="m-0 list-disc pl-5 text-sm">
           {rows.slice(0, 50).map((r, i) => {
             const label = String(r.summary ?? r.title ?? JSON.stringify(r).slice(0, 120));
+            // biome-ignore lint/suspicious/noArrayIndexKey: plugin rows are read-only
             return <li key={i}>{label}</li>;
           })}
         </ul>
       );
     }
     case "chart":
-      return <div className="shell-empty">Chart rendering pending (S89 polish).</div>;
+      return <p className="m-0 text-sm text-muted-foreground">Chart rendering pending (S89 polish).</p>;
     default:
-      return <pre className="shell-text">{JSON.stringify(data, null, 2).slice(0, 2000)}</pre>;
+      return (
+        <pre className="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs">
+          {JSON.stringify(data, null, 2).slice(0, 2000)}
+        </pre>
+      );
   }
 }
 
