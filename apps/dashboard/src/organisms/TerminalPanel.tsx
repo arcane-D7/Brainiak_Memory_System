@@ -27,34 +27,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 		<button
 			type="button"
 			onClick={() => setExpanded((e) => !e)}
-			style={{
-				position: "fixed",
-				bottom: 20,
-				right: 24,
-				zIndex: 9999,
-				display: "flex",
-				alignItems: "center",
-				gap: 8,
-				background: "oklch(13% 0.015 220 / 0.96)",
-				border: "1px solid var(--border)",
-				borderRadius: 999,
-				padding: "6px 14px",
-				cursor: "pointer",
-				userSelect: "none",
-				boxShadow: "0 4px 18px oklch(0% 0 0 / 0.5)",
-				backdropFilter: "blur(12px)",
-				transition: "transform 0.12s, box-shadow 0.12s",
-				fontFamily: "inherit",
-				fontSize: "inherit",
-				color: "inherit",
-				textAlign: "left",
-			}}
-			onMouseEnter={(e) => {
-				(e.currentTarget as HTMLElement).style.transform = "scale(1.04)";
-			}}
-			onMouseLeave={(e) => {
-				(e.currentTarget as HTMLElement).style.transform = "scale(1)";
-			}}
+			className="fixed right-6 bottom-5 z-[9999] flex cursor-pointer items-center gap-2 rounded-full border border-border bg-[oklch(13%_0.015_220_/_0.96)] px-3.5 py-1.5 text-inherit shadow-[0_4px_18px_oklch(0%_0_0_/_0.5)] backdrop-blur-[12px] transition-transform duration-150 select-none hover:scale-[1.04]"
 		>
 			<span className="text-[0.82rem]">⌨</span>
 			<span className="text-xs text-muted-foreground font-semibold">
@@ -72,25 +45,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 	);
 
 	const panel = expanded && (
-		<div
-			style={{
-				position: "fixed",
-				bottom: 60,
-				right: 24,
-				zIndex: 9998,
-				width: 580,
-				height: 360,
-				background: "oklch(9% 0.012 215)",
-				border: "1px solid oklch(28% 0.04 220)",
-				borderRadius: 10,
-				boxShadow: "0 12px 50px oklch(0% 0 0 / 0.7)",
-				display: "flex",
-				flexDirection: "column",
-				overflow: "hidden",
-				backdropFilter: "blur(14px)",
-				animation: "fadeSlideUp 0.15s ease",
-			}}
-		>
+		<div className="fixed right-6 bottom-[60px] z-[9998] flex h-90 w-[580px] flex-col overflow-hidden rounded-[10px] border border-[oklch(28%_0.04_220)] bg-[oklch(9%_0.012_215)] shadow-[0_12px_50px_oklch(0%_0_0_/_0.7)] backdrop-blur-[14px] [animation:fadeSlideUp_0.15s_ease]">
 			<div className="flex items-center justify-between px-3.5 py-2 border-b bg-[oklch(11% 0.012 215)]">
 				<span className="text-[0.76rem] font-bold tracking-[0.1em] text-muted-foreground">
 					OPERATIONS LOG
@@ -121,14 +76,13 @@ ref={logRef} className="flex-1 overflow-y-auto px-3.5 py-2.5 font-mono text-[0.7
 						<span
 							// biome-ignore lint/suspicious/noArrayIndexKey: logs are append-only
 							key={i}
-							style={{
-								color:
-									l.startsWith("✗") || l.startsWith("Error")
-										? "var(--danger)"
-										: l.startsWith("✓")
-											? "var(--accent)"
-											: "var(--t2)",
-							}}
+							className={
+								l.startsWith("✗") || l.startsWith("Error")
+									? "text-destructive"
+									: l.startsWith("✓")
+										? "text-primary"
+										: "text-muted-foreground"
+							}
 						>
 							{l}
 						</span>

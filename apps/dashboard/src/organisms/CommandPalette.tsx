@@ -217,33 +217,13 @@ export const CommandPalette = memo(function CommandPalette() {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setOpen(false);
       }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 1000,
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "center",
-        paddingTop: "14vh",
-        background: "oklch(0% 0 0 / 0.5)",
-        backdropFilter: "blur(6px)",
-        WebkitBackdropFilter: "blur(6px)",
-        animation: "fadein 0.12s ease-out",
-      }}
+      className="fixed inset-0 z-[1000] flex items-start justify-center bg-[oklch(0%_0_0_/_0.5)] pt-[14vh] backdrop-blur-[6px] [animation:fadein_0.12s_ease-out]"
     >
       <div
-        style={{
-          width: "min(560px, 92vw)",
-          background: "var(--surface)",
-          border: "1px solid var(--border-hi)",
-          borderRadius: 12,
-          boxShadow: "0 24px 64px oklch(0% 0 0 / 0.5), 0 0 0 1px oklch(100% 0 0 / 0.03)",
-          overflow: "hidden",
-          animation: "paletteDrop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1)",
-        }}
+        className="w-[min(560px,92vw)] overflow-hidden rounded-xl border border-[var(--border-hi)] bg-card shadow-[0_24px_64px_oklch(0%_0_0_/_0.5),0_0_0_1px_oklch(100%_0_0_/_0.03)] [animation:paletteDrop_0.16s_cubic-bezier(0.2,0.8,0.2,1)]"
       >
-        <div className="flex items-center border-b px-4 py-3.5 gap-2.5">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ color: "var(--t3)", flexShrink: 0 }}>
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="shrink-0 text-[var(--t3)]">
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
           </svg>
@@ -281,22 +261,22 @@ aria-label="Search commands" className="flex-1 bg-transparent border-0 outline-n
                   e.preventDefault();
                   runEntry(entry);
                 }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: "9px 12px",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  background: isHighlight ? "var(--surface-hi)" : "transparent",
-                  color: isHighlight ? "var(--t1)" : "var(--t2)",
-                  border: isHighlight ? "1px solid var(--border-hi)" : "1px solid transparent",
-                }}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 ${
+                  isHighlight
+                    ? "border-[var(--border-hi)] bg-muted text-foreground"
+                    : "border-transparent bg-transparent text-muted-foreground"
+                }`}
               >
-                <span style={{ color: isHighlight ? "var(--accent)" : "var(--t3)", fontSize: "0.6rem", letterSpacing: "0.08em", textTransform: "uppercase", width: 76, flexShrink: 0, fontWeight: 600 }}>
+                <span
+                  className={`w-[76px] shrink-0 text-[0.6rem] font-semibold tracking-[0.08em] uppercase ${
+                    isHighlight ? "text-primary" : "text-[var(--t3)]"
+                  }`}
+                >
                   {group}
                 </span>
-                <span style={{ fontSize: "0.84rem", fontWeight: isHighlight ? 600 : 500, flex: 1 }}>{title}</span>
+                <span className={`flex-1 text-[0.84rem] ${isHighlight ? "font-semibold" : "font-medium"}`}>
+                  {title}
+                </span>
                 {entry.kind === "page" && (
                   <span className="text-[var(--t3)] text-[0.62rem] font-mono">{entry.path}</span>
                 )}

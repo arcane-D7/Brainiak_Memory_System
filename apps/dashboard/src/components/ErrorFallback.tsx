@@ -10,27 +10,30 @@ export const ErrorFallback: React.FC<FallbackProps> = ({
 
 	return (
 		<div
-role="alert" className="flex flex-col items-center justify-center min-h-[100vh] p-6 bg-background text-foreground">
-			<h1 className="text-[1.5rem] font-semibold mb-2">
-				Something went wrong
-			</h1>
-			<p className="mb-6 text-center max-w-[400px] text-muted-foreground">
+			role="alert"
+			className="flex min-h-screen flex-col items-center justify-center bg-background p-6 text-foreground"
+		>
+			<h1 className="mb-2 text-[1.5rem] font-semibold">Something went wrong</h1>
+			<p className="mb-6 max-w-[400px] text-center text-muted-foreground">
 				The dashboard encountered an unexpected error. You can try again or
 				check the technical details below.
 			</p>
 			<button
-type="button"
-onClick={resetErrorBoundary}
-className="btn mb-4"  >
+				type="button"
+				onClick={resetErrorBoundary}
+				className="mb-4 rounded-md bg-primary px-4 py-2 text-primary-foreground"
+			>
 				Try Again
 			</button>
 			<button
-type="button"
-onClick={() => setShowTech((s) => !s)} className="bg-transparent border-0 text-[0.82rem] underline text-[var(--t3)] cursor-pointer">
+				type="button"
+				onClick={() => setShowTech((s) => !s)}
+				className="cursor-pointer border-0 bg-transparent text-[0.82rem] text-[var(--t3)] underline"
+			>
 				{showTech ? "Hide technical details" : "Show technical details"}
 			</button>
 			{showTech && (
-				<pre className="mt-4 p-4 rounded-md bg-card text-xs overflow-auto max-w-[48rem] w-full border text-muted-foreground">
+				<pre className="mt-4 w-full max-w-[48rem] overflow-auto rounded-md border border-border bg-card p-4 text-xs text-muted-foreground">
 					{err.stack}
 				</pre>
 			)}

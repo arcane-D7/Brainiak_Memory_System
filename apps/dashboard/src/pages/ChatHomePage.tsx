@@ -114,20 +114,10 @@ export default function ChatHomePage() {
 	}, []);
 
 	return (
-		<div
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				height: "100%",
-				maxWidth: 860,
-				margin: "0 auto",
-				padding: "16px 12px",
-				gap: 12,
-			}}
-		>
-			<header className="text-center pt-6 px-0 pb-2">
-				<h1 style={{ fontSize: 22, margin: 0, letterSpacing: 0.2 }}>What should we work on?</h1>
-				<p style={{ color: "var(--fg-muted)", margin: "8px 0 0", fontSize: 13 }}>
+		<div className="mx-auto flex h-full max-w-[860px] flex-col gap-3 px-3 py-4">
+			<header className="px-0 pt-6 pb-2 text-center">
+				<h1 className="m-0 text-[22px] tracking-[0.2px]">What should we work on?</h1>
+				<p className="mt-2 mb-0 text-[13px] text-muted-foreground">
 					Send a task — the agent reads, plans, and executes inside this workspace.
 				</p>
 			</header>
@@ -202,16 +192,9 @@ rows={2} className="flex-1 bg-card border rounded-[10px] text-inherit px-3 py-2.
 						type="button"
 						onClick={startTurn}
 						disabled={!input.trim() || starting || !workspaceId}
-						style={{
-							background: "var(--accent, #2f6f3f)",
-							color: "#fff",
-							border: "none",
-							borderRadius: 10,
-							padding: "10px 20px",
-							fontSize: 13,
-							cursor: input.trim() && !starting ? "pointer" : "default",
-							opacity: input.trim() && !starting ? 1 : 0.5,
-						}}
+						className={`rounded-[10px] border-0 bg-primary px-5 py-2.5 text-[13px] text-primary-foreground ${
+							input.trim() && !starting ? "cursor-pointer opacity-100" : "cursor-default opacity-50"
+						}`}
 					>
 						{starting ? "…" : "Send"}
 					</button>

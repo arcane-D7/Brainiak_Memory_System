@@ -131,19 +131,7 @@ onChange={(e) => setMode(e.target.value as "all" | "symbol" | "file")}
           aria-activedescendant={
             highlightedIndex >= 0 ? `search-result-${highlightedIndex}` : undefined
           }
-          style={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            right: 0,
-            zIndex: 999,
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            maxHeight: 240,
-            overflowY: "auto",
-            boxShadow: "0 8px 30px oklch(0% 0 0 / 0.6)",
-          }}
+          className="absolute inset-x-0 top-full z-[999] max-h-60 overflow-y-auto rounded-md border border-border bg-card shadow-[0_8px_30px_oklch(0%_0_0_/_0.6)]"
         >
           {results.slice(0, 12).map((r, i) => (
             <div

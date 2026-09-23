@@ -47,14 +47,12 @@ export const Skeleton: React.FC<{ rows?: number; height?: number }> = ({
     {Array.from({ length: rows }, (_, i) => (
       <div
         key={i}
-        className="brainiak-skeleton-row"
+        className="brainiak-skeleton-row rounded-md [animation:brainiak-skeleton-shimmer_1.4s_ease_infinite]"
         style={{
           height,
-          borderRadius: 6,
           background:
             "linear-gradient(100deg, var(--surface) 40%, var(--surface-hi) 50%, var(--surface) 60%)",
           backgroundSize: "200% 100%",
-          animation: "brainiak-skeleton-shimmer 1.4s ease infinite",
           opacity: 1 - i * 0.12,
         }}
       />
