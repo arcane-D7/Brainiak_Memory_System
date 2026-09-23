@@ -51,8 +51,14 @@ pub async fn chat_completions(
         // Streaming response
         let rx = provider.stream_chat(&canonical).await?;
 
+        // B-4: record honest stream telemetry when the SSE stream ends.
+        let stream_start = std::time::Instant::now();
+        let collector = state.metrics_collector.clone();
+        let store = state.telemetry_store.clone();
+        let provider_id = state.provider_config.id.clone();
+
         // Build the SSE stream
-        let stream = build_sse_stream(rx, request_id, model);
+        let stream = build_sse_stream(rx, request_id.clone(), model.clone(), stream_start, collector, store, provider_id);
 
         let mut response = Response::new(Body::from_stream(stream));
         response.headers_mut().insert(
@@ -87,10 +93,15 @@ pub async fn chat_completions(
 ///
 /// data: [DONE]
 /// ```
+#[allow(clippy::too_many_arguments)]
 fn build_sse_stream(
     mut rx: tokio::sync::mpsc::Receiver<String>,
     request_id: String,
     model: String,
+    stream_start: std::time::Instant,
+    collector: std::sync::Arc<crate::telemetry::MetricsCollector>,
+    store: Option<std::sync::Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,
+    provider_id: String,
 ) -> impl futures_util::Stream<Item = Result<String, std::convert::Infallible>> {
     let created = chrono::Utc::now().timestamp() as u64;
 
@@ -114,8 +125,15 @@ fn build_sse_stream(
         };
         yield Ok(format_sse_chunk(&role_chunk));
 
-        // Stream content deltas
+        // Stream content deltas — measure TTFT at the first delta and count
+        // emitted characters for the token estimate.
+        let mut first_token: Option<std::time::Instant> = None;
+        let mut output_chars: usize = 0;
         while let Some(delta) = rx.recv().await {
+            if first_token.is_none() {
+                first_token = Some(std::time::Instant::now());
+            }
+            output_chars += delta.chars().count();
             // Sanitize each delta — strip provider extras before emitting
             let sanitized_delta = sanitize_text_delta(&delta, &model);
             let chunk = ChatCompletionChunk {
@@ -155,6 +173,18 @@ fn build_sse_stream(
 
         // Send the [DONE] terminator
         yield Ok(crate::openai::streaming::SSE_DONE.to_string());
+
+        // B-4: record completion telemetry (TTFT/TPS measured, not zeroed).
+        super::record_stream_telemetry(
+            &collector,
+            &store,
+            &provider_id,
+            &request_id,
+            &model,
+            stream_start,
+            first_token,
+            output_chars,
+        );
     }
 }
 
