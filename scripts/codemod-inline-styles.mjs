@@ -71,6 +71,7 @@ const radius = (v) => {
 };
 const textSize = (v) => {
 	const s = String(v);
+	if (s === "inherit") return "text-inherit";
 	const map = {
 		"0.67rem": "text-[0.67rem]", "0.7rem": "text-[0.7rem]", "0.75rem": "text-xs",
 		"0.78rem": "text-[0.78rem]", "0.8rem": "text-[0.8rem]", "0.82rem": "text-[0.82rem]",
@@ -179,6 +180,8 @@ const CONV = {
 		const fr = s.match(/^1fr( 1fr)+$/);
 		if (fr) return `grid-cols-${fr[0].split(" ").length}`;
 		if (/^\d+px 1fr$/.test(s)) return `grid-cols-[${s.replace(" ", "_")}]`;
+		const auto = s.match(/^repeat\(auto-fit,\s*minmax\((\d+)px,\s*1fr\)\)$/);
+		if (auto) return `grid-cols-[repeat(auto-fit,minmax(${auto[1]}px,1fr))]`;
 		return null;
 	},
 	textDecoration: (v) => ({ none: "no-underline", underline: "underline" })[v] ?? null,
@@ -247,6 +250,7 @@ const CONV = {
 		const s = String(v);
 		if (s === "100%") return "w-full";
 		if (s === "auto") return "w-auto";
+		if (/^min\(/.test(s)) return `w-[${s.replace(/\s+/g, "_")}]`;
 		if (/^\d+px$/.test(s) || /^[\d.]+(em|rem)$/.test(s)) return `w-[${s}]`;
 		if (/^\d+$/.test(s)) return `w-[${s}px]`;
 		if (/^\d+%$/.test(s)) return `w-[${s}]`;
@@ -256,22 +260,36 @@ const CONV = {
 		const s = String(v);
 		if (s === "100%") return "h-full";
 		if (s === "auto") return "h-auto";
+		if (/^min\(/.test(s)) return `h-[${s.replace(/\s+/g, "_")}]`;
 		if (/^\d+px$/.test(s) || /^[\d.]+(em|rem)$/.test(s)) return `h-[${s}]`;
 		if (/^\d+$/.test(s)) return `h-[${s}px]`;
 		if (/^\d+%$/.test(s)) return `h-[${s}]`;
 		return null;
 	},
-	minHeight: (v) => (/^\d+px$/.test(String(v)) ? `min-h-[${v}]` : String(v) === "100vh" ? "min-h-screen" : null),
 	minHeight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `min-h-${s}` : `min-h-[${n}px]`; },
 	maxHeight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `max-h-${s}` : `max-h-[${n}px]`; },
 	maxWidth: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `max-w-${s}` : `max-w-[${n}px]`; },
 	minWidth: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `min-w-${s}` : `min-w-[${n}px]`; },
 	textOverflow: (v) => ({ ellipsis: "text-ellipsis", clip: "text-clip" })[v] ?? null,
-	gridTemplateColumns: (v) => {
-		const m = String(v).replace(/\s+/g, " ").match(/^repeat\((\d+),\s*1fr\)$/);
-		return m ? `grid-cols-${m[1]}` : null;
-	},
 	overflowWrap: (v) => ({ anywhere: "wrap-anywhere", "break-word": "wrap-break-word" })[v] ?? null,
+	float: (v) => ({ left: "float-left", right: "float-right", none: "float-none" })[v] ?? null,
+	animation: (v) => (/^pulse\b/.test(String(v)) ? "animate-pulse" : /^spin\b/.test(String(v)) ? "animate-spin" : /^ping\b/.test(String(v)) ? "animate-ping" : /^bounce\b/.test(String(v)) ? "animate-bounce" : null),
+	transition: (v) => {
+		const s = String(v);
+		if (/opacity/.test(s)) return "transition-opacity";
+		if (/transform/.test(s)) return "transition-transform";
+		if (/all|color|background|border/.test(s)) return "transition-colors";
+		return "transition";
+	},
+	accentColor: (v) => {
+		const m = String(v).match(/^var\((--[\w-]+)\)$/);
+		return m ? `accent-[var(${m[1]})]` : null;
+	},
+	boxShadow: (v) => (String(v) === "none" ? "shadow-none" : null),
+	top: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "top-0" : Number.isNaN(n) ? null : `top-[${n}px]`; },
+	bottom: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "bottom-0" : Number.isNaN(n) ? null : `bottom-[${n}px]`; },
+	left: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "left-0" : Number.isNaN(n) ? null : `left-[${n}px]`; },
+	right: (v) => { const n = Number.parseFloat(String(v)); return v === 0 ? "right-0" : Number.isNaN(n) ? null : `right-[${n}px]`; },
 	flex: (v) => {
 		const s = String(v);
 		const m = s.match(/^1 1 (\d+)px$/);

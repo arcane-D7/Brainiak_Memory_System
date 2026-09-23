@@ -82,11 +82,9 @@ export function ProjectOrbGrid({
       <div style={gridStyle} role="status" aria-label="Loading project orbs">
         {[0, 1, 2, 3].map((i) => (
           <div
-            key={i}
-            className="card"
-            style={{ height: 220, animation: "pulse 1.4s ease-in-out infinite" }}
-            aria-hidden="true"
-          />
+key={i}
+className="card h-[220px] animate-pulse" aria-hidden="true"
+/>
         ))}
       </div>
     );

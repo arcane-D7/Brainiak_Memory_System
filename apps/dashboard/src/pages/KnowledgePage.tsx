@@ -977,11 +977,9 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 						<div className="flex items-end gap-2.5">
 							<label className="inline-flex items-center gap-1 text-[0.7rem] text-muted-foreground cursor-pointer select-none">
 								<input
-									type="checkbox"
-									checked={isTemplate}
-									onChange={(e) => setIsTemplate(e.target.checked)}
-									style={{ accentColor: "var(--accent)" }}
-								/>
+type="checkbox"
+checked={isTemplate}
+onChange={(e) => setIsTemplate(e.target.checked)} className="accent-[var(--accent)]"/>
 								Template
 							</label>
 							<button
@@ -1236,16 +1234,7 @@ rel="noopener noreferrer" className="text-primary text-[0.8rem]">
 						})()}
 
 						{/* Metadata footer */}
-						<div
-							style={{
-								borderTop: "1px solid var(--border)",
-								paddingTop: 12,
-								display: "grid",
-								gridTemplateColumns: "100px 1fr",
-								gap: "4px 10px",
-								fontSize: "0.72rem",
-							}}
-						>
+						<div className="border-t pt-3 grid grid-cols-[100px_1fr] gap-1 text-[0.045rem]">
 							{[
 								["ID", modalFact.id],
 								["Workspace", modalFact.workspace_id],

@@ -71,7 +71,7 @@ export function PolicyPage() {
       {error && (
         <div className="msg-err mb-3" >
           {error}
-          <button onClick={() => setError("")} aria-label="Dismiss error" style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer", fontWeight: 700 }}>×</button>
+          <button onClick={() => setError("")} aria-label="Dismiss error" className="float-right bg-transparent border-0 text-inherit cursor-pointer font-bold">×</button>
         </div>
       )}
 

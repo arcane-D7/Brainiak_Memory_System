@@ -91,23 +91,7 @@ setStatusFilter(e.target.value);
 						}}
 					>
 						<button
-							type="button"
-							style={{
-								display: "flex",
-								justifyContent: "space-between",
-								alignItems: "center",
-								cursor: "pointer",
-								width: "100%",
-								background: "none",
-								border: "none",
-								fontFamily: "inherit",
-								fontSize: "inherit",
-								color: "inherit",
-								textAlign: "left",
-								padding: 0,
-							}}
-							onClick={() => toggle(s.id)}
-						>
+type="button" onClick={() => toggle(s.id)} className="flex justify-between items-center cursor-pointer w-full bg-transparent border-0 font-inherit text-inherit text-inherit text-left p-0">
 							<div className="flex gap-2.5 items-center">
 								<Bdg c={STATUS_COLOR[s.status] ?? "m"}>{s.status}</Bdg>
 								<span className="font-semibold text-[0.9rem]">
@@ -166,7 +150,7 @@ setStatusFilter(e.target.value);
 			{error && (
 				<div className="msg-err mt-2" >
 					{error}
-					<button onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", color: "inherit", cursor: "pointer" }}>×</button>
+					<button onClick={() => setError("")} className="float-right bg-transparent border-0 text-inherit cursor-pointer">×</button>
 				</div>
 			)}
 		</div>

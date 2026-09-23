@@ -221,20 +221,11 @@ function DocModal({
       onClick={onClose}
     >
       <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Document"
-        className="card"
-        style={{
-          width: "min(760px, 100%)",
-          height: "min(72vh, 620px)",
-          display: "flex",
-          flexDirection: "column",
-          padding: 0,
-          border: "1px solid var(--border-hi)",
-        }}
-        onClick={(e) => e.stopPropagation()}
+ref={ref}
+role="dialog"
+aria-modal="true"
+aria-label="Document"
+className="card w-[min(760px,_100%)] h-[min(72vh,_620px)] flex flex-col p-0 border" onClick={(e) => e.stopPropagation()}
       >
         <div className="px-[18px] py-[12px] border-b flex gap-2.5 items-center">
           <div className="mono text-[0.045rem] text-muted-foreground flex-1 wrap-anywhere" >
