@@ -1,293 +1,259 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { NAV_SECTIONS, type NavPage } from "../constants/navigation";
 import { useDashboardStore } from "../stores/useDashboardStore";
+import { Icons } from "../atoms/Icon";
+import { api } from "../api";
+import {
+	CommandDialog,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	CommandSeparator,
+} from "@/components/ui/command";
+
+/**
+ * S95-002 — unified command palette on shadcn Command (cmdk).
+ *
+ * Replaces the hand-rolled fuzzy matcher + highlight index with cmdk's
+ * scoring and keyboard navigation. Keeps: Ctrl+K toggle, recents ordering,
+ * page navigation, and the built-in actions (theme, settings, workspaces).
+ */
 
 const RECENTS_KEY = "brainiak:palette-recents";
 
-interface NavEntry {
-  kind: "page";
-  label: NavPage;
-  path: string;
-  section: string;
-}
-
-interface ActionEntry {
-  kind: "action";
-  label: string;
-  section: string;
-  hint: string;
-  run: () => void;
-}
-
-type Entry = NavEntry | ActionEntry;
-
 function navPath(label: NavPage): string {
-  const map: Record<NavPage, string> = {
-    Chat: "/",
-    Overview: "/overview",
-    Workspaces: "/workspaces",
-    "Model Providers": "/providers",
-    "Model Management": "/models",
-    Subagents: "/subagents",
-    "Context Pack": "/context-pack",
-    "Memory Browser": "/memory",
-    "Code Galaxy": "/galaxy",
-    Orbit: "/orbit",
-    Projects: "/projects",
-    Conversations: "/conversations",
-    Skills: "/skills",
-    "Event Memory": "/event-memory",
-    Knowledge: "/knowledge",
-    "Tech Stack": "/tech-stack",
-    "Approval Queue": "/approval-queue",
-    Backup: "/backup",
-    Audit: "/audit",
-    Security: "/security",
-    Policy: "/policy",
-    "Gateway Metrics": "/gateway-metrics",
-    Settings: "/settings",
-  };
-  return map[label];
+	const map: Record<NavPage, string> = {
+		Chat: "/",
+		Overview: "/overview",
+		Workspaces: "/workspaces",
+		"Model Providers": "/providers",
+		"Model Management": "/models",
+		Subagents: "/subagents",
+		"Context Pack": "/context-pack",
+		"Memory Browser": "/memory",
+		"Code Galaxy": "/galaxy",
+		Orbit: "/orbit",
+		Projects: "/projects",
+		Conversations: "/conversations",
+		Skills: "/skills",
+		"Event Memory": "/event-memory",
+		Knowledge: "/knowledge",
+		"Tech Stack": "/tech-stack",
+		"Approval Queue": "/approval-queue",
+		Backup: "/backup",
+		Audit: "/audit",
+		Security: "/security",
+		Policy: "/policy",
+		"Gateway Metrics": "/gateway-metrics",
+		Settings: "/settings",
+	};
+	return map[label];
 }
 
 function getRecents(): string[] {
-  try {
-    const raw = localStorage.getItem(RECENTS_KEY);
-    return raw ? (JSON.parse(raw) as string[]).slice(0, 6) : [];
-  } catch {
-    return [];
-  }
+	try {
+		const raw = localStorage.getItem(RECENTS_KEY);
+		return raw ? (JSON.parse(raw) as string[]).slice(0, 6) : [];
+	} catch {
+		return [];
+	}
 }
 
 function pushRecent(label: string) {
-  try {
-    const next = [label, ...getRecents().filter((r) => r !== label)].slice(0, 6);
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
-  } catch {
-    /* storage unavailable — recents are a nicety */
-  }
-}
-
-// Simple fuzzy score: 0 = no match, >0 = score (higher is better)
-function fuzzyScore(query: string, target: string): number {
-  if (!query) return target.length === 0 ? 1 : 0;
-  const q = query.toLowerCase();
-  const t = target.toLowerCase();
-  if (t === q) return 1000;
-  if (t.startsWith(q)) return 500 + t.length;
-  let qi = 0;
-  let score = 0;
-  let last = -2;
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) {
-      score += ti === last + 1 ? 3 : 1;
-      last = ti;
-      qi++;
-    }
-  }
-  return qi === q.length ? score + 10 : 0;
+	try {
+		const next = [label, ...getRecents().filter((r) => r !== label)].slice(0, 6);
+		localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+	} catch {
+		/* storage unavailable — recents are a nicety */
+	}
 }
 
 export const CommandPalette = memo(function CommandPalette() {
-  const navigate = useNavigate();
-  const setPage = useDashboardStore((s) => s.setPage);
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+	const navigate = useNavigate();
+	const setPage = useDashboardStore((s) => s.setPage);
+	const currentWorkspace = useDashboardStore((s) => s.currentWorkspace);
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const [searchResults, setSearchResults] = useState<
+		Array<{ kind: string; name?: string; path?: string; file?: string }>
+	>([]);
 
-  const actions = useMemo<ActionEntry[]>(() => {
-    const toggleTheme = () => {
-      const root = document.documentElement;
-      root.classList.toggle("light");
-      localStorage.setItem("brainiak-theme", root.classList.contains("light") ? "light" : "dark");
-    };
-    return [
-      { kind: "action", label: "Toggle theme", section: "Actions", hint: "dark/light", run: toggleTheme },
-      {
-        kind: "action",
-        label: "Go to Settings",
-        section: "Actions",
-        hint: "config",
-        run: () => navigate("/settings"),
-      },
-      {
-        kind: "action",
-        label: "Go to Workspaces",
-        section: "Actions",
-        hint: "manage",
-        run: () => navigate("/workspaces"),
-      },
-    ];
-  }, [navigate]);
+	// Ctrl+K / Cmd+K toggle (unchanged behavior).
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+				e.preventDefault();
+				setOpen((o) => !o);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, []);
 
-  const entries = useMemo<Entry[]>(() => {
-    const pages: Entry[] = NAV_SECTIONS.flatMap(({ heading, pages }) =>
-      pages.map((label) => ({ kind: "page", label, path: navPath(label), section: heading })),
-    );
-    return [...pages, ...actions];
-  }, [actions]);
+	// S95-002: absorb GlobalSearch — symbols/files appear as a palette group.
+	useEffect(() => {
+		if (!open || query.trim().length < 2 || !currentWorkspace) {
+			setSearchResults([]);
+			return;
+		}
+		let cancelled = false;
+		const t = setTimeout(async () => {
+			try {
+				const [symbols, files] = await Promise.allSettled([
+					api.search.symbol(currentWorkspace, query),
+					api.search.files(currentWorkspace, query),
+				]);
+				if (cancelled) return;
+				const sym =
+					symbols.status === "fulfilled"
+						? (symbols.value.matches ?? []).slice(0, 6).map((s) => ({
+								kind: "symbol",
+								name: s.name ?? "",
+								file: s.file,
+							}))
+						: [];
+				const fil =
+					files.status === "fulfilled"
+						? (files.value.files ?? []).slice(0, 6).map((p) => ({
+								kind: "file",
+								name: p.split(/[\\/]/).pop(),
+								path: p,
+							}))
+						: [];
+				setSearchResults([...sym, ...fil]);
+			} catch {
+				if (!cancelled) setSearchResults([]);
+			}
+		}, 250);
+		return () => {
+			cancelled = true;
+			clearTimeout(t);
+		};
+	}, [open, query, currentWorkspace]);
 
-  const results = useMemo(() => {
-    if (!q.trim()) {
-      const recents = getRecents();
-      return [...entries].sort((a, b) => {
-        const ar = recents.includes(a.label) ? 1 : 0;
-        const br = recents.includes(b.label) ? 1 : 0;
-        return br - ar;
-      });
-    }
-    return entries
-      .map((e) => ({ e, score: fuzzyScore(q, e.label) }))
-      .filter((r) => r.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map((r) => r.e);
-  }, [q, entries]);
+	const runPage = useCallback(
+		(label: NavPage, path: string) => {
+			pushRecent(label);
+			setPage(label);
+			setOpen(false);
+			navigate(path);
+		},
+		[navigate, setPage],
+	);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setOpen((o) => !o);
-        setQ("");
-        setHighlightedIndex(0);
-      } else if (e.key === "Escape" && open) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+	const actions = useMemo(
+		() => [
+			{
+				id: "toggle-theme",
+				label: "Toggle theme",
+				hint: "dark/light",
+				run: () => {
+					const root = document.documentElement;
+					root.classList.toggle("light");
+					localStorage.setItem(
+						"brainiak-theme",
+						root.classList.contains("light") ? "light" : "dark",
+					);
+				},
+			},
+			{
+				id: "go-settings",
+				label: "Go to Settings",
+				hint: "config",
+				run: () => navigate("/settings"),
+			},
+			{
+				id: "go-workspaces",
+				label: "Go to Workspaces",
+				hint: "manage",
+				run: () => navigate("/workspaces"),
+			},
+		],
+		[navigate],
+	);
 
-  useEffect(() => {
-    if (open) {
-      requestAnimationFrame(() => inputRef.current?.focus());
-      setHighlightedIndex(0);
-    }
-  }, [open]);
+	// Pages ordered by recents (cmdk re-scores on query, so recents only
+	// affect the empty-query ordering).
+	const pages = useMemo(() => {
+		const recents = getRecents();
+		return NAV_SECTIONS.flatMap(({ heading, pages: sectionPages }) =>
+			sectionPages.map((label) => ({ label, path: navPath(label), heading })),
+		).sort((a, b) => {
+			const ar = recents.includes(a.label) ? 1 : 0;
+			const br = recents.includes(b.label) ? 1 : 0;
+			return br - ar;
+		});
+	}, []);
 
-  const runEntry = useCallback(
-    (entry: Entry | undefined) => {
-      if (!entry) return;
-      setOpen(false);
-      if (entry.kind === "page") {
-        pushRecent(entry.label);
-        setPage(entry.label);
-        navigate(entry.path);
-      } else {
-        entry.run();
-      }
-    },
-    [navigate, setPage],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setHighlightedIndex((i) => Math.min(i + 1, results.length - 1));
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setHighlightedIndex((i) => Math.max(i - 1, 0));
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        runEntry(results[highlightedIndex]);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, results, highlightedIndex, runEntry]);
-
-  useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-index="${highlightedIndex}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [highlightedIndex]);
-
-  if (!open) return null;
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setOpen(false);
-      }}
-      className="fixed inset-0 z-[1000] flex items-start justify-center bg-[oklch(0%_0_0_/_0.5)] pt-[14vh] backdrop-blur-[6px] [animation:fadein_0.12s_ease-out]"
-    >
-      <div
-        className="w-[min(560px,92vw)] overflow-hidden rounded-xl border border-[var(--border-hi)] bg-card shadow-[0_24px_64px_oklch(0%_0_0_/_0.5),0_0_0_1px_oklch(100%_0_0_/_0.03)] [animation:paletteDrop_0.16s_cubic-bezier(0.2,0.8,0.2,1)]"
-      >
-        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="shrink-0 text-[var(--t3)]">
-            <circle cx="7" cy="7" r="4.5" />
-            <line x1="10.5" y1="10.5" x2="14" y2="14" />
-          </svg>
-          <input
-ref={inputRef}
-value={q}
-onChange={(e) => {
-setQ(e.target.value);
-setHighlightedIndex(0);
-            }}
-placeholder="Type a command, page, or action…"
-aria-label="Search commands" className="flex-1 bg-transparent border-0 outline-none text-foreground text-[0.92rem] font-inherit"/>
-          <span className="text-[var(--t3)] text-[0.62rem] font-mono border rounded px-1.5 py-0.5">
-            ESC
-          </span>
-        </div>
-        <div ref={listRef} role="listbox" aria-label="Commands" className="max-h-[46vh] overflow-y-auto p-1.5">
-          {results.length === 0 && (
-            <div className="px-4 py-5 text-[var(--t3)] text-[0.82rem] text-center">
-              No matches for “{q}”
-            </div>
-          )}
-          {results.map((entry, i) => {
-            const isHighlight = i === highlightedIndex;
-            const title = entry.label;
-            const group = entry.section;
-            return (
-              <div
-                key={`${group}-${title}`}
-                role="option"
-                aria-selected={isHighlight}
-                data-index={i}
-                onMouseEnter={() => setHighlightedIndex(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  runEntry(entry);
-                }}
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 ${
-                  isHighlight
-                    ? "border-[var(--border-hi)] bg-muted text-foreground"
-                    : "border-transparent bg-transparent text-muted-foreground"
-                }`}
-              >
-                <span
-                  className={`w-[76px] shrink-0 text-[0.6rem] font-semibold tracking-[0.08em] uppercase ${
-                    isHighlight ? "text-primary" : "text-[var(--t3)]"
-                  }`}
-                >
-                  {group}
-                </span>
-                <span className={`flex-1 text-[0.84rem] ${isHighlight ? "font-semibold" : "font-medium"}`}>
-                  {title}
-                </span>
-                {entry.kind === "page" && (
-                  <span className="text-[var(--t3)] text-[0.62rem] font-mono">{entry.path}</span>
-                )}
-                {entry.kind === "action" && (
-                  <span className="text-[var(--t3)] text-[0.62rem] font-mono">{entry.hint}</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
+	return (
+		<CommandDialog open={open} onOpenChange={setOpen} title="Command palette">
+			<CommandInput
+				placeholder="Search pages, commands, symbols…"
+				aria-label="Search commands"
+				value={query}
+				onValueChange={setQuery}
+			/>
+			<CommandList>
+				<CommandEmpty>No results found.</CommandEmpty>
+				{searchResults.length > 0 && (
+					<>
+						<CommandGroup heading="Symbols & Files">
+							{searchResults.map((r, i) => (
+								<CommandItem
+									// biome-ignore lint/suspicious/noArrayIndexKey: search hits are ephemeral
+									key={`${r.kind}-${r.name}-${i}`}
+									value={`${r.name ?? ""} ${r.path ?? r.file ?? ""}`}
+									onSelect={() => {
+										setOpen(false);
+										if (r.kind === "file" && r.path) navigate("/galaxy");
+									}}
+								>
+									<span className="flex-1">{r.name}</span>
+									<span className="truncate font-mono text-[0.62rem] text-[var(--t3)]">
+										{r.path ?? r.file}
+									</span>
+								</CommandItem>
+							))}
+						</CommandGroup>
+						<CommandSeparator />
+					</>
+				)}
+				<CommandGroup heading="Pages">
+					{pages.map((p) => {
+						const Ic = Icons[p.label];
+						return (
+							<CommandItem
+								key={p.label}
+								value={`${p.label} ${p.path} ${p.heading}`}
+								onSelect={() => runPage(p.label, p.path)}
+							>
+								{Ic && <Ic />}
+								<span className="flex-1">{p.label}</span>
+								<span className="font-mono text-[0.62rem] text-[var(--t3)]">{p.path}</span>
+							</CommandItem>
+						);
+					})}
+				</CommandGroup>
+				<CommandSeparator />
+				<CommandGroup heading="Actions">
+					{actions.map((a) => (
+						<CommandItem
+							key={a.id}
+							value={`${a.label} ${a.hint}`}
+							onSelect={() => {
+								setOpen(false);
+								a.run();
+							}}
+						>
+							<span className="flex-1">{a.label}</span>
+							<span className="font-mono text-[0.62rem] text-[var(--t3)]">{a.hint}</span>
+						</CommandItem>
+					))}
+				</CommandGroup>
+			</CommandList>
+		</CommandDialog>
+	);
 });
