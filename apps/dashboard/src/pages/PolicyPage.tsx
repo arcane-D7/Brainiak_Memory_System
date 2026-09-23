@@ -120,8 +120,7 @@ workspace_scope: 'all', priority: 0, active: true
       )}
 
       {editing && (
-        <div ref={editRef} role="dialog" aria-modal="true" aria-label={editing.id ? 'Edit Policy' : 'New Policy'} style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'oklch(0% 0 0 / 0.65)' }}
-          onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); }}>
+        <div ref={editRef} role="dialog" aria-modal="true" aria-label={editing.id ? 'Edit Policy' : 'New Policy'} onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); }}className="fixed inset-0 z-[1000] flex items-center justify-center bg-[oklch(0% 0 0 / 0.65)]">
           <div className="card max-w-[500px] w-[90%] p-[1.5rem]" >
             <h3>{editing.id ? 'Edit Policy' : 'New Policy'}</h3>
             <div className="field-row"><label>Name</label><input className="field" value={editing.name} onChange={e => setEditing({...editing, name: e.target.value})} /></div>

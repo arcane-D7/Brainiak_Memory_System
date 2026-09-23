@@ -152,13 +152,7 @@ className="card flex items-center justify-between mb-4"  >
 									{new Date(req.created_at).toLocaleTimeString()}
 								</span>
 							</div>
-							<p
-								style={{
-									margin: "0.5rem 0",
-									fontSize: "0.83rem",
-									color: "var(--t2)",
-								}}
-							>
+							<p className="mt-[0.5rem] mb-[0.5rem] mr-0 ml-0 text-[0.83rem] text-muted-foreground">
 								{req.reason}
 							</p>
 							<pre className="text-xs bg-card p-[0.5rem] rounded overflow-auto">

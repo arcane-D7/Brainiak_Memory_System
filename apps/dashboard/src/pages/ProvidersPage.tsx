@@ -163,13 +163,9 @@ export default function ProvidersPage() {
 									<div className="flex gap-2 justify-end items-center">
 										{testing[p.id] && (
 											<span
-												style={{
-													fontSize: "0.75rem",
-													fontFamily: "'JetBrains Mono', monospace",
-													color: testing[p.id].startsWith("online")
-														? "var(--accent)"
-														: "var(--danger)",
-												}}
+												className={`font-mono text-[0.75rem] ${
+													testing[p.id].startsWith("online") ? "text-primary" : "text-destructive"
+												}`}
 											>
 												{testing[p.id]}
 											</span>

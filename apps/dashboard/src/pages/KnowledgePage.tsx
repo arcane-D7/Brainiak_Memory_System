@@ -1083,23 +1083,11 @@ aria-label="Next page"
 			{modalFact && (
 				// biome-ignore lint/a11y/noStaticElementInteractions: modal overlay needs click-to-close
 				<div
-					role="presentation"
-					tabIndex={-1}
-					style={{
-						position: "fixed",
-						inset: 0,
-						background: "oklch(0% 0 0 / 0.78)",
-						zIndex: 1100,
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "center",
-						padding: 20,
-					}}
-					onClick={() => setModalFact(null)}
-					onKeyDown={(e) => {
-						if (e.key === "Escape") setModalFact(null);
-					}}
-				>
+role="presentation"
+tabIndex={-1} onClick={() => setModalFact(null)}
+onKeyDown={(e) => {
+if (e.key === "Escape") setModalFact(null);
+					}} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.78)] z-[1100] flex items-center justify-center p-5">
 					<div
 						ref={modalRef}
 						role="dialog"

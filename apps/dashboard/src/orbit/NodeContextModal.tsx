@@ -91,18 +91,7 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
 
   return (
     <div
-      className="overlay"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(6,10,16,0.62)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 50,
-        padding: "0 16px",
-      }}
-      onClick={() => onClose()}
+className="overlay fixed inset-0 bg-[rgba(6,10,16,0.62)] flex items-center justify-center z-[50] px-4 py-0" onClick={() => onClose()}
     >
       <div
         ref={dialogRef}
@@ -126,7 +115,7 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
           <div className="mono text-[0.62rem] text-[var(--t3)] tracking-[0.08em] uppercase" >
             sys.orbit · {mode?.tag ?? modeId}
           </div>
-          <h3 style={{ margin: "6px 0 0", fontSize: "1.05rem", fontWeight: 600, lineHeight: 1.25, overflowWrap: "anywhere" }}>
+          <h3 className="mt-1.5 mr-0 ml-0 mb-0 text-[1.05rem] font-semibold leading-normal wrap-anywhere">
             {node.label}
           </h3>
         </div>
@@ -207,18 +196,7 @@ function DocModal({
   }, [onClose]);
   return (
     <div
-      className="overlay"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(6,10,16,0.62)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 60,
-        padding: "0 16px",
-      }}
-      onClick={onClose}
+className="overlay fixed inset-0 bg-[rgba(6,10,16,0.62)] flex items-center justify-center z-[60] px-4 py-0" onClick={onClose}
     >
       <div
 ref={ref}

@@ -283,20 +283,9 @@ openMessages(c.id);
 			{openConvId && (
 				// biome-ignore lint/a11y/noStaticElementInteractions: modal overlay needs click-to-close
 				<div
-					role="presentation"
-					tabIndex={-1}
-					style={{
-						position: "fixed",
-						inset: 0,
-						background: "oklch(0% 0 0 / 0.75)",
-						zIndex: 1000,
-						display: "flex",
-						alignItems: "stretch",
-						justifyContent: "flex-end",
-					}}
-					onClick={() => setOpenConvId(null)}
-					onKeyDown={(e) => { if (e.key === "Escape") setOpenConvId(null); }}
-				>
+role="presentation"
+tabIndex={-1} onClick={() => setOpenConvId(null)}
+onKeyDown={(e) => { if (e.key === "Escape") setOpenConvId(null); }} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.75)] z-[1000] flex items-stretch justify-end">
 					<div
 						ref={msgPanelRef}
 						role="dialog"

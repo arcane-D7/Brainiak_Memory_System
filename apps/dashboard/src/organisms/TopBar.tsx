@@ -81,24 +81,10 @@ role="status"
 aria-label="System status" className="flex items-center gap-0.5">
         {status.map((s) => (
           <button
-            key={s.label}
-            type="button"
-            onClick={s.onClick}
-            title={`${s.label}: ${s.state} (click to open)`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 7,
-              padding: "5px 10px",
-              borderRadius: 6,
-              background: "transparent",
-              border: "1px solid transparent",
-              cursor: "pointer",
-              fontFamily: "inherit",
-              color: "var(--t2)",
-              transition: "background .15s, border-color .15s",
-            }}
-          >
+key={s.label}
+type="button"
+onClick={s.onClick}
+title={`${s.label}: ${s.state} (click to open)`} className="flex items-center gap-[7px] px-[10px] py-[5px] rounded-md bg-transparent border border-transparent cursor-pointer font-inherit text-muted-foreground transition-colors">
             <span
               style={{
                 width: 6,

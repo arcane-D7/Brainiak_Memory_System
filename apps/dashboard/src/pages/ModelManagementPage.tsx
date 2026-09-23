@@ -367,7 +367,7 @@ export default function ModelManagementPage() {
 					<button type="button" className="btn" disabled={!workspaceId || !loadConsent || !!busy} onClick={activateStack}>Activate stack</button>
 				</div>
 				{preview && (
-					<pre style={{ margin: "14px 0 0", padding: 11, overflow: "auto", background: "var(--bg2)", border: "1px solid var(--border)", color: "var(--t2)", fontSize: "0.7rem", whiteSpace: "pre-wrap" }}>
+					<pre className="mt-3.5 mr-0 ml-0 mb-0 p-[11px] overflow-auto bg-[var(--bg2)] border text-muted-foreground text-[0.7rem] whitespace-pre-wrap">
 						{JSON.stringify(preview, null, 2)}
 					</pre>
 				)}

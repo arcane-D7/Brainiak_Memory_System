@@ -167,6 +167,39 @@ const sizeUtil = (prefix, v) => {
 	return null;
 };
 
+/** Margin shorthand (".5rem 0", "0 auto", "0 0 .5rem 0") -> utilities. */
+const marginShorthand = (prefix, v) => {
+	const tokens = String(v).split(/\s+/);
+	if (tokens.length === 1) return marginUtil(prefix, tokens[0]);
+	const conv = (side, t) => {
+		if (t === "auto") return `${prefix}${side}-auto`;
+		const rem = t.match(/^([\d.]+)rem$/);
+		if (rem) return `${prefix}${side}-[${t}]`;
+		const px = t.match(/^([\d.]+)(px)?$/);
+		if (px) {
+			const sp = spacing(Number.parseFloat(px[1]));
+			return sp ? `${prefix}${side}-${sp}` : `${prefix}${side}-[${px[1]}px]`;
+		}
+		return null;
+	};
+	if (tokens.length === 2) {
+		const [tb, lr] = tokens;
+		const a = conv("t", tb), b = conv("r", lr);
+		return a && b ? `${a} ${conv("b", tb)} ${b} ${conv("l", lr)}` : null;
+	}
+	if (tokens.length === 3) {
+		const [t, lr, b] = tokens;
+		const a = conv("t", t), m = conv("r", lr), c = conv("b", b);
+		return a && m && c ? `${a} ${m} ${conv("l", lr)} ${c}` : null;
+	}
+	if (tokens.length === 4) {
+		const [t, r, b, l] = tokens;
+		const a = conv("t", t), x = conv("r", r), c = conv("b", b), d = conv("l", l);
+		return a && x && c && d ? `${a} ${x} ${c} ${d}` : null;
+	}
+	return null;
+};
+
 /** Margin util preserving the source unit (px default for bare numbers). */
 const marginUtil = (prefix, v) => {
 	const s = String(v);
@@ -235,7 +268,22 @@ const CONV = {
 		return null;
 	},
 	borderRadius: radius,
-	gap: (v) => { const s = String(v); const rem = s.match(/^([\d.]+)rem$/); if (rem) return `gap-[${s}]`; const sp = spacing(v); return sp ? `gap-${sp}` : (/^\d+$/.test(s) ? `gap-[${s}px]` : null); },
+	gap: (v) => {
+		const s = String(v);
+		// Two-value gap "5px 12px" -> gap-x/gap-y.
+		const parts = s.split(/\s+/);
+		if (parts.length === 2) {
+			const y = spacing(Number.parseFloat(parts[0]));
+			const x = spacing(Number.parseFloat(parts[1]));
+			if (y && x) return `gap-x-${x} gap-y-${y}`;
+		}
+		const rem = s.match(/^([\d.]+)rem$/);
+		if (rem) return `gap-[${s}]`;
+		const sp = spacing(v);
+		return sp ? `gap-${sp}` : /^\d+$/.test(s) ? `gap-[${s}px]` : null;
+	},
+	flexShrink: (v) => ({ 0: "shrink-0", 1: "shrink" })[v] ?? null,
+	flexGrow: (v) => ({ 0: "grow-0", 1: "grow" })[v] ?? null,
 	rowGap: (v) => { const s = spacing(v); return s ? `gap-y-${s}` : null; },
 	columnGap: (v) => { const s = spacing(v); return s ? `gap-x-${s}` : null; },
 	paddingLeft: (v) => { const s = spacing(v); return s ? `pl-${s}` : `pl-[${v}px]`; },
@@ -281,7 +329,7 @@ const CONV = {
 		}
 		return null;
 	},
-	margin: (v) => marginUtil("m", v),
+	margin: (v) => marginShorthand("m", v),
 	marginTop: (v) => marginUtil("mt", v),
 	marginBottom: (v) => marginUtil("mb", v),
 	marginLeft: (v) => marginUtil("ml", v),
@@ -289,6 +337,7 @@ const CONV = {
 	border: (v) => {
 		const s = String(v);
 		if (/^1px solid var\(--[\w-]+\)$/.test(s)) return "border";
+		if (s === "1px solid transparent") return "border border-transparent";
 		if (/^1px solid #|^1px solid oklch/.test(s)) {
 			const color = s.replace("1px solid ", "").replace(/\s+/g, "");
 			return `border border-[${color}]`;
@@ -324,6 +373,7 @@ const CONV = {
 	},
 	boxShadow: (v) => (String(v) === "none" ? "shadow-none" : null),
 	// Position helpers: preserve the ORIGINAL unit (px/vh/vw/%). Never assume px.
+	inset: (v) => (v === 0 ? "inset-0" : null),
 	top: (v) => posUtil("top", v),
 	bottom: (v) => posUtil("bottom", v),
 	left: (v) => posUtil("left", v),
