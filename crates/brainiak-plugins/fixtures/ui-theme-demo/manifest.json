@@ -1,0 +1,34 @@
+{
+	"name": "ui-theme-demo",
+	"version": "1.0.0",
+	"description": "S94-010 fixture — declarative view with a scoped theme token override.",
+	"abi_version": 1,
+	"ui": {
+		"views": [
+			{
+				"id": "theme-demo",
+				"title": "Theme Demo",
+				"route": "/plugin/ui-theme-demo/theme-demo",
+				"kind": "declarative",
+				"entry": "view.json",
+				"permissions": [],
+				"nav": { "section": "Modules", "icon": "palette", "order": 90 },
+				"panels": [
+					{ "kind": "stat", "title": "Adopted projects", "source": "summary" },
+					{ "kind": "table", "title": "Sample rows", "source": "rows" },
+					{ "kind": "list", "title": "Notes", "source": "notes" }
+				],
+				"bindings": [
+					{ "endpoint": "/api/v1/workspaces", "method": "GET", "scope": "read" }
+				],
+				"actions": [],
+				"theme": {
+					"tokens": {
+						"--primary": "oklch(70% 0.15 300)",
+						"--primary-foreground": "oklch(98% 0.01 300)"
+					}
+				}
+			}
+		]
+	}
+}

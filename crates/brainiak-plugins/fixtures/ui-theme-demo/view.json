@@ -1,0 +1,13 @@
+{
+	"summary": 3,
+	"rows": [
+		{ "workspace": "brainiak-test", "projects": 8, "nodes": 90638 },
+		{ "workspace": "projects", "projects": 2, "nodes": 4210 },
+		{ "workspace": "global", "projects": 0, "nodes": 0 }
+	],
+	"notes": [
+		"This fixture proves the drop-in UI contract (S94-010).",
+		"Panels render on host shadcn primitives — no bundled CSS.",
+		"The purple accent comes from theme.tokens scoped to this view only."
+	]
+}
