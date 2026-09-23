@@ -262,7 +262,7 @@ export default function ProjectsPage() {
 										checked={selected.has(c.id)}
 										onChange={() => toggleCandidate(c.id)}
 									/>
-									<div style={{ flex: 1 }}>
+									<div className="flex-1">
 										<div className="font-semibold text-foreground text-[0.052rem]">
 											{c.name}
 										</div>

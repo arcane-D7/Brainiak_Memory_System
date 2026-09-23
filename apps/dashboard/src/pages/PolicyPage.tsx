@@ -151,7 +151,7 @@ workspace_scope: 'all', priority: 0, active: true
       <div className="card mt-[1rempx]" >
         <h3>Test Policy</h3>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-          <input className="field" placeholder="Tool name (e.g. write_file)" value={testToolName} onChange={e => setTestToolName(e.target.value)} style={{ flex: 1 }} />
+          <input className="field flex-1" placeholder="Tool name (e.g. write_file)" value={testToolName} onChange={e => setTestToolName(e.target.value)} />
           <button className="btn" onClick={() => { if (testToolName) testPolicy(testToolName); }}>Test</button>
         </div>
         {testResult && <p className="mt-[0.5rempx] text-sm">Result: {testResult}</p>}

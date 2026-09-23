@@ -114,19 +114,9 @@ export default function ChatHomePage() {
 	}, []);
 
 	return (
-		<div
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				height: "100%",
-				maxWidth: 860,
-				margin: "0 auto",
-				padding: "16px 12px",
-				gap: 12,
-			}}
-		>
-			<header style={{ textAlign: "center", padding: "24px 0 8px" }}>
-				<h1 style={{ fontSize: 22, margin: 0, letterSpacing: 0.2 }}>What should we work on?</h1>
+		<div className="mx-auto flex h-full max-w-[860px] flex-col gap-3 px-3 py-4">
+			<header className="pt-6 pb-2 text-center">
+				<h1 className="m-0 text-[22px] tracking-[0.2px]">What should we work on?</h1>
 				<p className="text-muted-foreground m-2 text-[0.813rem]">
 					Send a task — the agent reads, plans, and executes inside this workspace.
 				</p>
@@ -142,7 +132,7 @@ export default function ChatHomePage() {
 				</div>
 			)}
 
-			<section aria-label="Transcript" style={{ flex: 1, overflowY: "auto" }}>
+			<section aria-label="Transcript" className="flex-1 overflow-y-auto">
 				{messages.length === 0 && !turnError && (
 					<p className="text-muted-foreground text-center mt-10 text-[0.813rem]">
 						No turns yet.
@@ -151,15 +141,7 @@ export default function ChatHomePage() {
 				{messages.map((m, i) => (
 					<div
 						key={`${m.id}:${i}`}
-						style={{
-							background: "var(--surface)",
-							border: "1px solid var(--border)",
-							borderRadius: 10,
-							padding: "10px 14px",
-							marginBottom: 8,
-							whiteSpace: "pre-wrap",
-							fontSize: 13,
-						}}
+						className="mb-2 whitespace-pre-wrap rounded-[10px] border border-border bg-card px-3.5 py-2.5 text-[13px]"
 					>
 						{m.text}
 					</div>
@@ -185,13 +167,7 @@ export default function ChatHomePage() {
 				{turnError && (
 					<div
 						role="alert"
-						style={{
-							border: "1px solid #c0392b",
-							borderRadius: 10,
-							padding: "10px 14px",
-							marginBottom: 8,
-							fontSize: 13,
-						}}
+						className="mb-2 rounded-[10px] border border-[#c0392b] px-3.5 py-2.5 text-[13px]"
 					>
 						<strong>{turnError.code}</strong>: {turnError.message}
 					</div>
@@ -211,16 +187,7 @@ export default function ChatHomePage() {
 					}}
 					placeholder="Describe a task…"
 					rows={2}
-					style={{
-						flex: 1,
-						background: "var(--surface)",
-						border: "1px solid var(--border)",
-						borderRadius: 10,
-						color: "inherit",
-						padding: "10px 12px",
-						fontSize: 13,
-						resize: "vertical",
-					}}
+					className="flex-1 resize-y rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px] text-inherit"
 				/>
 				{activeTurnId ? (
 					<>
@@ -231,16 +198,9 @@ export default function ChatHomePage() {
 						type="button"
 						onClick={startTurn}
 						disabled={!input.trim() || starting || !workspaceId}
-						style={{
-							background: "var(--accent, #2f6f3f)",
-							color: "#fff",
-							border: "none",
-							borderRadius: 10,
-							padding: "10px 20px",
-							fontSize: 13,
-							cursor: input.trim() && !starting ? "pointer" : "default",
-							opacity: input.trim() && !starting ? 1 : 0.5,
-						}}
+						className={`rounded-[10px] border-0 bg-primary px-5 py-2.5 text-[13px] text-primary-foreground ${
+							input.trim() && !starting ? "cursor-pointer opacity-100" : "cursor-default opacity-50"
+						}`}
 					>
 						{starting ? "…" : "Send"}
 					</button>

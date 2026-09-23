@@ -146,7 +146,7 @@ export const Sidebar = memo(function Sidebar() {
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
           </svg>
-          <span style={{ flex: 1, textAlign: "left" }}>Commands</span>
+          <span className="flex-1 text-left">Commands</span>
           <span
             style={{
               padding: "1px 5px",

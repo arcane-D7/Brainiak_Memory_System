@@ -236,7 +236,7 @@ export default function OverviewPage() {
               >
                 {n}
               </span>
-              <span style={{ fontSize: "0.83rem", color: "var(--t2)", flex: 1 }}>{label}</span>
+              <span className="text-[0.052rem] text-muted-foreground flex-1">{label}</span>
               <code>{cmd}</code>
             </div>
           ))}
