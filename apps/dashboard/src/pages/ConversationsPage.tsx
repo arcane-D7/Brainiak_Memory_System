@@ -188,13 +188,13 @@ onKeyDown={(e) => e.key === "Enter" && doSearch()}
 				</div>
 				{searchResults.length > 0 && (
 					<div className="mt-3">
-						<div className="text-[0.045rem] text-[var(--t3)] mb-2">
+						<div className="text-[0.72rem] text-[var(--t3)] mb-2">
 							Search results ({searchResults.length})
 						</div>
 						{searchResults.map((m, i) => (
 							<div
 // biome-ignore lint/suspicious/noArrayIndexKey: search results are stable
-key={i} className="px-0 py-2 border-b text-[0.051rem] flex gap-2.5">
+key={i} className="px-0 py-2 border-b text-[0.81rem] flex gap-2.5">
 								<Bdg c={m.role === "user" ? "b" : "g"}>{m.role}</Bdg>
 								<span className="text-muted-foreground">
 									{m.content?.slice(0, 300)}
@@ -224,10 +224,10 @@ key={i} className="px-0 py-2 border-b text-[0.051rem] flex gap-2.5">
 key={c.id}
 onClick={() => openMessages(c.id)} className="cursor-pointer">
 									<td>
-										<span className="font-medium text-[0.052rem]">
+										<span className="font-medium text-[0.83rem]">
 											{c.title ?? "Untitled"}
 										</span>
-										<div className="text-[0.043rem] text-[var(--t3)] font-mono">
+										<div className="text-[0.68rem] text-[var(--t3)] font-mono">
 											{c.id?.slice(0, 18)}…
 										</div>
 									</td>
@@ -249,7 +249,7 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 									<td>
 										<button
 type="button"
-className="btn-ghost text-[0.045rem] px-2 py-0.5" onClick={(ev) => {
+className="btn-ghost text-[0.72rem] px-2 py-0.5" onClick={(ev) => {
 ev.stopPropagation();
 openMessages(c.id);
 											}}
@@ -389,7 +389,7 @@ aria-label="Close conversation viewer"
 												<Bdg c={isUser ? "b" : "g"}>{m.role}</Bdg>
 												{model && <Bdg c="a">{model}</Bdg>}
 												{m.timestamp && (
-													<span className="text-[0.041rem] text-[var(--t3)]">
+													<span className="text-[0.65rem] text-[var(--t3)]">
 														{String(m.timestamp).slice(0, 16)}
 													</span>
 												)}

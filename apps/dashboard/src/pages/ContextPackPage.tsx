@@ -49,7 +49,7 @@ export default function ContextPackPage() {
 					<ul className="pl-[1.1rempx]">
 						{items.map((it) => (
 							<li
-key={it} className="text-muted-foreground text-[0.051rem] mb-[3px]">
+key={it} className="text-muted-foreground text-[0.81rem] mb-[3px]">
 								{it}
 							</li>
 						))}
@@ -105,7 +105,7 @@ onKeyDown={(e) => e.key === "Enter" && prepare()}
 			{result && (
 				<div className="card">
 					<div className="flex gap-2 flex-wrap mb-3 items-center">
-						<span className="font-mono text-[0.045rem] text-[var(--t3)]">
+						<span className="font-mono text-[0.72rem] text-[var(--t3)]">
 							id:{result.id.slice(0, 8)}
 						</span>
 						<Bdg color="b">~{result.estimated_tokens} tokens</Bdg>
@@ -119,7 +119,7 @@ onKeyDown={(e) => e.key === "Enter" && prepare()}
 						{result.redacted && <Bdg color="r">redacted</Bdg>}
 					</div>
 					{result.intent && (
-						<div className="mb-3 text-[0.052rem] text-muted-foreground">
+						<div className="mb-3 text-[0.83rem] text-muted-foreground">
 							<span className="text-[var(--t3)]">intent — </span>
 							{result.intent}
 						</div>
@@ -140,14 +140,14 @@ onKeyDown={(e) => e.key === "Enter" && prepare()}
 											{f}
 										</code>
 										{snips.length === 0 && (
-											<div className="text-[var(--t3)] text-[0.048rem] mt-[3px]">
+											<div className="text-[var(--t3)] text-[0.76rem] mt-[3px]">
 												no snippets extracted
 											</div>
 										)}
 										{snips.map((s) => (
 											<div
 key={`${s.file}-${s.reason}`} className="mt-1.5">
-												<div className="text-[var(--t3)] text-[0.046rem]">
+												<div className="text-[var(--t3)] text-[0.73rem]">
 													{s.reason}
 												</div>
 												<pre className="snippet">{s.content}</pre>
@@ -194,11 +194,11 @@ key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 
 					{/* RAI-2502 – PII Scan Results */}
 					{result.pii_scan_results && result.pii_scan_results.length > 0 && (
-						<details className="card mt-[1rempx]" >
+						<details className="card mt-[1rem]" >
 							<summary className="cursor-pointer font-semibold">
 								🔒 PII Scan Results ({result.pii_scan_results.length} items found)
 							</summary>
-							<div className="mt-[0.5rempx]">
+							<div className="mt-[0.5rem]">
 								<table className="tbl">
 									<thead>
 										<tr>
@@ -240,11 +240,11 @@ key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 
 					{/* RAI-2504 — Budget Breakdown */}
 					{result && (
-						<details className="card mt-[1rempx]" >
+						<details className="card mt-[1rem]" >
 							<summary className="cursor-pointer font-semibold">
 								📊 Budget Breakdown
 							</summary>
-							<div className="mt-[0.5px] grid grid-cols-2 gap-[1rem]">
+							<div className="mt-[0.5rem] grid grid-cols-2 gap-[1rem]">
 								<div>
 									<div className="stat-label">Total Candidates</div>
 									<div className="stat-value">

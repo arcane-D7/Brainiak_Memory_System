@@ -100,7 +100,7 @@ export const GlobalSearch = memo(function GlobalSearch() {
     <div className="relative mr-4">
       <div className="flex gap-1.5 items-center">
         <input
-className="field w-[220px] text-[0.048rem] px-2.5 py-1" placeholder="Search symbols, files…"
+className="field w-[220px] text-[0.76rem] px-2.5 py-1" placeholder="Search symbols, files…"
 aria-label="Search symbols and files"
 value={q}
 onChange={(e) => {
@@ -153,7 +153,7 @@ aria-selected={i === highlightedIndex}
 id={`search-result-${i}`}
 tabIndex={0}
 onMouseEnter={() => setHighlightedIndex(i)}
-onClick={() => selectResult(r)} className="px-[10px] py-[5px] text-[0.046rem] font-mono text-muted-foreground border-b cursor-pointer">
+onClick={() => selectResult(r)} className="px-[10px] py-[5px] text-[0.73rem] font-mono text-muted-foreground border-b cursor-pointer">
               <span className="text-primary mr-1.5">
                 {r.kind === "symbol" ? "◆" : "📄"}
               </span>

@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { cn } from "@/lib/utils";
 import { Link, useLocation } from "react-router-dom";
 import { BrainakMark } from "../atoms/BrainakMark";
 import { Icons } from "../atoms/Icon";
@@ -52,10 +51,10 @@ export const Sidebar = memo(function Sidebar() {
         <div className="flex items-center gap-2.5">
           <BrainakMark />
           <div>
-            <span className="block text-[0.055rem] font-bold tracking-[0.13em] text-primary uppercase leading-tight">
+            <span className="block text-[0.88rem] font-bold tracking-[0.13em] text-primary uppercase leading-tight">
               Brainiak
             </span>
-            <span className="text-[0.036rem] text-[var(--t3)] tracking-[0.16em] uppercase font-medium block mt-0.5">
+            <span className="text-[0.58rem] text-[var(--t3)] tracking-[0.16em] uppercase font-medium block mt-0.5">
               Memory System
             </span>
           </div>
@@ -64,12 +63,12 @@ export const Sidebar = memo(function Sidebar() {
 
       {/* Workspace selector */}
       <div className="pt-0.5 px-3 pb-2.5">
-        <span className="text-[0.035rem] font-semibold tracking-[0.12em] uppercase text-[var(--t3)] block mb-1 px-0.5 py-0">
+        <span className="text-[0.56rem] font-semibold tracking-[0.12em] uppercase text-[var(--t3)] block mb-1 px-0.5 py-0">
           Workspace
         </span>
         <select
 aria-label="Select workspace"
-className="field w-full text-[0.045rem] px-2 py-1.5 rounded-[7px] border-[var(--border)] bg-background cursor-pointer" value={current}
+className="field w-full text-[0.72rem] px-2 py-1.5 rounded-[7px] border-[var(--border)] bg-background cursor-pointer" value={current}
 onChange={(e) => setCurrent(e.target.value)}
         >
           {workspaces.length === 0 && <option value="">— no workspaces —</option>}
@@ -86,7 +85,7 @@ onChange={(e) => setCurrent(e.target.value)}
         <button
 type="button"
 onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
-aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] border bg-background text-[var(--t3)] text-[0.045rem] px-2.5 py-1.5 flex items-center gap-2 cursor-pointer transition-colors">
+aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] border bg-background text-[var(--t3)] text-[0.72rem] px-2.5 py-1.5 flex items-center gap-2 cursor-pointer transition-colors">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ flexShrink: 0 }}>
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
@@ -113,7 +112,7 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
       <div style={s.navScroll}>
         {NAV_SECTIONS.map(({ heading, pages }) => (
           <div key={heading}>
-            <div className="pt-3 px-4 pb-1 text-[0.036rem] font-bold tracking-[0.14em] uppercase text-[var(--t3)] flex items-center gap-2">
+            <div className="pt-3 px-4 pb-1 text-[0.57rem] font-bold tracking-[0.14em] uppercase text-[var(--t3)] flex items-center gap-2">
               <span style={{ width: 10, height: 1, background: "var(--border-hi)", flexShrink: 0 }} />
               {heading}
             </div>
@@ -123,10 +122,18 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
               const isActive = location.pathname === path;
               return (
                 <Link
-key={label}
-to={path}
-className={cn(`nav-item${isActive ? " active" : ""}`, "relative rounded-[7px] m-[1px] px-2.5 py-1.5 w-auto")}
-onClick={() => setPage(label)}  >
+                  key={label}
+                  to={path}
+                  className={`nav-item${isActive ? " active" : ""}`}
+                  onClick={() => setPage(label)}
+                  style={{
+                    position: "relative",
+                    borderRadius: 7,
+                    margin: "1px 8px",
+                    padding: "6px 10px",
+                    width: "auto",
+                  }}
+                >
                   {isActive && (
                     <span
                       style={{
@@ -168,11 +175,11 @@ onClick={() => setPage(label)}  >
           {hasKey ? "API key active" : "No API key"}
         </div>
         {!hasKey && (
-          <div className="text-[var(--t3)] text-[0.041rem] mt-[3px]">
+          <div className="text-[var(--t3)] text-[0.65rem] mt-[3px]">
             Configure in Settings
           </div>
         )}
-        <div className="mt-2.5 pt-2 border-t flex items-center gap-1.5 text-[var(--t3)] text-[0.037rem] font-mono">
+        <div className="mt-2.5 pt-2 border-t flex items-center gap-1.5 text-[var(--t3)] text-[0.6rem] font-mono">
           <span className="text-primary font-semibold">●</span>
           <span className="overflow-hidden text-ellipsis whitespace-nowrap">
             brainiak · local

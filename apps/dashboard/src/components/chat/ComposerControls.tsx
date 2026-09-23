@@ -40,11 +40,16 @@ export function ModePicker({ policyConfigured }: { policyConfigured: boolean }) 
 							setMode(m.id);
 							setHint(m.hint);
 						}}
-						className={`rounded-lg border border-border px-2.5 py-1 text-xs ${
-							mode === m.id
-								? "bg-primary text-primary-foreground"
-								: "bg-card text-foreground"
-						} ${locked ? "cursor-not-allowed opacity-45" : "cursor-pointer"}`}
+						style={{
+							background: mode === m.id ? "var(--accent, #2f6f3f)" : "var(--surface)",
+							color: mode === m.id ? "#fff" : "inherit",
+							border: "1px solid var(--border)",
+							borderRadius: 8,
+							padding: "4px 10px",
+							fontSize: 12,
+							cursor: locked ? "not-allowed" : "pointer",
+							opacity: locked ? 0.45 : 1,
+						}}
 					>
 						{m.label}
 						{locked && " 🔒"}
@@ -52,7 +57,7 @@ export function ModePicker({ policyConfigured }: { policyConfigured: boolean }) 
 				);
 			})}
 			{hint && (
-				<span className="self-center text-[11px] text-[var(--t2)]">{hint}</span>
+				<span className="text-[0.688rem] text-muted-foreground self-center">{hint}</span>
 			)}
 		</div>
 	);
@@ -62,12 +67,10 @@ export function ModePicker({ policyConfigured }: { policyConfigured: boolean }) 
 export function KillSwitch({ onCancel }: { onCancel: () => void }) {
 	return (
 		<button
-			type="button"
-			onClick={onCancel}
-			aria-label="Stop agent"
-			title="Stop agent immediately"
-			className="cursor-pointer rounded-lg border-none bg-[#8f2b22] px-3.5 py-1.5 text-xs text-white"
-		>
+type="button"
+onClick={onCancel}
+aria-label="Stop agent"
+title="Stop agent immediately" className="bg-[#8f2b22] text-[#fff] border-0 rounded-lg px-3.5 py-1.5 text-[0.75rem] cursor-pointer">
 			■ Stop
 		</button>
 	);

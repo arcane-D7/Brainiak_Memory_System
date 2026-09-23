@@ -155,7 +155,7 @@ export default function ProvidersPage() {
 								<td>
 									<Bdg color="a">{String(p.kind ?? "")}</Bdg>
 								</td>
-								<td className="text-[var(--t3)] font-mono text-[0.048rem]">
+								<td className="text-[var(--t3)] font-mono text-[0.76rem]">
 									{p.base_url}
 								</td>
 								<td className="text-[var(--t3)]">{p.default_model ?? "—"}</td>

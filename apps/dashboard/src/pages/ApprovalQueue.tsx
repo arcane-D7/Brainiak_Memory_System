@@ -152,10 +152,16 @@ className="card flex items-center justify-between mb-4"  >
 									{new Date(req.created_at).toLocaleTimeString()}
 								</span>
 							</div>
-							<p className="m-[0.5rem 0px] text-[0.052rem] text-muted-foreground">
+							<p
+								style={{
+									margin: "0.5rem 0",
+									fontSize: "0.83rem",
+									color: "var(--t2)",
+								}}
+							>
 								{req.reason}
 							</p>
-							<pre className="text-xs bg-card p-[0.5px] rounded overflow-auto">
+							<pre className="text-xs bg-card p-[0.5rem] rounded overflow-auto">
 								{JSON.stringify(req.arguments, null, 2)}
 							</pre>
 							<div className="frow gap-2 mt-2" >

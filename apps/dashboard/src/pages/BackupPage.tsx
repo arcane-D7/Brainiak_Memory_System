@@ -108,9 +108,9 @@ export default function BackupPage() {
 							{backups.map((b) => (
 								<tr key={b.id}>
 									<td>
-										<code className="text-[0.046rem]">{b.id}</code>
+										<code className="text-[0.74rem]">{b.id}</code>
 									</td>
-									<td className="text-[var(--t3)] font-mono text-[0.048rem]">
+									<td className="text-[var(--t3)] font-mono text-[0.76rem]">
 										{b.created_at ?? "—"}
 									</td>
 									<td className="text-right">
@@ -177,7 +177,7 @@ onChange={(e) => setSchedule(e.target.value)}
 						</span>
 					)}
 				</div>
-				<p className="text-[var(--t3)] text-[0.048rem] mt-2">
+				<p className="text-[var(--t3)] text-[0.76rem] mt-2">
 					Scheduled backups run via the API server daemon.
 				</p>
 			</div>

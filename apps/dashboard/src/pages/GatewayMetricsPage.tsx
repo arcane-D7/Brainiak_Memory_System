@@ -198,7 +198,7 @@ onClick={() => setTab(t.id)}  >
 					</button>
 				))}
 				<button
-className="btn btn-ghost text-[0.8rem] ml-[autopx]"
+className="btn btn-ghost text-[0.8rem] ml-auto"
 onClick={fetchAll}
 disabled={loading}  >
 					{loading ? "Refreshing…" : "Refresh"}
@@ -244,7 +244,7 @@ disabled={loading}  >
 					<div className="fg2">
 						<div className="card">
 							<div className="card-title">Secrets Redacted</div>
-							<div className="stat-value text-[0.113rem] m-2" >
+							<div className="stat-value" style={{ fontSize: "1.8rem", margin: "8px 0" }}>
 								{redactions?.total_secrets_redacted ?? 0}
 							</div>
 							{redactions?.by_workspace && Object.keys(redactions.by_workspace).length > 0 && (

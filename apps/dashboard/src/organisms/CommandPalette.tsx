@@ -247,13 +247,20 @@ export const CommandPalette = memo(function CommandPalette() {
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
           </svg>
-          <inputref={inputRef}value={q}onChange={(e) => {setQ(e.target.value);setHighlightedIndex(0);
-            }}placeholder="Type a command, page, or action…"aria-label="Search commands" className="flex-1 bg-transparent border-0 outline-none text-foreground text-[0.058rem] font-inherit"/>
-          <span className="text-[var(--t3)] text-[0.039rem] font-mono border rounded px-1.5 py-0.5">
+          <input
+ref={inputRef}
+value={q}
+onChange={(e) => {
+setQ(e.target.value);
+setHighlightedIndex(0);
+            }}
+placeholder="Type a command, page, or action…"
+aria-label="Search commands" className="flex-1 bg-transparent border-0 outline-none text-foreground text-[0.92rem] font-inherit"/>
+          <span className="text-[var(--t3)] text-[0.62rem] font-mono border rounded px-1.5 py-0.5">
             ESC
           </span>
         </div>
-        <div ref={listRef} role="listbox" aria-label="Commands" className="max-h-[46px] overflow-y-auto p-1.5">
+        <div ref={listRef} role="listbox" aria-label="Commands" className="max-h-[46vh] overflow-y-auto p-1.5">
           {results.length === 0 && (
             <div className="px-4 py-5 text-[var(--t3)] text-[0.82rem] text-center">
               No matches for “{q}”
@@ -291,10 +298,10 @@ export const CommandPalette = memo(function CommandPalette() {
                 </span>
                 <span style={{ fontSize: "0.84rem", fontWeight: isHighlight ? 600 : 500, flex: 1 }}>{title}</span>
                 {entry.kind === "page" && (
-                  <span className="text-[var(--t3)] text-[0.039rem] font-mono">{entry.path}</span>
+                  <span className="text-[var(--t3)] text-[0.62rem] font-mono">{entry.path}</span>
                 )}
                 {entry.kind === "action" && (
-                  <span className="text-[var(--t3)] text-[0.039rem] font-mono">{entry.hint}</span>
+                  <span className="text-[var(--t3)] text-[0.62rem] font-mono">{entry.hint}</span>
                 )}
               </div>
             );

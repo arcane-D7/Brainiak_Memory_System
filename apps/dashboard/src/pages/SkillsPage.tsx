@@ -97,17 +97,17 @@ type="button" onClick={() => toggle(s.id)} className="flex justify-between items
 								<span className="font-semibold text-[0.9rem]">
 									{s.name}
 								</span>
-								<span className="text-[var(--t3)] text-[0.045rem]">
+								<span className="text-[var(--t3)] text-[0.72rem]">
 									confidence {Math.round(s.confidence * 100)}%
 								</span>
 							</div>
-							<span className="text-[var(--t3)] text-[0.045rem]">
+							<span className="text-[var(--t3)] text-[0.72rem]">
 								{expanded[s.id] ? "▲" : "▼"}
 							</span>
 						</button>
 						{expanded[s.id] && (
 							<div className="mt-3 pt-3 border-t">
-								<p className="text-muted-foreground text-[0.052rem] mb-2.5">
+								<p className="text-muted-foreground text-[0.83rem] mb-2.5">
 									{s.description}
 								</p>
 								{s.instructions && (
@@ -135,7 +135,7 @@ type="button" onClick={() => toggle(s.id)} className="flex justify-between items
 										</div>
 									</div>
 								)}
-								<div className="mt-2.5 text-[var(--t3)] text-[0.045rem]">
+								<div className="mt-2.5 text-[var(--t3)] text-[0.72rem]">
 									updated: {s.updated_at?.slice(0, 16)}
 								</div>
 							</div>
