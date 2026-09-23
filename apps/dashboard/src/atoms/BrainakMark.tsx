@@ -11,7 +11,7 @@ export const BrainakMark = memo(function BrainakMark() {
 			strokeWidth="1.3"
 			strokeLinejoin="round"
 			strokeLinecap="round"
-			style={{ color: "var(--accent)", flexShrink: 0 }}
+			className="shrink-0 text-primary"
 			role="img"
 			aria-label="Brainiak logo"
 		>

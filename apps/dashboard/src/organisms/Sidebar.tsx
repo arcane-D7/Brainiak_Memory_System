@@ -4,7 +4,6 @@ import { BrainakMark } from "../atoms/BrainakMark";
 import { Icons } from "../atoms/Icon";
 import { NAV_SECTIONS, type NavPage } from "../constants/navigation";
 import { useDashboardStore } from "../stores/useDashboardStore";
-import { layoutStyles as s } from "../styles/layoutStyles";
 
 function navPageToPath(label: NavPage): string {
   const map: Record<NavPage, string> = {
@@ -45,9 +44,9 @@ export const Sidebar = memo(function Sidebar() {
   const hasKey = useDashboardStore((s) => s.hasKey);
 
   return (
-    <nav style={s.sidebar} aria-label="Primary">
+    <nav className="flex h-screen w-56 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar" aria-label="Primary">
       {/* Brand */}
-      <div style={{ ...s.sidebarHead, paddingBottom: 14 }}>
+      <div className="border-b border-border px-4 pt-5 pb-3.5">
         <div className="flex items-center gap-2.5">
           <BrainakMark />
           <div>
@@ -86,34 +85,23 @@ onChange={(e) => setCurrent(e.target.value)}
 type="button"
 onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
 aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] border bg-background text-[var(--t3)] text-[0.72rem] px-2.5 py-1.5 flex items-center gap-2 cursor-pointer transition-colors">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ flexShrink: 0 }}>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="shrink-0">
             <circle cx="7" cy="7" r="4.5" />
             <line x1="10.5" y1="10.5" x2="14" y2="14" />
           </svg>
           <span className="flex-1 text-left">Commands</span>
-          <span
-            style={{
-              padding: "1px 5px",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              fontSize: "0.56rem",
-              fontFamily: "'JetBrains Mono', monospace",
-              color: "var(--t3)",
-              background: "var(--surface-hi)",
-              flexShrink: 0,
-            }}
-          >
+          <span className="shrink-0 rounded border border-border bg-muted px-[5px] py-px font-mono text-[0.56rem] text-[var(--t3)]">
             Ctrl K
           </span>
         </button>
       </div>
 
       {/* Nav sections */}
-      <div style={s.navScroll}>
+      <div className="flex-1 overflow-y-auto py-2">
         {NAV_SECTIONS.map(({ heading, pages }) => (
           <div key={heading}>
-            <div className="pt-3 px-4 pb-1 text-[0.57rem] font-bold tracking-[0.14em] uppercase text-[var(--t3)] flex items-center gap-2">
-              <span style={{ width: 10, height: 1, background: "var(--border-hi)", flexShrink: 0 }} />
+            <div className="flex items-center gap-2 px-4 pt-3 pb-1 text-[0.57rem] font-bold tracking-[0.14em] uppercase text-[var(--t3)]">
+              <span className="h-px w-2.5 shrink-0 bg-[var(--border-hi)]" />
               {heading}
             </div>
             {pages.map((label: NavPage) => {
@@ -124,30 +112,11 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
                 <Link
                   key={label}
                   to={path}
-                  className={`nav-item${isActive ? " active" : ""}`}
+                  className={`nav-item${isActive ? " active" : ""} relative mx-2 my-px w-auto rounded-[7px] px-2.5 py-1.5`}
                   onClick={() => setPage(label)}
-                  style={{
-                    position: "relative",
-                    borderRadius: 7,
-                    margin: "1px 8px",
-                    padding: "6px 10px",
-                    width: "auto",
-                  }}
                 >
                   {isActive && (
-                    <span
-                      style={{
-                        position: "absolute",
-                        left: -8,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: 3,
-                        height: 18,
-                        borderRadius: 2,
-                        background: "var(--accent)",
-                        boxShadow: "0 0 8px oklch(68% 0.11 152 / 0.6)",
-                      }}
-                    />
+                    <span className="absolute -left-2 top-1/2 h-[18px] w-[3px] -translate-y-1/2 rounded-sm bg-primary shadow-[0_0_8px_oklch(68%_0.11_152_/_0.6)]" />
                   )}
                   {Ic && <Ic />}
                   {label}
@@ -159,17 +128,10 @@ aria-label="Open command palette (Ctrl+K)" className="w-full rounded-[7px] borde
       </div>
 
       {/* Footer — API status */}
-      <div style={s.sidebarFoot}>
+      <div className="border-t border-border px-4 py-3">
         <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: "0.7rem",
-            fontWeight: 500,
-            color: hasKey ? "var(--accent)" : "var(--danger)",
-            letterSpacing: "0.04em",
-          }}
+          className="flex items-center gap-2 text-[0.7rem] font-medium tracking-[0.04em]"
+          style={{ color: hasKey ? "var(--accent)" : "var(--danger)" }}
         >
           <span className={`dot ${hasKey ? "dot-g dot-live" : "dot-r"}`} />
           {hasKey ? "API key active" : "No API key"}
