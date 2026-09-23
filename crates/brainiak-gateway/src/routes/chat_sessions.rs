@@ -265,6 +265,12 @@ pub async fn start_turn(
     let provider = crate::providers::PassThroughProvider::new(state.provider_config.clone());
     let mut rx = provider.stream_chat(&canonical).await?;
 
+    // B-4: record honest stream telemetry when the SSE stream ends.
+    let stream_start = std::time::Instant::now();
+    let collector = state.metrics_collector.clone();
+    let store = state.telemetry_store.clone();
+    let provider_id = state.provider_config.id.clone();
+
     let session_id = session.id.clone();
     let turn_id = request_id.clone();
     let created = chrono::Utc::now().timestamp_millis();
@@ -281,8 +287,15 @@ pub async fn start_turn(
             "timestamp": chrono::Utc::now().to_rfc3339(), "mode": req.mode,
         })));
 
-        // message_delta(s)
+        // message_delta(s) — measure TTFT at the first delta and count
+        // emitted characters for the token estimate (B-4).
+        let mut first_token: Option<std::time::Instant> = None;
+        let mut output_chars: usize = 0;
         while let Some(delta) = rx.recv().await {
+            if first_token.is_none() {
+                first_token = Some(std::time::Instant::now());
+            }
+            output_chars += delta.chars().count();
             assistant_text.push_str(&delta);
             sequence += 1;
             yield Ok(sse_event(json!({
@@ -312,6 +325,18 @@ pub async fn start_turn(
 
         yield Ok("data: [DONE]\n\n".to_string());
         let _ = created;
+
+        // B-4: record completion telemetry (TTFT/TPS measured, not zeroed).
+        super::record_stream_telemetry(
+            &collector,
+            &store,
+            &provider_id,
+            &turn_id,
+            &canonical.model,
+            stream_start,
+            first_token,
+            output_chars,
+        );
     };
 
     // Persist after the stream is constructed; messages are appended to the
