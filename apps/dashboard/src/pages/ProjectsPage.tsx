@@ -162,31 +162,10 @@ export default function ProjectsPage() {
 					role="dialog"
 					aria-modal="true"
 					aria-label="Discover projects"
-					style={{
-						position: "fixed",
-						inset: 0,
-						zIndex: 10000,
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "center",
-						background: "oklch(0% 0 0 / 0.65)",
-						backdropFilter: "blur(6px)",
-						animation: "fadein 0.15s ease-out",
-					}}
+					className="fixed inset-0 z-[10000] flex items-center justify-center bg-[oklch(0%_0_0_/_0.65)] backdrop-blur-[6px] [animation:fadein_0.15s_ease-out]"
 					onKeyDown={(e) => { if (e.key === "Escape") setShowModal(false); }}
 				>
-					<div
-						style={{
-							background: "oklch(14% 0.009 210)",
-							border: "1px solid var(--border-hi)",
-							borderRadius: 12,
-							width: 560,
-							maxHeight: "80vh",
-							display: "flex",
-							flexDirection: "column",
-							boxShadow: "0 16px 60px oklch(0% 0 0 / 0.7)",
-						}}
-					>
+					<div className="flex max-h-[80vh] w-[560px] flex-col rounded-xl border border-[var(--border-hi)] bg-[oklch(14%_0.009_210)] shadow-[0_16px_60px_oklch(0%_0_0_/_0.7)]">
 						{/* Header */}
 						<div className="px-[22px] py-[18px] border-b flex items-center justify-between">
 							<div>
@@ -225,17 +204,11 @@ className="check-row mb-2.5 px-0 py-1.5 border-b"  >
 							{candidates.map((c) => (
 								<label
 									key={c.id}
-									className="check-row"
-									style={{
-										padding: "10px 12px",
-										borderRadius: 6,
-										marginBottom: 4,
-										background: selected.has(c.id)
-											? "oklch(68% 0.11 152 / 0.06)"
-											: "transparent",
-										border: `1px solid ${selected.has(c.id) ? "oklch(68% 0.11 152 / 0.2)" : "transparent"}`,
-										transition: "background 0.12s, border-color 0.12s",
-									}}
+									className={`check-row mb-1 rounded-md border px-3 py-2.5 transition-[background,border-color] duration-150 ${
+										selected.has(c.id)
+											? "border-[oklch(68%_0.11_152_/_0.2)] bg-[oklch(68%_0.11_152_/_0.06)]"
+											: "border-transparent bg-transparent"
+									}`}
 								>
 									<input
 										type="checkbox"

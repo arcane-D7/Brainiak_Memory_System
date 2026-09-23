@@ -167,14 +167,9 @@ export default function AuditPage() {
 			{/* Doctor */}
 			<div className="card">
 				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "space-between",
-						marginBottom: doctor ? 14 : 0,
-					}}
+					className={`flex items-center justify-between ${doctor ? "mb-3.5" : "mb-0"}`}
 				>
-					<div className="card-title mb-0" >
+					<div className="card-title mb-0">
 						System Doctor
 					</div>
 					<button
@@ -200,26 +195,19 @@ export default function AuditPage() {
 								<div
 									// biome-ignore lint/suspicious/noArrayIndexKey: checks are stable
 									key={i}
-									style={{
-										display: "flex",
-										alignItems: "flex-start",
-										gap: 10,
-										padding: "7px 12px",
-										borderRadius: 5,
-										background: c.ok
-											? "oklch(68% 0.11 152 / 0.05)"
-											: "oklch(58% 0.16 22 / 0.07)",
-										border: `1px solid ${c.ok ? "oklch(68% 0.11 152 / 0.2)" : "oklch(58% 0.16 22 / 0.2)"}`,
-									}}
+									className={`flex items-start gap-2.5 rounded-[5px] border px-3 py-[7px] ${
+										c.ok
+											? "border-[oklch(68%_0.11_152_/_0.2)] bg-[oklch(68%_0.11_152_/_0.05)]"
+											: "border-[oklch(58%_0.16_22_/_0.2)] bg-[oklch(58%_0.16_22_/_0.07)]"
+									}`}
 								>
 									<span
-										style={{
-											color: c.ok ? "var(--accent)" : "var(--danger)",
-											fontWeight: 700,
-											fontSize: "0.9rem",
-											flexShrink: 0,
-										}}										role="img"
-										aria-label={c.ok ? "passed" : "failed"}									>
+										className={`shrink-0 text-[0.9rem] font-bold ${
+											c.ok ? "text-primary" : "text-destructive"
+										}`}
+										role="img"
+										aria-label={c.ok ? "passed" : "failed"}
+									>
 										{c.ok ? "✓" : "✗"}
 									</span>
 									<div>
@@ -238,16 +226,11 @@ export default function AuditPage() {
 			</div>
 
 			{/* Knowledge Audit */}
-			<div className="card mt-4" >
+			<div className="card mt-4">
 				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "space-between",
-						marginBottom: knowledgeAudit ? 14 : 0,
-					}}
+					className={`flex items-center justify-between ${knowledgeAudit ? "mb-3.5" : "mb-0"}`}
 				>
-					<div className="card-title mb-0" >
+					<div className="card-title mb-0">
 						Knowledge Audit
 					</div>
 					<button
@@ -340,20 +323,11 @@ key={group.fact_text} className="p-3 rounded-lg border bg-[oklch(14% 0.009 210)]
 										{group.items.map((item) => (
 											<div
 												key={item.id}
-												style={{
-													fontSize: "0.72rem",
-													padding: "3px 8px",
-													borderRadius: 4,
-													background:
-																item.id === keepId
-																	? "oklch(68% 0.11 152 / 0.1)"
-																	: "var(--surface-hi)",
-													border:
-															item.id === keepId
-																? "1px solid oklch(68% 0.11 152 / 0.3)"
-															: "1px solid var(--border)",
-													color: "var(--t3)",
-												}}
+												className={`rounded border px-2 py-[3px] text-[0.72rem] text-[var(--t3)] ${
+													item.id === keepId
+														? "border-[oklch(68%_0.11_152_/_0.3)] bg-[oklch(68%_0.11_152_/_0.1)]"
+														: "border-border bg-muted"
+												}`}
 											>
 												<code>{item.id.slice(0, 8)}…</code>
 												<Bdg color="g">{item.category}</Bdg>

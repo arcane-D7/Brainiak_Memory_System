@@ -98,17 +98,8 @@ className="overlay fixed inset-0 bg-[rgba(6,10,16,0.62)] flex items-center justi
         role="dialog"
         aria-modal="true"
         aria-label={`${node.label} context`}
-        className="card"
-        style={{
-          width: "min(560px, 100%)",
-          maxHeight: "min(70vh, 560px)",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          padding: 0,
-          border: "1px solid var(--border-hi)",
-          boxShadow: "0 24px 64px rgba(0,0,0,0.45)",
-        }}
+        className="card flex w-[min(560px,100%)] flex-col overflow-hidden border border-[var(--border-hi)] p-0 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+        style={{ maxHeight: "min(70vh, 560px)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="pt-4 px-[18px] pb-2.5 border-b">

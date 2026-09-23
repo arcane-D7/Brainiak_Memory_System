@@ -160,8 +160,6 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
                     if (!active) setMode(m);
                   }}
                   style={{
-                    fontSize: "0.72rem",
-                    padding: "5px 10px",
                     borderColor: active ? mode.color : undefined,
                     color: active ? mode.color : undefined,
                   }}
@@ -177,18 +175,7 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
           </div>
 
           {/* orb canvas */}
-          <div
-            style={{
-              position: "relative",
-              height: "min(62vh, 560px)",
-              minHeight: 380,
-              borderRadius: 10,
-              border: "1px solid var(--border)",
-              overflow: "hidden",
-              background:
-                "radial-gradient(circle at 50% 46%, var(--surface-hi) 0%, var(--bg) 78%)",
-            }}
-          >
+          <div className="relative h-[min(62vh,560px)] min-h-[380px] overflow-hidden rounded-[10px] border border-border bg-[radial-gradient(circle_at_50%_46%,var(--surface-hi)_0%,var(--bg)_78%)]">
             <OrbitCanvas
               nodes={activeNodes}
               colorVar={ORB_MODES[current.mode].color}
@@ -201,27 +188,7 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
               style={undefined}
             />
             {hovered ? (
-              <div
-                className="mono"
-                style={{
-                  position: "absolute",
-                  bottom: 12,
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  maxWidth: "min(420px, 80%)",
-                  padding: "6px 10px",
-                  borderRadius: 6,
-                  background: "var(--surface)",
-                  border: "1px solid var(--border-hi)",
-                  fontSize: "0.72rem",
-                  color: "var(--t1)",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  zIndex: 5,
-                  pointerEvents: "none",
-                }}
-              >
+              <div className="mono pointer-events-none absolute bottom-3 left-1/2 z-[5] max-w-[min(420px,80%)] -translate-x-1/2 overflow-hidden rounded-md border border-[var(--border-hi)] bg-card px-2.5 py-1.5 text-[0.72rem] text-ellipsis whitespace-nowrap text-foreground">
                 {hovered.label}
               </div>
             ) : null}
@@ -230,17 +197,7 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
             <ul
               role="listbox"
               aria-label={`${ORB_MODES[current.mode].listLabel} list`}
-              style={{
-                position: "absolute",
-                inset: 0,
-                margin: 0,
-                padding: 0,
-                listStyle: "none",
-                overflow: "hidden",
-                clipPath: "inset(50%)",
-                height: 1,
-                width: 1,
-              }}
+              className="absolute inset-0 m-0 h-px w-px list-none overflow-hidden p-0 [clip-path:inset(50%)]"
             >
               {activeNodes.slice(0, 2000).map((n, i) => (
                 <li key={n.id}>
