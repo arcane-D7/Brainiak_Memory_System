@@ -49,13 +49,7 @@ export default function ContextPackPage() {
 					<ul style={{ paddingLeft: "1.1rem" }}>
 						{items.map((it) => (
 							<li
-								key={it}
-								style={{
-									color: "var(--t2)",
-									fontSize: "0.81rem",
-									marginBottom: 3,
-								}}
-							>
+key={it} className="text-muted-foreground text-[0.051rem] mb-[3px]">
 								{it}
 							</li>
 						))}
@@ -115,13 +109,7 @@ export default function ContextPackPage() {
 			{result && (
 				<div className="card">
 					<div className="flex gap-2 flex-wrap mb-3 items-center">
-						<span
-							style={{
-								fontFamily: "'JetBrains Mono', monospace",
-								fontSize: "0.72rem",
-								color: "var(--t3)",
-							}}
-						>
+						<span className="font-mono text-[0.045rem] text-[var(--t3)]">
 							id:{result.id.slice(0, 8)}
 						</span>
 						<Bdg color="b">~{result.estimated_tokens} tokens</Bdg>
@@ -135,13 +123,7 @@ export default function ContextPackPage() {
 						{result.redacted && <Bdg color="r">redacted</Bdg>}
 					</div>
 					{result.intent && (
-						<div
-							style={{
-								marginBottom: 12,
-								fontSize: "0.83rem",
-								color: "var(--t2)",
-							}}
-						>
+						<div className="mb-3 text-[0.052rem] text-muted-foreground">
 							<span className="text-[var(--t3)]">intent — </span>
 							{result.intent}
 						</div>
@@ -162,22 +144,14 @@ export default function ContextPackPage() {
 											{f}
 										</code>
 										{snips.length === 0 && (
-											<div
-												style={{
-													color: "var(--t3)",
-													fontSize: "0.76rem",
-													marginTop: 3,
-												}}
-											>
+											<div className="text-[var(--t3)] text-[0.048rem] mt-[3px]">
 												no snippets extracted
 											</div>
 										)}
 										{snips.map((s) => (
 											<div
 key={`${s.file}-${s.reason}`} className="mt-1.5">
-												<div
-													style={{ color: "var(--t3)", fontSize: "0.73rem" }}
-												>
+												<div className="text-[var(--t3)] text-[0.046rem]">
 													{s.reason}
 												</div>
 												<pre className="snippet">{s.content}</pre>
@@ -213,13 +187,7 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 							<ul style={{ paddingLeft: "1.1rem" }}>
 								{result.excluded.map((ex) => (
 									<li
-										key={ex.path}
-										style={{
-											color: "var(--t3)",
-											fontSize: "0.8rem",
-											marginBottom: 3,
-										}}
-									>
+key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 										<code className="text-muted-foreground">{ex.path}</code> —{" "}
 										{ex.reason}
 									</li>
@@ -230,11 +198,11 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 
 					{/* RAI-2502 – PII Scan Results */}
 					{result.pii_scan_results && result.pii_scan_results.length > 0 && (
-						<details className="card" style={{ marginTop: "1rem" }}>
+						<details className="card mt-[1rempx]" >
 							<summary className="cursor-pointer font-semibold">
 								🔒 PII Scan Results ({result.pii_scan_results.length} items found)
 							</summary>
-							<div style={{ marginTop: "0.5rem" }}>
+							<div className="mt-[0.5rempx]">
 								<table className="tbl">
 									<thead>
 										<tr>
@@ -256,12 +224,7 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 														{pii.kind}
 													</span>
 												</td>
-												<td
-													style={{
-														fontFamily: "monospace",
-														fontSize: "0.8rem",
-													}}
-												>
+												<td className="font-mono text-[0.8rem]">
 													{pii.file}
 												</td>
 												<td>
@@ -281,7 +244,7 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 
 					{/* RAI-2504 — Budget Breakdown */}
 					{result && (
-						<details className="card" style={{ marginTop: "1rem" }}>
+						<details className="card mt-[1rempx]" >
 							<summary className="cursor-pointer font-semibold">
 								📊 Budget Breakdown
 							</summary>

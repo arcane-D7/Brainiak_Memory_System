@@ -243,7 +243,7 @@ export const Sidebar = memo(function Sidebar() {
           {hasKey ? "API key active" : "No API key"}
         </div>
         {!hasKey && (
-          <div style={{ color: "var(--t3)", fontSize: "0.65rem", marginTop: 3 }}>
+          <div className="text-[var(--t3)] text-[0.041rem] mt-[3px]">
             Configure in Settings
           </div>
         )}

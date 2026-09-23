@@ -69,20 +69,47 @@ const textSize = (v) => {
 		"1rem": "text-base", "1.1rem": "text-lg", "1.2rem": "text-xl",
 		"1.4rem": "text-2xl", "1.6rem": "text-[1.6rem]", "2rem": "text-3xl",
 	};
-	return map[String(v)] ?? null;
+	if (map[String(v)]) return map[String(v)];
+	// numeric px values: rem = px/16
+	const n = typeof v === "number" ? v : Number.parseFloat(String(v));
+	if (!Number.isNaN(n) && n > 0 && n <= 64) return `text-[${(n / 16).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}rem]`;
+	return null;
 };
 const colorUtil = (prop, v) => {
-	const m = String(v).match(/^var\((--[\w-]+)\)$/);
+	const s = String(v);
+	// Raw oklch literals -> arbitrary value (single source of truth stays in
+	// tokens; these are one-off tints from the legacy theme).
+	if (/^oklch\(/.test(s)) {
+		const flat = s.replace(/\s+/g, " ");
+		if (prop === "color") return `text-[${flat}]`;
+		if (prop === "background" || prop === "backgroundColor") return `bg-[${flat}]`;
+		if (prop === "borderColor") return `border-[${flat}]`;
+		return null;
+	}
+	// rgba/hex fallbacks used by chat/transcript blocks
+	if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(s)) {
+		if (prop === "color") return `text-[${s}]`;
+		if (prop === "background" || prop === "backgroundColor") return `bg-[${s}]`;
+	}
+	if (/^rgba?\(/.test(s)) {
+		const flat = s.replace(/\s+/g, "");
+		if (prop === "color") return `text-[${flat}]`;
+		if (prop === "background" || prop === "backgroundColor") return `bg-[${flat}]`;
+	}
+	const m = s.match(/^var\((--[\w-]+)\)$/);
 	if (!m) return null;
 	const tok = m[1];
 	const bgMap = {
 		"--bg": "bg-background", "--surface": "bg-card", "--surface-hi": "bg-muted",
 		"--rail": "bg-sidebar", "--accent": "bg-primary", "--danger": "bg-destructive", "--gold": "bg-gold",
+		"--fg-muted": "bg-card", "--t3": "bg-[var(--t3)]",
 	};
 	const fgMap = {
 		"--t1": "text-foreground", "--t2": "text-muted-foreground", "--t3": "text-[var(--t3)]",
+		"--fg-muted": "text-muted-foreground",
 		"--accent": "text-primary", "--gold": "text-gold", "--danger": "text-destructive",
 		"--cyan": "text-cyan", "--violet": "text-violet", "--amber": "text-amber",
+		"--ok": "text-primary", "--warn": "text-amber", "--err": "text-destructive",
 	};
 	if (prop === "background" || prop === "backgroundColor") return bgMap[tok] ?? `bg-[var(${tok})]`;
 	if (prop === "color") return fgMap[tok] ?? `text-[var(${tok})]`;
@@ -103,6 +130,15 @@ const CONV = {
 	flexDirection: (v) => ({ column: "flex-col", row: "flex-row" })[v] ?? null,
 	flexWrap: (v) => ({ wrap: "flex-wrap", nowrap: "flex-nowrap" })[v] ?? null,
 	fontWeight,
+	fontFamily: (v) => (/mono/i.test(String(v)) ? "font-mono" : /grotesk|sans/i.test(String(v)) ? "font-sans" : null),
+	lineHeight: (v) => {
+		const n = Number.parseFloat(String(v));
+		if (Number.isNaN(n)) return null;
+		if (n <= 1.2) return "leading-tight";
+		if (n <= 1.5) return "leading-normal";
+		if (n <= 1.7) return "leading-relaxed";
+		return "leading-loose";
+	},
 	textAlign: (v) => ({ center: "text-center", right: "text-right", left: "text-left" })[v] ?? null,
 	textTransform: (v) => ({ uppercase: "uppercase", lowercase: "lowercase", capitalize: "capitalize" })[v] ?? null,
 	position: (v) => ({ absolute: "absolute", relative: "relative", fixed: "fixed", sticky: "sticky" })[v] ?? null,
@@ -117,22 +153,54 @@ const CONV = {
 	padding: (v) => {
 		const parts = String(v).split(/\s+/).map(Number);
 		if (parts.some(Number.isNaN)) return null;
-		if (parts.length === 1) { const s = spacing(parts[0]); return s ? `p-${s}` : null; }
-		if (parts.length === 2) { const y = spacing(parts[0]), x = spacing(parts[1]); return y && x ? `px-${x} py-${y}` : null; }
+		// Arbitrary px fallback keeps the value pixel-exact when off-scale.
+		const arb = (px) => `[${px}px]`;
+		if (parts.length === 1) {
+			const s = spacing(parts[0]);
+			return s ? `p-${s}` : `p-${arb(parts[0])}`;
+		}
+		if (parts.length === 2) {
+			const y = spacing(parts[0]), x = spacing(parts[1]);
+			return y && x ? `px-${x} py-${y}` : `px-${arb(parts[1])} py-${arb(parts[0])}`;
+		}
 		if (parts.length === 4) {
-			const [t, r, b, l] = parts.map(spacing);
-			return t && r && b && l ? `pt-${t} pr-${r} pb-${b} pl-${l}` : null;
+			const [t, r, b, l] = parts;
+			return `pt-${spacing(t) ?? arb(t)} pr-${spacing(r) ?? arb(r)} pb-${spacing(b) ?? arb(b)} pl-${spacing(l) ?? arb(l)}`;
 		}
 		return null;
 	},
-	margin: (v) => { const s = spacing(v); return s ? `m-${s}` : null; },
-	marginTop: (v) => { const s = spacing(v); return s ? `mt-${s}` : null; },
-	marginBottom: (v) => { const s = spacing(v); return s ? `mb-${s}` : null; },
-	marginLeft: (v) => { const s = spacing(v); return s ? `ml-${s}` : null; },
-	marginRight: (v) => { const s = spacing(v); return s ? `mr-${s}` : null; },
-	border: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border" : null),
-	width: (v) => (String(v) === "100%" ? "w-full" : null),
-	height: (v) => (String(v) === "100%" ? "h-full" : null),
+	margin: (v) => { const s = spacing(v); return s ? `m-${s}` : `m-[${v}px]`; },
+	marginTop: (v) => { const s = spacing(v); return s ? `mt-${s}` : `mt-[${v}px]`; },
+	marginBottom: (v) => { const s = spacing(v); return s ? `mb-${s}` : `mb-[${v}px]`; },
+	marginLeft: (v) => { const s = spacing(v); return s ? `ml-${s}` : `ml-[${v}px]`; },
+	marginRight: (v) => { const s = spacing(v); return s ? `mr-${s}` : `mr-[${v}px]`; },
+	border: (v) => {
+		const s = String(v);
+		if (/^1px solid var\(--[\w-]+\)$/.test(s)) return "border";
+		if (/^1px solid #|^1px solid oklch/.test(s)) {
+			const color = s.replace("1px solid ", "").replace(/\s+/g, "");
+			return `border border-[${color}]`;
+		}
+		if (s === "none") return "border-0";
+		return null;
+	},
+	width: (v) => {
+		const s = String(v);
+		if (s === "100%") return "w-full";
+		if (s === "auto") return "w-auto";
+		if (/^\d+px$/.test(s)) return `w-[${s}]`;
+		return null;
+	},
+	height: (v) => {
+		const s = String(v);
+		if (s === "100%") return "h-full";
+		if (s === "auto") return "h-auto";
+		if (/^\d+px$/.test(s)) return `h-[${s}]`;
+		return null;
+	},
+	minHeight: (v) => (/^\d+px$/.test(String(v)) ? `min-h-[${v}]` : String(v) === "100vh" ? "min-h-screen" : null),
+	maxHeight: (v) => (/^\d+px$/.test(String(v)) ? `max-h-[${v}px]` : null),
+	maxWidth: (v) => (/^\d+px$/.test(String(v)) ? `max-w-[${v}px]` : null),
 };
 
 // ---- scanner --------------------------------------------------------------

@@ -129,19 +129,19 @@ export default function OrbitPage() {
               paddingBottom: 10,
             }}
           >
-            <button className="btn-ghost" onClick={backToGrid} style={{ fontSize: "0.72rem" }}>
+            <button className="btn-ghost text-[0.045rem]" onClick={backToGrid} >
               All projects
             </button>
-            <span className="mono" style={{ fontSize: "0.72rem", color: "var(--t3)" }}>
+            <span className="mono text-[0.045rem] text-[var(--t3)]" >
               /
             </span>
             {crumbs.map((c, i) => (
               <span key={i} className="frow gap-1 items-center" >
-                <span className="mono" style={{ fontSize: "0.72rem", color: "var(--t2)" }}>
+                <span className="mono text-[0.045rem] text-muted-foreground" >
                   {c.label}
                 </span>
                 {i < crumbs.length - 1 ? (
-                  <span className="mono" style={{ fontSize: "0.72rem", color: "var(--t3)" }}>
+                  <span className="mono text-[0.045rem] text-[var(--t3)]" >
                     /
                   </span>
                 ) : null}
@@ -149,7 +149,7 @@ export default function OrbitPage() {
             ))}
             <div className="fg1" />
             {stack.length > 1 ? (
-              <button className="btn-ghost" onClick={back} style={{ fontSize: "0.72rem" }}>
+              <button className="btn-ghost text-[0.045rem]" onClick={back} >
                 Back
               </button>
             ) : null}

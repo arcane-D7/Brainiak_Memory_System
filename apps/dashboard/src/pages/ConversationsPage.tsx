@@ -192,13 +192,7 @@ export default function ConversationsPage() {
 				</div>
 				{searchResults.length > 0 && (
 					<div className="mt-3">
-						<div
-							style={{
-								fontSize: "0.72rem",
-								color: "var(--t3)",
-								marginBottom: 8,
-							}}
-						>
+						<div className="text-[0.045rem] text-[var(--t3)] mb-2">
 							Search results ({searchResults.length})
 						</div>
 						{searchResults.map((m, i) => (
@@ -242,16 +236,10 @@ export default function ConversationsPage() {
 key={c.id}
 onClick={() => openMessages(c.id)} className="cursor-pointer">
 									<td>
-										<span style={{ fontWeight: 500, fontSize: "0.83rem" }}>
+										<span className="font-medium text-[0.052rem]">
 											{c.title ?? "Untitled"}
 										</span>
-										<div
-											style={{
-												fontSize: "0.68rem",
-												color: "var(--t3)",
-												fontFamily: "'JetBrains Mono', monospace",
-											}}
-										>
+										<div className="text-[0.043rem] text-[var(--t3)] font-mono">
 											{c.id?.slice(0, 18)}…
 										</div>
 									</td>
@@ -348,13 +336,7 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 									{convs.find((c) => c.id === openConvId)?.title ??
 										"Conversation"}
 								</div>
-								<div
-									style={{
-										fontSize: "0.7rem",
-										color: "var(--t3)",
-										fontFamily: "'JetBrains Mono', monospace",
-									}}
-								>
+								<div className="text-[0.7rem] text-[var(--t3)] font-mono">
 									{openConvId}
 								</div>
 							</div>
@@ -423,9 +405,7 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 												<Bdg c={isUser ? "b" : "g"}>{m.role}</Bdg>
 												{model && <Bdg c="a">{model}</Bdg>}
 												{m.timestamp && (
-													<span
-														style={{ fontSize: "0.65rem", color: "var(--t3)" }}
-													>
+													<span className="text-[0.041rem] text-[var(--t3)]">
 														{String(m.timestamp).slice(0, 16)}
 													</span>
 												)}

@@ -58,7 +58,7 @@ function SyntaxHighlightedJson({ json }: { json: string }) {
 				<div key={i} style={{ paddingLeft: ln.indent * 7 }}>
 					{ln.isKeyValue ? (
 						<>
-							<span style={{ color: "#7ee787" }}>{`"${ln.key}"`}</span>
+							<span className="text-[#7ee787]">{`"${ln.key}"`}</span>
 							<span style={{ color: ln.valColor }}>{ln.afterKey}</span>
 						</>
 					) : (
@@ -236,7 +236,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 									>
 										{e.source}
 									</td>
-									<td style={{ color: "var(--t3)", fontSize: "0.72rem" }}>
+									<td className="text-[var(--t3)] text-[0.045rem]">
 										{e.project_id?.slice(0, 14) ?? "—"}
 									</td>
 									<td
@@ -247,7 +247,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 											whiteSpace: "nowrap" as const,
 										}}
 									>
-										<code style={{ fontSize: "0.72rem", color: "var(--t2)" }}>
+										<code className="text-[0.045rem] text-muted-foreground">
 											{payloadPreview(e.payload_json)}
 										</code>
 									</td>
@@ -282,7 +282,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 						<>
 							<div className="text-3xl mb-2.5">📭</div>
 							<div>No events found.</div>
-							<div style={{ fontSize: "0.72rem", marginTop: 4 }}>
+							<div className="text-[0.045rem] mt-1">
 								Record events via MCP tools or{" "}
 								<code>brainiak memory record-event</code>.
 							</div>
@@ -361,25 +361,14 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 								] as [string, string][]
 							).map(([k, v]) => (
 								<>
-									<span
-										style={{
-											color: "var(--t3)",
-											fontFamily: "'JetBrains Mono', monospace",
-										}}
-									>
+									<span className="text-[var(--t3)] font-mono">
 										{k}
 									</span>
 									<span className="text-foreground">{v}</span>
 								</>
 							))}
 						</div>
-						<div
-							style={{
-								fontSize: "0.72rem",
-								color: "var(--t3)",
-								marginBottom: 5,
-							}}
-						>
+						<div className="text-[0.045rem] text-[var(--t3)] mb-[5px]">
 							Payload JSON
 						</div>
 						<SyntaxHighlightedJson json={selected.payload_json} />

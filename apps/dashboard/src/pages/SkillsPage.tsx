@@ -115,11 +115,11 @@ export default function SkillsPage() {
 								<span className="font-semibold text-[0.9rem]">
 									{s.name}
 								</span>
-								<span style={{ color: "var(--t3)", fontSize: "0.72rem" }}>
+								<span className="text-[var(--t3)] text-[0.045rem]">
 									confidence {Math.round(s.confidence * 100)}%
 								</span>
 							</div>
-							<span style={{ color: "var(--t3)", fontSize: "0.72rem" }}>
+							<span className="text-[var(--t3)] text-[0.045rem]">
 								{expanded[s.id] ? "▲" : "▼"}
 							</span>
 						</button>
@@ -131,13 +131,7 @@ export default function SkillsPage() {
 									borderTop: "1px solid var(--border)",
 								}}
 							>
-								<p
-									style={{
-										color: "var(--t2)",
-										fontSize: "0.83rem",
-										marginBottom: 10,
-									}}
-								>
+								<p className="text-muted-foreground text-[0.052rem] mb-2.5">
 									{s.description}
 								</p>
 								{s.instructions && (
@@ -165,13 +159,7 @@ export default function SkillsPage() {
 										</div>
 									</div>
 								)}
-								<div
-									style={{
-										marginTop: 10,
-										color: "var(--t3)",
-										fontSize: "0.72rem",
-									}}
-								>
+								<div className="mt-2.5 text-[var(--t3)] text-[0.045rem]">
 									updated: {s.updated_at?.slice(0, 16)}
 								</div>
 							</div>

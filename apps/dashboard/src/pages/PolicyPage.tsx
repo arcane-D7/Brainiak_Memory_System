@@ -106,7 +106,7 @@ workspace_scope: 'all', priority: 0, active: true
                 <td>{p.priority}</td>
                 <td>{p.name}</td>
                 <td><span className={`bdg bdg-${p.kind === 'Allow' ? 'g' : p.kind === 'Deny' ? 'r' : 'y'}`}>{p.kind}</span></td>
-                <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{p.tool_pattern}</td>
+                <td className="font-mono text-[0.8rem]">{p.tool_pattern}</td>
                 <td>{p.workspace_scope}</td>
                 <td>{p.active ? '✅' : '❌'}</td>
                 <td>
@@ -148,13 +148,13 @@ workspace_scope: 'all', priority: 0, active: true
         </div>
       )}
 
-      <div className="card" style={{ marginTop: '1rem' }}>
+      <div className="card mt-[1rempx]" >
         <h3>Test Policy</h3>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <input className="field" placeholder="Tool name (e.g. write_file)" value={testToolName} onChange={e => setTestToolName(e.target.value)} style={{ flex: 1 }} />
           <button className="btn" onClick={() => { if (testToolName) testPolicy(testToolName); }}>Test</button>
         </div>
-        {testResult && <p style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}>Result: {testResult}</p>}
+        {testResult && <p className="mt-[0.5rempx] text-sm">Result: {testResult}</p>}
       </div>
 
       {showDelete && (

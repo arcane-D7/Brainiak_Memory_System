@@ -198,11 +198,9 @@ onClick={() => setTab(t.id)}  >
 					</button>
 				))}
 				<button
-					className="btn btn-ghost"
-					onClick={fetchAll}
-					disabled={loading}
-					style={{ fontSize: "0.8rem", marginLeft: "auto" }}
-				>
+className="btn btn-ghost text-[0.8rem] ml-[autopx]"
+onClick={fetchAll}
+disabled={loading}  >
 					{loading ? "Refreshing…" : "Refresh"}
 				</button>
 			</div>
@@ -246,7 +244,7 @@ onClick={() => setTab(t.id)}  >
 					<div className="fg2">
 						<div className="card">
 							<div className="card-title">Secrets Redacted</div>
-							<div className="stat-value" style={{ fontSize: "1.8rem", margin: "8px 0" }}>
+							<div className="stat-value text-[0.113rem] m-2" >
 								{redactions?.total_secrets_redacted ?? 0}
 							</div>
 							{redactions?.by_workspace && Object.keys(redactions.by_workspace).length > 0 && (
@@ -403,7 +401,7 @@ onClick={() => setTab(t.id)}  >
 							{requestLog.entries.map((e) => (
 								<tr key={e.request_id}>
 									<td className="text-xs text-[var(--t3)]">{e.timestamp.slice(11, 19)}</td>
-									<td style={{ fontFamily: "var(--mono)", fontSize: "0.75rem" }}>{e.request_id.slice(0, 12)}…</td>
+									<td className="font-mono text-xs">{e.request_id.slice(0, 12)}…</td>
 									<td>{e.provider}</td>
 									<td>{e.model}</td>
 									<td>

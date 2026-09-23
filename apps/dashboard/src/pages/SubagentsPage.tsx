@@ -223,7 +223,7 @@ export default function SubagentsPage() {
 								{agents.map((a) => (
 									<tr key={a.id}>
 										<td>
-											<code style={{ fontSize: "0.74rem" }}>
+											<code className="text-[0.046rem]">
 												{a.id.slice(0, 8)}…
 											</code>
 										</td>
@@ -343,13 +343,7 @@ export default function SubagentsPage() {
 											>
 												{f.name}
 											</div>
-											<div
-												style={{
-													fontSize: "0.66rem",
-													color: "var(--t3)",
-													marginTop: 2,
-												}}
-											>
+											<div className="text-[0.041rem] text-[var(--t3)] mt-0.5">
 												{(f.size / 1024).toFixed(1)} KB
 											</div>
 										</button>
@@ -448,16 +442,7 @@ export default function SubagentsPage() {
 								/>
 							</>
 						) : (
-							<div
-								style={{
-									display: "flex",
-									alignItems: "center",
-									justifyContent: "center",
-									height: "100%",
-									color: "var(--t3)",
-									fontSize: "0.83rem",
-								}}
-							>
+							<div className="flex items-center justify-center h-full text-[var(--t3)] text-[0.052rem]">
 								Select a file to view or edit
 							</div>
 						)}

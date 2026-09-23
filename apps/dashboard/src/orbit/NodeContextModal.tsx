@@ -149,7 +149,7 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
           ) : null}
 
           {node.summary ? (
-            <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--t1)", lineHeight: 1.55 }}>
+            <p className="m-0 text-sm text-foreground leading-relaxed">
               {node.summary}
             </p>
           ) : null}

@@ -233,14 +233,7 @@ function renderMarkdown(text: string): React.ReactNode {
 							}}
 						>
 							{seg.lang && (
-								<span
-									style={{
-										fontSize: "0.6rem",
-										color: "var(--t3)",
-										display: "block",
-										marginBottom: 4,
-									}}
-								>
+								<span className="text-[0.037rem] text-[var(--t3)] block mb-1">
 									{seg.lang}
 								</span>
 							)}
@@ -302,7 +295,7 @@ function renderMarkdown(text: string): React.ReactNode {
 								);
 							return (
 								// biome-ignore lint/suspicious/noArrayIndexKey: line positions are stable within a segment
-								<div key={li} style={{ marginBottom: 2, lineHeight: 1.65 }}>
+								<div key={li} className="mb-0.5 leading-relaxed">
 									{_mdInline(line)}
 								</div>
 							);
@@ -768,15 +761,7 @@ export default function KnowledgePage() {
 				)}
 
 				{/* Timestamp */}
-				<div
-					style={{
-						display: "flex",
-						justifyContent: "space-between",
-						marginTop: 6,
-						fontSize: "0.62rem",
-						color: "var(--t3)",
-					}}
-				>
+				<div className="flex justify-between mt-1.5 text-[0.039rem] text-[var(--t3)]">
 					<span>{ts(f.created_at)}</span>
 					<span>{f.sensitivity}</span>
 				</div>
@@ -1002,20 +987,15 @@ load(0);
 									fontFamily: "inherit",
 								}}
 							>
-								<span
-									style={{
-										fontFamily: "'JetBrains Mono',monospace",
-										fontSize: "0.68rem",
-									}}
-								>
+								<span className="font-mono text-[0.043rem]">
 									📂 {s.session_id.slice(0, 16)}…
 								</span>
 								<div className="flex items-center gap-2">
 									<Bdg c="b">{s.fact_count} facts</Bdg>
-									<span style={{ fontSize: "0.6rem", color: "var(--t3)" }}>
+									<span className="text-[0.037rem] text-[var(--t3)]">
 										{new Date(s.updated_at).toLocaleDateString()}
 									</span>
-									<span style={{ fontSize: "0.6rem", color: "var(--t3)" }}>
+									<span className="text-[0.037rem] text-[var(--t3)]">
 										{s.session_id === selectedSession ? "▲" : "▼"}
 									</span>
 								</div>
@@ -1037,14 +1017,7 @@ load(0);
 								gap: 8,
 							}}
 						>
-							<div
-								style={{
-									fontSize: "0.72rem",
-									color: "var(--t3)",
-									fontWeight: 600,
-									marginBottom: 4,
-								}}
-							>
+							<div className="text-[0.045rem] text-[var(--t3)] font-semibold mb-1">
 								Facts in session
 							</div>
 							{sessionFacts.map(renderFact)}
@@ -1384,14 +1357,7 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 											</div>
 										)}
 										{structured.summary && (
-											<div
-												style={{
-													fontSize: "0.88rem",
-													color: "var(--t2)",
-													lineHeight: 1.65,
-													marginBottom: 12,
-												}}
-											>
+											<div className="text-[0.055rem] text-muted-foreground leading-relaxed mb-3">
 												{structured.summary}
 											</div>
 										)}
@@ -1409,14 +1375,7 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 										)}
 										{structured.examples && structured.examples.length > 0 && (
 											<div className="mt-3.5">
-												<div
-													style={{
-														fontSize: "0.72rem",
-														color: "var(--t3)",
-														marginBottom: 6,
-														fontWeight: 600,
-													}}
-												>
+												<div className="text-[0.045rem] text-[var(--t3)] mb-1.5 font-semibold">
 													EXAMPLES
 												</div>
 												{structured.examples.map((ex, i) => (
@@ -1440,14 +1399,7 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 										)}
 										{structured.links && structured.links.length > 0 && (
 											<div className="mt-3">
-												<div
-													style={{
-														fontSize: "0.72rem",
-														color: "var(--t3)",
-														marginBottom: 6,
-														fontWeight: 600,
-													}}
-												>
+												<div className="text-[0.045rem] text-[var(--t3)] mb-1.5 font-semibold">
 													LINKS
 												</div>
 												{structured.links.map((l, i) => (
@@ -1468,13 +1420,7 @@ rel="noopener noreferrer" className="text-primary text-[0.8rem]">
 							}
 							// Render plain markdown-ish text
 							return (
-								<div
-									style={{
-										fontSize: "0.85rem",
-										color: "var(--t1)",
-										lineHeight: 1.75,
-									}}
-								>
+								<div className="text-sm text-foreground leading-loose">
 									{renderMarkdown(modalFact.fact)}
 								</div>
 							);
@@ -1500,13 +1446,7 @@ rel="noopener noreferrer" className="text-primary text-[0.8rem]">
 							].map(([k, v]) => (
 								<React.Fragment key={k}>
 									<span className="text-[var(--t3)]">{k}</span>
-									<span
-										style={{
-											color: "var(--t2)",
-											fontFamily: "'JetBrains Mono', monospace",
-											fontSize: "0.69rem",
-										}}
-									>
+									<span className="text-muted-foreground font-mono text-[0.043rem]">
 										{v}
 									</span>
 								</React.Fragment>

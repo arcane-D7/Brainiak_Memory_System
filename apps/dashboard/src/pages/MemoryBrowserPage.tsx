@@ -229,13 +229,7 @@ export default function MemoryBrowserPage() {
                       {ep.sensitivity && ep.sensitivity !== "internal" && (
                         <Bdg color="m">{ep.sensitivity}</Bdg>
                       )}
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          fontSize: "0.83rem",
-                          color: "var(--t1)",
-                        }}
-                      >
+                      <span className="font-semibold text-[0.052rem] text-foreground">
                         {title}
                       </span>
                     </div>
@@ -250,13 +244,7 @@ export default function MemoryBrowserPage() {
                       {ep.created_at?.slice(0, 16)}
                     </span>
                   </div>
-                  <div
-                    style={{
-                      fontSize: "0.81rem",
-                      color: "var(--t2)",
-                      lineHeight: 1.55,
-                    }}
-                  >
+                  <div className="text-[0.051rem] text-muted-foreground leading-relaxed">
                     {isExp ? body : body.length > 200 ? `${body.slice(0, 200)}…` : body}
                   </div>
                   {ep.themes && ep.themes.length > 0 && (
@@ -278,14 +266,7 @@ export default function MemoryBrowserPage() {
                     </div>
                   )}
                   {isExp && ep.id && (
-                    <div
-                      style={{
-                        marginTop: 8,
-                        fontSize: "0.68rem",
-                        color: "var(--t3)",
-                        fontFamily: "'JetBrains Mono', monospace",
-                      }}
-                    >
+                    <div className="mt-2 text-[0.043rem] text-[var(--t3)] font-mono">
                       id: {ep.id}
                     </div>
                   )}
@@ -325,7 +306,7 @@ export default function MemoryBrowserPage() {
           >
             <div className="text-3xl mb-2.5">🧠</div>
             <div className="text-[0.9rem] mb-1.5">No memory episodes yet</div>
-            <div style={{ fontSize: "0.72rem" }}>
+            <div className="text-[0.045rem]">
               Record events above or run <code>brainiak memory add-episode</code>
             </div>
           </div>
