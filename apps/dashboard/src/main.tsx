@@ -274,6 +274,10 @@ pre code { background: transparent; padding: 0; color: inherit; }
   .dot-live, .page, .fadeSlideUp, [style*="skelPulse"] {
     animation: none !important;
   }
+  /* S95-003: Tailwind-driven animations (palette, skeletons, orb grid). */
+  [class*="animate-"], [class*="[animation:"] {
+    animation: none !important;
+  }
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
 `;
