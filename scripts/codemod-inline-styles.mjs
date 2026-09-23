@@ -56,12 +56,21 @@ const spacing = (v) => {
 const radius = (v) => {
 	const n = typeof v === "number" ? v : Number.parseFloat(String(v));
 	const map = {
-		0: "rounded-none", 2: "rounded-sm", 4: "rounded", 6: "rounded-md",
-		8: "rounded-lg", 10: "rounded-[10px]", 12: "rounded-xl", 16: "rounded-2xl", 9999: "rounded-full",
+		0: "rounded-none", 2: "rounded-sm", 3: "rounded-[3px]", 4: "rounded", 5: "rounded-[5px]",
+		6: "rounded-md", 7: "rounded-[7px]", 8: "rounded-lg", 9: "rounded-[9px]",
+		10: "rounded-[10px]", 12: "rounded-xl", 14: "rounded-[14px]", 16: "rounded-2xl",
+		20: "rounded-[20px]", 9999: "rounded-full",
 	};
-	return map[n] ?? null;
+	if (map[n]) return map[n];
+	// off-scale numeric radius -> arbitrary px
+	if (!Number.isNaN(n)) return `rounded-[${n}px]`;
+	// percentage / string radius
+	const s = String(v);
+	if (/^\d+%$/.test(s)) return `rounded-[${s}]`;
+	return null;
 };
 const textSize = (v) => {
+	const s = String(v);
 	const map = {
 		"0.67rem": "text-[0.67rem]", "0.7rem": "text-[0.7rem]", "0.75rem": "text-xs",
 		"0.78rem": "text-[0.78rem]", "0.8rem": "text-[0.8rem]", "0.82rem": "text-[0.82rem]",
@@ -69,14 +78,26 @@ const textSize = (v) => {
 		"1rem": "text-base", "1.1rem": "text-lg", "1.2rem": "text-xl",
 		"1.4rem": "text-2xl", "1.6rem": "text-[1.6rem]", "2rem": "text-3xl",
 	};
-	if (map[String(v)]) return map[String(v)];
+	if (map[s]) return map[s];
+	// em units -> arbitrary (inherits the parent font size).
+	if (/^[\d.]+em$/.test(s)) return `text-[${s}]`;
 	// numeric px values: rem = px/16
-	const n = typeof v === "number" ? v : Number.parseFloat(String(v));
-	if (!Number.isNaN(n) && n > 0 && n <= 64) return `text-[${(n / 16).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}rem]`;
+	const n = typeof v === "number" ? v : Number.parseFloat(s);
+	if (!Number.isNaN(n) && n > 0 && n <= 64) {
+		const rem = (n / 16).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+		return `text-[${rem}rem]`;
+	}
 	return null;
 };
 const colorUtil = (prop, v) => {
 	const s = String(v);
+	if (s === "none" || s === "transparent") {
+		if (prop === "background" || prop === "backgroundColor") return "bg-transparent";
+		if (prop === "borderColor") return "border-transparent";
+		return null;
+	}
+	if (s === "inherit") return "text-inherit";
+	if (s === "currentColor") return "text-current";
 	// Raw oklch literals -> arbitrary value (single source of truth stays in
 	// tokens; these are one-off tints from the legacy theme).
 	if (/^oklch\(/.test(s)) {
@@ -130,7 +151,7 @@ const CONV = {
 	flexDirection: (v) => ({ column: "flex-col", row: "flex-row" })[v] ?? null,
 	flexWrap: (v) => ({ wrap: "flex-wrap", nowrap: "flex-nowrap" })[v] ?? null,
 	fontWeight,
-	fontFamily: (v) => (/mono/i.test(String(v)) ? "font-mono" : /grotesk|sans/i.test(String(v)) ? "font-sans" : null),
+	fontFamily: (v) => (/mono/i.test(String(v)) ? "font-mono" : /grotesk|sans|system-ui/i.test(String(v)) ? "font-sans" : String(v) === "inherit" ? "font-inherit" : null),
 	lineHeight: (v) => {
 		const n = Number.parseFloat(String(v));
 		if (Number.isNaN(n)) return null;
@@ -145,15 +166,44 @@ const CONV = {
 	cursor: (v) => ({ pointer: "cursor-pointer", default: "cursor-default", "not-allowed": "cursor-not-allowed", text: "cursor-text", help: "cursor-help" })[v] ?? null,
 	overflow: (v) => ({ hidden: "overflow-hidden", auto: "overflow-auto", scroll: "overflow-scroll" })[v] ?? null,
 	overflowY: (v) => ({ auto: "overflow-y-auto", scroll: "overflow-y-scroll", hidden: "overflow-y-hidden" })[v] ?? null,
+	overflowX: (v) => ({ auto: "overflow-x-auto", scroll: "overflow-x-scroll", hidden: "overflow-x-hidden" })[v] ?? null,
+	resize: (v) => ({ vertical: "resize-y", horizontal: "resize-x", both: "resize", none: "resize-none" })[v] ?? null,
+	justifySelf: (v) => ({ start: "justify-self-start", end: "justify-self-end", center: "justify-self-center", stretch: "justify-self-stretch" })[v] ?? null,
+	alignSelf: (v) => ({ start: "self-start", end: "self-end", center: "self-center", stretch: "self-stretch", baseline: "self-baseline" })[v] ?? null,
+	outline: (v) => (String(v) === "none" ? "outline-none" : null),
+	tabSize: (v) => (/^\d+$/.test(String(v)) ? `tab-[${v}]` : null),
+	gridTemplateColumns: (v) => {
+		const s = String(v).replace(/\s+/g, " ").trim();
+		const rep = s.match(/^repeat\((\d+),\s*1fr\)$/);
+		if (rep) return `grid-cols-${rep[1]}`;
+		const fr = s.match(/^1fr( 1fr)+$/);
+		if (fr) return `grid-cols-${fr[0].split(" ").length}`;
+		if (/^\d+px 1fr$/.test(s)) return `grid-cols-[${s.replace(" ", "_")}]`;
+		return null;
+	},
 	textDecoration: (v) => ({ none: "no-underline", underline: "underline" })[v] ?? null,
 	whiteSpace: (v) => ({ nowrap: "whitespace-nowrap", "pre-wrap": "whitespace-pre-wrap" })[v] ?? null,
-	letterSpacing: (v) => (String(v) === "0.1em" ? "tracking-[0.1em]" : String(v) === "-0.02em" ? "tracking-[-0.02em]" : null),
+	letterSpacing: (v) => {
+		const s = String(v);
+		if (s === "0.1em") return "tracking-[0.1em]";
+		if (s === "-0.02em") return "tracking-[-0.02em]";
+		if (/^-?[\d.]+em$/.test(s)) return `tracking-[${s}]`;
+		return null;
+	},
 	borderRadius: radius,
-	gap: (v) => { const s = spacing(v); return s ? `gap-${s}` : null; },
+	gap: (v) => { const s = String(v); const rem = s.match(/^([\d.]+)rem$/); if (rem) return `gap-[${s}]`; const sp = spacing(v); return sp ? `gap-${sp}` : (/^\d+$/.test(s) ? `gap-[${s}px]` : null); },
+	rowGap: (v) => { const s = spacing(v); return s ? `gap-y-${s}` : null; },
+	columnGap: (v) => { const s = spacing(v); return s ? `gap-x-${s}` : null; },
+	paddingLeft: (v) => { const s = spacing(v); return s ? `pl-${s}` : `pl-[${v}px]`; },
+	paddingRight: (v) => { const s = spacing(v); return s ? `pr-${s}` : `pr-[${v}px]`; },
+	paddingTop: (v) => { const s = spacing(v); return s ? `pt-${s}` : `pt-[${v}px]`; },
+	paddingBottom: (v) => { const s = spacing(v); return s ? `pb-${s}` : `pb-[${v}px]`; },
 	padding: (v) => {
-		const parts = String(v).split(/\s+/).map(Number);
+		// Values may be "10px 14px", "0 4px", or numeric 10. Extract px numbers.
+		const parts = String(v)
+			.split(/\s+/)
+			.map((p) => Number.parseFloat(p));
 		if (parts.some(Number.isNaN)) return null;
-		// Arbitrary px fallback keeps the value pixel-exact when off-scale.
 		const arb = (px) => `[${px}px]`;
 		if (parts.length === 1) {
 			const s = spacing(parts[0]);
@@ -163,17 +213,21 @@ const CONV = {
 			const y = spacing(parts[0]), x = spacing(parts[1]);
 			return y && x ? `px-${x} py-${y}` : `px-${arb(parts[1])} py-${arb(parts[0])}`;
 		}
+		if (parts.length === 3) {
+			const [t, x, b] = parts;
+			return `pt-${spacing(t) ?? arb(t)} px-${spacing(x) ?? arb(x)} pb-${spacing(b) ?? arb(b)}`;
+		}
 		if (parts.length === 4) {
 			const [t, r, b, l] = parts;
 			return `pt-${spacing(t) ?? arb(t)} pr-${spacing(r) ?? arb(r)} pb-${spacing(b) ?? arb(b)} pl-${spacing(l) ?? arb(l)}`;
 		}
 		return null;
 	},
-	margin: (v) => { const s = spacing(v); return s ? `m-${s}` : `m-[${v}px]`; },
-	marginTop: (v) => { const s = spacing(v); return s ? `mt-${s}` : `mt-[${v}px]`; },
-	marginBottom: (v) => { const s = spacing(v); return s ? `mb-${s}` : `mb-[${v}px]`; },
-	marginLeft: (v) => { const s = spacing(v); return s ? `ml-${s}` : `ml-[${v}px]`; },
-	marginRight: (v) => { const s = spacing(v); return s ? `mr-${s}` : `mr-[${v}px]`; },
+	margin: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `m-${s}` : `m-[${n}px]`; },
+	marginTop: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `mt-${s}` : `mt-[${n}px]`; },
+	marginBottom: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `mb-${s}` : `mb-[${n}px]`; },
+	marginLeft: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `ml-${s}` : `ml-[${n}px]`; },
+	marginRight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `mr-${s}` : `mr-[${n}px]`; },
 	border: (v) => {
 		const s = String(v);
 		if (/^1px solid var\(--[\w-]+\)$/.test(s)) return "border";
@@ -184,30 +238,49 @@ const CONV = {
 		if (s === "none") return "border-0";
 		return null;
 	},
+	borderTop: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-t" : null),
+	borderBottom: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-b" : null),
+	borderLeft: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-l" : /^2px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-l-2" : null),
+	borderRight: (v) => (/^1px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-r" : /^2px solid var\(--[\w-]+\)$/.test(String(v)) ? "border-r-2" : null),
+	borderColor: (v) => colorUtil("borderColor", v),
 	width: (v) => {
 		const s = String(v);
 		if (s === "100%") return "w-full";
 		if (s === "auto") return "w-auto";
-		if (/^\d+px$/.test(s)) return `w-[${s}]`;
+		if (/^\d+px$/.test(s) || /^[\d.]+(em|rem)$/.test(s)) return `w-[${s}]`;
+		if (/^\d+$/.test(s)) return `w-[${s}px]`;
+		if (/^\d+%$/.test(s)) return `w-[${s}]`;
 		return null;
 	},
 	height: (v) => {
 		const s = String(v);
 		if (s === "100%") return "h-full";
 		if (s === "auto") return "h-auto";
-		if (/^\d+px$/.test(s)) return `h-[${s}]`;
+		if (/^\d+px$/.test(s) || /^[\d.]+(em|rem)$/.test(s)) return `h-[${s}]`;
+		if (/^\d+$/.test(s)) return `h-[${s}px]`;
+		if (/^\d+%$/.test(s)) return `h-[${s}]`;
 		return null;
 	},
 	minHeight: (v) => (/^\d+px$/.test(String(v)) ? `min-h-[${v}]` : String(v) === "100vh" ? "min-h-screen" : null),
-	maxHeight: (v) => (/^\d+px$/.test(String(v)) ? `max-h-[${v}px]` : null),
-	maxWidth: (v) => (/^\d+px$/.test(String(v)) ? `max-w-[${v}px]` : null),
-	minWidth: (v) => (/^\d+px$/.test(String(v)) ? `min-w-[${v}px]` : null),
+	minHeight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `min-h-${s}` : `min-h-[${n}px]`; },
+	maxHeight: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `max-h-${s}` : `max-h-[${n}px]`; },
+	maxWidth: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `max-w-${s}` : `max-w-[${n}px]`; },
+	minWidth: (v) => { const n = Number.parseFloat(String(v)); if (Number.isNaN(n)) return null; const s = spacing(n); return s ? `min-w-${s}` : `min-w-[${n}px]`; },
+	textOverflow: (v) => ({ ellipsis: "text-ellipsis", clip: "text-clip" })[v] ?? null,
+	gridTemplateColumns: (v) => {
+		const m = String(v).replace(/\s+/g, " ").match(/^repeat\((\d+),\s*1fr\)$/);
+		return m ? `grid-cols-${m[1]}` : null;
+	},
+	overflowWrap: (v) => ({ anywhere: "wrap-anywhere", "break-word": "wrap-break-word" })[v] ?? null,
 	flex: (v) => {
-		const n = Number(v);
+		const s = String(v);
+		const m = s.match(/^1 1 (\d+)px$/);
+		if (m) return `flex-[1_1_${m[1]}px]`;
+		const n = Number(s);
 		if (n === 1) return "flex-1";
 		if (n === 0) return "flex-none";
-		if (Number.isNaN(n)) return null;
-		return `flex-[${n}]`;
+		if (!Number.isNaN(n)) return `flex-[${n}]`;
+		return null;
 	},
 	wordBreak: (v) => ({ "break-all": "break-all", "break-word": "break-words", normal: "break-normal" })[v] ?? null,
 	pointerEvents: (v) => ({ none: "pointer-events-none", auto: "pointer-events-auto" })[v] ?? null,
@@ -282,6 +355,7 @@ const ALLOW = new Set([
 
 let converted = 0;
 const touched = [];
+const rejections = [];
 
 for (const file of files) {
 	if (ALLOW.has(file)) continue;
@@ -304,11 +378,16 @@ for (const file of files) {
 						if (pairs && pairs.length > 0) {
 							const utils = [];
 							let allOk = true;
-							for (const [prop, value] of pairs) {
-								const fn = CONV[prop];
-								const util = fn ? fn(value) : null;
-								if (!util) { allOk = false; break; }
-								utils.push(util);
+						let rejectReason = null;
+						for (const [prop, value] of pairs) {
+							const fn = CONV[prop];
+							if (!fn) { allOk = false; rejectReason = `no converter: ${prop}`; break; }
+							const util = fn(value);
+							if (!util) { allOk = false; rejectReason = `no mapping: ${prop}=${JSON.stringify(value)}`; break; }
+							utils.push(util);
+						}
+						if (!allOk && process.env.CODEMOD_DEBUG) {
+							rejections.push(`${file}: ${rejectReason}`);
 							}
 							if (allOk) {
 								const joined = utils.join(" ");
@@ -411,3 +490,16 @@ for (const file of files) {
 console.log(`converted blocks: ${converted}`);
 console.log(`files touched: ${touched.length}${APPLY ? "" : " (dry-run)"}`);
 if (!APPLY) console.log("\nRun with --apply to write changes.");
+
+if (process.env.CODEMOD_DEBUG && rejections.length > 0) {
+	const counts = new Map();
+	for (const r of rejections) {
+		const reason = r.slice(r.indexOf(": ") + 2);
+		counts.set(reason, (counts.get(reason) ?? 0) + 1);
+	}
+	console.log(`\nRejections (${rejections.length} blocks) — top reasons:`);
+	[...counts.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, 25)
+		.forEach(([reason, n]) => console.log(`  ${String(n).padStart(4)}  ${reason}`));
+}

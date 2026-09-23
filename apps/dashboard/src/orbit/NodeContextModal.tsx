@@ -122,16 +122,16 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ padding: "16px 18px 10px", borderBottom: "1px solid var(--border)" }}>
-          <div className="mono" style={{ fontSize: "0.62rem", color: "var(--t3)", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+        <div className="pt-4 px-[18px] pb-2.5 border-b">
+          <div className="mono text-[0.039rem] text-[var(--t3)] tracking-[0.08em] uppercase" >
             sys.orbit · {mode?.tag ?? modeId}
           </div>
-          <h3 style={{ margin: "6px 0 0", fontSize: "1.05rem", fontWeight: 600, lineHeight: 1.25, overflowWrap: "anywhere" }}>
+          <h3 className="m-1.5 text-[0.066rem] font-semibold leading-normal wrap-anywhere">
             {node.label}
           </h3>
         </div>
 
-        <div style={{ padding: "14px 18px", overflowY: "auto", display: "grid", gap: 10 }}>
+        <div className="px-[18px] py-[14px] overflow-y-auto grid gap-2.5">
           <div className="frow gap-1.5 flex-wrap" >
             {[node.kind, node.path ? "doc" : null, node.edgeCount != null ? `${node.edgeCount} edges` : null]
               .filter(Boolean)
@@ -143,7 +143,7 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
               ))}
           </div>
           {node.path ? (
-            <div className="mono" style={{ fontSize: "0.72rem", color: "var(--t2)", overflowWrap: "anywhere" }}>
+            <div className="mono text-[0.045rem] text-muted-foreground wrap-anywhere" >
               {node.path}
             </div>
           ) : null}
@@ -155,23 +155,23 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
           ) : null}
         </div>
 
-        <div style={{ padding: "12px 18px", display: "flex", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--border)" }}>
+        <div className="px-[18px] py-[12px] flex gap-2 flex-wrap border-t">
           {modeCanOpenDoc(modeId) && node.path ? (
-            <button className="btn" onClick={openDoc} disabled={docLoading} style={{ flex: "1 1 140px", minWidth: 0 }}>
+            <button className="btn flex-[1_1_140px] min-w-0" onClick={openDoc} disabled={docLoading} >
               {docLoading ? "Opening…" : "Open document"}
             </button>
           ) : null}
           {showMemories ? (
-            <button className="btn-ghost" onClick={goMemories} style={{ flex: "1 1 128px", minWidth: 0 }}>
+            <button className="btn-ghost flex-[1_1_128px] min-w-0" onClick={goMemories} >
               Show memories
             </button>
           ) : null}
           {showRelated ? (
-            <button className="btn-ghost" onClick={goRelated} style={{ flex: "1 1 128px", minWidth: 0 }}>
+            <button className="btn-ghost flex-[1_1_128px] min-w-0" onClick={goRelated} >
               Show related
             </button>
           ) : null}
-          <button className="btn-ghost" onClick={onClose} style={{ flex: "1 1 84px", minWidth: 0 }}>
+          <button className="btn-ghost flex-[1_1_84px] min-w-0" onClick={onClose} >
             Close
           </button>
         </div>
@@ -236,30 +236,19 @@ function DocModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ padding: "12px 18px", borderBottom: "1px solid var(--border)", display: "flex", gap: 10, alignItems: "center" }}>
-          <div className="mono" style={{ fontSize: "0.72rem", color: "var(--t2)", flex: 1, overflowWrap: "anywhere" }}>
+        <div className="px-[18px] py-[12px] border-b flex gap-2.5 items-center">
+          <div className="mono text-[0.045rem] text-muted-foreground flex-1 wrap-anywhere" >
             {doc?.path ?? ""}
           </div>
           <button className="btn-ghost" onClick={onClose} aria-label="Close document">
             Close
           </button>
         </div>
-        <div style={{ flex: 1, overflow: "auto", padding: "14px 18px" }}>
+        <div className="flex-1 overflow-auto px-[18px] py-[14px]">
           {loading ? <p className="text-muted-foreground">Reading file…</p> : null}
           {error ? <p className="msg-err">{error}</p> : null}
           {doc ? (
-            <pre
-              style={{
-                margin: 0,
-                fontFamily: "var(--font-mono, 'JetBrains Mono', monospace)",
-                fontSize: "0.78rem",
-                lineHeight: 1.6,
-                color: "var(--t1)",
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-                tabSize: 2,
-              }}
-            >
+            <pre className="m-0 font-mono text-[0.78rem] leading-relaxed text-foreground whitespace-pre-wrap wrap-anywhere tab-[2]">
               {doc.content}
             </pre>
           ) : null}

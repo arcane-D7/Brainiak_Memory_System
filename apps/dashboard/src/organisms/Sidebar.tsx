@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { cn } from "@/lib/utils";
 import { Link, useLocation } from "react-router-dom";
 import { BrainakMark } from "../atoms/BrainakMark";
 import { Icons } from "../atoms/Icon";
@@ -51,30 +52,10 @@ export const Sidebar = memo(function Sidebar() {
         <div className="flex items-center gap-2.5">
           <BrainakMark />
           <div>
-            <span
-              style={{
-                display: "block",
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                letterSpacing: "0.13em",
-                color: "var(--accent)",
-                textTransform: "uppercase",
-                lineHeight: 1.2,
-              }}
-            >
+            <span className="block text-[0.055rem] font-bold tracking-[0.13em] text-primary uppercase leading-tight">
               Brainiak
             </span>
-            <span
-              style={{
-                fontSize: "0.58rem",
-                color: "var(--t3)",
-                letterSpacing: "0.16em",
-                textTransform: "uppercase",
-                fontWeight: 500,
-                display: "block",
-                marginTop: 2,
-              }}
-            >
+            <span className="text-[0.036rem] text-[var(--t3)] tracking-[0.16em] uppercase font-medium block mt-0.5">
               Memory System
             </span>
           </div>
@@ -82,35 +63,14 @@ export const Sidebar = memo(function Sidebar() {
       </div>
 
       {/* Workspace selector */}
-      <div style={{ padding: "2px 12px 10px" }}>
-        <span
-          style={{
-            fontSize: "0.56rem",
-            fontWeight: 600,
-            letterSpacing: "0.12em",
-            textTransform: "uppercase",
-            color: "var(--t3)",
-            display: "block",
-            marginBottom: 4,
-            padding: "0 2px",
-          }}
-        >
+      <div className="pt-0.5 px-3 pb-2.5">
+        <span className="text-[0.035rem] font-semibold tracking-[0.12em] uppercase text-[var(--t3)] block mb-1 px-0.5 py-0">
           Workspace
         </span>
         <select
-          aria-label="Select workspace"
-          className="field"
-          style={{
-            width: "100%",
-            fontSize: "0.72rem",
-            padding: "6px 8px",
-            borderRadius: 7,
-            borderColor: "var(--border)",
-            background: "var(--bg)",
-            cursor: "pointer",
-          }}
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
+aria-label="Select workspace"
+className="field w-full text-[0.045rem] px-2 py-1.5 rounded-[7px] border-[var(--border)] bg-background cursor-pointer" value={current}
+onChange={(e) => setCurrent(e.target.value)}
         >
           {workspaces.length === 0 && <option value="">— no workspaces —</option>}
           {workspaces.map((w) => (
@@ -122,7 +82,7 @@ export const Sidebar = memo(function Sidebar() {
       </div>
 
       {/* Command palette hint */}
-      <div style={{ padding: "0 12px 6px" }}>
+      <div className="pt-0 px-3 pb-1.5">
         <button
           type="button"
           onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))}
@@ -168,19 +128,7 @@ export const Sidebar = memo(function Sidebar() {
       <div style={s.navScroll}>
         {NAV_SECTIONS.map(({ heading, pages }) => (
           <div key={heading}>
-            <div
-              style={{
-                padding: "12px 16px 4px",
-                fontSize: "0.57rem",
-                fontWeight: 700,
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-                color: "var(--t3)",
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
+            <div className="pt-3 px-4 pb-1 text-[0.036rem] font-bold tracking-[0.14em] uppercase text-[var(--t3)] flex items-center gap-2">
               <span style={{ width: 10, height: 1, background: "var(--border-hi)", flexShrink: 0 }} />
               {heading}
             </div>
@@ -190,18 +138,10 @@ export const Sidebar = memo(function Sidebar() {
               const isActive = location.pathname === path;
               return (
                 <Link
-                  key={label}
-                  to={path}
-                  className={`nav-item${isActive ? " active" : ""}`}
-                  onClick={() => setPage(label)}
-                  style={{
-                    position: "relative",
-                    borderRadius: 7,
-                    margin: "1px 8px",
-                    padding: "6px 10px",
-                    width: "auto",
-                  }}
-                >
+key={label}
+to={path}
+className={cn(`nav-item${isActive ? " active" : ""}`, "relative rounded-[7px] m-[1px] px-2.5 py-1.5 w-auto")}
+onClick={() => setPage(label)}  >
                   {isActive && (
                     <span
                       style={{
@@ -247,21 +187,9 @@ export const Sidebar = memo(function Sidebar() {
             Configure in Settings
           </div>
         )}
-        <div
-          style={{
-            marginTop: 10,
-            paddingTop: 8,
-            borderTop: "1px solid var(--border)",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            color: "var(--t3)",
-            fontSize: "0.6rem",
-            fontFamily: "'JetBrains Mono', monospace",
-          }}
-        >
+        <div className="mt-2.5 pt-2 border-t flex items-center gap-1.5 text-[var(--t3)] text-[0.037rem] font-mono">
           <span className="text-primary font-semibold">●</span>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span className="overflow-hidden text-ellipsis whitespace-nowrap">
             brainiak · local
           </span>
         </div>

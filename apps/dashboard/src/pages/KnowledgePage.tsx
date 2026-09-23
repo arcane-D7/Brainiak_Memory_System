@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Bdg } from "../atoms/Bdg";
@@ -127,16 +128,7 @@ function _mdInline(text: string): React.ReactNode[] {
 		if (cm) {
 			tokens.push(
 				<code
-					key={k++}
-					style={{
-						background: "oklch(14% 0.01 220)",
-						padding: "0 4px",
-						borderRadius: 3,
-						fontSize: "0.88em",
-						color: "oklch(76% 0.14 250)",
-						fontFamily: "'JetBrains Mono',monospace",
-					}}
-				>
+key={k++} className="bg-[oklch(14% 0.01 220)] px-1 py-0 rounded-[3px] text-[0.88em] text-[oklch(76% 0.14 250)] font-mono">
 					{cm[1]}
 				</code>,
 			);
@@ -215,21 +207,8 @@ function renderMarkdown(text: string): React.ReactNode {
 				if (seg.type === "code")
 					return (
 						<pre
-							// biome-ignore lint/suspicious/noArrayIndexKey: segments are derived from parsed markdown, order is stable
-							key={si}
-							style={{
-								background: "oklch(10% 0.008 220)",
-								border: "1px solid oklch(22% 0.01 220)",
-								borderRadius: 6,
-								padding: "8px 12px",
-								fontSize: "0.75rem",
-								overflowX: "auto",
-								color: "oklch(80% 0.06 220)",
-								fontFamily: "'JetBrains Mono',monospace",
-								marginTop: 8,
-								marginBottom: 8,
-							}}
-						>
+// biome-ignore lint/suspicious/noArrayIndexKey: segments are derived from parsed markdown, order is stable
+key={si} className="bg-[oklch(10% 0.008 220)] border border-[oklch(22%0.01220)] rounded-md px-3 py-2 text-xs overflow-x-auto text-[oklch(80% 0.06 220)] font-mono mt-2 mb-2">
 							{seg.lang && (
 								<span className="text-[0.037rem] text-[var(--t3)] block mb-1">
 									{seg.lang}
@@ -245,7 +224,7 @@ function renderMarkdown(text: string): React.ReactNode {
 						{lines.map((line, li) => {
 							if (line.trim() === "")
 								// biome-ignore lint/suspicious/noArrayIndexKey: line positions are stable within a segment
-								return <div key={li} style={{ height: 6 }} />;
+								return <div key={li} className="h-[6px]"/>;
 							// headings
 							const hm = line.match(/^(#{1,3})\s+(.+)/);
 							if (hm) {
@@ -273,19 +252,9 @@ function renderMarkdown(text: string): React.ReactNode {
 							if (listm)
 								return (
 									<div
-										// biome-ignore lint/suspicious/noArrayIndexKey: line positions are stable within a segment
-										key={li}
-										style={{
-											display: "flex",
-											gap: 6,
-											paddingLeft: 10,
-											marginBottom: 2,
-											lineHeight: 1.6,
-										}}
-									>
-										<span
-											style={{ color: "var(--t3)", minWidth: 10, marginTop: 1 }}
-										>
+// biome-ignore lint/suspicious/noArrayIndexKey: line positions are stable within a segment
+key={li} className="flex gap-1.5 pl-2.5 mb-0.5 leading-relaxed">
+										<span className="text-[var(--t3)] min-w-2.5 mt-[1px]">
 											·
 										</span>
 										<span>{_mdInline(listm[1])}</span>
@@ -551,17 +520,7 @@ export default function KnowledgePage() {
 
 	const tagChip = (t: string) => (
 		<span
-			key={t}
-			style={{
-				display: "inline-flex",
-				padding: "0px 6px",
-				borderRadius: 3,
-				fontSize: "0.6rem",
-				background: "var(--border)",
-				color: "var(--t3)",
-				fontFamily: "'JetBrains Mono', monospace",
-			}}
-		>
+key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.037rem] bg-[var(--border)] text-[var(--t3)] font-mono">
 			{t}
 		</span>
 	);
@@ -610,87 +569,36 @@ export default function KnowledgePage() {
 					<span className="text-lg">{ci.icon}</span>
 					{categoryBadge(f.category, "sm")}
 					{f.source && (
-						<span
-							style={{
-								fontSize: "0.62rem",
-								color: "oklch(72% 0.11 280)",
-								background: "oklch(72% 0.11 280 / 0.12)",
-								padding: "1px 7px",
-								borderRadius: 4,
-							}}
-						>
+						<span className="text-[0.039rem] text-[oklch(72% 0.11 280)] bg-[oklch(72% 0.11 280 / 0.12)] px-[7px] py-[1px] rounded">
 							📎 {f.source}
 						</span>
 					)}
 					{f.source_url && (
 						<a
-							href={f.source_url}
-							target="_blank"
-							rel="noopener noreferrer"
-							style={{
-								fontSize: "0.62rem",
-								color: "var(--accent)",
-								background: "oklch(60% 0.15 250 / 0.12)",
-								padding: "1px 7px",
-								borderRadius: 4,
-								textDecoration: "none",
-							}}
-							onClick={(e) => e.stopPropagation()}
-						>
+href={f.source_url}
+target="_blank"
+rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-[0.039rem] text-primary bg-[oklch(60% 0.15 250 / 0.12)] px-[7px] py-[1px] rounded no-underline">
 							🔗 Link
 						</a>
 					)}
 					{f.is_template && (
-						<span
-							style={{
-								fontSize: "0.62rem",
-								color: "oklch(70% 0.12 300)",
-								background: "oklch(70% 0.12 300 / 0.12)",
-								padding: "1px 7px",
-								borderRadius: 4,
-							}}
-						>
+						<span className="text-[0.039rem] text-[oklch(70% 0.12 300)] bg-[oklch(70% 0.12 300 / 0.12)] px-[7px] py-[1px] rounded">
 							📌 Template
 						</span>
 					)}
 					{f.project_id && (
-						<span
-							style={{
-								fontSize: "0.62rem",
-								fontWeight: 600,
-								color: "oklch(73% 0.13 72)",
-								background: "oklch(73% 0.13 72 / 0.12)",
-								padding: "1px 7px",
-								borderRadius: 4,
-							}}
-						>
+						<span className="text-[0.039rem] font-semibold text-[oklch(73% 0.13 72)] bg-[oklch(73% 0.13 72 / 0.12)] px-[7px] py-[1px] rounded">
 							📦 {f.project_id}
 						</span>
 					)}
 					{f.language && (
-						<span
-							style={{
-								fontSize: "0.62rem",
-								color: "oklch(72% 0.12 198)",
-								background: "oklch(72% 0.12 198 / 0.12)",
-								padding: "1px 7px",
-								borderRadius: 4,
-							}}
-						>
+						<span className="text-[0.039rem] text-[oklch(72% 0.12 198)] bg-[oklch(72% 0.12 198 / 0.12)] px-[7px] py-[1px] rounded">
 							🔤 {f.language}
 						</span>
 					)}
 					<div className="flex-1"/>
 					<span
-						title="Confidence"
-						style={{
-							fontSize: "0.62rem",
-							color: "var(--t3)",
-							display: "flex",
-							alignItems: "center",
-							gap: 3,
-						}}
-					>
+title="Confidence" className="text-[0.039rem] text-[var(--t3)] flex items-center gap-[3px]">
 						<span
 							style={{
 								background:
@@ -704,41 +612,29 @@ export default function KnowledgePage() {
 						{Math.round(f.confidence * 100)}%
 					</span>
 					<button
-						type="button"
-						className="btn-ghost"
-						style={{ fontSize: "0.62rem", padding: "1px 7px" }}
-						onClick={(e) => {
-							e.stopPropagation();
-							setModalFact(f);
+type="button"
+className="btn-ghost text-[0.039rem] px-[7px] py-[1px]" onClick={(e) => {
+e.stopPropagation();
+setModalFact(f);
 						}}
 					>
 						View Full ↗
 					</button>
 					<button
-						type="button"
-						className="btn-ghost"
-						style={{ fontSize: "0.62rem", padding: "1px 7px", color: "var(--danger)" }}
-						onClick={(e) => {
-							e.stopPropagation();
-							setShowDelete(f.id);
+type="button"
+className="btn-ghost text-[0.039rem] px-[7px] py-[1px] text-destructive" onClick={(e) => {
+e.stopPropagation();
+setShowDelete(f.id);
 						}}
-						aria-label="Delete fact"
-						title="Delete fact"
+aria-label="Delete fact"
+title="Delete fact"
 					>
 						🗑️
 					</button>
 				</div>
 
 				{/* Fact text */}
-				<div
-					style={{
-						fontSize: "0.82rem",
-						color: "var(--t1)",
-						lineHeight: 1.55,
-						wordBreak: "break-word",
-						paddingLeft: 4,
-					}}
-				>
+				<div className="text-[0.82rem] text-foreground leading-relaxed break-words pl-1">
 					{isExpanded
 						? renderMarkdown(f.fact)
 						: renderMarkdown(trunc(f.fact, 240))}
@@ -766,17 +662,7 @@ export default function KnowledgePage() {
 
 				{/* Expanded details */}
 				{isExpanded && (
-					<div
-						style={{
-							marginTop: 12,
-							padding: "10px 14px",
-							background: "oklch(11% 0.008 210)",
-							borderRadius: 6,
-							fontSize: "0.7rem",
-							color: "var(--t3)",
-							fontFamily: "'JetBrains Mono', monospace",
-						}}
-					>
+					<div className="mt-3 px-3.5 py-2.5 bg-[oklch(11% 0.008 210)] rounded-md text-[0.7rem] text-[var(--t3)] font-mono">
 						<div>
 							<b>ID:</b> {f.id}
 						</div>
@@ -806,15 +692,13 @@ export default function KnowledgePage() {
 			{/* ── Selectors row ── */}
 			<div className="flex gap-2.5 items-end flex-wrap mb-2.5">
 				{/* Workspace */}
-				<div style={{ minWidth: 160 }}>
+				<div className="min-w-[160px]">
 					<div className="sub-label">Workspace</div>
 					<select
-						className="field"
-						style={{ width: "100%", padding: "6px 8px" }}
-						value={workspaceId}
-						onChange={(e) => {
-							setWorkspaceId(e.target.value);
-							setProjectId("");
+className="field w-full px-2 py-1.5" value={workspaceId}
+onChange={(e) => {
+setWorkspaceId(e.target.value);
+setProjectId("");
 						}}
 					>
 						<option value="global">🌐 Global</option>
@@ -828,13 +712,11 @@ export default function KnowledgePage() {
 
 				{/* Project (when workspace is not global) */}
 				{workspaceId !== "global" && projects.length > 0 && (
-					<div style={{ minWidth: 160 }}>
+					<div className="min-w-[160px]">
 						<div className="sub-label">Project</div>
 						<select
-							className="field"
-							style={{ width: "100%", padding: "6px 8px" }}
-							value={projectId}
-							onChange={(e) => setProjectId(e.target.value)}
+className="field w-full px-2 py-1.5" value={projectId}
+onChange={(e) => setProjectId(e.target.value)}
 						>
 							<option value="">All Projects</option>
 							{projects.map((p) => (
@@ -847,7 +729,7 @@ export default function KnowledgePage() {
 				)}
 
 				{/* Search */}
-				<div style={{ flex: 1, minWidth: 160 }}>
+				<div className="flex-1 min-w-[160px]">
 					<div className="sub-label">Search</div>
 					<input
 className="field w-full" placeholder="Search facts…"
@@ -864,15 +746,13 @@ load(0);
 
 				<div className="flex items-end">
 					<button
-						type="button"
-						className="btn"
-						style={{ height: 34 }}
-						onClick={() => {
-							setExpandedId(null);
-							load(0);
+type="button"
+className="btn h-[34px]" onClick={() => {
+setExpandedId(null);
+load(0);
 						}}
-						disabled={busy}
-						aria-label="Search facts"
+disabled={busy}
+aria-label="Search facts"
 					>
 						{busy ? "⟳" : "🔍"}
 					</button>
@@ -910,10 +790,8 @@ load(0);
 					</button>
 				))}
 				<button
-					type="button"
-					className="btn-ghost"
-					style={{ fontSize: "0.68rem", padding: "3px 10px", borderRadius: 14 }}
-					onClick={() => setShowAdd(!showAdd)}
+type="button"
+className="btn-ghost text-[0.043rem] px-[10px] py-[3px] rounded-[14px]" onClick={() => setShowAdd(!showAdd)}
 				>
 					{showAdd ? "✕ Cancel" : "+ Add Fact"}
 				</button>
@@ -948,14 +826,7 @@ load(0);
 						</div>
 					)}
 					{sessions.length === 0 && !sessionBusy && !sessionError && (
-						<div
-							style={{
-								padding: "28px 12px",
-								textAlign: "center",
-								color: "var(--t3)",
-								fontSize: "0.76rem",
-							}}
-						>
+						<div className="px-[12px] py-[28px] text-center text-[var(--t3)] text-[0.048rem]">
 							No analysis sessions found.
 						</div>
 					)}
@@ -1003,18 +874,7 @@ load(0);
 
 					{/* Expanded session facts */}
 					{selectedSession && sessionFacts.length > 0 && (
-						<div
-							style={{
-								marginTop: 10,
-								padding: "12px 14px",
-								background: "var(--surface)",
-								borderRadius: 6,
-								border: "1px solid var(--border)",
-								display: "flex",
-								flexDirection: "column",
-								gap: 8,
-							}}
-						>
+						<div className="mt-2.5 px-3.5 py-3 bg-card rounded-md border flex flex-col gap-2">
 							<div className="text-[0.045rem] text-[var(--t3)] font-semibold mb-1">
 								Facts in session
 							</div>
@@ -1068,28 +928,20 @@ load(0);
 					</div>
 
 					<textarea
-						className="field"
-						style={{ width: "100%", minHeight: 90, marginBottom: 8 }}
-						placeholder={
-							selectedTemplate
+className="field w-full min-h-[90px] mb-2" placeholder={
+selectedTemplate
 								? TEMPLATES[selectedTemplate].placeholder
 								: "Enter a fact, tip, snippet, or known issue…"
 						}
-						value={newFact}
-						onChange={(e) => setNewFact(e.target.value)}
-					/>
+value={newFact}
+onChange={(e) => setNewFact(e.target.value)}
+/>
 					<div className="flex gap-2.5 flex-wrap">
-						<div style={{ minWidth: 120 }}>
+						<div className="min-w-[120px]">
 							<div className="sub-label">Category</div>
 							<select
-								className="field"
-								style={{
-									width: "100%",
-									padding: "4px 6px",
-									fontSize: "0.7rem",
-								}}
-								value={newCat}
-								onChange={(e) => setNewCat(e.target.value)}
+className="field w-full px-1.5 py-1 text-[0.7rem]" value={newCat}
+onChange={(e) => setNewCat(e.target.value)}
 							>
 								{CATEGORIES.filter((c) => c.key !== "").map((c) => (
 									<option key={c.key} value={c.key}>
@@ -1098,7 +950,7 @@ load(0);
 								))}
 							</select>
 						</div>
-						<div style={{ flex: 1, minWidth: 120 }}>
+						<div className="flex-1 min-w-[120px]">
 							<div className="sub-label">Themes</div>
 							<input
 className="field w-full" placeholder="e.g. rust, axum, testing"
@@ -1106,7 +958,7 @@ value={newThemes}
 onChange={(e) => setNewThemes(e.target.value)}
 />
 						</div>
-						<div style={{ flex: 1, minWidth: 120 }}>
+						<div className="flex-1 min-w-[120px]">
 							<div className="sub-label">Source</div>
 							<input
 className="field w-full" placeholder="e.g. VS Code conversation, GitHub"
@@ -1114,7 +966,7 @@ value={newSource}
 onChange={(e) => setNewSource(e.target.value)}
 />
 						</div>
-						<div style={{ flex: 1, minWidth: 120 }}>
+						<div className="flex-1 min-w-[120px]">
 							<div className="sub-label">Source URL</div>
 							<input
 className="field w-full" placeholder="https://..."
@@ -1133,11 +985,9 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 								Template
 							</label>
 							<button
-								type="button"
-								className="btn"
-								style={{ height: 30, fontSize: "0.72rem" }}
-								onClick={handleAddFact}
-								disabled={addingFact || !newFact.trim()}
+type="button"
+className="btn h-[30px] text-[0.045rem]" onClick={handleAddFact}
+disabled={addingFact || !newFact.trim()}
 							>
 								{addingFact ? "Saving…" : "Save Fact"}
 							</button>
@@ -1176,52 +1026,35 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 			{totalPages > 1 && (
 				<div className="flex justify-center gap-1.5 mt-5 mb-2.5">
 					<button
-						type="button"
-						className="btn-ghost"
-						style={{ width: 32, justifyContent: "center", padding: "4px 0" }}
-						disabled={page === 0}
-						onClick={() => goPage(page - 1)}
-						aria-label="Previous page"
+type="button"
+className="btn-ghost w-[32px] justify-center px-0 py-1" disabled={page === 0}
+onClick={() => goPage(page - 1)}
+aria-label="Previous page"
 					>
 						◀
 					</button>
 					{pages.map((pg, i) =>
 						pg === -1 ? (
 							<span
-								// biome-ignore lint/suspicious/noArrayIndexKey: pagination ellipsis has no stable id
-								key={`el-${i}`}
-								style={{
-									width: 32,
-									textAlign: "center",
-									color: "var(--t3)",
-									paddingTop: 4,
-								}}
-							>
+// biome-ignore lint/suspicious/noArrayIndexKey: pagination ellipsis has no stable id
+key={`el-${i}`} className="w-[32px] text-center text-[var(--t3)] pt-1">
 								…
 							</span>
 						) : (
 							<button
-								type="button"
-								key={pg}
-								className={pg === page ? "btn" : "btn-ghost"}
-								style={{
-									width: 32,
-									justifyContent: "center",
-									padding: "4px 0",
-								}}
-								onClick={() => goPage(pg)}
+type="button"
+key={pg}
+className={cn(pg === page ? "btn" : "btn-ghost", "w-[32px] justify-center px-0 py-1")} onClick={() => goPage(pg)}
 							>
 								{pg + 1}
 							</button>
 						),
 					)}
 					<button
-						type="button"
-						className="btn-ghost"
-						style={{ width: 32, justifyContent: "center", padding: "4px 0" }}
-						disabled={page >= totalPages - 1}
-						onClick={() => goPage(page + 1)}
-						aria-label="Next page"
+type="button"
+className="btn-ghost w-[32px] justify-center px-0 py-1" disabled={page >= totalPages - 1}
+onClick={() => goPage(page + 1)}
+aria-label="Next page"
 					>
 						▶
 					</button>
@@ -1307,10 +1140,8 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 								)}
 							</div>
 							<button
-								type="button"
-								className="btn-ghost"
-								style={{ padding: "2px 10px" }}
-								onClick={() => setModalFact(null)}
+type="button"
+className="btn-ghost px-2.5 py-0.5" onClick={() => setModalFact(null)}
 							>
 								✕
 							</button>
@@ -1368,18 +1199,8 @@ onChange={(e) => setNewSourceUrl(e.target.value)}
 												</div>
 												{structured.examples.map((ex, i) => (
 													<pre
-														// biome-ignore lint/suspicious/noArrayIndexKey: examples are append-only
-														key={i}
-														style={{
-															background: "oklch(10% 0.008 210)",
-															borderRadius: 6,
-															padding: "8px 12px",
-															fontSize: "0.75rem",
-															overflowX: "auto",
-															color: "var(--t2)",
-															marginBottom: 8,
-														}}
-													>
+// biome-ignore lint/suspicious/noArrayIndexKey: examples are append-only
+key={i} className="bg-[oklch(10% 0.008 210)] rounded-md px-3 py-2 text-xs overflow-x-auto text-muted-foreground mb-2">
 														{ex}
 													</pre>
 												))}

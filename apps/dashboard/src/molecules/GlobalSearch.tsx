@@ -100,27 +100,23 @@ export const GlobalSearch = memo(function GlobalSearch() {
     <div className="relative mr-4">
       <div className="flex gap-1.5 items-center">
         <input
-          className="field"
-          style={{ width: 220, fontSize: "0.76rem", padding: "4px 10px" }}
-          placeholder="Search symbols, files…"
-          aria-label="Search symbols and files"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setHighlightedIndex(-1);
+className="field w-[220px] text-[0.048rem] px-2.5 py-1" placeholder="Search symbols, files…"
+aria-label="Search symbols and files"
+value={q}
+onChange={(e) => {
+setQ(e.target.value);
+setHighlightedIndex(-1);
           }}
-          onFocus={() => {
-            if (results.length > 0) setOpen(true);
+onFocus={() => {
+if (results.length > 0) setOpen(true);
           }}
-          onKeyDown={handleKeyDown}
-          onBlur={() => setTimeout(() => setOpen(false), 200)}
-        />
+onKeyDown={handleKeyDown}
+onBlur={() => setTimeout(() => setOpen(false), 200)}
+/>
         <select
-          className="field"
-          style={{ width: "auto", fontSize: "0.7rem", padding: "3px 6px" }}
-          aria-label="Search result type"
-          value={mode}
-          onChange={(e) => setMode(e.target.value as "all" | "symbol" | "file")}
+className="field w-auto text-[0.7rem] px-[6px] py-[3px]" aria-label="Search result type"
+value={mode}
+onChange={(e) => setMode(e.target.value as "all" | "symbol" | "file")}
         >
           <option value="all">All</option>
           <option value="symbol">Symbol</option>
@@ -151,22 +147,13 @@ export const GlobalSearch = memo(function GlobalSearch() {
         >
           {results.slice(0, 12).map((r, i) => (
             <div
-              key={`${r.kind}-${r.name ?? ""}-${r.path ?? ""}-${r.file ?? ""}`}
-              role="option"
-              aria-selected={i === highlightedIndex}
-              id={`search-result-${i}`}
-              tabIndex={0}
-              onMouseEnter={() => setHighlightedIndex(i)}
-              onClick={() => selectResult(r)}
-              style={{
-                padding: "5px 10px",
-                fontSize: "0.73rem",
-                fontFamily: "'JetBrains Mono', monospace",
-                color: "var(--t2)",
-                borderBottom: "1px solid var(--border)",
-                cursor: "pointer",
-              }}
-            >
+key={`${r.kind}-${r.name ?? ""}-${r.path ?? ""}-${r.file ?? ""}`}
+role="option"
+aria-selected={i === highlightedIndex}
+id={`search-result-${i}`}
+tabIndex={0}
+onMouseEnter={() => setHighlightedIndex(i)}
+onClick={() => selectResult(r)} className="px-[10px] py-[5px] text-[0.046rem] font-mono text-muted-foreground border-b cursor-pointer">
               <span className="text-primary mr-1.5">
                 {r.kind === "symbol" ? "◆" : "📄"}
               </span>

@@ -59,11 +59,9 @@ export default function SkillsPage() {
 			<div className="card">
 				<div className="frow">
 					<select
-						className="field"
-						style={{ width: "auto", minWidth: 140 }}
-						value={statusFilter}
-						onChange={(e) => {
-							setStatusFilter(e.target.value);
+className="field w-auto min-w-[140px]" value={statusFilter}
+onChange={(e) => {
+setStatusFilter(e.target.value);
 						}}
 					>
 						<option value="">All Statuses</option>
@@ -124,13 +122,7 @@ export default function SkillsPage() {
 							</span>
 						</button>
 						{expanded[s.id] && (
-							<div
-								style={{
-									marginTop: 12,
-									paddingTop: 12,
-									borderTop: "1px solid var(--border)",
-								}}
-							>
+							<div className="mt-3 pt-3 border-t">
 								<p className="text-muted-foreground text-[0.052rem] mb-2.5">
 									{s.description}
 								</p>
@@ -167,9 +159,7 @@ export default function SkillsPage() {
 					</div>
 				))
 			) : (
-				<div
-					style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
-				>
+				<div className="text-[var(--t3)] text-[0.82rem] px-0 py-5">
 					No skills found.
 				</div>
 			)}

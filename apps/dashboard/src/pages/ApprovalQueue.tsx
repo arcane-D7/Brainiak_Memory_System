@@ -163,15 +163,7 @@ className="card flex items-center justify-between mb-4"  >
 							<p className="m-[0.5rem 0px] text-[0.052rem] text-muted-foreground">
 								{req.reason}
 							</p>
-							<pre
-								style={{
-									fontSize: "0.75rem",
-									background: "var(--surface)",
-									padding: "0.5rem",
-									borderRadius: 4,
-									overflow: "auto",
-								}}
-							>
+							<pre className="text-xs bg-card p-[0.5px] rounded overflow-auto">
 								{JSON.stringify(req.arguments, null, 2)}
 							</pre>
 							<div className="frow gap-2 mt-2" >

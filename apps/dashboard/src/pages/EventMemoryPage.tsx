@@ -41,19 +41,7 @@ function SyntaxHighlightedJson({ json }: { json: string }) {
 	}, [json]);
 
 	return (
-		<pre
-			style={{
-				background: "#0d1117",
-				borderRadius: 6,
-				padding: "10px 14px",
-				fontSize: "0.72rem",
-				overflowX: "auto",
-				color: "#c9d1d9",
-				lineHeight: 1.6,
-				margin: 0,
-				fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-			}}
-		>
+		<pre className="bg-[#0d1117] rounded-md px-3.5 py-2.5 text-[0.045rem] overflow-x-auto text-[#c9d1d9] leading-relaxed m-0 font-mono">
 			{lines.map((ln, i) => (
 				<div key={i} style={{ paddingLeft: ln.indent * 7 }}>
 					{ln.isKeyValue ? (
@@ -148,10 +136,8 @@ export default function EventMemoryPage() {
 					}}
 				>
 					<select
-						className="field"
-						style={{ width: "auto", minWidth: 160 }}
-						value={wsId}
-						onChange={(e) => setWsId(e.target.value)}
+className="field w-auto min-w-[160px]" value={wsId}
+onChange={(e) => setWsId(e.target.value)}
 					>
 						<option value="">Select workspace…</option>
 						{workspaces.map((w) => (
@@ -161,13 +147,11 @@ export default function EventMemoryPage() {
 						))}
 					</select>
 					<select
-						className="field"
-						style={{ width: "auto", minWidth: 150 }}
-						value={eventType}
-						onChange={(e) => {
-							setEventType(e.target.value);
-							setPage(1);
-							setTimeout(() => load(), 50);
+className="field w-auto min-w-[150px]" value={eventType}
+onChange={(e) => {
+setEventType(e.target.value);
+setPage(1);
+setTimeout(() => load(), 50);
 						}}
 					>
 						<option value="">All Types</option>
@@ -180,16 +164,14 @@ export default function EventMemoryPage() {
 						<option value="context.note">context.note</option>
 					</select>
 					<input
-						className="field"
-						style={{ flex: 1, minWidth: 140 }}
-						placeholder="Search payload…"
-						value={query}
-						onChange={(e) => {
-							setQuery(e.target.value);
-							setPage(1);
+className="field flex-1 min-w-[140px]" placeholder="Search payload…"
+value={query}
+onChange={(e) => {
+setQuery(e.target.value);
+setPage(1);
 						}}
-						onKeyDown={(e) => e.key === "Enter" && load()}
-					/>
+onKeyDown={(e) => e.key === "Enter" && load()}
+/>
 					<button
 						type="button"
 						className="btn"
@@ -215,7 +197,7 @@ export default function EventMemoryPage() {
 								<th scope="col">Type</th>
 								<th scope="col">Source</th>
 								<th scope="col">Project</th>
-								<th scope="col" style={{ minWidth: 220 }}>Payload</th>
+								<th scope="col" className="min-w-[220px]">Payload</th>
 								<th scope="col">Sens.</th>
 								<th scope="col">Created</th>
 							</tr>
@@ -313,30 +295,16 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 					onKeyDown={(e) => { if (e.key === "Escape") setSelected(null); }}
 				>
 					<div
-						ref={jsonModalRef}
-						role="dialog"
-						aria-modal="true"
-						aria-label="Event detail"
-						style={{
-							background: "var(--surface)",
-							border: "1px solid var(--border)",
-							borderRadius: 10,
-							maxWidth: 720,
-							width: "100%",
-							maxHeight: "85vh",
-							overflow: "auto",
-							padding: 24,
-						}}
-						onClick={(e) => e.stopPropagation()}
-						onKeyDown={(e) => e.stopPropagation()}
-					>
+ref={jsonModalRef}
+role="dialog"
+aria-modal="true"
+aria-label="Event detail" onClick={(e) => e.stopPropagation()}
+onKeyDown={(e) => e.stopPropagation()} className="bg-card border rounded-[10px] max-w-[720px] w-full max-h-[85px] overflow-auto p-6">
 						<div className="flex justify-between mb-3.5">
 							<Bdg c="a">{selected.event_type}</Bdg>
 							<button
-								type="button"
-								className="btn-ghost"
-								style={{ padding: "2px 10px" }}
-								onClick={() => setSelected(null)}
+type="button"
+className="btn-ghost px-2.5 py-0.5" onClick={() => setSelected(null)}
 							>
 								✕
 							</button>

@@ -86,19 +86,8 @@ export default function SecurityPage() {
 							onChange={(e) => setNewPwd(e.target.value)}
 						/>
 						<button
-							type="button"
-							onClick={() => setShowPassword(!showPassword)}
-							style={{
-								background: "none",
-								border: "1px solid var(--border)",
-								borderRadius: 4,
-								color: "var(--t2)",
-								cursor: "pointer",
-								fontSize: "0.8rem",
-								padding: "0 10px",
-								whiteSpace: "nowrap",
-							}}
-						>
+type="button"
+onClick={() => setShowPassword(!showPassword)} className="bg-transparent border rounded text-muted-foreground cursor-pointer text-[0.8rem] px-2.5 py-0 whitespace-nowrap">
 							{showPassword ? "Hide" : "Show"}
 						</button>
 					</div>
@@ -106,14 +95,7 @@ export default function SecurityPage() {
 						const strength = passwordStrength(newPwd);
 						return (
 							<div className="mt-1">
-								<div
-									style={{
-										height: 4,
-										background: "var(--border)",
-										borderRadius: 2,
-										overflow: "hidden",
-									}}
-								>
+								<div className="h-[4px] bg-[var(--border)] rounded-sm overflow-hidden">
 									<div
 										style={{
 											width: `${(strength.score / 5) * 100}%`,

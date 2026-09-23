@@ -127,10 +127,8 @@ export default function ConversationsPage() {
 					}}
 				>
 					<select
-						className="field"
-						style={{ width: "auto", minWidth: 180 }}
-						value={wsId}
-						onChange={(e) => { setWsId(e.target.value); setPage(1); }}
+className="field w-auto min-w-[180px]" value={wsId}
+onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					>
 						<option value="">Select workspace…</option>
 						{workspaces.map((w) => (
@@ -195,16 +193,8 @@ onKeyDown={(e) => e.key === "Enter" && doSearch()}
 						</div>
 						{searchResults.map((m, i) => (
 							<div
-								// biome-ignore lint/suspicious/noArrayIndexKey: search results are stable
-								key={i}
-								style={{
-									padding: "8px 0",
-									borderBottom: "1px solid var(--border)",
-									fontSize: "0.81rem",
-									display: "flex",
-									gap: 10,
-								}}
-							>
+// biome-ignore lint/suspicious/noArrayIndexKey: search results are stable
+key={i} className="px-0 py-2 border-b text-[0.051rem] flex gap-2.5">
 								<Bdg c={m.role === "user" ? "b" : "g"}>{m.role}</Bdg>
 								<span className="text-muted-foreground">
 									{m.content?.slice(0, 300)}
@@ -258,12 +248,10 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 									</td>
 									<td>
 										<button
-											type="button"
-											className="btn-ghost"
-											style={{ fontSize: "0.72rem", padding: "2px 8px" }}
-											onClick={(ev) => {
-												ev.stopPropagation();
-												openMessages(c.id);
+type="button"
+className="btn-ghost text-[0.045rem] px-2 py-0.5" onClick={(ev) => {
+ev.stopPropagation();
+openMessages(c.id);
 											}}
 										>
 											View
@@ -339,11 +327,9 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 								</div>
 							</div>
 							<button
-								type="button"
-								className="btn-ghost"
-								style={{ padding: "2px 10px" }}
-								onClick={() => setOpenConvId(null)}
-								aria-label="Close conversation viewer"
+type="button"
+className="btn-ghost px-2.5 py-0.5" onClick={() => setOpenConvId(null)}
+aria-label="Close conversation viewer"
 							>
 								✕
 							</button>

@@ -89,7 +89,7 @@ export default function TechStackPage() {
 			<PageHead prefix="INTELLIGENCE" title="Tech Stack" />
 
 			{error && (
-				<div className="card" style={{ marginBottom: 16, borderColor: "oklch(55% 0.18 22)" }}>
+				<div className="card mb-4 border-[oklch(55% 0.18 22)]" >
 					<span className="text-[oklch(70% 0.15 22)] text-[0.82rem]">
 						⚠️ {error}
 					</span>
@@ -125,7 +125,7 @@ export default function TechStackPage() {
 			</div>
 
 			{loading && (
-				<div style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}>
+				<div className="text-[var(--t3)] text-[0.82rem] px-0 py-5">
 					Loading…
 				</div>
 			)}
@@ -165,7 +165,7 @@ export default function TechStackPage() {
 					))}
 				</div>
 			) : stack && !loading ? (
-				<div style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}>
+				<div className="text-[var(--t3)] text-[0.82rem] px-0 py-5">
 					No projects found in this workspace.
 				</div>
 			) : null}
@@ -202,7 +202,7 @@ function ProjectPanel({
 			</div>
 
 			{expanded && (
-				<div style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+				<div className="mt-3 border-t pt-3">
 					{project.test_framework && (
 						<div className="mb-2">
 							<span className="text-[0.045rem] text-[var(--t3)]">Test:</span>{" "}
@@ -219,7 +219,7 @@ function ProjectPanel({
 function DependencyTable({ deps }: { deps: TechStackDependency[] }) {
 	if (!deps.length) {
 		return (
-			<div style={{ fontSize: "0.72rem", color: "var(--t3)", padding: "4px 0" }}>
+			<div className="text-[0.045rem] text-[var(--t3)] px-0 py-1">
 				No dependencies detected.
 			</div>
 		);

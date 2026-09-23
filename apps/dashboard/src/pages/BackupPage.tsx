@@ -160,10 +160,8 @@ export default function BackupPage() {
 				<div className="card-title">Automatic Schedule</div>
 				<div className="frow">
 					<select
-						className="field"
-						style={{ width: "auto", minWidth: 180 }}
-						value={schedule}
-						onChange={(e) => setSchedule(e.target.value)}
+className="field w-auto min-w-[180px]" value={schedule}
+onChange={(e) => setSchedule(e.target.value)}
 					>
 						<option value="none">Disabled</option>
 						<option value="hourly">Every Hour</option>

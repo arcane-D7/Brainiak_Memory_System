@@ -128,10 +128,8 @@ export default function OverviewPage() {
         <div className="card-title">Quick Actions</div>
         <div className="flex gap-2.5 items-center flex-wrap mb-3">
           <select
-            className="field"
-            style={{ width: "auto", minWidth: 160 }}
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
+className="field w-auto min-w-[160px]" value={current}
+onChange={(e) => setCurrent(e.target.value)}
           >
             {workspaces.length === 0 && <option value="">— no workspaces —</option>}
             {workspaces.map((w) => (
@@ -166,32 +164,12 @@ export default function OverviewPage() {
           </button>
         </div>
         {(cmdResult.index || cmdResult.graph || cmdResult.doctor) && (
-          <pre
-            style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: "0.76rem",
-              color: "var(--t2)",
-              background: "oklch(10% 0.007 210)",
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              padding: "10px 14px",
-              whiteSpace: "pre-wrap",
-              margin: 0,
-            }}
-          >
+          <pre className="font-mono text-[0.048rem] text-muted-foreground bg-[oklch(10% 0.007 210)] border rounded-md px-3.5 py-2.5 whitespace-pre-wrap m-0">
             {[cmdResult.index, cmdResult.graph, cmdResult.doctor].filter(Boolean).join("\n\n")}
           </pre>
         )}
         {indexStatus && (
-          <div
-            style={{
-              display: "flex",
-              gap: 18,
-              flexWrap: "wrap",
-              color: "var(--t3)",
-              fontSize: "0.75rem",
-            }}
-          >
+          <div className="flex gap-[18px] flex-wrap text-[var(--t3)] text-xs">
             <span>
               Index: <strong>{indexStatus.freshness}</strong>
             </span>
@@ -214,7 +192,7 @@ export default function OverviewPage() {
 
       <div className="card">
         <div className="card-title">Initialization Sequence</div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+        <div className="flex flex-col gap-[11px]">
           {(
             [
               ["01", "Create workspace", "brainiak workspace create --id <name>"],

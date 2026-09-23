@@ -120,18 +120,12 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 				</p>
 				<div className="frow mb-2" >
 					<input
-						className="field"
-						style={{
-							flex: 1,
-							minWidth: 220,
-							fontFamily: "'JetBrains Mono', monospace",
-						}}
-						type="password"
-						placeholder="Bearer token…"
-						value={key}
-						onChange={(e) => setKey(e.target.value)}
-						onKeyDown={(e) => e.key === "Enter" && saveKey()}
-					/>
+className="field flex-1 min-w-[220px] font-mono" type="password"
+placeholder="Bearer token…"
+value={key}
+onChange={(e) => setKey(e.target.value)}
+onKeyDown={(e) => e.key === "Enter" && saveKey()}
+/>
 					<button type="button" className="btn" onClick={saveKey}>
 						Save
 					</button>
@@ -260,23 +254,14 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 				<div className="card-title">Privacy & Telemetry</div>
 
 				<div
-					className="privacy-notice"
-					style={{
-						background: "var(--surface)",
-						padding: "1rem",
-						borderRadius: "8px",
-						marginBottom: "1rem",
-						fontSize: "0.85rem",
-						lineHeight: "1.5",
-					}}
-				>
+className="privacy-notice bg-card p-[1px] rounded-lg mb-[1px] text-sm leading-normal"  >
 					<h3 className="m-0 text-base">Privacy Notice</h3>
 					<p className="m-0">
 						Brainiak Memory System operates entirely locally. Your code, API keys,
 						and workspace data never leave your machine unless you explicitly
 						configure a remote provider.
 					</p>
-					<ul style={{ margin: "0.5rem 0 0 0", paddingLeft: "1.2rem" }}>
+					<ul className="m-[0.5px] pl-[1.2rempx]">
 						<li>
 							<strong>Local Storage:</strong> All data is stored in SQLite
 							databases under <code>~/.brainiak/</code>

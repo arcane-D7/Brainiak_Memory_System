@@ -316,9 +316,7 @@ export default function AuditPage() {
 					</div>
 				)}
 				{dupGroups.length === 0 && !dupBusy && !dupError && (
-					<div
-						style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "12px 0" }}
-					>
+					<div className="text-[var(--t3)] text-[0.82rem] px-0 py-3">
 						No duplicate groups detected. Click "Find Duplicates" to scan.
 					</div>
 				)}
@@ -403,14 +401,12 @@ disabled={isMerging}  >
 				<div
 className="frow gap-2.5 flex-wrap mb-3.5 items-center"  >
 					<select
-						value={filters.eventType}
-						onChange={(e) => {
-							setFilters((prev) => ({ ...prev, eventType: e.target.value }));
-							setPage(1);
+value={filters.eventType}
+onChange={(e) => {
+setFilters((prev) => ({ ...prev, eventType: e.target.value }));
+setPage(1);
 						}}
-						className="select"
-						style={{ minWidth: 160, fontSize: "0.78rem" }}
-					>
+className="select min-w-[160px] text-[0.78rem]"  >
 						{EVENT_TYPES.map((t) => (
 							<option key={t} value={t}>
 								{t === "all" ? "All events" : t}
@@ -419,14 +415,12 @@ className="frow gap-2.5 flex-wrap mb-3.5 items-center"  >
 					</select>
 
 					<select
-						value={filters.workspaceId}
-						onChange={(e) => {
-							setFilters((prev) => ({ ...prev, workspaceId: e.target.value }));
-							setPage(1);
+value={filters.workspaceId}
+onChange={(e) => {
+setFilters((prev) => ({ ...prev, workspaceId: e.target.value }));
+setPage(1);
 						}}
-						className="select"
-						style={{ minWidth: 160, fontSize: "0.78rem" }}
-					>
+className="select min-w-[160px] text-[0.78rem]"  >
 						<option value="all">All workspaces</option>
 						{workspaces.map((w) => (
 							<option key={w.id} value={w.id}>
@@ -456,9 +450,7 @@ className="select text-[0.78rem]" />
 
 				{auditLoading && <div className="msg-info">Loading audit data…</div>}
 				{!auditLoading && events.length === 0 ? (
-					<div
-						style={{ color: "var(--t3)", fontSize: "0.82rem", padding: "20px 0" }}
-					>
+					<div className="text-[var(--t3)] text-[0.82rem] px-0 py-5">
 						No audit events match the selected filters.
 					</div>
 				) : (

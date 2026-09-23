@@ -143,13 +143,7 @@ export default function SubagentsPage() {
 			{error && <div className="msg-err">{error}</div>}
 
 			{/* Tab bar */}
-			<div
-				style={{
-					display: "flex",
-					borderBottom: "1px solid var(--border)",
-					marginBottom: 16,
-				}}
-			>
+			<div className="flex border-b mb-4">
 				<Tab id="brainiak" label="Brainiak Agents" />
 				<Tab id="ide" label="IDE Agents" />
 			</div>
@@ -244,7 +238,7 @@ export default function SubagentsPage() {
 			)}
 
 			{tab === "ide" && (
-				<div style={{ display: "flex", gap: 14, height: 600 }}>
+				<div className="flex gap-3.5 h-[600px]">
 					{/* File list panel */}
 					<div
 						style={{
@@ -262,12 +256,10 @@ value={ideFilter}
 onChange={(e) => setIdeFilter(e.target.value)}
 />
 							<button
-								type="button"
-								className="btn-ghost"
-								onClick={loadIdeFiles}
-								disabled={ideLoading}
-								style={{ padding: "6px 10px" }}
-								aria-label="Refresh IDE agent files"
+type="button"
+className="btn-ghost px-2.5 py-1.5"
+onClick={loadIdeFiles}
+disabled={ideLoading} aria-label="Refresh IDE agent files"
 							>
 								{ideLoading ? "⟳" : "↻"}
 							</button>
@@ -275,17 +267,7 @@ onChange={(e) => setIdeFilter(e.target.value)}
 						<div className="flex-1 overflow-y-auto flex flex-col gap-2.5">
 							{Object.entries(byIde).map(([ide, files]) => (
 								<div key={ide}>
-									<div
-										style={{
-											fontSize: "0.66rem",
-											fontWeight: 700,
-											letterSpacing: "0.12em",
-											textTransform: "uppercase",
-											color: "var(--t3)",
-											marginBottom: 5,
-											paddingLeft: 4,
-										}}
-									>
+									<div className="text-[0.041rem] font-bold tracking-[0.12em] uppercase text-[var(--t3)] mb-[5px] pl-1">
 										<Bdg color={IDE_COLOR[ide] ?? "m"}>{ide}</Bdg>
 										<span className="ml-1.5">{files.length} files</span>
 									</div>
@@ -321,16 +303,7 @@ onChange={(e) => setIdeFilter(e.target.value)}
 														"transparent";
 											}}
 										>
-											<div
-												style={{
-													fontSize: "0.78rem",
-													color: "var(--t1)",
-													fontFamily: "'JetBrains Mono', monospace",
-													overflow: "hidden",
-													textOverflow: "ellipsis",
-													whiteSpace: "nowrap",
-												}}
-											>
+											<div className="text-[0.78rem] text-foreground font-mono overflow-hidden text-ellipsis whitespace-nowrap">
 												{f.name}
 											</div>
 											<div className="text-[0.041rem] text-[var(--t3)] mt-0.5">
@@ -341,25 +314,13 @@ onChange={(e) => setIdeFilter(e.target.value)}
 								</div>
 							))}
 							{Object.keys(byIde).length === 0 && !ideLoading && (
-								<div
-									style={{
-										color: "var(--t3)",
-										fontSize: "0.81rem",
-										padding: "12px 4px",
-									}}
-								>
+								<div className="text-[var(--t3)] text-[0.051rem] px-1 py-3">
 									No agent files found. Check that VS Code / Cursor is
 									installed.
 								</div>
 							)}
 							{ideLoading && (
-								<div
-									style={{
-										color: "var(--t3)",
-										fontSize: "0.81rem",
-										padding: "12px 4px",
-									}}
-								>
+								<div className="text-[var(--t3)] text-[0.051rem] px-1 py-3">
 									Loading…
 								</div>
 							)}
@@ -367,15 +328,7 @@ onChange={(e) => setIdeFilter(e.target.value)}
 					</div>
 
 					{/* File editor panel */}
-					<div
-						style={{
-							flex: 1,
-							display: "flex",
-							flexDirection: "column",
-							gap: 8,
-							minWidth: 0,
-						}}
-					>
+					<div className="flex-1 flex flex-col gap-2 min-w-0">
 						{selectedFile ? (
 							<>
 								<div className="flex items-center justify-between flex-wrap gap-2">
@@ -406,24 +359,9 @@ onChange={(e) => setIdeFilter(e.target.value)}
 									</div>
 								</div>
 								<textarea
-									value={fileContent}
-									onChange={(e) => setFileContent(e.target.value)}
-									spellCheck={false}
-									style={{
-										flex: 1,
-										width: "100%",
-										resize: "none",
-										background: "oklch(10% 0.007 210)",
-										border: "1px solid var(--border)",
-										borderRadius: 6,
-										color: "var(--t1)",
-										fontFamily: "'JetBrains Mono', monospace",
-										fontSize: "0.78rem",
-										lineHeight: 1.7,
-										padding: "12px 14px",
-										outline: "none",
-									}}
-								/>
+value={fileContent}
+onChange={(e) => setFileContent(e.target.value)}
+spellCheck={false} className="flex-1 w-full resize-none bg-[oklch(10% 0.007 210)] border rounded-md text-foreground font-mono text-[0.78rem] leading-relaxed px-3.5 py-3 outline-none"/>
 							</>
 						) : (
 							<div className="flex items-center justify-center h-full text-[var(--t3)] text-[0.052rem]">

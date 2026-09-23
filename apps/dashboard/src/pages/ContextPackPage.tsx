@@ -46,7 +46,7 @@ export default function ContextPackPage() {
 				{items.length === 0 ? (
 					<div className="text-[var(--t3)] text-[0.8rem]">{empty}</div>
 				) : (
-					<ul style={{ paddingLeft: "1.1rem" }}>
+					<ul className="pl-[1.1rempx]">
 						{items.map((it) => (
 							<li
 key={it} className="text-muted-foreground text-[0.051rem] mb-[3px]">
@@ -71,10 +71,8 @@ key={it} className="text-muted-foreground text-[0.051rem] mb-[3px]">
 			<div className="card">
 				<div className="frow">
 					<select
-						className="field"
-						style={{ width: "auto", minWidth: 160 }}
-						value={wsId}
-						onChange={(e) => setWsId(e.target.value)}
+className="field w-auto min-w-[160px]" value={wsId}
+onChange={(e) => setWsId(e.target.value)}
 					>
 						{workspaces.map((w) => (
 							<option key={w.id} value={w.id}>
@@ -83,13 +81,11 @@ key={it} className="text-muted-foreground text-[0.051rem] mb-[3px]">
 						))}
 					</select>
 					<input
-						className="field"
-						style={{ flex: 1, minWidth: 200 }}
-						placeholder="Describe your coding task…"
-						value={task}
-						onChange={(e) => setTask(e.target.value)}
-						onKeyDown={(e) => e.key === "Enter" && prepare()}
-					/>
+className="field flex-1 min-w-[200px]" placeholder="Describe your coding task…"
+value={task}
+onChange={(e) => setTask(e.target.value)}
+onKeyDown={(e) => e.key === "Enter" && prepare()}
+/>
 					<button
 						type="button"
 						className="btn"
@@ -184,7 +180,7 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 							<div className="sub-label">
 								Excluded ({result.excluded.length})
 							</div>
-							<ul style={{ paddingLeft: "1.1rem" }}>
+							<ul className="pl-[1.1rempx]">
 								{result.excluded.map((ex) => (
 									<li
 key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
