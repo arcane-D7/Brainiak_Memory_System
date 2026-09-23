@@ -203,15 +203,7 @@ onChange={(e) => setCurrent(e.target.value)}
             ] as [string, string, string][]
           ).map(([n, label, cmd]) => (
             <div key={n} className="flex gap-3.5 items-baseline">
-              <span
-                style={{
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: "0.67rem",
-                  color: "var(--accent)",
-                  width: 20,
-                  flexShrink: 0,
-                }}
-              >
+              <span className="w-5 shrink-0 font-mono text-[0.67rem] text-primary">
                 {n}
               </span>
               <span className="text-[0.83rem] text-muted-foreground flex-1">{label}</span>

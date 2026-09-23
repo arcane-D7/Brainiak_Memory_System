@@ -240,15 +240,7 @@ export default function SubagentsPage() {
 			{tab === "ide" && (
 				<div className="flex gap-3.5 h-[600px]">
 					{/* File list panel */}
-					<div
-						style={{
-							width: 280,
-							flexShrink: 0,
-							display: "flex",
-							flexDirection: "column",
-							gap: 8,
-						}}
-					>
+					<div className="w-[280px] shrink-0 flex flex-col gap-2">
 						<div className="frow gap-1.5" >
 							<input
 className="field flex-1" placeholder="Filter files…"

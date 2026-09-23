@@ -99,7 +99,7 @@ export default function OrbitPage() {
   };
 
   return (
-    <div className="page" style={{ padding: "0 24px 40px", maxWidth: 1200, margin: "0 auto" }}>
+    <div className="page pt-0 px-6 pb-10 max-w-[1200px] mt-0 mb-0 mr-auto ml-auto" >
       <PageHead prefix="sys.orbit" title={level === "grid" ? "Orb" : "Project orb"} />
 
       {/* level 0 — project orbs */}

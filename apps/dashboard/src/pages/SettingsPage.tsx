@@ -255,13 +255,13 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 
 				<div
 className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-normal"  >
-					<h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1rem" }}>Privacy Notice</h3>
+					<h3 className="mt-0 mr-0 mb-[0.5rem] ml-0 text-base">Privacy Notice</h3>
 					<p className="m-0">
 						Brainiak Memory System operates entirely locally. Your code, API keys,
 						and workspace data never leave your machine unless you explicitly
 						configure a remote provider.
 					</p>
-					<ul style={{ margin: "0.5rem 0 0 0", paddingLeft: "1.2rem" }}>
+					<ul className="mt-[0.5rem] mr-0 mb-0 ml-0 pl-[1.2rempx]">
 						<li>
 							<strong>Local Storage:</strong> All data is stored in SQLite
 							databases under <code>~/.brainiak/</code>
@@ -327,14 +327,7 @@ className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-
 					).map(([label, cmd]) => (
 						<div
 key={label} className="flex gap-3.5 items-baseline">
-							<span
-								style={{
-									fontSize: "0.81rem",
-									color: "var(--t3)",
-									width: 140,
-									flexShrink: 0,
-								}}
-							>
+							<span className="text-[0.81rem] text-[var(--t3)] w-[140px] shrink-0">
 								{label}
 							</span>
 							<code>{cmd}</code>
