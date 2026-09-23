@@ -443,6 +443,9 @@ function parseStyleBody(body) {
 		const value = lit[2] ?? lit[3] ?? Number(lit[4]);
 		pairs.push([prop, value]);
 		i += lit[0].length;
+		// Tolerate TypeScript assertions after a literal: `as const`, `as number`.
+		const assertion = /^\s+as\s+(const|number|string)\b/.exec(body.slice(i));
+		if (assertion) i += assertion[0].length;
 	}
 	return pairs;
 }

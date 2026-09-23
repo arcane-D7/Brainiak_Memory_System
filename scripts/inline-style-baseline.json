@@ -1,6 +1,6 @@
 {
   "note": "S94-001 inline-style ratchet baseline. Decreases only. Lower this value whenever a wave migrates more files; the guard fails if the count rises.",
-  "baseline": 71,
+  "baseline": 49,
   "updated": "2026-09-23",
   "note": "Counted after fixing the codemod rem-unit bug (values were being divided by 16). 528 of 659 blocks converted; the remaining 131 are dynamic values, gradients, and unique one-offs."
 }

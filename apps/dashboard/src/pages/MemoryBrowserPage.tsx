@@ -191,14 +191,7 @@ if (e.key === "Enter" || e.key === " ")
 setExpandedId(isExp ? null : ep.id || null);
                   }} className="cursor-pointer text-left w-full font-inherit text-inherit text-inherit bg-transparent border-0 p-0">
                   <div className="flex justify-between items-start mb-1.5">
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: 8,
-                        alignItems: "center",
-                        flexWrap: "wrap" as const,
-                      }}
-                    >
+                    <div className="flex gap-2 items-center flex-wrap">
                       <Bdg color="g">{ep.kind ?? "episode"}</Bdg>
                       {ep.sensitivity && ep.sensitivity !== "internal" && (
                         <Bdg color="m">{ep.sensitivity}</Bdg>
@@ -207,14 +200,7 @@ setExpandedId(isExp ? null : ep.id || null);
                         {title}
                       </span>
                     </div>
-                    <span
-                      style={{
-                        color: "var(--t3)",
-                        fontSize: "0.7rem",
-                        fontFamily: "'JetBrains Mono', monospace",
-                        whiteSpace: "nowrap" as const,
-                      }}
-                    >
+                    <span className="text-[var(--t3)] text-[0.7rem] font-mono whitespace-nowrap">
                       {ep.created_at?.slice(0, 16)}
                     </span>
                   </div>
