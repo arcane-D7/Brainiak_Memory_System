@@ -95,6 +95,7 @@ impl TelemetryStore {
             secrets_detected: metrics.secrets_detected,
             placeholders_rehydrated: metrics.placeholders_rehydrated,
             policy_decision: metrics.policy_decision.clone(),
+            context_profile: metrics.context_profile.clone(),
             timestamp: metrics.timestamp.to_rfc3339(),
         })
     }
@@ -129,6 +130,7 @@ impl TelemetryStore {
             secrets_detected: row.secrets_detected,
             placeholders_rehydrated: row.placeholders_rehydrated,
             policy_decision: row.policy_decision,
+            context_profile: row.context_profile,
             timestamp: row
                 .timestamp
                 .parse::<chrono::DateTime<Utc>>()
@@ -173,6 +175,7 @@ mod tests {
             secrets_detected: 0,
             placeholders_rehydrated: 0,
             policy_decision: "Allow".to_string(),
+            context_profile: "default".to_string(),
             timestamp: Utc::now(),
         }
     }

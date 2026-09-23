@@ -198,6 +198,7 @@ pub async fn request_log(
                 "secrets_redacted": m.secrets_redacted,
                 "placeholders_rehydrated": m.placeholders_rehydrated,
                 "policy_decision": m.policy_decision,
+                "context_profile": m.context_profile,
                 "tools_injected": m.tools_injected,
                 "skills_injected": m.skills_injected,
                 "context_tokens_injected": m.context_tokens_injected,
@@ -525,6 +526,7 @@ mod tests {
             secrets_detected: 0,
             placeholders_rehydrated: 0,
             policy_decision: "Allow".to_string(),
+            context_profile: "default".to_string(),
             timestamp: Utc::now(),
         }
     }

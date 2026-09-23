@@ -42,6 +42,9 @@ pub struct StoredTelemetry {
     pub placeholders_rehydrated: u32,
     /// The policy decision kind (e.g. "Allow", "Deny", "LocalOnly") (UX-4205).
     pub policy_decision: String,
+    /// Budget profile selected by the context compiler
+    /// ("minimal" | "default" | "deep_debug") — training label (B-2).
+    pub context_profile: String,
     pub timestamp: String,
 }
 
@@ -55,8 +58,9 @@ impl Storage {
                 reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                 retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
                 context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
-                streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
-            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30)",
+                streaming, secrets_detected, placeholders_rehydrated, policy_decision,
+                context_profile, timestamp
+            ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)",
             params![
                 row.id,
                 row.request_id,
@@ -87,6 +91,7 @@ impl Storage {
                 row.secrets_detected,
                 row.placeholders_rehydrated,
                 row.policy_decision,
+                row.context_profile,
                 row.timestamp,
             ],
         )?;
@@ -101,7 +106,8 @@ impl Storage {
                     reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                     retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
                     context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
-                    streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
+                    streaming, secrets_detected, placeholders_rehydrated, policy_decision,
+                    context_profile, timestamp
              FROM gateway_telemetry ORDER BY timestamp DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], map_row)?;
@@ -120,7 +126,8 @@ impl Storage {
                     reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                     retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
                     context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
-                    streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
+                    streaming, secrets_detected, placeholders_rehydrated, policy_decision,
+                    context_profile, timestamp
              FROM gateway_telemetry WHERE provider = ?1 ORDER BY timestamp DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![provider, limit as i64], map_row)?;
@@ -139,7 +146,8 @@ impl Storage {
                     reasoning_tokens, cache_read_tokens, cache_write_tokens, tokens_per_second,
                     retry_count, rate_limit_count, error_type, websearch_provider, websearch_used,
                     context_tokens_injected, skills_injected, tools_injected, secrets_redacted,
-                    streaming, secrets_detected, placeholders_rehydrated, policy_decision, timestamp
+                    streaming, secrets_detected, placeholders_rehydrated, policy_decision,
+                    context_profile, timestamp
              FROM gateway_telemetry WHERE model_served = ?1 ORDER BY timestamp DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![model, limit as i64], map_row)?;
@@ -178,7 +186,8 @@ fn map_row(row: &rusqlite::Row<'_>) -> std::result::Result<StoredTelemetry, rusq
         secrets_detected: row.get(26)?,
         placeholders_rehydrated: row.get(27)?,
         policy_decision: row.get(28)?,
-        timestamp: row.get(29)?,
+        context_profile: row.get(29)?,
+        timestamp: row.get(30)?,
     })
 }
 
@@ -222,6 +231,7 @@ mod tests {
             secrets_detected: 0,
             placeholders_rehydrated: 0,
             policy_decision: "Allow".to_string(),
+            context_profile: "default".to_string(),
             timestamp: "2026-06-19T10:00:00Z".to_string(),
         }
     }

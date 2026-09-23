@@ -25,6 +25,18 @@ use crate::routing::router::TaskType;
 // ContextCompiler
 // ---------------------------------------------------------------------------
 
+/// Wire name for a budget profile — matches the serde `snake_case`
+/// representation used by `BudgetProfile` ("minimal" | "default" |
+/// "deep_debug"). Kept explicit so telemetry/training labels are stable.
+fn budget_profile_name(profile: BudgetProfile) -> String {
+    match profile {
+        BudgetProfile::Minimal => "minimal",
+        BudgetProfile::Default => "default",
+        BudgetProfile::DeepDebug => "deep_debug",
+    }
+    .to_string()
+}
+
 /// The context compiler — orchestrates the context compilation pipeline.
 ///
 /// The compiler coordinates:
@@ -152,58 +164,11 @@ impl ContextCompiler {
         workspace: &str,
         task_type: &TaskType,
     ) -> CompiledContext {
-        // --- System additions ---
-        let system_additions = vec![
-            format!("workspace: {workspace}"),
-            format!("task_type: {task_type:?}"),
-            format!("model: {}", request.model),
-        ];
-
-        // --- Project rules (placeholder) ---
-        // In a full implementation, rules would be loaded from the project
-        // profile. For now, we include a basic rule.
-        let project_rules = vec!["Follow project conventions.".to_string()];
-
-        // --- Skills (empty — caller provides via SkillLibrary) ---
-        let selected_skills: Vec<SelectedSkill> = Vec::new();
-
-        // --- Tools (empty — caller provides via tool selection) ---
-        let selected_tools = request.tools.clone().unwrap_or_default();
-
-        // --- Memory nodes (empty — caller provides via graph retrieval) ---
-        let memory_nodes: Vec<GraphNode> = Vec::new();
-
-        // --- File snippets (empty — caller provides) ---
-        let file_snippets: Vec<FileSnippet> = Vec::new();
-
-        // --- Prior decisions (empty — caller provides via graph retrieval) ---
-        let prior_decisions: Vec<DecisionNode> = Vec::new();
-
-        // --- Token estimate ---
-        let total_token_estimate = self.estimate_total_tokens(
-            &system_additions,
-            &project_rules,
-            &selected_skills,
-            &selected_tools,
-            &memory_nodes,
-            &file_snippets,
-            &prior_decisions,
-        );
-
-        // --- Discarded items (none yet — budget enforcement is a future step) ---
-        let discarded_items: Vec<DiscardedContextItem> = Vec::new();
-
-        CompiledContext {
-            system_additions,
-            project_rules,
-            selected_skills,
-            selected_tools,
-            memory_nodes,
-            file_snippets,
-            prior_decisions,
-            total_token_estimate,
-            discarded_items,
-        }
+        // B-2 fix: the previous inline stub duplicated compile_with with all
+        // optional sources empty AND skipped budget enforcement/profile
+        // selection. Delegating keeps one code path and makes the budget
+        // profile observable to telemetry.
+        self.compile_with(request, workspace, task_type, None, None, None)
     }
 
     /// Compiles context with optional skill library and graph nodes.
@@ -327,6 +292,7 @@ impl ContextCompiler {
             prior_decisions,
             total_token_estimate,
             discarded_items,
+            context_profile: budget_profile_name(self.select_budget_profile(task_type)),
         }
     }
 

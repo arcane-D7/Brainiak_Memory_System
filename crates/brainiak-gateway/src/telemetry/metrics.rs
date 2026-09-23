@@ -43,6 +43,9 @@ pub struct RequestMetrics {
     pub placeholders_rehydrated: u32,
     /// The policy decision kind (e.g. "Allow", "Deny", "LocalOnly") (UX-4205).
     pub policy_decision: String,
+    /// Budget profile selected by the context compiler
+    /// ("minimal" | "default" | "deep_debug") — training label (B-2).
+    pub context_profile: String,
     pub timestamp: DateTime<Utc>,
 }
 
@@ -118,6 +121,7 @@ mod tests {
             secrets_detected: 0,
             placeholders_rehydrated: 0,
             policy_decision: "Allow".to_string(),
+            context_profile: "default".to_string(),
             timestamp: Utc::now(),
         }
     }
