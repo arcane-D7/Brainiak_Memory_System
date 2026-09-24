@@ -77,32 +77,32 @@ export default function WorkspacesPage() {
   };
 
   return (
-    <div className="page">
+    <div className="animate-[fadein_0.22s_ease-out]">
       <PageHead prefix="sys.02" title="Workspaces" />
-      {error && <div className="msg-err">{error}</div>}
-      <div className="card">
-        <div className="card-title">New Workspace</div>
-        <div className="fg2 mb-2.5" >
+      {error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+        <div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">New Workspace</div>
+        <div className="grid grid-cols-2 gap-[9px] mb-2.5" >
           <input
-            className="field"
+            className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
             placeholder="ID — lowercase slug"
             value={form.id}
             onChange={(e) => setForm({ ...form, id: e.target.value })}
           />
           <input
-            className="field"
+            className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
             placeholder="Display name"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
           <input
-            className="field"
+            className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
             placeholder="Root path"
             value={form.root}
             onChange={(e) => setForm({ ...form, root: e.target.value })}
           />
           <select
-            className="field"
+            className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
             value={form.storage_mode}
             onChange={(e) => setForm({ ...form, storage_mode: e.target.value })}
           >
@@ -111,13 +111,13 @@ export default function WorkspacesPage() {
             <option value="online_only">Online Only (⚠)</option>
           </select>
         </div>
-        <button type="button" className="btn" onClick={create}>
+        <button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={create}>
           Create Workspace
         </button>
       </div>
       {loading && <div className="msg-info">Loading workspaces…</div>}
       {workspaces.length > 0 && (
-        <table className="tbl">
+        <table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
           <thead>
             <tr>
               <th scope="col">ID</th>
@@ -141,7 +141,7 @@ export default function WorkspacesPage() {
                   <Bdg color="p">{String(ws.runtime_mode ?? "")}</Bdg>
                 </td>
                 <td className="text-right">
-                  <button type="button" className="btn-danger" onClick={() => setShowDelete(ws.id)}>
+                  <button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--danger)] border border-[color-mix(in_oklch,var(--danger)_35%,transparent)] transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] hover:border-[var(--danger)]" onClick={() => setShowDelete(ws.id)}>
                     Delete
                   </button>
                 </td>

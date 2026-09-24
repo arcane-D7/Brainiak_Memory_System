@@ -208,7 +208,7 @@ function renderMarkdown(text: string): React.ReactNode {
 					return (
 						<pre
 // biome-ignore lint/suspicious/noArrayIndexKey: segments are derived from parsed markdown, order is stable
-key={si} className="bg-[oklch(10% 0.008 220)] border border-[oklch(22%0.01220)] rounded-md px-3 py-2 text-xs overflow-x-auto text-[oklch(80% 0.06 220)] font-mono mt-2 mb-2">
+key={si} className="bg-[oklch(10% 0.008 220)] border border-[oklch(22%0.01220)] rounded-md px-3 py-2 text-xs overflow-x-auto text-[oklch(80% 0.06 font-mono mt-2 mb-2">
 							{seg.lang && (
 								<span className="text-[0.6rem] text-[var(--t3)] block mb-1">
 									{seg.lang}
@@ -498,9 +498,7 @@ export default function KnowledgePage() {
 		const ci = catInfo(cat);
 		return (
 			<span
-				className={`inline-flex items-center gap-[3px] rounded font-mono font-semibold tracking-[0.04em] ${
-					size === "sm" ? "px-[7px] py-px text-[0.62rem]" : "px-2.5 py-[3px] text-[0.7rem]"
-				}`}
+				className={`inline-flex items-center gap-[3px] rounded font-mono font-semibold tracking-[0.04em]${size === "sm" ? "px-[7px] py-px text-[0.62rem]" : "px-2.5 py-[3px] text-[0.7rem]"}`}
 				style={{
 					background: `${ci.color}18`,
 					color: ci.color,
@@ -527,11 +525,9 @@ key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.6rem] bg-[var(-
 			<button
 				key={f.id}
 				type="button"
-				className={`mb-2 w-full cursor-pointer rounded-lg border border-border px-4 py-3 text-left text-inherit transition-[border-color,background] duration-200 ${
-					isExpanded
+				className={`mb-2 w-full cursor-pointer rounded-lg border border-border px-4 py-3 text-left text-inherit transition-[border-color,background] duration-200${isExpanded
 						? "border-[var(--accent-dim)] bg-muted"
-						: "bg-card"
-				}`}
+						: "bg-card"}`}
 				style={{ borderLeft: `3px solid ${ci.color}` }}
 				onClick={() => setExpandedId(isExpanded ? null : f.id)}
 			>
@@ -540,7 +536,7 @@ key={t} className="inline-flex px-1.5 py-0 rounded-[3px] text-[0.6rem] bg-[var(-
 					<span className="text-lg">{ci.icon}</span>
 					{categoryBadge(f.category, "sm")}
 					{f.source && (
-						<span className="text-[0.62rem] text-[oklch(72% 0.11 280)] bg-[oklch(72% 0.11 280 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] text-[oklch(72% 0.11 280)] bg-[oklch(72% 280 / 0.12)] px-[7px] py-[1px] rounded">
 							📎 {f.source}
 						</span>
 					)}
@@ -553,17 +549,17 @@ rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-[
 						</a>
 					)}
 					{f.is_template && (
-						<span className="text-[0.62rem] text-[oklch(70% 0.12 300)] bg-[oklch(70% 0.12 300 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] text-[oklch(70% 0.12 300)] bg-[oklch(70% 300 / 0.12)] px-[7px] py-[1px] rounded">
 							📌 Template
 						</span>
 					)}
 					{f.project_id && (
-						<span className="text-[0.62rem] font-semibold text-[oklch(73% 0.13 72)] bg-[oklch(73% 0.13 72 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] font-semibold text-[oklch(73% 0.13 72)] bg-[oklch(73% 72 / 0.12)] px-[7px] py-[1px] rounded">
 							📦 {f.project_id}
 						</span>
 					)}
 					{f.language && (
-						<span className="text-[0.62rem] text-[oklch(72% 0.12 198)] bg-[oklch(72% 0.12 198 / 0.12)] px-[7px] py-[1px] rounded">
+						<span className="text-[0.62rem] text-[oklch(72% 0.12 198)] bg-[oklch(72% 198 / 0.12)] px-[7px] py-[1px] rounded">
 							🔤 {f.language}
 						</span>
 					)}
@@ -584,7 +580,7 @@ title="Confidence" className="text-[0.62rem] text-[var(--t3)] flex items-center 
 					</span>
 					<button
 type="button"
-className="btn-ghost text-[0.62rem] px-[7px] py-[1px]" onClick={(e) => {
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed text-[0.62rem] px-[7px] py-[1px]" onClick={(e) => {
 e.stopPropagation();
 setModalFact(f);
 						}}
@@ -593,7 +589,7 @@ setModalFact(f);
 					</button>
 					<button
 type="button"
-className="btn-ghost text-[0.62rem] px-[7px] py-[1px] text-destructive" onClick={(e) => {
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed text-[0.62rem] px-[7px] py-[1px] text-destructive" onClick={(e) => {
 e.stopPropagation();
 setShowDelete(f.id);
 						}}
@@ -650,16 +646,16 @@ title="Delete fact"
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.08" title="Global Knowledge" />
 
 			{/* ── Selectors row ── */}
 			<div className="flex gap-2.5 items-end flex-wrap mb-2.5">
 				{/* Workspace */}
 				<div className="min-w-[160px]">
-					<div className="sub-label">Workspace</div>
+					<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Workspace</div>
 					<select
-className="field w-full px-2 py-1.5" value={workspaceId}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full px-2 py-1.5" value={workspaceId}
 onChange={(e) => {
 setWorkspaceId(e.target.value);
 setProjectId("");
@@ -677,9 +673,9 @@ setProjectId("");
 				{/* Project (when workspace is not global) */}
 				{workspaceId !== "global" && projects.length > 0 && (
 					<div className="min-w-[160px]">
-						<div className="sub-label">Project</div>
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Project</div>
 						<select
-className="field w-full px-2 py-1.5" value={projectId}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full px-2 py-1.5" value={projectId}
 onChange={(e) => setProjectId(e.target.value)}
 						>
 							<option value="">All Projects</option>
@@ -694,9 +690,9 @@ onChange={(e) => setProjectId(e.target.value)}
 
 				{/* Search */}
 				<div className="flex-1 min-w-[160px]">
-					<div className="sub-label">Search</div>
+					<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Search</div>
 					<input
-className="field w-full" placeholder="Search facts…"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full" placeholder="Search facts…"
 value={query}
 onChange={(e) => setQuery(e.target.value)}
 onKeyDown={(e) => {
@@ -711,7 +707,7 @@ load(0);
 				<div className="flex items-end">
 					<button
 type="button"
-className="btn h-[34px]" onClick={() => {
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none h-[34px]" onClick={() => {
 setExpandedId(null);
 load(0);
 						}}
@@ -755,7 +751,7 @@ aria-label="Search facts"
 				))}
 				<button
 type="button"
-className="btn-ghost text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={() => setShowAdd(!showAdd)}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={() => setShowAdd(!showAdd)}
 				>
 					{showAdd ? "✕ Cancel" : "+ Add Fact"}
 				</button>
@@ -763,7 +759,7 @@ className="btn-ghost text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={
 
 			{/* ── Sessions panel ── */}
 			{!showAdd && (
-				<div className="card mb-3.5" >
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-3.5" >
 					<div
 						style={{
 							display: "flex",
@@ -772,12 +768,12 @@ className="btn-ghost text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={
 							marginBottom: sessions.length > 0 ? 12 : 0,
 						}}
 					>
-						<div className="card-title mb-0" >
+						<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-0" >
 							Analysis Sessions · {sessions.length}
 						</div>
 						<button
 							type="button"
-							className="btn-ghost"
+							className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 							onClick={loadSessions}
 							disabled={sessionBusy}
 						>
@@ -785,7 +781,7 @@ className="btn-ghost text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={
 						</button>
 					</div>
 					{sessionError && (
-						<div className="msg-err mt-2" >
+						<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
 							{sessionError}
 						</div>
 					)}
@@ -892,7 +888,7 @@ className="btn-ghost text-[0.68rem] px-[10px] py-[3px] rounded-[14px]" onClick={
 					</div>
 
 					<textarea
-className="field w-full min-h-[90px] mb-2" placeholder={
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full min-h-[90px] mb-2" placeholder={
 selectedTemplate
 								? TEMPLATES[selectedTemplate].placeholder
 								: "Enter a fact, tip, snippet, or known issue…"
@@ -902,9 +898,9 @@ onChange={(e) => setNewFact(e.target.value)}
 />
 					<div className="flex gap-2.5 flex-wrap">
 						<div className="min-w-[120px]">
-							<div className="sub-label">Category</div>
+							<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Category</div>
 							<select
-className="field w-full px-1.5 py-1 text-[0.7rem]" value={newCat}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full px-1.5 py-1 text-[0.7rem]" value={newCat}
 onChange={(e) => setNewCat(e.target.value)}
 							>
 								{CATEGORIES.filter((c) => c.key !== "").map((c) => (
@@ -915,25 +911,25 @@ onChange={(e) => setNewCat(e.target.value)}
 							</select>
 						</div>
 						<div className="flex-1 min-w-[120px]">
-							<div className="sub-label">Themes</div>
+							<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Themes</div>
 							<input
-className="field w-full" placeholder="e.g. rust, axum, testing"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full" placeholder="e.g. rust, axum, testing"
 value={newThemes}
 onChange={(e) => setNewThemes(e.target.value)}
 />
 						</div>
 						<div className="flex-1 min-w-[120px]">
-							<div className="sub-label">Source</div>
+							<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Source</div>
 							<input
-className="field w-full" placeholder="e.g. VS Code conversation, GitHub"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full" placeholder="e.g. VS Code conversation, GitHub"
 value={newSource}
 onChange={(e) => setNewSource(e.target.value)}
 />
 						</div>
 						<div className="flex-1 min-w-[120px]">
-							<div className="sub-label">Source URL</div>
+							<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Source URL</div>
 							<input
-className="field w-full" placeholder="https://..."
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full" placeholder="https://..."
 value={newSourceUrl}
 onChange={(e) => setNewSourceUrl(e.target.value)}
 />
@@ -948,7 +944,7 @@ onChange={(e) => setIsTemplate(e.target.checked)} className="accent-[var(--accen
 							</label>
 							<button
 type="button"
-className="btn h-[30px] text-[0.72rem]" onClick={handleAddFact}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none h-[30px] text-[0.72rem]" onClick={handleAddFact}
 disabled={addingFact || !newFact.trim()}
 							>
 								{addingFact ? "Saving…" : "Save Fact"}
@@ -958,7 +954,7 @@ disabled={addingFact || !newFact.trim()}
 				</div>
 			)}
 
-			{error && <div className="msg-err">{error}</div>}
+			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
 
 			{/* ── Stats bar ── */}
 			<div className="mb-2 text-[0.7rem] text-[var(--t3)] flex justify-between items-center">
@@ -989,7 +985,7 @@ disabled={addingFact || !newFact.trim()}
 				<div className="flex justify-center gap-1.5 mt-5 mb-2.5">
 					<button
 type="button"
-className="btn-ghost w-[32px] justify-center px-0 py-1" disabled={page === 0}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed w-[32px] justify-center px-0 py-1" disabled={page === 0}
 onClick={() => goPage(page - 1)}
 aria-label="Previous page"
 					>
@@ -1014,7 +1010,7 @@ className={cn(pg === page ? "btn" : "btn-ghost", "w-[32px] justify-center px-0 p
 					)}
 					<button
 type="button"
-className="btn-ghost w-[32px] justify-center px-0 py-1" disabled={page >= totalPages - 1}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed w-[32px] justify-center px-0 py-1" disabled={page >= totalPages - 1}
 onClick={() => goPage(page + 1)}
 aria-label="Next page"
 					>
@@ -1051,7 +1047,7 @@ role="presentation"
 tabIndex={-1} onClick={() => setModalFact(null)}
 onKeyDown={(e) => {
 if (e.key === "Escape") setModalFact(null);
-					}} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.78)] z-[1100] flex items-center justify-center p-5">
+					}} className="fixed inset-0 bg-[oklch(0% 0 / 0.78)] z-[1100] flex items-center justify-center p-5">
 					<div
 ref={modalRef}
 role="dialog"
@@ -1069,7 +1065,7 @@ onKeyDown={(e) => e.stopPropagation()} className="bg-card border rounded-xl max-
 							</div>
 							<button
 type="button"
-className="btn-ghost px-2.5 py-0.5" onClick={() => setModalFact(null)}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-2.5 py-0.5" onClick={() => setModalFact(null)}
 							>
 								✕
 							</button>

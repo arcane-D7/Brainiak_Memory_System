@@ -42,7 +42,7 @@ export default function ContextPackPage() {
 		if (items.length === 0 && !empty) return null;
 		return (
 			<div className="mt-3.5">
-				<div className="sub-label">{title}</div>
+				<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">{title}</div>
 				{items.length === 0 ? (
 					<div className="text-[var(--t3)] text-[0.8rem]">{empty}</div>
 				) : (
@@ -66,12 +66,12 @@ key={it} className="text-muted-foreground text-[0.81rem] mb-[3px]">
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.05" title="Context Pack Explorer" />
-			<div className="card">
-				<div className="frow">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="flex flex-wrap items-center gap-2">
 					<select
-className="field w-auto min-w-[160px]" value={wsId}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[160px]" value={wsId}
 onChange={(e) => setWsId(e.target.value)}
 					>
 						{workspaces.map((w) => (
@@ -81,14 +81,14 @@ onChange={(e) => setWsId(e.target.value)}
 						))}
 					</select>
 					<input
-className="field flex-1 min-w-[200px]" placeholder="Describe your coding task…"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1 min-w-[200px]" placeholder="Describe your coding task…"
 value={task}
 onChange={(e) => setTask(e.target.value)}
 onKeyDown={(e) => e.key === "Enter" && prepare()}
 />
 					<button
 						type="button"
-						className="btn"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 						onClick={prepare}
 						disabled={loading}
 					>
@@ -96,14 +96,14 @@ onKeyDown={(e) => e.key === "Enter" && prepare()}
 					</button>
 				</div>
 				{error && (
-					<div className="msg-err mt-2" >
+					<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
 						{error}
 					</div>
 				)}
 			</div>
 
 			{result && (
-				<div className="card">
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
 					<div className="flex gap-2 flex-wrap mb-3 items-center">
 						<span className="font-mono text-[0.72rem] text-[var(--t3)]">
 							id:{result.id.slice(0, 8)}
@@ -125,7 +125,7 @@ onKeyDown={(e) => e.key === "Enter" && prepare()}
 						</div>
 					)}
 					<div>
-						<div className="sub-label">Files ({result.files.length})</div>
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Files ({result.files.length})</div>
 						{result.files.length === 0 ? (
 							<div className="text-[var(--t3)] text-[0.8rem]">
 								No files indexed. Run{" "}
@@ -135,7 +135,7 @@ onKeyDown={(e) => e.key === "Enter" && prepare()}
 							result.files.map((f, _i) => {
 								const snips = result.snippets.filter((s) => s.file === f);
 								return (
-									<div key={f} className="card mb-1" >
+									<div key={f} className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-1" >
 										<code className="text-[0.8rem] text-[var(--blue)]">
 											{f}
 										</code>
@@ -150,7 +150,7 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 												<div className="text-[var(--t3)] text-[0.73rem]">
 													{s.reason}
 												</div>
-												<pre className="snippet">{s.content}</pre>
+												<pre className="mt-[7px] px-3 py-2.5 rounded-[5px] border border-border bg-background font-mono text-[0.74rem] leading-[1.6] text-[var(--t2)] whitespace-pre-wrap [overflow-wrap:break-word]">{s.content}</pre>
 											</div>
 										))}
 									</div>
@@ -177,7 +177,7 @@ key={`${s.file}-${s.reason}`} className="mt-1.5">
 					/>
 					{result.excluded.length > 0 && (
 						<div className="mt-3.5">
-							<div className="sub-label">
+							<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">
 								Excluded ({result.excluded.length})
 							</div>
 							<ul className="pl-[1.1rempx]">
@@ -194,12 +194,12 @@ key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 
 					{/* RAI-2502 – PII Scan Results */}
 					{result.pii_scan_results && result.pii_scan_results.length > 0 && (
-						<details className="card mt-[1rem]" >
+						<details className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mt-[1rem]" >
 							<summary className="cursor-pointer font-semibold">
 								🔒 PII Scan Results ({result.pii_scan_results.length} items found)
 							</summary>
 							<div className="mt-[0.5rem]">
-								<table className="tbl">
+								<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
 									<thead>
 										<tr>
 											<th scope="col">Type</th>
@@ -213,9 +213,7 @@ key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 											<tr key={i}>
 												<td>
 													<span
-														className={`bdg bdg-${
-															pii.severity === "high" ? "r" : "y"
-														}`}
+														className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[0.69rem] font-semibold tracking-[0.03em] whitespace-nowrap bdg-${pii.severity === "high" ? "r" : "y"}`}
 													>
 														{pii.kind}
 													</span>
@@ -240,45 +238,45 @@ key={ex.path} className="text-[var(--t3)] text-[0.8rem] mb-[3px]">
 
 					{/* RAI-2504 — Budget Breakdown */}
 					{result && (
-						<details className="card mt-[1rem]" >
+						<details className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mt-[1rem]" >
 							<summary className="cursor-pointer font-semibold">
 								📊 Budget Breakdown
 							</summary>
 							<div className="mt-[0.5rem] grid grid-cols-2 gap-[1rem]">
 								<div>
-									<div className="stat-label">Total Candidates</div>
-									<div className="stat-value">
+									<div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Total Candidates</div>
+									<div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">
 										{result.total_candidates || 0}
 									</div>
 								</div>
 								<div>
-									<div className="stat-label">Files Included</div>
-									<div className="stat-value">
+									<div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Files Included</div>
+									<div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">
 										{result.files?.length || 0}
 									</div>
 								</div>
 								<div>
-									<div className="stat-label">Tokens Used</div>
-									<div className="stat-value">
+									<div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Tokens Used</div>
+									<div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">
 										{result.total_tokens || 0}
 									</div>
 								</div>
 								<div>
-									<div className="stat-label">Tokens Dropped</div>
+									<div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Tokens Dropped</div>
 									<div
-className="stat-value text-destructive"  >
+className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)] text-destructive"  >
 										{result.tokens_dropped || 0}
 									</div>
 								</div>
 								<div>
-									<div className="stat-label">Effective Budget</div>
-									<div className="stat-value">
+									<div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Effective Budget</div>
+									<div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">
 										{result.effective_budget || 12000}
 									</div>
 								</div>
 								<div>
-									<div className="stat-label">Policy Reserve</div>
-									<div className="stat-value">500</div>
+									<div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Policy Reserve</div>
+									<div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">500</div>
 								</div>
 							</div>
 						</details>

@@ -54,9 +54,7 @@ const PageFallback = memo(function PageFallback() {
       {[0, 1, 2].map((i) => (
         <div
           key={i}
-          className={`mb-3 rounded-[10px] border border-border bg-card p-5 [animation:skelPulse_1.4s_ease-in-out_infinite] ${
-            i === 0 ? "[animation-delay:0ms]" : i === 1 ? "[animation-delay:160ms]" : "[animation-delay:320ms]"
-          }`}
+          className={`mb-3 rounded-[10px] border border-border bg-card p-5 [animation:skelPulse_1.4s_ease-in-out_infinite]${i === 0 ? "[animation-delay:0ms]" : i === 1 ? "[animation-delay:160ms]" : "[animation-delay:320ms]"}`}
         >
           <div className="mb-3.5 h-3 w-[30%] rounded bg-border" />
           <div className="mb-2 h-2.5 w-[88%] rounded bg-border opacity-70" />
@@ -112,7 +110,7 @@ function AppLayout() {
         <TopBar />
         <main className="flex-1 overflow-auto px-8 py-7">
           {workspaceSync.error && (
-            <div className="msg-err" role="alert">
+            <div className="text-[var(--danger)] text-[0.8rem] py-1.5" role="alert">
               Unable to load workspaces: {workspaceSync.error}
             </div>
           )}

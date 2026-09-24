@@ -99,7 +99,7 @@ export default function OrbitPage() {
   };
 
   return (
-    <div className="page pt-0 px-6 pb-10 max-w-[1200px] mt-0 mb-0 mr-auto ml-auto" >
+    <div className="animate-[fadein_0.22s_ease-out] pt-0 px-6 pb-10 max-w-[1200px] mt-0 mb-0 mr-auto ml-auto" >
       <PageHead prefix="sys.orbit" title={level === "grid" ? "Orb" : "Project orb"} />
 
       {/* level 0 — project orbs */}
@@ -120,15 +120,15 @@ export default function OrbitPage() {
         <div className="grid gap-3.5">
           {/* breadcrumb + nav */}
           <div
-className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
-            <button className="btn-ghost text-[0.72rem]" onClick={backToGrid} >
+className="flex flex-wrap items-center gap-2 items-center gap-2 flex-wrap border-b pb-2.5"  >
+            <button className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed text-[0.72rem]" onClick={backToGrid} >
               All projects
             </button>
             <span className="mono text-[0.72rem] text-[var(--t3)]" >
               /
             </span>
             {crumbs.map((c, i) => (
-              <span key={i} className="frow gap-1 items-center" >
+              <span key={i} className="flex flex-wrap items-center gap-2 gap-1 items-center" >
                 <span className="mono text-[0.72rem] text-muted-foreground" >
                   {c.label}
                 </span>
@@ -139,23 +139,27 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
                 ) : null}
               </span>
             ))}
-            <div className="fg1" />
+            <div className="grid grid-cols-1 gap-[9px]" />
             {stack.length > 1 ? (
-              <button className="btn-ghost text-[0.72rem]" onClick={back} >
+              <button className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed text-[0.72rem]" onClick={back} >
                 Back
               </button>
             ) : null}
           </div>
 
           {/* mode switch */}
-          <div className="frow gap-1.5 flex-wrap" >
+          <div className="flex flex-wrap items-center gap-2 gap-1.5 flex-wrap" >
             {(Object.keys(ORB_MODES) as OrbModeId[]).map((m) => {
               const mode = ORB_MODES[m];
               const active = current.mode === m;
               return (
                 <button
                   key={m}
-                  className={active ? "btn" : "btn-ghost"}
+                  className={
+                    active
+                      ? "inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px"
+                      : "inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)]"
+                  }
                   onClick={() => {
                     if (!active) setMode(m);
                   }}
@@ -168,7 +172,7 @@ className="frow items-center gap-2 flex-wrap border-b pb-2.5"  >
                 </button>
               );
             })}
-            <div className="fg1" />
+            <div className="grid grid-cols-1 gap-[9px]" />
             <span className="mono text-[0.7rem] text-[var(--t3)]" >
               {activeNodes.length.toLocaleString()} {ORB_MODES[current.mode].label.toLowerCase()}
             </span>

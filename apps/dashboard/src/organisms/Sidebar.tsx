@@ -74,7 +74,7 @@ export const Sidebar = memo(function Sidebar() {
         </span>
         <select
 aria-label={t("shell.selectWorkspace")}
-className="field w-full text-[0.72rem] px-2 py-1.5 rounded-[7px] border-[var(--border)] bg-background cursor-pointer" value={current}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-full text-[0.72rem] px-2 py-1.5 rounded-[7px] border-[var(--border)] bg-background cursor-pointer" value={current}
 onChange={(e) => setCurrent(e.target.value)}
         >
           {workspaces.length === 0 && <option value="">{t("shell.noWorkspaces")}</option>}
@@ -120,7 +120,7 @@ aria-label={t("shell.openPalette")} className="w-full rounded-[7px] border bg-ba
                 <Link
                   key={label}
                   to={path}
-                  className={`nav-item${isActive ? " active" : ""} relative mx-2 my-px w-auto rounded-[7px] px-2.5 py-1.5`}
+                  className={`nav-item${isActive ? "active" : ""}relative mx-2 my-px w-auto rounded-[7px] px-2.5 py-1.5`}
                   onClick={() => setPage(label)}
                 >
                   {isActive && (
@@ -141,7 +141,7 @@ aria-label={t("shell.openPalette")} className="w-full rounded-[7px] border bg-ba
           className="flex items-center gap-2 text-[0.7rem] font-medium tracking-[0.04em]"
           style={{ color: hasKey ? "var(--accent)" : "var(--danger)" }}
         >
-          <span className={`dot ${hasKey ? "dot-g dot-live" : "dot-r"}`} />
+          <span className={`inline-block size-1.5 rounded-full shrink-0 align-middle mr-1${hasKey ? "bg-[var(--accent)] shadow-[0_0_5px_oklch(68%_0.11_152/0.5)] animate-[pulse-glow_2.8s_ease-in-out_infinite]" : "bg-[var(--danger)]"}`} />
           {hasKey ? t("shell.apiKeyActive") : t("shell.noApiKey")}
         </div>
         {!hasKey && (

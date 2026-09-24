@@ -58,19 +58,19 @@ export default function SecurityPage() {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.10" title="Security" />
-			<div className="card">
-				<div className="card-title">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">
 					API Password {pwdSet && <Bdg c="g">Set</Bdg>}
 				</div>
 				<p className="text-[var(--t3)] text-[0.82rem] mb-3">
 					Protects the API server with a password. Required on startup when set.
 				</p>
-				<div className="fg2 mb-2.5" >
+				<div className="grid grid-cols-2 gap-[9px] mb-2.5" >
 					{pwdSet && (
 						<input
-							className="field"
+							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 							type="password"
 							placeholder="Current password"
 							value={curPwd}
@@ -79,7 +79,7 @@ export default function SecurityPage() {
 					)}
 					<div className="flex gap-1">
 						<input
-							className="field"
+							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 							type={showPassword ? "text" : "password"}
 							placeholder="New password"
 							value={newPwd}
@@ -113,7 +113,7 @@ onClick={() => setShowPassword(!showPassword)} className="bg-transparent border 
 						);
 					})()}
 				</div>
-				<button type="button" className="btn" onClick={savePassword} disabled={loading}>
+				<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={savePassword} disabled={loading}>
 					{loading ? "Loading…" : pwdSet ? "Change Password" : "Set Password"}
 				</button>
 				{pwdMsg && (
@@ -123,9 +123,9 @@ className={cn(`msg-${pwdMsg.startsWith("Error") ? "err" : "ok"}`, "mt-2")}  >
 					</div>
 				)}
 			</div>
-			<div className="card">
-				<div className="card-title">Policy Levels</div>
-				<table className="tbl">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Policy Levels</div>
+				<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
 					<thead>
 						<tr>
 							<th>Level</th>
@@ -155,8 +155,8 @@ className={cn(`msg-${pwdMsg.startsWith("Error") ? "err" : "ok"}`, "mt-2")}  >
 					</tbody>
 				</table>
 			</div>
-			<div className="card">
-				<div className="card-title">Always Protected Paths</div>
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Always Protected Paths</div>
 				<div className="flex gap-1.5 flex-wrap mt-1">
 					{[
 						".env",

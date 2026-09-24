@@ -54,12 +54,12 @@ export default function SkillsPage() {
 		setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.15" title="Workflow Skills" />
-			<div className="card">
-				<div className="frow">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="flex flex-wrap items-center gap-2">
 					<select
-className="field w-auto min-w-[140px]" value={statusFilter}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[140px]" value={statusFilter}
 onChange={(e) => {
 setStatusFilter(e.target.value);
 						}}
@@ -72,7 +72,7 @@ setStatusFilter(e.target.value);
 					</select>
 					<button
 						type="button"
-						className="btn"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 						onClick={load}
 						disabled={loading}
 					>
@@ -80,18 +80,18 @@ setStatusFilter(e.target.value);
 					</button>
 				</div>
 			</div>
-			{error && <div className="msg-err">{error}</div>}
+			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
 			{skills.length > 0 ? (
 				skills.map((s) => (
 					<div
 						key={s.id}
-						className="card"
+						className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]"
 						style={{
 							borderLeft: `3px solid ${STATUS_COLOR[s.status] ? "var(--accent)" : "var(--border)"}`,
 						}}
 					>
 						<button
-type="button" onClick={() => toggle(s.id)} className="flex justify-between items-center cursor-pointer w-full bg-transparent border-0 font-inherit text-inherit text-inherit text-left p-0">
+type="button" onClick={() => toggle(s.id)} className="flex justify-between items-center cursor-pointer w-full bg-transparent border-0 font-inherit text-inherit text-left p-0">
 							<div className="flex gap-2.5 items-center">
 								<Bdg c={STATUS_COLOR[s.status] ?? "m"}>{s.status}</Bdg>
 								<span className="font-semibold text-[0.9rem]">
@@ -111,12 +111,12 @@ type="button" onClick={() => toggle(s.id)} className="flex justify-between items
 									{s.description}
 								</p>
 								{s.instructions && (
-									<pre className="snippet">{s.instructions}</pre>
+									<pre className="mt-[7px] px-3 py-2.5 rounded-[5px] border border-border bg-background font-mono text-[0.74rem] leading-[1.6] text-[var(--t2)] whitespace-pre-wrap [overflow-wrap:break-word]">{s.instructions}</pre>
 								)}
 								{s.trigger_conditions.length > 0 && (
 									<div className="mt-2.5">
-										<div className="sub-label">Triggers</div>
-										<div className="tag-row">
+										<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Triggers</div>
+										<div className="mt-1.5 flex flex-wrap gap-[5px]">
 											{s.trigger_conditions.map((t) => (
 												<Bdg key={t} c="b">
 													{t}
@@ -127,8 +127,8 @@ type="button" onClick={() => toggle(s.id)} className="flex justify-between items
 								)}
 								{s.recommended_tools.length > 0 && (
 									<div className="mt-2.5">
-										<div className="sub-label">Tools</div>
-										<div className="tag-row">
+										<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Tools</div>
+										<div className="mt-1.5 flex flex-wrap gap-[5px]">
 											{s.recommended_tools.map((t) => (
 												<code key={t}>{t}</code>
 											))}
@@ -148,7 +148,7 @@ type="button" onClick={() => toggle(s.id)} className="flex justify-between items
 				</div>
 			)}
 			{error && (
-				<div className="msg-err mt-2" >
+				<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
 					{error}
 					<button onClick={() => setError("")} className="float-right bg-transparent border-0 text-inherit cursor-pointer">×</button>
 				</div>

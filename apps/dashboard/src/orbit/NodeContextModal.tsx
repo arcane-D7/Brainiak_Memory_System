@@ -94,13 +94,11 @@ export function NodeContextModal({ node, modeId, workspaceId, onClose, onExplain
 className="overlay fixed inset-0 bg-[rgba(6,10,16,0.62)] flex items-center justify-center z-[50] px-4 py-0" onClick={() => onClose()}
     >
       <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${node.label} context`}
-        className="card flex w-[min(560px,100%)] flex-col overflow-hidden border border-[var(--border-hi)] p-0 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
-        style={{ maxHeight: "min(70vh, 560px)" }}
-        onClick={(e) => e.stopPropagation()}
+ref={dialogRef}
+role="dialog"
+aria-modal="true"
+aria-label={`${node.label} context`}
+className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] flex w-[min(560px,100%)] flex-col overflow-hidden border border-[var(--border-hi)] p-0 shadow-[0_24px_64px_rgba(0,0,0,0.45)] max-h-[min(70vh,_560px)]" onClick={(e) => e.stopPropagation()}
       >
         <div className="pt-4 px-[18px] pb-2.5 border-b">
           <div className="mono text-[0.62rem] text-[var(--t3)] tracking-[0.08em] uppercase" >
@@ -112,12 +110,12 @@ className="overlay fixed inset-0 bg-[rgba(6,10,16,0.62)] flex items-center justi
         </div>
 
         <div className="px-[18px] py-[14px] overflow-y-auto grid gap-2.5">
-          <div className="frow gap-1.5 flex-wrap" >
+          <div className="flex flex-wrap items-center gap-2 gap-1.5 flex-wrap" >
             {[node.kind, node.path ? "doc" : null, node.edgeCount != null ? `${node.edgeCount} edges` : null]
               .filter(Boolean)
               .map((b) => (
-                <span key={String(b)} className="bdg">
-                  <span className="dot" style={{ background: mode?.color ?? "var(--accent)" }} />
+                <span key={String(b)} className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[0.69rem] font-semibold tracking-[0.03em] whitespace-nowrap">
+                  <span className="inline-block size-1.5 rounded-full shrink-0 align-middle mr-1" style={{ background: mode?.color ?? "var(--accent)" }} />
                   {b}
                 </span>
               ))}
@@ -137,21 +135,21 @@ className="overlay fixed inset-0 bg-[rgba(6,10,16,0.62)] flex items-center justi
 
         <div className="px-[18px] py-[12px] flex gap-2 flex-wrap border-t">
           {modeCanOpenDoc(modeId) && node.path ? (
-            <button className="btn flex-[1_1_140px] min-w-[0px]" onClick={openDoc} disabled={docLoading} >
+            <button className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none flex-[1_1_140px] min-w-[0px]" onClick={openDoc} disabled={docLoading} >
               {docLoading ? "Opening…" : "Open document"}
             </button>
           ) : null}
           {showMemories ? (
-            <button className="btn-ghost flex-[1_1_128px] min-w-[0px]" onClick={goMemories} >
+            <button className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed flex-[1_1_128px] min-w-[0px]" onClick={goMemories} >
               Show memories
             </button>
           ) : null}
           {showRelated ? (
-            <button className="btn-ghost flex-[1_1_128px] min-w-[0px]" onClick={goRelated} >
+            <button className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed flex-[1_1_128px] min-w-[0px]" onClick={goRelated} >
               Show related
             </button>
           ) : null}
-          <button className="btn-ghost flex-[1_1_84px] min-w-[0px]" onClick={onClose} >
+          <button className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed flex-[1_1_84px] min-w-[0px]" onClick={onClose} >
             Close
           </button>
         </div>
@@ -194,19 +192,19 @@ ref={ref}
 role="dialog"
 aria-modal="true"
 aria-label="Document"
-className="card w-[min(760px,_100%)] h-[min(72vh,_620px)] flex flex-col p-0 border" onClick={(e) => e.stopPropagation()}
+className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] w-[min(760px,_100%)] h-[min(72vh,_620px)] flex flex-col p-0 border" onClick={(e) => e.stopPropagation()}
       >
         <div className="px-[18px] py-[12px] border-b flex gap-2.5 items-center">
           <div className="mono text-[0.72rem] text-muted-foreground flex-1 wrap-anywhere" >
             {doc?.path ?? ""}
           </div>
-          <button className="btn-ghost" onClick={onClose} aria-label="Close document">
+          <button className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" onClick={onClose} aria-label="Close document">
             Close
           </button>
         </div>
         <div className="flex-1 overflow-auto px-[18px] py-[14px]">
           {loading ? <p className="text-muted-foreground">Reading file…</p> : null}
-          {error ? <p className="msg-err">{error}</p> : null}
+          {error ? <p className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</p> : null}
           {doc ? (
             <pre className="m-0 font-mono text-[0.78rem] leading-relaxed text-foreground whitespace-pre-wrap wrap-anywhere tab-[2]">
               {doc.content}

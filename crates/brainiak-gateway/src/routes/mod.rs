@@ -27,6 +27,7 @@ pub use models::list_models;
 /// nothing recorded their latency before this helper. All values are
 /// measured, with one documented estimate: streaming deltas carry no usage
 /// payload, so `output_tokens` is estimated at ~4 chars/token.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn record_stream_telemetry(
     collector: &std::sync::Arc<crate::telemetry::MetricsCollector>,
     store: &Option<std::sync::Arc<std::sync::Mutex<crate::telemetry::TelemetryStore>>>,

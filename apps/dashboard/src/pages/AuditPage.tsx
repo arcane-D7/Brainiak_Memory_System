@@ -160,21 +160,21 @@ export default function AuditPage() {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.09" title="Audit & Diagnostics" />
-			{error && <div className="msg-err">{error}</div>}
+			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
 
 			{/* Doctor */}
-			<div className="card">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
 				<div
-					className={`flex items-center justify-between ${doctor ? "mb-3.5" : "mb-0"}`}
+					className={`flex items-center justify-between${doctor ? "mb-3.5" : "mb-0"}`}
 				>
-					<div className="card-title mb-0">
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-0">
 						System Doctor
 					</div>
 					<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={runDoctor}
 						disabled={doctorBusy}
 					>
@@ -195,16 +195,12 @@ export default function AuditPage() {
 								<div
 									// biome-ignore lint/suspicious/noArrayIndexKey: checks are stable
 									key={i}
-									className={`flex items-start gap-2.5 rounded-[5px] border px-3 py-[7px] ${
-										c.ok
+									className={`flex items-start gap-2.5 rounded-[5px] border px-3 py-[7px]${c.ok
 											? "border-[oklch(68%_0.11_152_/_0.2)] bg-[oklch(68%_0.11_152_/_0.05)]"
-											: "border-[oklch(58%_0.16_22_/_0.2)] bg-[oklch(58%_0.16_22_/_0.07)]"
-									}`}
+											: "border-[oklch(58%_0.16_22_/_0.2)] bg-[oklch(58%_0.16_22_/_0.07)]"}`}
 								>
 									<span
-										className={`shrink-0 text-[0.9rem] font-bold ${
-											c.ok ? "text-primary" : "text-destructive"
-										}`}
+										className={`shrink-0 text-[0.9rem] font-bold${c.ok ? "text-primary" : "text-destructive"}`}
 										role="img"
 										aria-label={c.ok ? "passed" : "failed"}
 									>
@@ -226,16 +222,16 @@ export default function AuditPage() {
 			</div>
 
 			{/* Knowledge Audit */}
-			<div className="card mt-4">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mt-4">
 				<div
-					className={`flex items-center justify-between ${knowledgeAudit ? "mb-3.5" : "mb-0"}`}
+					className={`flex items-center justify-between${knowledgeAudit ? "mb-3.5" : "mb-0"}`}
 				>
-					<div className="card-title mb-0">
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-0">
 						Knowledge Audit
 					</div>
 					<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={runKnowledgeAudit}
 						disabled={knowledgeAuditBusy}
 					>
@@ -244,7 +240,7 @@ export default function AuditPage() {
 				</div>
 				{knowledgeAudit && (
 					<div className="flex flex-col gap-2.5">
-						<div className="frow gap-2 flex-wrap" >
+						<div className="flex flex-wrap items-center gap-2 gap-2 flex-wrap" >
 							<Bdg color="b">{knowledgeAudit.total_facts} facts</Bdg>
 							{knowledgeAudit.duplicate_facts > 0 && (
 								<Bdg color="r">{knowledgeAudit.duplicate_facts} duplicates</Bdg>
@@ -265,7 +261,7 @@ export default function AuditPage() {
 								<div className="text-[0.76rem] text-[var(--t3)] mb-1.5">
 									Categories
 								</div>
-								<div className="frow gap-1.5 flex-wrap" >
+								<div className="flex flex-wrap items-center gap-2 gap-1.5 flex-wrap" >
 									{knowledgeAudit.categories.map((c) => (
 										<Bdg key={c.category} color="g">
 											{c.category}: {c.count}
@@ -279,14 +275,14 @@ export default function AuditPage() {
 			</div>
 
 			{/* Deduplication */}
-			<div className="card mt-4" >
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mt-4" >
 				<div className="flex items-center justify-between">
-					<div className="card-title mb-0" >
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-0" >
 						Deduplication
 					</div>
 					<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={findDuplicates}
 						disabled={dupBusy}
 					>
@@ -319,15 +315,13 @@ key={group.fact_text} className="p-3 rounded-lg border bg-[oklch(14% 0.009 210)]
 											({group.ids.length} copies)
 										</span>
 									</div>
-									<div className="frow gap-1.5 flex-wrap" >
+									<div className="flex flex-wrap items-center gap-2 gap-1.5 flex-wrap" >
 										{group.items.map((item) => (
 											<div
 												key={item.id}
-												className={`rounded border px-2 py-[3px] text-[0.72rem] text-[var(--t3)] ${
-													item.id === keepId
+												className={`rounded border px-2 py-[3px] text-[0.72rem] text-[var(--t3)]${item.id === keepId
 														? "border-[oklch(68%_0.11_152_/_0.3)] bg-[oklch(68%_0.11_152_/_0.1)]"
-														: "border-border bg-muted"
-												}`}
+														: "border-border bg-muted"}`}
 											>
 												<code>{item.id.slice(0, 8)}…</code>
 												<Bdg color="g">{item.category}</Bdg>
@@ -339,7 +333,7 @@ key={group.fact_text} className="p-3 rounded-lg border bg-[oklch(14% 0.009 210)]
 										<div className="mt-2.5">
 											<button
 type="button"
-className="btn text-[0.76rem]"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none text-[0.76rem]"
 onClick={() => mergeGroup(keepId, mergeIds)}
 disabled={isMerging}  >
 												{isMerging
@@ -356,14 +350,14 @@ disabled={isMerging}  >
 			</div>
 
 			{/* Audit log */}
-			<div className="card mt-4" >
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mt-4" >
 				<div className="flex items-center justify-between mb-3.5">
-					<div className="card-title mb-0" >
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-0" >
 						Audit Trail
 					</div>
 						<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={exportCSV}
 						disabled={auditLoading}
 					>
@@ -373,7 +367,7 @@ disabled={isMerging}  >
 
 				{/* Filter bar */}
 				<div
-className="frow gap-2.5 flex-wrap mb-3.5 items-center"  >
+className="flex flex-wrap items-center gap-2 gap-2.5 flex-wrap mb-3.5 items-center"  >
 					<select
 value={filters.eventType}
 onChange={(e) => {
@@ -428,7 +422,7 @@ className="select text-[0.78rem]" />
 						No audit events match the selected filters.
 					</div>
 				) : (
-					<table className="tbl">
+					<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
 						<thead>
 							<tr>
 								<th scope="col">Workspace</th>

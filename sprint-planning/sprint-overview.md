@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-09-22 (sprints 92–95 planned — shadcn migration is now front of queue; S89/S90/S75 deferred behind it)
+**Last updated:** 2026-09-24 (S92–S96 transition complete; external blockers remain documented)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -106,6 +106,7 @@ feat/sprint-80-execution
 | 93 | P0 | shadcn core components: replace 9 leaf primitives with drop-in shadcn delegates, gallery baseline | 10 | L | ✅ Complete (main, 2026-09-23) — 10 tickets, gallery baseline committed | [sprint](sprint-93-p0-shadcn-core-components/sprint.md) |
 | 94 | P0 | shadcn migration: all UI surfaces (pages + organisms + chat), 726 inline styles → utilities, drop-in plugin UI platform (theme tokens + view styling contract) | 10 | XXL | ✅ Complete (main, 2026-09-23) — 633/659 blocks converted (96%); plugin platform landed; legacy CSS retirement deferred to S96 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
 | 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ✅ Complete (main, 2026-09-23) — 5 tickets, shell+palette on shadcn, dead CSS pruned, docs updated | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
+| 96 | P0 | Retire legacy CSS string: migrate class call sites, move Hermes tokens to static CSS, enable Tailwind preflight | 1 | XL | ✅ Complete (main, 2026-09-24) — 529 className sites converted, CSS injection deleted, preflight enabled, dark/light smoke check passed | [sprint](sprint-96-p0-legacy-css-retirement/sprint.md) |
 
 ## Blocked sprints (require external resources)
 

@@ -25,7 +25,7 @@ function ThemePageInner() {
 
 	const swatch = (bg: string, text: string) => (
 		<div
-			className={`flex h-12 w-21 items-center justify-center rounded-lg border border-border text-[10px] ${text}`}
+			className={`flex h-12 w-21 items-center justify-center rounded-lg border border-border text-[10px]${text}`}
 			style={{ backgroundColor: bg }}
 		>
 			Aa

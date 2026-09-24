@@ -119,7 +119,7 @@ Write-Host "  ── Security Audit ──────────────�
 # binaries must not include migrated crates — see docs/plugin-abi.md §2 and
 # docs/cli-dispatch.md. Transitive (via brainiak-api) items are reported and
 # close in S85.
-Invoke-Gate -Name "BOUNDARY" -Block { pwsh -File scripts/check-host-boundary.ps1 2>&1 }
+Invoke-Gate -Name "BOUNDARY" -Block { & scripts/check-host-boundary.ps1 2>&1 }
 
 $cargoAudit = Join-Path $env:USERPROFILE ".cargo\bin\cargo-audit.exe"
 if (-not (Test-Path $cargoAudit)) { $cargoAudit = "cargo-audit" }

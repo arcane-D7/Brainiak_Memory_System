@@ -883,23 +883,21 @@ export default function Graph3DPage() {
   };
 
   return (
-    <div className="page">
+    <div className="animate-[fadein_0.22s_ease-out]">
       <PageHead prefix="sys.07" title="Code Galaxy" />
 
       {/* Controls */}
-      <div className="card">
-        <div className="frow">
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+        <div className="flex flex-wrap items-center gap-2">
           <select
-            className="field"
-            style={{ width: "auto", minWidth: 160 }}
-            value={wsId}
-            onChange={(e) => {
-              setWsId(e.target.value);
-              setSelected(null);
-              setHover(null);
-              setFilters(DEFAULT_FILTERS);
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[160px]" value={wsId}
+onChange={(e) => {
+setWsId(e.target.value);
+setSelected(null);
+setHover(null);
+setFilters(DEFAULT_FILTERS);
             }}
-            aria-label="Select workspace"
+aria-label="Select workspace"
           >
             {workspaces.map((w) => (
               <option key={w.id} value={w.id}>
@@ -923,15 +921,7 @@ export default function Graph3DPage() {
         </div>
 
         {/* Filters */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "8px 18px",
-            marginTop: 12,
-            alignItems: "center",
-          }}
-        >
+        <div className="flex flex-wrap gap-2 mt-3 items-center">
           <label
             style={{
               display: "inline-flex",
@@ -1009,17 +999,15 @@ export default function Graph3DPage() {
             !filters.memory ||
             filters.isolateNodeId) && (
             <button
-              type="button"
-              className="btn"
-              style={{ padding: "2px 10px", fontSize: "0.7rem" }}
-              onClick={() => applyFilters({ ...DEFAULT_FILTERS, clusters: new Set() })}
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-2.5 py-0.5 text-[0.7rem]" onClick={() => applyFilters({ ...DEFAULT_FILTERS, clusters: new Set() })}
             >
               reset filters
             </button>
           )}
         </div>
         {error && (
-          <div className="msg-err" style={{ marginTop: 8 }}>
+          <div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
             {error}
           </div>
         )}
@@ -1052,35 +1040,21 @@ export default function Graph3DPage() {
               fontFamily: MONO,
             }}
           >
-            <div
-              style={{
-                color: "var(--amber)",
-                fontWeight: 700,
-                fontSize: "0.9rem",
-                marginBottom: 10,
-              }}
-            >
+            <div className="text-amber font-bold text-[0.9rem] mb-2.5">
               ⚠ Heavy graph ahead
             </div>
-            <div
-              style={{
-                color: "var(--t2)",
-                fontSize: "0.78rem",
-                lineHeight: 1.55,
-                marginBottom: 14,
-              }}
-            >
+            <div className="text-muted-foreground text-[0.78rem] leading-relaxed mb-3.5">
               Your filter selection would render{" "}
-              <span style={{ color: "var(--gold)", fontWeight: 700 }}>
+              <span className="text-gold font-bold">
                 {pendingHeavy ? estimateVisible(pendingHeavy).toLocaleString() : "?"} nodes
               </span>{" "}
               at once. Large graphs may consume significant GPU & memory and feel less responsive on
               modest hardware.
             </div>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <div className="flex gap-2.5 justify-end">
               <button
                 type="button"
-                className="btn"
+                className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
                 onClick={() => {
                   setShowHeavyWarning(false);
                   setPendingHeavy(null);
@@ -1089,10 +1063,8 @@ export default function Graph3DPage() {
                 Cancel
               </button>
               <button
-                type="button"
-                className="btn"
-                style={{ borderColor: "var(--amber)", color: "var(--amber)" }}
-                onClick={confirmHeavy}
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none border-[var(--amber)] text-amber" onClick={confirmHeavy}
               >
                 Render anyway
               </button>
@@ -1103,16 +1075,8 @@ export default function Graph3DPage() {
 
       {/* 3D canvas */}
       <div
-        className="card"
-        style={{
-          padding: 0,
-          position: "relative",
-          height: 560,
-          overflow: "hidden",
-          borderRadius: 8,
-        }}
-      >
-        <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] p-0 relative h-[560px] overflow-hidden rounded-lg"  >
+        <div ref={mountRef} className="absolute inset-0"/>
         {loading && (
           <div
             style={{
@@ -1146,58 +1110,43 @@ export default function Graph3DPage() {
               boxShadow: "0 8px 30px rgba(0,0,0,.5)",
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 14,
-                alignItems: "baseline",
-              }}
-            >
-              <span style={{ color: "var(--gold)", fontWeight: 600 }}>
+            <div className="flex justify-between gap-3.5 items-baseline">
+              <span className="text-gold font-semibold">
                 {hover.label.length > 44 ? `${hover.label.slice(0, 43)}…` : hover.label}
               </span>
-              <span style={{ color: "var(--t3)", flexShrink: 0 }}>{kindLabel(hover.kind)}</span>
+              <span className="text-[var(--t3)] shrink-0">{kindLabel(hover.kind)}</span>
             </div>
             {hover.kind === "memory" && (
-              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <div className="flex gap-2 mt-2">
                 <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                  onClick={() => navigate(`/memory?q=${encodeURIComponent(hover.label)}`)}
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-[10px] py-[3px] text-[0.68rem]" onClick={() => navigate(`/memory?q=${encodeURIComponent(hover.label)}`)}
                 >
                   open in Memory Browser →
                 </button>
               </div>
             )}
             {hover.kind !== "memory" && (
-              <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+              <div className="flex gap-2 mt-2 flex-wrap">
                 <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                  onClick={() => navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(hover))}`)}
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-[10px] py-[3px] text-[0.68rem]" onClick={() => navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(hover))}`)}
                 >
                   memories about this →
                 </button>
                 <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                  onClick={() => setSelected(hover)}
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-[10px] py-[3px] text-[0.68rem]" onClick={() => setSelected(hover)}
                 >
                   details
                 </button>
                 <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                  onClick={() => {
-                    // select + isolate in one action: the pinned card appears
-                    // with the "show everything" escape hatch
-                    setSelected(hover);
-                    applyFilters({ ...filters, isolateNodeId: hover.id });
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-[10px] py-[3px] text-[0.68rem]" onClick={() => {
+// select + isolate in one action: the pinned card appears
+// with the "show everything" escape hatch
+setSelected(hover);
+applyFilters({ ...filters, isolateNodeId: hover.id });
                   }}
                 >
                   isolate
@@ -1225,15 +1174,8 @@ export default function Graph3DPage() {
                   boxShadow: "0 8px 30px rgba(0,0,0,.5)",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    alignItems: "baseline",
-                  }}
-                >
-                  <span style={{ color: "var(--t1)", fontWeight: 600, fontSize: "0.8rem" }}>
+                <div className="flex justify-between gap-3 items-baseline">
+                  <span className="text-foreground font-semibold text-[0.8rem]">
                     {selected.label.length > 46
                       ? `${selected.label.slice(0, 45)}…`
                       : selected.label}
@@ -1255,26 +1197,22 @@ export default function Graph3DPage() {
                     ✕
                   </button>
                 </div>
-                <div style={{ color: "var(--cyan)", fontSize: "0.7rem", marginTop: 4 }}>
+                <div className="text-cyan text-[0.7rem] mt-1">
                   {kindLabel(selected.kind)}
                 </div>
-                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                <div className="flex gap-2 mt-2.5 flex-wrap">
                   {selected.kind === "memory" ? (
                     <button
-                      type="button"
-                      className="btn"
-                      style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                      onClick={() => navigate(`/memory?q=${encodeURIComponent(selected.label)}`)}
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-[10px] py-[3px] text-[0.68rem]" onClick={() => navigate(`/memory?q=${encodeURIComponent(selected.label)}`)}
                     >
                       open in Memory Browser →
                     </button>
                   ) : (
                     <button
-                      type="button"
-                      className="btn"
-                      style={{ padding: "3px 10px", fontSize: "0.68rem" }}
-                      onClick={() =>
-                        navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(selected))}`)
+type="button"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none px-[10px] py-[3px] text-[0.68rem]" onClick={() =>
+navigate(`/memory?q=${encodeURIComponent(memoryQueryFor(selected))}`)
                       }
                     >
                       memories about this →
@@ -1282,7 +1220,7 @@ export default function Graph3DPage() {
                   )}
                   <button
                     type="button"
-                    className="btn"
+                    className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
                     style={{
                       padding: "3px 10px",
                       fontSize: "0.68rem",
@@ -1314,44 +1252,20 @@ export default function Graph3DPage() {
             pointerEvents: "none",
           }}
         >
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: "50%",
-                background: "#5ec4e8",
-                display: "inline-block",
-              }}
-            />
+          <span className="inline-flex gap-1 items-center">
+            <span className="w-[7px] h-[7px] rounded-[50px] bg-[#5ec4e8] inline-block"/>
             files (hue = language)
           </span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: "50%",
-                background: "#3d6b8a",
-                display: "inline-block",
-              }}
-            />
+          <span className="inline-flex gap-1 items-center">
+            <span className="w-[7px] h-[7px] rounded-[50px] bg-[#3d6b8a] inline-block"/>
             symbols
           </span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: "50%",
-                background: "#f0b84a",
-                display: "inline-block",
-              }}
-            />
+          <span className="inline-flex gap-1 items-center">
+            <span className="w-[7px] h-[7px] rounded-[50px] bg-[#f0b84a] inline-block"/>
             memory
           </span>
           {clusterLegend.slice(0, 6).map((c) => (
-            <span key={c.name} style={{ color: "var(--t2)" }}>
+            <span key={c.name} className="text-muted-foreground">
               ★ {c.name.length > 22 ? `${c.name.slice(0, 21)}…` : c.name} (
               {c.count.toLocaleString()})
             </span>

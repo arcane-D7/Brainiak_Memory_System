@@ -92,15 +92,15 @@ export default function MemoryBrowserPage() {
   };
 
   return (
-    <div className="page">
+    <div className="animate-[fadein_0.22s_ease-out]">
       <PageHead prefix="sys.06" title="Memory Browser" />
 
       {/* Record new memory */}
-      <div className="card">
-        <div className="card-title">Record Memory Event</div>
-        <div className="frow mb-2" >
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+        <div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Record Memory Event</div>
+        <div className="flex flex-wrap items-center gap-2 mb-2" >
           <select
-className="field w-auto min-w-[160px]" value={wsId}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[160px]" value={wsId}
 onChange={(e) => setWsId(e.target.value)}
           >
             <option value="">Select workspace…</option>
@@ -111,7 +111,7 @@ onChange={(e) => setWsId(e.target.value)}
             ))}
           </select>
           <select
-className="field w-auto min-w-[160px]" value={recType}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[160px]" value={recType}
 onChange={(e) => setRecType(e.target.value)}
           >
             <option value="manual.entry">Manual Entry</option>
@@ -122,19 +122,17 @@ onChange={(e) => setRecType(e.target.value)}
           </select>
         </div>
         <textarea
-className="field min-h-[80px] resize-y font-inherit mb-2" placeholder="Describe what you want to remember…"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] min-h-[80px] resize-y font-inherit mb-2" placeholder="Describe what you want to remember…"
 value={recContent}
 onChange={(e) => setRecContent(e.target.value)}
 />
-        <div className="frow">
-          <button type="button" className="btn" onClick={recordMemory} disabled={recBusy}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={recordMemory} disabled={recBusy}>
             {recBusy ? "Recording…" : "+ Record"}
           </button>
           {recMsg && (
             <span
-              className={`text-[0.78rem] ${
-                recMsg.startsWith("Error") ? "text-destructive" : "text-primary"
-              }`}
+              className={`text-[0.78rem]${recMsg.startsWith("Error") ? "text-destructive" : "text-primary"}`}
             >
               {recMsg}
             </span>
@@ -143,20 +141,20 @@ onChange={(e) => setRecContent(e.target.value)}
       </div>
 
       {/* Search bar */}
-      <div className="card">
-        <div className="frow">
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+        <div className="flex flex-wrap items-center gap-2">
           <input
-className="field flex-1 min-w-[180px]" placeholder="Search memory — leave empty for all episodes"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1 min-w-[180px]" placeholder="Search memory — leave empty for all episodes"
 value={query}
 onChange={(e) => setQuery(e.target.value)}
 onKeyDown={(e) => e.key === "Enter" && search()}
 />
-          <button type="button" className="btn-ghost" onClick={search} disabled={loading}>
+          <button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" onClick={search} disabled={loading}>
             {loading ? "Searching…" : "Search"}
           </button>
         </div>
         {error && (
-          <div className="msg-err mt-2" >
+          <div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
             {error}
           </div>
         )}
@@ -177,14 +175,14 @@ onKeyDown={(e) => e.key === "Enter" && search()}
             return (
               <div
                 key={ep.id || `ep-${i}`}
-                className="card relative border-l-[3px] border-l-[var(--accent)]"
+                className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] relative border-l-[3px] border-l-[var(--accent)]"
               >
                 <button
 type="button" onClick={() => setExpandedId(isExp ? null : ep.id || null)}
 onKeyDown={(e) => {
 if (e.key === "Enter" || e.key === " ")
 setExpandedId(isExp ? null : ep.id || null);
-                  }} className="cursor-pointer text-left w-full font-inherit text-inherit text-inherit bg-transparent border-0 p-0">
+                  }} className="cursor-pointer text-left w-full font-inherit text-inherit bg-transparent border-0 p-0">
                   <div className="flex justify-between items-start mb-1.5">
                     <div className="flex gap-2 items-center flex-wrap">
                       <Bdg color="g">{ep.kind ?? "episode"}</Bdg>
@@ -203,7 +201,7 @@ setExpandedId(isExp ? null : ep.id || null);
                     {isExp ? body : body.length > 200 ? `${body.slice(0, 200)}…` : body}
                   </div>
                   {ep.themes && ep.themes.length > 0 && (
-                    <div className="tag-row mt-2" >
+                    <div className="mt-1.5 flex flex-wrap gap-[5px] mt-2" >
                       {ep.themes.map((t) => (
                         <Bdg key={t} color="b">
                           {t}
@@ -212,7 +210,7 @@ setExpandedId(isExp ? null : ep.id || null);
                     </div>
                   )}
                   {ep.tags && ep.tags.length > 0 && (
-                    <div className="tag-row mt-1.5" >
+                    <div className="mt-1.5 flex flex-wrap gap-[5px] mt-1.5" >
                       {ep.tags.map((t) => (
                         <Bdg key={t} color="a">
                           {t}
@@ -228,7 +226,7 @@ setExpandedId(isExp ? null : ep.id || null);
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm absolute top-2 right-2 px-1.5 py-0.5 text-[0.75rem] text-destructive"
+                  className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed btn-sm absolute top-2 right-2 px-1.5 py-0.5 text-[0.75rem] text-destructive"
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowDelete(ep.id);

@@ -122,14 +122,14 @@ export default function EventMemoryPage() {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.14" title="Event Memory" />
 
 			{/* Filters */}
-			<div className="card">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
 				<div className="flex gap-2 flex-wrap items-center">
 					<select
-className="field w-auto min-w-[160px]" value={wsId}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[160px]" value={wsId}
 onChange={(e) => setWsId(e.target.value)}
 					>
 						<option value="">Select workspace…</option>
@@ -140,7 +140,7 @@ onChange={(e) => setWsId(e.target.value)}
 						))}
 					</select>
 					<select
-className="field w-auto min-w-[150px]" value={eventType}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[150px]" value={eventType}
 onChange={(e) => {
 setEventType(e.target.value);
 setPage(1);
@@ -157,7 +157,7 @@ setTimeout(() => load(), 50);
 						<option value="context.note">context.note</option>
 					</select>
 					<input
-className="field flex-1 min-w-[140px]" placeholder="Search payload…"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1 min-w-[140px]" placeholder="Search payload…"
 value={query}
 onChange={(e) => {
 setQuery(e.target.value);
@@ -167,7 +167,7 @@ onKeyDown={(e) => e.key === "Enter" && load()}
 />
 					<button
 						type="button"
-						className="btn"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 						onClick={() => { setPage(1); load(); }}
 						disabled={loading}
 					>
@@ -183,8 +183,8 @@ onKeyDown={(e) => e.key === "Enter" && load()}
 
 			{/* Table */}
 			{events.length > 0 ? (
-				<div className="card p-0 overflow-auto" >
-					<table className="tbl m-0" >
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] p-0 overflow-auto" >
+					<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0 m-0" >
 						<thead>
 							<tr>
 								<th scope="col">Type</th>
@@ -248,7 +248,7 @@ key={e.id} onClick={() => setSelected(e)} className="cursor-pointer">
 				<div
 role="presentation"
 tabIndex={-1} onClick={() => setSelected(null)}
-onKeyDown={(e) => { if (e.key === "Escape") setSelected(null); }} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.7)] z-[1000] flex items-center justify-center p-5">
+onKeyDown={(e) => { if (e.key === "Escape") setSelected(null); }} className="fixed inset-0 bg-[oklch(0% 0 / 0.7)] z-[1000] flex items-center justify-center p-5">
 					<div
 ref={jsonModalRef}
 role="dialog"
@@ -259,7 +259,7 @@ onKeyDown={(e) => e.stopPropagation()} className="bg-card border rounded-[10px] 
 							<Bdg c="a">{selected.event_type}</Bdg>
 							<button
 type="button"
-className="btn-ghost px-2.5 py-0.5" onClick={() => setSelected(null)}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-2.5 py-0.5" onClick={() => setSelected(null)}
 							>
 								✕
 							</button>
@@ -291,7 +291,7 @@ className="btn-ghost px-2.5 py-0.5" onClick={() => setSelected(null)}
 				</div>
 			)}
 			{error && (
-				<div className="msg-err mt-2" >
+				<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
 					{error}
 					<button onClick={() => setError("")} className="float-right bg-transparent border-0 text-inherit cursor-pointer">×</button>
 				</div>

@@ -83,10 +83,10 @@ export default function ProjectsPage() {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.12" title="Projects" />
 			{error && (
-				<div className="msg-err mb-3" >
+				<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mb-3" >
 					{error}
 				</div>
 			)}
@@ -98,15 +98,15 @@ export default function ProjectsPage() {
 			)}
 
 			{current && (
-				<div className="card mb-4" >
-					<div className="frow justify-between" >
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-4" >
+					<div className="flex flex-wrap items-center gap-2 justify-between" >
 						<span className="text-[0.82rem] text-muted-foreground">
 							{projects.length} project{projects.length !== 1 ? "s" : ""}{" "}
 							registered
 						</span>
 						<button
 							type="button"
-							className="btn"
+							className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 							onClick={runDiscover}
 							disabled={discovering}
 						>
@@ -117,11 +117,11 @@ export default function ProjectsPage() {
 			)}
 
 			{current && projects.length > 0 ? (
-				<div className="card">
-					<div className="card-title">
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">
 						Projects in {current} ({projects.length})
 					</div>
-					<table className="tbl">
+					<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
 						<thead>
 							<tr>
 								<th>ID</th>
@@ -179,7 +179,7 @@ export default function ProjectsPage() {
 							</div>
 							<button
 type="button"
-className="btn-ghost px-2.5 py-1 text-[0.8rem]"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-2.5 py-1 text-[0.8rem]"
 onClick={() => setShowModal(false)}  >
 								✕
 							</button>
@@ -188,7 +188,7 @@ onClick={() => setShowModal(false)}  >
 						{/* Candidate list */}
 						<div className="flex-1 overflow-y-auto px-[22px] py-[12px]">
 							<label
-className="check-row mb-2.5 px-0 py-1.5 border-b"  >
+className="flex items-center gap-2 text-[0.82rem] text-[var(--t2)] cursor-pointer [&_input]:cursor-pointer [&_input]:size-3.5 [&_input]:accent-[var(--accent)] mb-2.5 px-0 py-1.5 border-b"  >
 								<input
 									type="checkbox"
 									checked={
@@ -204,11 +204,9 @@ className="check-row mb-2.5 px-0 py-1.5 border-b"  >
 							{candidates.map((c) => (
 								<label
 									key={c.id}
-									className={`check-row mb-1 rounded-md border px-3 py-2.5 transition-[background,border-color] duration-150 ${
-										selected.has(c.id)
+									className={`flex items-center gap-2 text-[0.82rem] text-[var(--t2)] cursor-pointer [&_input]:cursor-pointer [&_input]:size-3.5 [&_input]:accent-[var(--accent)] mb-1 rounded-md border px-3 py-2.5 transition-[background,border-color] duration-150${selected.has(c.id)
 											? "border-[oklch(68%_0.11_152_/_0.2)] bg-[oklch(68%_0.11_152_/_0.06)]"
-											: "border-transparent bg-transparent"
-									}`}
+											: "border-transparent bg-transparent"}`}
 								>
 									<input
 										type="checkbox"
@@ -231,14 +229,14 @@ className="check-row mb-2.5 px-0 py-1.5 border-b"  >
 						<div className="px-[22px] py-[14px] border-t flex gap-2.5 justify-end">
 							<button
 								type="button"
-								className="btn-ghost"
+								className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 								onClick={() => setShowModal(false)}
 							>
 								Cancel
 							</button>
 							<button
 								type="button"
-								className="btn"
+								className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 								onClick={confirmSelection}
 								disabled={confirming || selected.size === 0}
 							>

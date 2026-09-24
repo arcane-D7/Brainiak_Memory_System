@@ -97,7 +97,7 @@ function ModelCard({
 }) {
 	const { descriptor } = entry;
 	return (
-		<article className="card border-[var(--border-hi)]" >
+		<article className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] border-[var(--border-hi)]" >
 			<div className="flex justify-between gap-3.5 items-start flex-wrap">
 				<div className="min-w-[0px] flex-1">
 					<div className="flex items-center gap-[9px] flex-wrap">
@@ -159,28 +159,28 @@ function ModelCard({
 							)}
 							<div className="flex gap-1.5 flex-wrap mt-2.5">
 								{!state?.installed && recipe.format !== "remote_open_ai_compatible" && (
-									<button type="button" className="btn" disabled={!sourceDir || !licenseAccepted || !allowModelDownload || busy === key} onClick={() => onInstall(descriptor.id, recipe)}>
+									<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" disabled={!sourceDir || !licenseAccepted || !allowModelDownload || busy === key} onClick={() => onInstall(descriptor.id, recipe)}>
 										{busy === key ? "Installing..." : "Install"}
 									</button>
 								)}
 								{state?.installed && (
-									<button type="button" className="btn-ghost" disabled={busy === key} onClick={() => onToggle(descriptor.id, recipe, !state.enabled)}>
+									<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" disabled={busy === key} onClick={() => onToggle(descriptor.id, recipe, !state.enabled)}>
 										{state.enabled ? "Disable" : "Enable"}
 									</button>
 								)}
 								{state?.installed && state.enabled && (
 									<>
-										<button type="button" className="btn-ghost" disabled={busy === key} onClick={() => onRuntime(descriptor.id, recipe, "load")}>Load</button>
-										<button type="button" className="btn-ghost" disabled={busy === key} onClick={() => onRuntime(descriptor.id, recipe, "unload")}>Unload</button>
+										<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" disabled={busy === key} onClick={() => onRuntime(descriptor.id, recipe, "load")}>Load</button>
+										<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" disabled={busy === key} onClick={() => onRuntime(descriptor.id, recipe, "unload")}>Unload</button>
 									</>
 								)}
 								{state?.installed && recipe.format !== "remote_open_ai_compatible" && (
-									<button type="button" className="btn-ghost" disabled={!sourceDir || !allowModelDownload || busy === key} onClick={() => onUpdate(descriptor.id, recipe)}>
+									<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" disabled={!sourceDir || !allowModelDownload || busy === key} onClick={() => onUpdate(descriptor.id, recipe)}>
 										Update
 									</button>
 								)}
-								{state?.installed && <button type="button" className="btn-ghost" disabled={busy === key} onClick={() => onBenchmark(descriptor.id, recipe)}>Benchmark</button>}
-								{state?.installed && <button type="button" className="btn-danger" disabled={busy === key} onClick={() => onRemove(descriptor.id, recipe)}>Remove</button>}
+								{state?.installed && <button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" disabled={busy === key} onClick={() => onBenchmark(descriptor.id, recipe)}>Benchmark</button>}
+								{state?.installed && <button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--danger)] border border-[color-mix(in_oklch,var(--danger)_35%,transparent)] transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] hover:border-[var(--danger)]" disabled={busy === key} onClick={() => onRemove(descriptor.id, recipe)}>Remove</button>}
 							</div>
 						</div>
 					);
@@ -336,26 +336,26 @@ export default function ModelManagementPage() {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.04" title="Model Management" />
-			{error && <div className="msg-err" role="alert">{error}</div>}
+			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5" role="alert">{error}</div>}
 			{!workspaceId && <div className="msg-info">Select a workspace to manage resident roles and stack state.</div>}
 
-			<section className="card border-[oklch(68% 0.12 152 / 0.45)]" >
+			<section className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] border-[oklch(68% 0.12 152 / 0.45)]" >
 				<div className="flex justify-between gap-3.5 items-start flex-wrap">
 					<div>
-						<div className="card-title mb-[5px]" >Stack control</div>
+						<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-[5px]" >Stack control</div>
 						<div className="text-[var(--t3)] text-[0.74rem]">{currentStack ? `${currentStack.bindings.length} role bindings in ${currentStack.stack_id}` : "No persisted stack bindings for this workspace"}</div>
 					</div>
 					<div className="flex gap-1.5 items-center flex-wrap">
 						<Bdg color={currentStack?.active ? "g" : "m"}>active: {currentStack?.active ? "yes" : "no"}</Bdg>
-						<button type="button" className="btn-ghost" disabled={!workspaceId || !!busy} onClick={deactivateStack}>Deactivate</button>
+						<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" disabled={!workspaceId || !!busy} onClick={deactivateStack}>Deactivate</button>
 					</div>
 				</div>
 				<div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-[9px] mt-3.5">
-					<input className="field" placeholder="Local artifact source directory" aria-label="Local artifact source directory" value={sourceDir} onChange={(event) => setSourceDir(event.target.value)} />
-					<input className="field" inputMode="numeric" placeholder="RAM budget bytes" aria-label="RAM budget bytes" value={ramBudget} onChange={(event) => setRamBudget(event.target.value)} />
-					<input className="field" inputMode="numeric" placeholder="Disk budget bytes" aria-label="Disk budget bytes" value={diskBudget} onChange={(event) => setDiskBudget(event.target.value)} />
+					<input className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]" placeholder="Local artifact source directory" aria-label="Local artifact source directory" value={sourceDir} onChange={(event) => setSourceDir(event.target.value)} />
+					<input className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]" inputMode="numeric" placeholder="RAM budget bytes" aria-label="RAM budget bytes" value={ramBudget} onChange={(event) => setRamBudget(event.target.value)} />
+					<input className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]" inputMode="numeric" placeholder="Disk budget bytes" aria-label="Disk budget bytes" value={diskBudget} onChange={(event) => setDiskBudget(event.target.value)} />
 				</div>
 				<div className="flex gap-4 flex-wrap mt-[11px] text-muted-foreground text-xs">
 					<label><input type="checkbox" checked={allowModelDownload} onChange={(event) => setAllowModelDownload(event.target.checked)} /> Allow model download</label>
@@ -363,8 +363,8 @@ export default function ModelManagementPage() {
 					<label><input type="checkbox" checked={loadConsent} onChange={(event) => setLoadConsent(event.target.checked)} /> Consent to resident loading</label>
 				</div>
 				<div className="flex gap-[7px] flex-wrap mt-[13px]">
-					<button type="button" className="btn" disabled={!workspaceId || !!busy} onClick={previewStack}>Preview admission</button>
-					<button type="button" className="btn" disabled={!workspaceId || !loadConsent || !!busy} onClick={activateStack}>Activate stack</button>
+					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" disabled={!workspaceId || !!busy} onClick={previewStack}>Preview admission</button>
+					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" disabled={!workspaceId || !loadConsent || !!busy} onClick={activateStack}>Activate stack</button>
 				</div>
 				{preview && (
 					<pre className="mt-3.5 mr-0 ml-0 mb-0 p-[11px] overflow-auto bg-[var(--bg2)] border text-muted-foreground text-[0.7rem] whitespace-pre-wrap">
@@ -408,12 +408,12 @@ export default function ModelManagementPage() {
 					onRemove={(modelId, recipe) => setRemoveTarget({ modelId, recipe })}
 				/>
 			))}
-			{catalog && catalog.entries.length === 0 && <div className="card text-center text-[var(--t3)]" >No catalog entries available.</div>}
+			{catalog && catalog.entries.length === 0 && <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] text-center text-[var(--t3)]" >No catalog entries available.</div>}
 			{benchmarkRuns.length > 0 && (
-				<section className="card mt-4" >
-					<div className="card-title">Benchmark evidence</div>
+				<section className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mt-4" >
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Benchmark evidence</div>
 					<div className="overflow-x-auto">
-						<table className="tbl">
+						<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
 							<thead><tr><th scope="col">Model / recipe</th><th scope="col">Role</th><th scope="col">Provider / device</th><th scope="col">Corpus</th><th scope="col">Status</th><th scope="col">Date</th></tr></thead>
 							<tbody>{benchmarkRuns.map((run) => <tr key={run.id}><td><code>{run.model_id} / {run.recipe_id}</code></td><td>{run.role}</td><td>{run.provider} / {run.device}</td><td>{run.corpus_id}@{run.corpus_revision}{run.synthetic ? " (synthetic)" : ""}</td><td><Bdg color={run.status === "production_recommended" ? "g" : run.status === "failed" ? "r" : "a"}>{run.status}</Bdg></td><td>{new Date(run.created_at).toLocaleString()}</td></tr>)}</tbody>
 						</table>
