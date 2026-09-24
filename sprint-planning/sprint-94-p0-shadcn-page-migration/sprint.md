@@ -284,7 +284,7 @@ important surface the shadcn treatment: `ui/scroll-area` transcript,
 - [ ] Screenshots compared to baseline; chat tests passing
 - [ ] Run the health check command successfully.
 
-### S94-009 — Retire legacy CSS-string classes (partially deferred)
+### S94-009 — Retire legacy CSS-string classes (completed in S96)
 
 | Field                | Value                     |
 | -------------------- | ------------------------- |
@@ -294,12 +294,12 @@ important surface the shadcn treatment: `ui/scroll-area` transcript,
 | **Type**             | Chore                     |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | End state: single styling system |
-| **Status**           | ⏸️ Deferred — class usage measured at ~500 call sites (2026-09-23) |
+| **Status**           | ✅ Complete in S96 (`76bd311`, 2026-09-24) |
 
 #### Context
 
-Inline-style conversion is 96% done (26/659 remain, all dynamic/canvas), but
-the **legacy CSS-string classes are still in active use** across the app:
+Inline-style conversion is 96% done (25/659 remain, all dynamic/canvas), while
+the legacy CSS-string classes have now been retired across the app:
 
 | Class | Call sites |
 |---|---:|
@@ -314,26 +314,22 @@ the **legacy CSS-string classes are still in active use** across the app:
 | `.page` | 22 |
 | others | ~70 |
 
-Deleting the CSS string now would break every page. The correct sequencing is
-to first replace these class usages with shadcn primitives + Tailwind utilities
-(the same wave strategy as the inline styles), then delete the string and enable
-preflight. That is a full sprint of its own, so it is deferred to **S96**.
+S96 replaced the call sites with shadcn primitives/Tailwind utilities, moved
+Hermes tokens and keyframes to static CSS, deleted the CSS string, and enabled
+preflight globally.
 
-#### Acceptance Criteria (for S96, not S94)
+#### Acceptance Criteria
 
-- [ ] `.card`/`.btn`/`.msg-*`/`.stat-*`/`.tbl`/`.field`/`.frow` call sites replaced with shadcn primitives + utilities (measured to zero by grep)
-- [ ] Legacy CSS string deleted from `main.tsx`
-- [ ] Tailwind preflight enabled globally; full-app screenshot sweep shows no broken pages
-- [ ] `grep -r 'className="(card|btn|msg-|stat-|tbl|field|frow)'` over `src/` returns zero
-- [ ] Run the health check command successfully.
+- [x] `.card`/`.btn`/`.msg-*`/`.stat-*`/`.tbl`/`.field`/`.frow` call sites replaced with shadcn primitives + utilities (measured to zero by grep)
+- [x] Legacy CSS string deleted from `main.tsx`
+- [x] Tailwind preflight enabled globally; dark/light browser smoke sweep passed
+- [x] `grep` over `src/` returns zero legacy class call sites
+- [x] Run the health check command successfully.
 
-#### Progress note (2026-09-23)
+#### Progress note (2026-09-24)
 
-The S92-003 coexistence decision (preflight disabled, legacy classes live) is
-**still correct** — it remains the safe state until S96 retires the classes.
-`layoutStyles` was removed from `App.tsx` and `Sidebar.tsx` (Tailwind owns their
-layout now); the remaining `layoutStyles` keys are still referenced by
-`TerminalPanel`/others and stay until S96.
+The S92-003 coexistence decision was retired by S96. `layoutStyles.ts` and the
+CSS injection were deleted; Tailwind now owns the app-wide base and layout.
 
 ## Sprint Commit
 
