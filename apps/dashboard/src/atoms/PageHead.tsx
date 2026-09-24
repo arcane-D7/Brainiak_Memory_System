@@ -17,10 +17,10 @@ export const PageHead = memo(function PageHead({
 	return (
 		<div className="mb-5">
 			<div className="flex items-baseline gap-2.5">
-				<span className="font-mono text-[0.67rem] uppercase tracking-[0.1em] text-[var(--accent)]">
+				<span className="font-mono text-[0.6rem] uppercase tracking-[0.08em] text-muted-foreground/70" aria-hidden="true">
 					{prefix}
 				</span>
-				<h1 className="text-[1.2rem] font-bold tracking-[-0.02em] text-[var(--t1)]">
+				<h1 className="text-xl font-semibold tracking-[-0.01em] text-foreground">
 					{title}
 				</h1>
 			</div>

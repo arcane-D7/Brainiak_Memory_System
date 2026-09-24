@@ -41,7 +41,7 @@ export const TopBar = memo(function TopBar() {
       ok: health === "ok",
       state:
         health === "unknown" ? "…" : health === "ok" ? t("topbar.online") : t("topbar.offline"),
-      color: health === "ok" ? "var(--accent)" : health === "down" ? "var(--danger)" : "var(--t3)",
+      tone: health === "ok" ? "primary" : health === "down" ? "danger" : "muted",
       onClick: () => navigate("/gateway-metrics"),
     },
     {
@@ -49,7 +49,7 @@ export const TopBar = memo(function TopBar() {
       label: t("topbar.workspace"),
       ok: !!current,
       state: current || t("topbar.none"),
-      color: current ? "var(--cyan)" : "var(--t3)",
+      tone: current ? "cyan" : "muted",
       onClick: () => navigate("/workspaces"),
     },
     {
@@ -57,13 +57,13 @@ export const TopBar = memo(function TopBar() {
       label: t("topbar.auth"),
       ok: hasKey,
       state: hasKey ? t("topbar.configured") : t("topbar.noKey"),
-      color: hasKey ? "var(--violet)" : "var(--amber)",
+      tone: hasKey ? "violet" : "amber",
       onClick: () => navigate("/settings"),
     },
   ];
 
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-3.5 border-b border-border bg-[color-mix(in_oklch,var(--surface)_72%,transparent)] px-5 backdrop-blur-[12px]">
+    <header className="flex min-h-[52px] shrink-0 items-center gap-2 border-b border-border bg-background/95 px-3 pl-14 backdrop-blur-[12px] sm:gap-3 sm:px-5 sm:pl-5">
       {/* S95-002: the search box is replaced by a palette trigger — symbols,
           files, pages and commands all live in one cmdk surface (Ctrl+K). */}
       <button
@@ -74,7 +74,7 @@ export const TopBar = memo(function TopBar() {
           )
         }
         aria-label={t("topbar.openSearch")}
-        className="flex h-8 min-w-0 max-w-[420px] flex-1 cursor-pointer items-center gap-2 rounded-md border border-border bg-background px-2.5 text-[0.78rem] text-[var(--t3)] transition-colors hover:border-[var(--border-hi)]"
+        className="flex h-9 min-w-0 max-w-[420px] flex-1 cursor-pointer items-center gap-2 rounded-md border border-border bg-background px-2.5 text-[0.78rem] text-[var(--t3)] transition-colors hover:border-[var(--border-hi)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <svg
           width="13"
@@ -88,31 +88,54 @@ export const TopBar = memo(function TopBar() {
           <circle cx="7" cy="7" r="4.5" />
           <line x1="10.5" y1="10.5" x2="14" y2="14" />
         </svg>
-        <span className="flex-1 text-left">{t("palette.placeholder")}</span>
-        <span className="shrink-0 rounded border border-border bg-muted px-[5px] py-px font-mono text-[0.6rem]">
+        <span className="hidden flex-1 truncate text-left sm:block">{t("palette.placeholder")}</span>
+        <span className="sr-only sm:hidden">{t("palette.searchAria")}</span>
+        <span className="hidden shrink-0 rounded border border-border bg-muted px-[5px] py-px font-mono text-[0.6rem] sm:block">
           Ctrl K
         </span>
       </button>
 
       <div
 role="status"
-aria-label="System status" className="flex items-center gap-0.5">
+aria-label={t("topbar.systemStatus")} className="ml-auto flex items-center gap-0.5">
         {status.map((s) => (
           <button
 key={s.id}
 type="button"
 onClick={s.onClick}
-title={`${s.label}: ${s.state} (click to open)`} className="flex items-center gap-[7px] px-[10px] py-[5px] rounded-md bg-transparent border border-transparent cursor-pointer font-inherit text-muted-foreground transition-colors">
+title={`${s.label}: ${s.state} (click to open)`} className="flex min-h-9 items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-[7px] sm:px-[10px]">
             <span
-              className="size-1.5 shrink-0 rounded-full"
-              style={{ background: s.color, boxShadow: `0 0 6px ${s.color}` }}
+              className={`size-1.5 shrink-0 rounded-full shadow-[0_0_6px_currentColor] ${
+                s.tone === "primary"
+                  ? "bg-primary text-primary"
+                  : s.tone === "danger"
+                    ? "bg-destructive text-destructive"
+                    : s.tone === "cyan"
+                      ? "bg-cyan text-cyan"
+                      : s.tone === "violet"
+                        ? "bg-violet text-violet"
+                        : s.tone === "amber"
+                          ? "bg-amber text-amber"
+                          : "bg-muted-foreground text-muted-foreground"
+              }`}
             />
-            <span className="text-[0.6rem] font-semibold tracking-[0.1em] uppercase text-[var(--t3)]">
+            <span className="hidden text-[0.6rem] font-semibold tracking-[0.1em] uppercase text-[var(--t3)] sm:inline">
               {s.label}
             </span>
             <span
-              className="max-w-[140px] overflow-hidden text-ellipsis whitespace-nowrap text-[0.72rem] font-semibold"
-              style={{ color: s.color }}
+              className={`max-w-[72px] overflow-hidden text-ellipsis whitespace-nowrap text-[0.68rem] font-semibold sm:max-w-[140px] sm:text-[0.72rem] ${
+                s.tone === "primary"
+                  ? "text-primary"
+                  : s.tone === "danger"
+                    ? "text-destructive"
+                    : s.tone === "cyan"
+                      ? "text-cyan"
+                      : s.tone === "violet"
+                        ? "text-violet"
+                        : s.tone === "amber"
+                          ? "text-amber"
+                          : "text-muted-foreground"
+              }`}
             >
               {s.state}
             </span>

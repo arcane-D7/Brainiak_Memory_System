@@ -31,6 +31,8 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 	const [telemetryEnabled, setTelemetryEnabled] = useState(false);
 	const [telemetrySaved, setTelemetrySaved] = useState(false);
 	const [telemetryErr, setTelemetryErr] = useState("");
+	const fieldClass = "block min-h-10 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/30";
+	const sectionClass = "border-b border-border py-6 first:pt-0 last:border-b-0 last:pb-0";
 
 	useEffect(() => {
 		api.settings
@@ -96,11 +98,11 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 	const savePassword = async () => {
 		setPwErr("");
 		if (pwForm.new !== pwForm.confirm) {
-			setPwErr("New passwords do not match.");
+			setPwErr(t("settings.passwordMismatch"));
 			return;
 		}
 		if (!pwForm.new) {
-			setPwErr("Enter a new password.");
+			setPwErr(t("settings.passwordRequired"));
 			return;
 		}
 		try {
@@ -117,39 +119,54 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 	};
 
 	return (
-		<div className="animate-[fadein_0.22s_ease-out]">
+		<div className="animate-[fadein_0.22s_ease-out] mx-auto w-full max-w-5xl">
 			<PageHead prefix="sys.11" title="Settings" />
+			<nav aria-label="Settings sections" className="mb-6 flex gap-2 overflow-x-auto border-b border-border pb-2 text-sm">
+				{[
+					["api", t("settings.apiTitle")],
+					["application", t("settings.applicationTitle")],
+					["password", t("settings.passwordTitle")],
+					["privacy", t("settings.privacyTitle")],
+					["cli", t("settings.cliTitle")],
+				].map(([id, label]) => (
+					<a key={id} href={`#${id}`} className="min-h-9 shrink-0 rounded-md px-3 py-2 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+						{label}
+					</a>
+				))}
+			</nav>
 
 			{/* API Key */}
-			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
-				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">API Authentication</div>
-				<p className="text-[var(--t3)] text-[0.82rem] mb-3">
-					Paste the key printed by <code>brainiak api</code> on startup, or run{" "}
-					<code>brainiak api-key</code>.
+			<div id="api" className={sectionClass}>
+				<h2 className="mb-2 text-base font-semibold text-foreground">{t("settings.apiTitle")}</h2>
+				<p className="mb-4 max-w-2xl text-sm text-muted-foreground">
+					{t("settings.apiDescription", { apiCommand: "brainiak api", keyCommand: "brainiak api-key" })}
 				</p>
-				<div className="flex flex-wrap items-center gap-2 mb-2" >
+				<div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+					<label htmlFor="api-key" className="sr-only">API token</label>
 					<input
-className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1 min-w-[220px] font-mono" type="password"
+id="api-key"
+className={`${fieldClass} flex-1 font-mono`}
 placeholder="Bearer token…"
 value={key}
 onChange={(e) => setKey(e.target.value)}
 onKeyDown={(e) => e.key === "Enter" && saveKey()}
 />
-					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={saveKey}>
-						Save
+					<button type="button" className="min-h-10 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={saveKey}>
+						{t("settings.save")}
 					</button>
 				</div>
-				{keySaved && <div className="text-[var(--accent)] text-[0.8rem] py-1.5">Saved — key active.</div>}
+				{keySaved && <div className="mt-2 text-sm text-primary" role="status">{t("settings.savedKey")}</div>}
 			</div>
 
 			{/* App settings */}
-			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
-				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Application</div>
-				<div className="grid grid-cols-2 gap-[9px] mb-3.5" >
+			<div id="application" className={sectionClass}>
+				<h2 className="mb-4 text-base font-semibold text-foreground">{t("settings.applicationTitle")}</h2>
+				<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<div>
-						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">{t("settings.language")}</div>
+						<label htmlFor="settings-language" className="mb-1.5 block text-sm font-medium text-foreground">{t("settings.language")}</label>
 						<select
-							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
+							id="settings-language"
+							className={fieldClass}
 							value={lang}
 							onChange={(e) => {
 								const next = e.target.value as SupportedLang;
@@ -166,24 +183,26 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 						</p>
 					</div>
 					<div>
-						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Startup Mode</div>
+						<label htmlFor="startup-mode" className="mb-1.5 block text-sm font-medium text-foreground">{t("settings.startupMode")}</label>
 						<select
-							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
+							id="startup-mode"
+							className={fieldClass}
 							value={settings.startup_mode}
 							onChange={(e) =>
 								setSettings((s) => ({ ...s, startup_mode: e.target.value }))
 							}
 						>
-							<option value="manual">Manual (start from CLI)</option>
-							<option value="os_startup">OS Startup (auto-launch)</option>
-							<option value="vscode_startup">VS Code Extension</option>
+							<option value="manual">{t("settings.manualStartup")}</option>
+							<option value="os_startup">{t("settings.osStartup")}</option>
+							<option value="vscode_startup">{t("settings.extensionStartup")}</option>
 						</select>
 					</div>
 					<div>
-						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Terminal App</div>
+						<label htmlFor="terminal-app" className="mb-1.5 block text-sm font-medium text-foreground">{t("settings.terminalApp")}</label>
 						<input
-							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
-							placeholder="e.g. wt, cmd, bash, iterm"
+							id="terminal-app"
+							className={fieldClass}
+							placeholder={t("settings.terminalPlaceholder")}
 							value={settings.terminal_app}
 							onChange={(e) =>
 								setSettings((s) => ({ ...s, terminal_app: e.target.value }))
@@ -191,33 +210,33 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 						/>
 					</div>
 					<div>
-						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Backup Schedule</div>
+						<label htmlFor="backup-schedule" className="mb-1.5 block text-sm font-medium text-foreground">{t("settings.backupSchedule")}</label>
 						<select
-							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
+							id="backup-schedule"
+							className={fieldClass}
 							value={settings.backup_schedule}
 							onChange={(e) =>
 								setSettings((s) => ({ ...s, backup_schedule: e.target.value }))
 							}
 						>
-							<option value="none">Disabled</option>
-							<option value="hourly">Every Hour</option>
-							<option value="daily">Daily</option>
-							<option value="weekly">Weekly</option>
+							<option value="none">{t("settings.disabled")}</option>
+							<option value="hourly">{t("settings.everyHour")}</option>
+							<option value="daily">{t("settings.daily")}</option>
+							<option value="weekly">{t("settings.weekly")}</option>
 						</select>
 					</div>
 					<div>
-						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-2.5" >
-							System Tray
-						</div>
-						<label className="flex items-center gap-2 text-[0.82rem] text-[var(--t2)] cursor-pointer [&_input]:cursor-pointer [&_input]:size-3.5 [&_input]:accent-[var(--accent)]">
+						<div className="mb-1.5 text-sm font-medium text-foreground">{t("settings.systemTray")}</div>
+						<label htmlFor="system-tray" className="flex min-h-10 items-center gap-2 text-sm text-muted-foreground cursor-pointer">
 							<input
+								id="system-tray"
 								type="checkbox"
 								checked={settings.tray_enabled}
 								onChange={(e) =>
 									setSettings((s) => ({ ...s, tray_enabled: e.target.checked }))
 								}
 							/>
-							Enable system tray icon
+							{t("settings.enableSystemTray")}
 						</label>
 					</div>
 				</div>
@@ -227,88 +246,87 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 					</div>
 				)}
 				<div className="flex flex-wrap items-center gap-2">
-					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={saveSettings} disabled={saving}>
-						{saving ? "Loading…" : "Save Settings"}
+					<button type="button" className="min-h-10 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={saveSettings} disabled={saving}>
+						{saving ? t("settings.saving") : t("settings.saveSettings")}
 					</button>
 					{settingsSaved && (
 						<span className="text-primary text-[0.78rem]">
-							Saved ✓
+							{t("settings.saved")}
 						</span>
 					)}
 				</div>
 			</div>
 
 			{/* Password */}
-			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
-				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Password</div>
-				<div className="grid grid-cols-2 gap-[9px] mb-3.5" >
+			<div id="password" className={sectionClass}>
+				<h2 className="mb-4 text-base font-semibold text-foreground">{t("settings.passwordTitle")}</h2>
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<input
-						className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
+						id="current-password"
+						className={fieldClass}
 						type="password"
-						placeholder="Current password (if set)"
+						aria-label={t("settings.currentPassword")}
+						placeholder={t("settings.currentPassword")}
 						value={pwForm.current}
 						onChange={(e) => setPwForm((f) => ({ ...f, current: e.target.value }))}
 					/>
 					<input
-						className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
+						id="new-password"
+						className={fieldClass}
 						type="password"
-						placeholder="New password"
+						aria-label={t("settings.newPassword")}
+						placeholder={t("settings.newPassword")}
 						value={pwForm.new}
 						onChange={(e) => setPwForm((f) => ({ ...f, new: e.target.value }))}
 					/>
 					<input
-						className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
+						id="confirm-password"
+						className={fieldClass}
 						type="password"
-						placeholder="Confirm new password"
+						aria-label={t("settings.confirmPassword")}
+						placeholder={t("settings.confirmPassword")}
 						value={pwForm.confirm}
 						onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
 					/>
 				</div>
 				{pwErr && <div className="text-[var(--danger)] text-[0.8rem] py-1.5 mb-2" >{pwErr}</div>}
 				<div className="flex flex-wrap items-center gap-2">
-					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={savePassword}>
-						Save Password
+					<button type="button" className="min-h-10 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={savePassword}>
+						{t("settings.savePassword")}
 					</button>
 					{pwSaved && (
 						<span className="text-primary text-[0.78rem]">
-							Saved ✓
+							{t("settings.saved")}
 						</span>
 					)}
 				</div>
 			</div>
 
 			{/* Privacy & Telemetry */}
-			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
-				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Privacy & Telemetry</div>
+			<div id="privacy" className={sectionClass}>
+				<h2 className="mb-4 text-base font-semibold text-foreground">{t("settings.privacyTitle")}</h2>
 
 				<div
 className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-normal"  >
-					<h3 className="mt-0 mr-0 mb-[0.5rem] ml-0 text-base">Privacy Notice</h3>
-					<p className="m-0">
-						Brainiak Memory System operates entirely locally. Your code, API keys,
-						and workspace data never leave your machine unless you explicitly
-						configure a remote provider.
+					<h3 className="mb-2 text-base font-semibold text-foreground">{t("settings.privacyNotice")}</h3>
+					<p className="m-0 text-sm leading-6 text-muted-foreground">
+						{t("settings.privacyDescription")}
 					</p>
 					<ul className="mt-[0.5rem] mr-0 mb-0 ml-0 pl-[1.2rempx]">
 						<li>
-							<strong>Local Storage:</strong> All data is stored in SQLite
-							databases under <code>~/.brainiak/</code>
+							<strong>Local Storage:</strong> {t("settings.localStorage", { path: "~/.brainiak/" })}
 						</li>
 						<li>
-							<strong>API Keys:</strong> Encrypted at rest using AES-256-GCM
-							with Argon2id key derivation
+							<strong>API Keys:</strong> {t("settings.apiKeys")}
 						</li>
 						<li>
-							<strong>LLM Providers:</strong> Only the content you explicitly
-							send to a model provider leaves your machine
+							<strong>LLM Providers:</strong> {t("settings.providers")}
 						</li>
 						<li>
-							<strong>Telemetry:</strong> Anonymous usage statistics collected
-							only with your consent (see below)
+							<strong>Telemetry:</strong> {t("settings.telemetry")}
 						</li>
 						<li>
-							<strong>Data Deletion:</strong> Delete individual records or entire
-							workspaces from the respective pages
+							<strong>Data Deletion:</strong> {t("settings.dataDeletion")}
 						</li>
 					</ul>
 				</div>
@@ -321,7 +339,7 @@ className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-
 						onChange={(e) => toggleTelemetry(e.target.checked)}
 					/>
 					<label htmlFor="telemetry-toggle" className="text-[0.82rem]">
-						Collect anonymous usage telemetry
+							{t("settings.collectTelemetry")}
 					</label>
 					{telemetrySaved && (
 						<span className="text-primary text-[0.78rem] ml-2">
@@ -335,20 +353,20 @@ className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-
 					</div>
 				)}
 
-				<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" onClick={() => toggleTelemetry(false)}>
-					Clear telemetry data
+				<button type="button" className="min-h-10 rounded-md border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => toggleTelemetry(false)}>
+					{t("settings.clearTelemetry")}
 				</button>
 			</div>
 
-			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
-				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">CLI Reference</div>
+			<div id="cli" className={sectionClass}>
+				<h2 className="mb-4 text-base font-semibold text-foreground">{t("settings.cliTitle")}</h2>
 				<div className="flex flex-col gap-2">
 					{(
 						[
-							["Initialize", "brainiak init --password <pass>"],
-							["Start API server", "brainiak api --addr 127.0.0.1:7747"],
+							[t("settings.initialize"), "brainiak init --password <pass>"],
+							[t("settings.startApi"), "brainiak api --addr 127.0.0.1:7747"],
 							[
-								"Set storage mode",
+								t("settings.storageMode"),
 								"brainiak workspace set-mode --mode local_only",
 							],
 						] as [string, string][]
