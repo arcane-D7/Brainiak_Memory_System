@@ -53,13 +53,13 @@ export const TerminalPanel = memo(function TerminalPanel() {
 				<div className="flex gap-2">
 					<button
 type="button"
-className="btn-ghost px-[8px] py-[3px] text-[0.72rem]"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-[8px] py-[3px] text-[0.72rem]"
 onClick={() => setLogs([])}  >
 						Clear
 					</button>
 					<button
 type="button"
-className="btn-ghost px-[8px] py-[3px] text-[0.72rem]"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-[8px] py-[3px] text-[0.72rem]"
 onClick={() => setExpanded(false)}  >
 						✕
 					</button>

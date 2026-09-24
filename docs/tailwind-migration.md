@@ -1,9 +1,13 @@
-# Tailwind Migration Guide (S94-001)
+# Tailwind Migration Guide (S94-001, completed S96)
 
 Authoritative conversion reference for the shadcn/Tailwind migration (S92–S95).
 Every UI file must comply with the app-wide guard below.
 
 ## App-wide rule (enforced)
+
+**S96 complete:** the legacy CSS string in `src/main.tsx` has been deleted and
+Tailwind preflight is enabled globally. Hermes tokens and shared keyframes now
+live in `src/styles/hermes-tokens.css`. See [the S96 retirement report](legacy-css-retirement.md).
 
 `style={{` is **forbidden** in:
 

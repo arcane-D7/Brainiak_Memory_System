@@ -1,0 +1,142 @@
+/*
+ * S96-001 — Hermes design tokens, app background, and shared keyframes.
+ *
+ * Moved from the CSS string injected by main.tsx (now deleted). The token
+ * values are the single source of truth consumed by:
+ *   - shadcn-theme.css (maps them onto shadcn variables)
+ *   - Tailwind arbitrary utilities (`text-[var(--t3)]`, `bg-[var(--accent)]`)
+ *
+ * Dark is the default (`:root`); `.light` overrides. ThemeToggle drives both
+ * this file and the shadcn variables with the same class.
+ */
+
+:root {
+  --bg:         oklch(10%   0.007 210);
+  --surface:    oklch(14%   0.008 210);
+  --surface-hi: oklch(18%   0.009 210);
+  --rail:       oklch(12%   0.007 210);
+  --border-hi:  oklch(36%   0.011 210);
+  --accent-lo:  oklch(68%   0.11  152 / 0.09);
+  --accent-dim: oklch(52%   0.08  152);
+  --t1:         oklch(88%   0.006 210);
+  --t2:         oklch(64%   0.007 210);
+  --t3:         oklch(56%   0.007 210); /* fixed for WCAG AA 4.5:1 contrast */
+
+  /* status aliases (used by SecurityPage strength meter) */
+  --ok:   var(--accent);
+  --warn: var(--amber);
+  --err:  var(--danger);
+
+  /* status backgrounds (auth warning banner) */
+  --warn-bg:              oklch(20% 0.02  80);
+  --warn-fg:              var(--amber);
+  --warn-border:          oklch(45% 0.08  80);
+  --warn-bg-critical:     oklch(18% 0.05  25);
+  --warn-fg-critical:     oklch(70% 0.19  25);
+  --warn-border-critical: oklch(35% 0.10  25);
+}
+
+.light {
+  --bg:         oklch(97%   0.003 210);
+  --surface:    oklch(94%   0.004 210);
+  --surface-hi: oklch(90%   0.005 210);
+  --rail:       oklch(93%   0.004 210);
+  --border-hi:  oklch(68%   0.007 210);
+  --accent-lo:  oklch(48%   0.15  152 / 0.12);
+  --accent-dim: oklch(38%   0.10  152);
+  --t1:         oklch(20%   0.008 210);
+  --t2:         oklch(40%   0.007 210);
+  --t3:         oklch(60%   0.006 210);
+
+  /* status aliases */
+  --ok:   var(--accent);
+  --warn: var(--amber);
+  --err:  var(--danger);
+
+  /* status backgrounds — light-tuned */
+  --warn-bg:              oklch(93% 0.06  80);
+  --warn-fg:              oklch(38% 0.10  70);
+  --warn-border:          oklch(78% 0.10  80);
+  --warn-bg-critical:     oklch(93% 0.05  25);
+  --warn-fg-critical:     oklch(45% 0.18  25);
+  --warn-border-critical: oklch(75% 0.10  25);
+}
+
+/* --- App background --- */
+
+html, body { height: 100%; }
+body {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--t1);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    radial-gradient(ellipse 70% 55% at 8% 92%,  oklch(68% 0.11 152 / 0.07) 0%, transparent 60%),
+    radial-gradient(ellipse 55% 65% at 92% 8%,  oklch(63% 0.12 282 / 0.05) 0%, transparent 55%),
+    linear-gradient(oklch(68% 0.11 152 / 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(68% 0.11 152 / 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  pointer-events: none; z-index: 0;
+}
+#root { position: relative; z-index: 1; height: 100vh; }
+
+/* --- Scrollbars --- */
+
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-dim); }
+
+/* --- Inline code (preflight resets browser defaults; we restore) --- */
+
+code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82em; color: var(--accent-dim);
+  background: var(--accent-lo);
+  padding: 1px 5px; border-radius: 3px;
+}
+pre {
+  font-family: 'JetBrains Mono', monospace;
+  margin: 0;
+}
+pre code { background: transparent; padding: 0; color: inherit; }
+
+/* --- Shared keyframes (consumed by Tailwind `[animation:...]` utilities) --- */
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 3px oklch(68% 0.11 152 / 0.4); opacity: 1; }
+  50%      { box-shadow: 0 0 8px oklch(68% 0.11 152 / 0.7); opacity: 0.85; }
+}
+
+@keyframes fadein {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes paletteDrop {
+  from { opacity: 0; transform: translateY(-10px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes skelPulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Tailwind-driven animations (palette, skeletons, orb grid). */
+  [class*="animate-"], [class*="[animation:"] {
+    animation: none !important;
+  }
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}

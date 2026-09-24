@@ -118,9 +118,7 @@ export default function SubagentsPage() {
 				setTab(id);
 				if (id === "ide" && ideFiles.length === 0) loadIdeFiles();
 			}}
-			className={`cursor-pointer border-0 bg-transparent px-[18px] py-1.5 font-inherit text-[0.78rem] font-semibold tracking-[0.05em] uppercase transition-colors ${
-				tab === id ? "text-foreground" : "text-[var(--t3)]"
-			}`}
+			className={`cursor-pointer border-0 bg-transparent px-[18px] py-1.5 font-inherit text-[0.78rem] font-semibold tracking-[0.05em] uppercase transition-colors${tab === id ? "text-foreground" : "text-[var(--t3)]"}`}
 			style={{ borderBottom: `2px solid ${tab === id ? "var(--gold)" : "transparent"}` }}
 		>
 			{label}
@@ -128,9 +126,9 @@ export default function SubagentsPage() {
 	);
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.04" title="Subagents" />
-			{error && <div className="msg-err">{error}</div>}
+			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
 
 			{/* Tab bar */}
 			<div className="flex border-b mb-4">
@@ -140,11 +138,11 @@ export default function SubagentsPage() {
 
 			{tab === "brainiak" && (
 				<>
-					<div className="card">
-						<div className="card-title">New Subagent Profile</div>
-						<div className="fg2 mb-2.5" >
+					<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+						<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">New Subagent Profile</div>
+						<div className="grid grid-cols-2 gap-[9px] mb-2.5" >
 							<select
-								className="field"
+								className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 								value={form.profile}
 								onChange={(e) => setForm({ ...form, profile: e.target.value })}
 							>
@@ -152,7 +150,7 @@ export default function SubagentsPage() {
 								<option value="safe-coder">Safe Coder</option>
 							</select>
 							<select
-								className="field"
+								className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 								value={form.provider}
 								onChange={(e) => setForm({ ...form, provider: e.target.value })}
 							>
@@ -170,14 +168,14 @@ export default function SubagentsPage() {
 								))}
 							</select>
 							<input
-								className="field"
+								className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 								placeholder="Workspace ID"
 								value={form.workspace}
 								onChange={(e) =>
 									setForm({ ...form, workspace: e.target.value })
 								}
 							/>
-							<label className="check-row">
+							<label className="flex items-center gap-2 text-[0.82rem] text-[var(--t2)] cursor-pointer [&_input]:cursor-pointer [&_input]:size-3.5 [&_input]:accent-[var(--accent)]">
 								<input
 									type="checkbox"
 									checked={form.install}
@@ -188,12 +186,12 @@ export default function SubagentsPage() {
 								Install config files now
 							</label>
 						</div>
-						<button type="button" className="btn" onClick={create}>
+						<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={create}>
 							Create
 						</button>
 					</div>
 					{agents.length > 0 && (
-						<table className="tbl">
+						<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0">
 							<thead>
 								<tr>
 									<th scope="col">ID</th>
@@ -231,15 +229,15 @@ export default function SubagentsPage() {
 				<div className="flex gap-3.5 h-[600px]">
 					{/* File list panel */}
 					<div className="w-[280px] shrink-0 flex flex-col gap-2">
-						<div className="frow gap-1.5" >
+						<div className="flex flex-wrap items-center gap-2 gap-1.5" >
 							<input
-className="field flex-1" placeholder="Filter files…"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1" placeholder="Filter files…"
 value={ideFilter}
 onChange={(e) => setIdeFilter(e.target.value)}
 />
 							<button
 type="button"
-className="btn-ghost px-2.5 py-1.5"
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-2.5 py-1.5"
 onClick={loadIdeFiles}
 disabled={ideLoading} aria-label="Refresh IDE agent files"
 							>
@@ -317,7 +315,7 @@ disabled={ideLoading} aria-label="Refresh IDE agent files"
 									<code className="text-[0.72rem] text-muted-foreground break-all">
 										{selectedFile.path}
 									</code>
-									<div className="frow gap-1.5" >
+									<div className="flex flex-wrap items-center gap-2 gap-1.5" >
 										{fileSaveMsg && (
 											<span
 												style={{
@@ -332,7 +330,7 @@ disabled={ideLoading} aria-label="Refresh IDE agent files"
 										)}
 										<button
 											type="button"
-											className="btn"
+											className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 											onClick={saveFile}
 											disabled={fileSaving}
 										>

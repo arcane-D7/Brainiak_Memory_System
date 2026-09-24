@@ -448,13 +448,11 @@ export function OrbitCanvas({
 export function OrbDot({ nodes, colorVar, radius, spin = 0.09 }: { nodes: OrbNode[]; colorVar: string; radius: number; spin?: number }) {
   return (
     <OrbitCanvas
-      nodes={nodes}
-      colorVar={colorVar}
-      lodCap={nodes.length > 120 ? 120 : 0}
-      radius={radius}
-      spin={spin}
-      alwaysSpin
-      style={{ pointerEvents: "none" }}
-    />
+nodes={nodes}
+colorVar={colorVar}
+lodCap={nodes.length > 120 ? 120 : 0}
+radius={radius}
+spin={spin}
+alwaysSpin className="pointer-events-none"/>
   );
 }

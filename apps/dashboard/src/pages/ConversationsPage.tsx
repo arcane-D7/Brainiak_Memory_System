@@ -113,14 +113,14 @@ export default function ConversationsPage() {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.13" title="Conversations" />
 
 			{/* Controls */}
-			<div className="card">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
 				<div className="flex gap-2 flex-wrap items-center">
 					<select
-className="field w-auto min-w-[180px]" value={wsId}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[180px]" value={wsId}
 onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					>
 						<option value="">Select workspace…</option>
@@ -132,7 +132,7 @@ onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					</select>
 					<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={() => loadList()}
 						disabled={loading}
 					>
@@ -140,7 +140,7 @@ onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					</button>
 					<button
 						type="button"
-						className="btn"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 						onClick={syncVscode}
 						disabled={syncing}
 					>
@@ -148,9 +148,7 @@ onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 					</button>
 					{syncMsg && (
 						<span
-							className={`text-[0.78rem] ${
-								syncMsg.startsWith("Error") ? "text-destructive" : "text-primary"
-							}`}
+							className={`text-[0.78rem]${syncMsg.startsWith("Error") ? "text-destructive" : "text-primary"}`}
 						>
 							{syncMsg}
 						</span>
@@ -159,17 +157,17 @@ onChange={(e) => { setWsId(e.target.value); setPage(1); }}
 			</div>
 
 			{/* Search */}
-			<div className="card">
-				<div className="frow">
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="flex flex-wrap items-center gap-2">
 					<input
-className="field flex-1" placeholder="Search messages…"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1" placeholder="Search messages…"
 value={query}
 onChange={(e) => setQuery(e.target.value)}
 onKeyDown={(e) => e.key === "Enter" && doSearch()}
 />
 					<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={doSearch}
 						disabled={loading || !query}
 					>
@@ -197,8 +195,8 @@ key={i} className="px-0 py-2 border-b text-[0.81rem] flex gap-2.5">
 
 			{/* Conversations list */}
 			{convs.length > 0 ? (
-				<div className="card p-0 overflow-auto" >
-					<table className="tbl m-0" >
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] p-0 overflow-auto" >
+					<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0 m-0" >
 						<thead>
 							<tr>
 								<th scope="col">Title</th>
@@ -233,7 +231,7 @@ onClick={() => openMessages(c.id)} className="cursor-pointer">
 									<td>
 										<button
 type="button"
-className="btn-ghost text-[0.72rem] px-2 py-0.5" onClick={(ev) => {
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed text-[0.72rem] px-2 py-0.5" onClick={(ev) => {
 ev.stopPropagation();
 openMessages(c.id);
 											}}
@@ -263,7 +261,7 @@ openMessages(c.id);
 				<div
 role="presentation"
 tabIndex={-1} onClick={() => setOpenConvId(null)}
-onKeyDown={(e) => { if (e.key === "Escape") setOpenConvId(null); }} className="fixed inset-0 bg-[oklch(0% 0 0 / 0.75)] z-[1000] flex items-stretch justify-end">
+onKeyDown={(e) => { if (e.key === "Escape") setOpenConvId(null); }} className="fixed inset-0 bg-[oklch(0% 0 / 0.75)] z-[1000] flex items-stretch justify-end">
 					<div
 ref={msgPanelRef}
 role="dialog"
@@ -282,7 +280,7 @@ onKeyDown={(e) => e.stopPropagation()} className="bg-card border-l w-full max-w-
 							</div>
 							<button
 type="button"
-className="btn-ghost px-2.5 py-0.5" onClick={() => setOpenConvId(null)}
+className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed px-2.5 py-0.5" onClick={() => setOpenConvId(null)}
 aria-label="Close conversation viewer"
 							>
 								✕
@@ -305,14 +303,10 @@ aria-label="Close conversation viewer"
 										<div
 											// biome-ignore lint/suspicious/noArrayIndexKey: messages are append-only
 											key={i}
-											className={`flex flex-col ${
-												isUser ? "items-end" : "items-start"
-											}`}
+											className={`flex flex-col${isUser ? "items-end" : "items-start"}`}
 										>
 											<div
-												className={`mb-1 flex items-center gap-1.5 ${
-													isUser ? "flex-row-reverse" : "flex-row"
-												}`}
+												className={`mb-1 flex items-center gap-1.5${isUser ? "flex-row-reverse" : "flex-row"}`}
 											>
 												<Bdg c={isUser ? "b" : "g"}>{m.role}</Bdg>
 												{model && <Bdg c="a">{model}</Bdg>}
@@ -323,11 +317,9 @@ aria-label="Close conversation viewer"
 												)}
 											</div>
 											<div
-												className={`max-w-[90%] border border-border px-3.5 py-2 text-[0.82rem] leading-relaxed whitespace-pre-wrap break-words text-[var(--t1)] ${
-													isUser
+												className={`max-w-[90%] border border-border px-3.5 py-2 text-[0.82rem] leading-relaxed whitespace-pre-wrap break-words text-[var(--t1)]${isUser
 														? "rounded-[12px_4px_12px_12px] bg-[oklch(25%_0.04_230)]"
-														: "rounded-[4px_12px_12px_12px] bg-[oklch(16%_0.005_210)]"
-												}`}
+														: "rounded-[4px_12px_12px_12px] bg-[oklch(16%_0.005_210)]"}`}
 											>
 												{m.content}
 											</div>
@@ -340,7 +332,7 @@ aria-label="Close conversation viewer"
 				</div>
 			)}
 			{error && (
-				<div className="msg-err mt-2" >
+				<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mt-2" >
 					{error}
 					<button onClick={() => setError("")} className="float-right bg-transparent border-0 text-inherit cursor-pointer">×</button>
 				</div>

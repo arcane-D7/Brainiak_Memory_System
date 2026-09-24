@@ -89,22 +89,22 @@ export default function TechStackPage() {
 			<PageHead prefix="INTELLIGENCE" title="Tech Stack" />
 
 			{error && (
-				<div className="card mb-4 border-[oklch(55% 0.18 22)]" >
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-4 border-[oklch(55% 0.18 22)]" >
 					<span className="text-[oklch(70% 0.15 22)] text-[0.82rem]">
 						⚠️ {error}
 					</span>
 				</div>
 			)}
 
-			<div className="card mb-4" >
-				<div className="frow justify-between" >
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-4" >
+				<div className="flex flex-wrap items-center gap-2 justify-between" >
 					<span className="text-[0.82rem] text-muted-foreground">
 						{stack ? "Stack loaded — refresh or detect to update" : "No stack detected yet"}
 					</span>
-					<div className="frow gap-2" >
+					<div className="flex flex-wrap items-center gap-2 gap-2" >
 						<button
 							type="button"
-							className="btn"
+							className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 							onClick={runDetect}
 							disabled={detecting || !current}
 						>
@@ -113,7 +113,7 @@ export default function TechStackPage() {
 						{stack && (
 							<button
 								type="button"
-								className="btn"
+								className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 								onClick={runSave}
 								disabled={saving}
 							>
@@ -132,9 +132,9 @@ export default function TechStackPage() {
 
 			{/* ── Global Summary ── */}
 			{stack && (
-				<div className="card mb-4" >
-					<div className="card-title">Global Summary</div>
-					<div className="frow gap-2 flex-wrap mb-2" >
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-4" >
+					<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Global Summary</div>
+					<div className="flex flex-wrap items-center gap-2 gap-2 flex-wrap mb-2" >
 						{languages.map((l) => (
 							<Bdg key={l} color="b">{l}</Bdg>
 						))}
@@ -183,7 +183,7 @@ function ProjectPanel({
 	onToggle: () => void;
 }) {
 	return (
-		<div className="card p-3.5" >
+		<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] p-3.5" >
 			<div onClick={onToggle} className="flex items-center justify-between cursor-pointer">
 				<div>
 					<div className="font-bold text-[0.92rem]">{project.name}</div>
@@ -191,7 +191,7 @@ function ProjectPanel({
 						{project.root_path}
 					</code>
 				</div>
-				<div className="frow gap-1.5" >
+				<div className="flex flex-wrap items-center gap-2 gap-1.5" >
 					{project.language && <Bdg color="b">{project.language}</Bdg>}
 					{project.framework && <Bdg color="g">{project.framework}</Bdg>}
 						{project.build_tool && <Bdg color="p">{project.build_tool}</Bdg>}
@@ -225,7 +225,7 @@ function DependencyTable({ deps }: { deps: TechStackDependency[] }) {
 		);
 	}
 	return (
-		<table className="tbl text-xs" >
+		<table className="w-full border-collapse text-[0.81rem] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[0.69rem] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.09em] [&_th]:whitespace-nowrap [&_th]:text-[var(--t3)] [&_th]:border-b [&_th]:border-border [&_td]:px-3 [&_td]:py-[9px] [&_td]:border-b [&_td]:border-border [&_td]:text-[var(--t2)] [&_td:first-child]:text-[var(--t1)] [&_tbody_tr:hover_td]:bg-[var(--surface-hi)] [&_tbody_tr:last-child_td]:border-b-0 text-xs" >
 			<thead>
 				<tr>
 					<th>Name</th>

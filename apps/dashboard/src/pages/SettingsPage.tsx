@@ -117,39 +117,39 @@ export default function SettingsPage({ onSaved }: { onSaved?: () => void }) {
 	};
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.11" title="Settings" />
 
 			{/* API Key */}
-			<div className="card">
-				<div className="card-title">API Authentication</div>
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">API Authentication</div>
 				<p className="text-[var(--t3)] text-[0.82rem] mb-3">
 					Paste the key printed by <code>brainiak api</code> on startup, or run{" "}
 					<code>brainiak api-key</code>.
 				</p>
-				<div className="frow mb-2" >
+				<div className="flex flex-wrap items-center gap-2 mb-2" >
 					<input
-className="field flex-1 min-w-[220px] font-mono" type="password"
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] flex-1 min-w-[220px] font-mono" type="password"
 placeholder="Bearer token…"
 value={key}
 onChange={(e) => setKey(e.target.value)}
 onKeyDown={(e) => e.key === "Enter" && saveKey()}
 />
-					<button type="button" className="btn" onClick={saveKey}>
+					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={saveKey}>
 						Save
 					</button>
 				</div>
-				{keySaved && <div className="msg-ok">Saved — key active.</div>}
+				{keySaved && <div className="text-[var(--accent)] text-[0.8rem] py-1.5">Saved — key active.</div>}
 			</div>
 
 			{/* App settings */}
-			<div className="card">
-				<div className="card-title">Application</div>
-				<div className="fg2 mb-3.5" >
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Application</div>
+				<div className="grid grid-cols-2 gap-[9px] mb-3.5" >
 					<div>
-						<div className="sub-label">{t("settings.language")}</div>
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">{t("settings.language")}</div>
 						<select
-							className="field"
+							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 							value={lang}
 							onChange={(e) => {
 								const next = e.target.value as SupportedLang;
@@ -166,9 +166,9 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 						</p>
 					</div>
 					<div>
-						<div className="sub-label">Startup Mode</div>
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Startup Mode</div>
 						<select
-							className="field"
+							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 							value={settings.startup_mode}
 							onChange={(e) =>
 								setSettings((s) => ({ ...s, startup_mode: e.target.value }))
@@ -180,9 +180,9 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 						</select>
 					</div>
 					<div>
-						<div className="sub-label">Terminal App</div>
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Terminal App</div>
 						<input
-							className="field"
+							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 							placeholder="e.g. wt, cmd, bash, iterm"
 							value={settings.terminal_app}
 							onChange={(e) =>
@@ -191,9 +191,9 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 						/>
 					</div>
 					<div>
-						<div className="sub-label">Backup Schedule</div>
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Backup Schedule</div>
 						<select
-							className="field"
+							className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 							value={settings.backup_schedule}
 							onChange={(e) =>
 								setSettings((s) => ({ ...s, backup_schedule: e.target.value }))
@@ -206,10 +206,10 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 						</select>
 					</div>
 					<div>
-						<div className="sub-label mb-2.5" >
+						<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)] mb-2.5" >
 							System Tray
 						</div>
-						<label className="check-row">
+						<label className="flex items-center gap-2 text-[0.82rem] text-[var(--t2)] cursor-pointer [&_input]:cursor-pointer [&_input]:size-3.5 [&_input]:accent-[var(--accent)]">
 							<input
 								type="checkbox"
 								checked={settings.tray_enabled}
@@ -222,12 +222,12 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 					</div>
 				</div>
 				{settingsErr && (
-					<div className="msg-err mb-2" >
+					<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mb-2" >
 						{settingsErr}
 					</div>
 				)}
-				<div className="frow">
-					<button type="button" className="btn" onClick={saveSettings} disabled={saving}>
+				<div className="flex flex-wrap items-center gap-2">
+					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={saveSettings} disabled={saving}>
 						{saving ? "Loading…" : "Save Settings"}
 					</button>
 					{settingsSaved && (
@@ -239,34 +239,34 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 			</div>
 
 			{/* Password */}
-			<div className="card">
-				<div className="card-title">Password</div>
-				<div className="fg2 mb-3.5" >
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Password</div>
+				<div className="grid grid-cols-2 gap-[9px] mb-3.5" >
 					<input
-						className="field"
+						className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 						type="password"
 						placeholder="Current password (if set)"
 						value={pwForm.current}
 						onChange={(e) => setPwForm((f) => ({ ...f, current: e.target.value }))}
 					/>
 					<input
-						className="field"
+						className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 						type="password"
 						placeholder="New password"
 						value={pwForm.new}
 						onChange={(e) => setPwForm((f) => ({ ...f, new: e.target.value }))}
 					/>
 					<input
-						className="field"
+						className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)]"
 						type="password"
 						placeholder="Confirm new password"
 						value={pwForm.confirm}
 						onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
 					/>
 				</div>
-				{pwErr && <div className="msg-err mb-2" >{pwErr}</div>}
-				<div className="frow">
-					<button type="button" className="btn" onClick={savePassword}>
+				{pwErr && <div className="text-[var(--danger)] text-[0.8rem] py-1.5 mb-2" >{pwErr}</div>}
+				<div className="flex flex-wrap items-center gap-2">
+					<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none" onClick={savePassword}>
 						Save Password
 					</button>
 					{pwSaved && (
@@ -278,8 +278,8 @@ onKeyDown={(e) => e.key === "Enter" && saveKey()}
 			</div>
 
 			{/* Privacy & Telemetry */}
-			<div className="card">
-				<div className="card-title">Privacy & Telemetry</div>
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Privacy & Telemetry</div>
 
 				<div
 className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-normal"  >
@@ -313,7 +313,7 @@ className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-
 					</ul>
 				</div>
 
-				<div className="check-row mb-3" >
+				<div className="flex items-center gap-2 text-[0.82rem] text-[var(--t2)] cursor-pointer [&_input]:cursor-pointer [&_input]:size-3.5 [&_input]:accent-[var(--accent)] mb-3" >
 					<input
 						id="telemetry-toggle"
 						type="checkbox"
@@ -330,18 +330,18 @@ className="privacy-notice bg-card p-[1rem] rounded-lg mb-[1rem] text-sm leading-
 					)}
 				</div>
 				{telemetryErr && (
-					<div className="msg-err mb-2" >
+					<div className="text-[var(--danger)] text-[0.8rem] py-1.5 mb-2" >
 						{telemetryErr}
 					</div>
 				)}
 
-				<button type="button" className="btn btn-ghost" onClick={() => toggleTelemetry(false)}>
+				<button type="button" className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed" onClick={() => toggleTelemetry(false)}>
 					Clear telemetry data
 				</button>
 			</div>
 
-			<div className="card">
-				<div className="card-title">CLI Reference</div>
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+				<div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">CLI Reference</div>
 				<div className="flex flex-col gap-2">
 					{(
 						[

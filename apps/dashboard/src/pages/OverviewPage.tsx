@@ -92,31 +92,31 @@ export default function OverviewPage() {
 
   const ok = health?.status === "ok";
   return (
-    <div className="page">
+    <div className="animate-[fadein_0.22s_ease-out]">
       <PageHead prefix="sys.01" title="System Status" />
       {initialLoad && <Skeleton rows={4} height={56} />}
       {!initialLoad && (
-        <div className="stat-strip">
-          <div className="stat-cell">
-            <div className="stat-label">API Server</div>
-            <div className="stat-value">
-              <span className={`dot ${ok ? "dot-g dot-live" : "dot-r"}`} />
+        <div className="mb-3 grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-px overflow-hidden rounded-lg border border-border bg-[var(--border)]">
+          <div className="bg-[var(--surface)] px-[18px] py-4 transition-colors hover:bg-[var(--surface-hi)]">
+            <div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">API Server</div>
+            <div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">
+              <span className={`inline-block size-1.5 rounded-full shrink-0 align-middle mr-1${ok ? "bg-[var(--accent)] shadow-[0_0_5px_oklch(68%_0.11_152/0.5)] animate-[pulse-glow_2.8s_ease-in-out_infinite]" : "bg-[var(--danger)]"}`} />
               {health?.status ?? "—"}
             </div>
           </div>
-          <div className="stat-cell">
-            <div className="stat-label">Workspaces</div>
-            <div className="stat-value">{workspaces.length}</div>
+          <div className="bg-[var(--surface)] px-[18px] py-4 transition-colors hover:bg-[var(--surface-hi)]">
+            <div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Workspaces</div>
+            <div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)]">{workspaces.length}</div>
           </div>
-          <div className="stat-cell">
-            <div className="stat-label">Version</div>
-            <div className="stat-value text-[var(--t3)] text-[0.8rem]" >
+          <div className="bg-[var(--surface)] px-[18px] py-4 transition-colors hover:bg-[var(--surface-hi)]">
+            <div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Version</div>
+            <div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)] text-[var(--t3)] text-[0.8rem]" >
               {health?.version ?? "—"}
             </div>
           </div>
-          <div className="stat-cell">
-            <div className="stat-label">Mode</div>
-            <div className="stat-value text-[var(--t3)] text-[0.8rem]" >
+          <div className="bg-[var(--surface)] px-[18px] py-4 transition-colors hover:bg-[var(--surface-hi)]">
+            <div className="mb-2 text-[0.67rem] uppercase tracking-[0.1em] text-[var(--t3)]">Mode</div>
+            <div className="flex items-center gap-1 text-[0.95rem] font-semibold text-[var(--t1)] text-[var(--t3)] text-[0.8rem]" >
               local
             </div>
           </div>
@@ -124,11 +124,11 @@ export default function OverviewPage() {
       )}
 
       {/* Quick Actions */}
-      <div className="card">
-        <div className="card-title">Quick Actions</div>
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+        <div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Quick Actions</div>
         <div className="flex gap-2.5 items-center flex-wrap mb-3">
           <select
-className="field w-auto min-w-[160px]" value={current}
+className="block w-full px-[11px] py-2 bg-background border border-border rounded-md text-[0.82rem] text-[var(--t1)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--accent-dim)] focus:shadow-[0_0_0_3px_var(--accent-lo)] placeholder:text-[var(--t3)] w-auto min-w-[160px]" value={current}
 onChange={(e) => setCurrent(e.target.value)}
           >
             {workspaces.length === 0 && <option value="">— no workspaces —</option>}
@@ -140,7 +140,7 @@ onChange={(e) => setCurrent(e.target.value)}
           </select>
           <button
             type="button"
-            className="btn"
+            className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
             disabled={cmdBusy.index || !current}
             onClick={() => runCmd("index")}
           >
@@ -148,7 +148,7 @@ onChange={(e) => setCurrent(e.target.value)}
           </button>
           <button
             type="button"
-            className="btn-ghost"
+            className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
             disabled={cmdBusy.graph || !current}
             onClick={() => runCmd("graph")}
           >
@@ -156,7 +156,7 @@ onChange={(e) => setCurrent(e.target.value)}
           </button>
           <button
             type="button"
-            className="btn-ghost"
+            className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
             disabled={cmdBusy.doctor}
             onClick={() => runCmd("doctor")}
           >
@@ -190,8 +190,8 @@ onChange={(e) => setCurrent(e.target.value)}
         )}
       </div>
 
-      <div className="card">
-        <div className="card-title">Initialization Sequence</div>
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+        <div className="mb-3.5 text-[0.69rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">Initialization Sequence</div>
         <div className="flex flex-col gap-[11px]">
           {(
             [

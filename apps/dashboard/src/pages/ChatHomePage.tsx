@@ -192,9 +192,7 @@ rows={2} className="flex-1 bg-card border rounded-[10px] text-inherit px-3 py-2.
 						type="button"
 						onClick={startTurn}
 						disabled={!input.trim() || starting || !workspaceId}
-						className={`rounded-[10px] border-0 bg-primary px-5 py-2.5 text-[13px] text-primary-foreground ${
-							input.trim() && !starting ? "cursor-pointer opacity-100" : "cursor-default opacity-50"
-						}`}
+						className={`rounded-[10px] border-0 bg-primary px-5 py-2.5 text-[13px] text-primary-foreground${input.trim() && !starting ? "cursor-pointer opacity-100" : "cursor-default opacity-50"}`}
 					>
 						{starting ? "…" : "Send"}
 					</button>

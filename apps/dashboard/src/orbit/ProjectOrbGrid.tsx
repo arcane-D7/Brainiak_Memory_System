@@ -79,21 +79,21 @@ export function ProjectOrbGrid({
         {[0, 1, 2, 3].map((i) => (
           <div
 key={i}
-className="card h-[220px] animate-pulse" aria-hidden="true"
+className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] h-[220px] animate-pulse" aria-hidden="true"
 />
         ))}
       </div>
     );
   }
   if (error) {
-    return <div className="msg-err">{error}</div>;
+    return <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>;
   }
   if (orbs.length === 0) {
     return (
-      <div className="card text-center px-5 py-10" >
+      <div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] text-center px-5 py-10" >
         <p className="mb-2">No projects yet. Discover projects to populate this workspace.</p>
-        <p className="bdg justify-self-center" >
-          <span className="dot bg-primary" />
+        <p className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[0.69rem] font-semibold tracking-[0.03em] whitespace-nowrap justify-self-center" >
+          <span className="inline-block size-1.5 rounded-full shrink-0 align-middle mr-1 bg-primary" />
           Try: discover projects
         </p>
       </div>
@@ -110,9 +110,7 @@ className="card h-[220px] animate-pulse" aria-hidden="true"
         return (
           <button
             key={project.id}
-            className={`orb-card block w-full cursor-pointer rounded-lg border border-border bg-transparent px-[18px] pt-5 pb-4 text-center outline-none transition-[opacity,transform,border-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-              openingId && openingId !== project.id ? "opacity-20" : "opacity-100"
-            } ${openingId === project.id ? "scale-[0.96]" : "scale-100"}`}
+            className={`orb-card block w-full cursor-pointer rounded-lg border border-border bg-transparent px-[18px] pt-5 pb-4 text-center outline-none transition-[opacity,transform,border-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]${openingId && openingId !== project.id ? "opacity-20" : "opacity-100"}${openingId === project.id ? "scale-[0.96]" : "scale-100"}`}
             onClick={() => onOpen(project.id, label)}
             aria-label={`Open ${label} orb`}
           >

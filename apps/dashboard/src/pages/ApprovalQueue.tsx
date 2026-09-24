@@ -79,7 +79,7 @@ export function ApprovalQueue() {
 
 	if (loading) {
 		return (
-			<div className="page">
+			<div className="animate-[fadein_0.22s_ease-out]">
 				<PageHead prefix="sys.16" title="Approval Queue" />
 				<div className="msg-info">Loading approval queue…</div>
 			</div>
@@ -87,12 +87,12 @@ export function ApprovalQueue() {
 	}
 
 	return (
-		<div className="page">
+		<div className="animate-[fadein_0.22s_ease-out]">
 			<PageHead prefix="sys.16" title="Approval Queue" />
 
 			{/* Toolbar */}
 			<div
-className="card flex items-center justify-between mb-4"  >
+className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] flex items-center justify-between mb-4"  >
 				<div className="flex items-center gap-3">
 					{isPolling && (
 						<span title="Auto-polling active" className="inline-flex items-center gap-1.5 text-[0.78rem] text-primary">
@@ -109,7 +109,7 @@ className="card flex items-center justify-between mb-4"  >
 				<div className="flex gap-2">
 					<button
 						type="button"
-						className="btn-ghost"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--t2)] border border-border transition-colors duration-150 hover:border-[var(--accent-dim)] hover:text-[var(--t1)] hover:bg-[var(--surface-hi)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
 						onClick={() => {
 							setIsPolling((p) => !p);
 						}}
@@ -118,7 +118,7 @@ className="card flex items-center justify-between mb-4"  >
 					</button>
 					<button
 						type="button"
-						className="btn"
+						className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 						onClick={() => {
 							fetchRequests();
 						}}
@@ -130,7 +130,7 @@ className="card flex items-center justify-between mb-4"  >
 
 			{/* Feedback */}
 			{successMsg && <div className="msg-info">{successMsg}</div>}
-			{error && <div className="msg-err">{error}</div>}
+			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
 
 			{requests.length === 0 ? (
 				<div className="msg-info">No pending approval requests.</div>
@@ -139,9 +139,9 @@ className="card flex items-center justify-between mb-4"  >
 					const ws = wsMap.get(req.workspace_id);
 					const isBusy = busyIds.has(req.id);
 					return (
-						<div key={req.id} className="card mb-3" >
-							<div className="frow justify-between" >
-								<div className="frow gap-2 flex-wrap" >
+						<div key={req.id} className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-3" >
+							<div className="flex flex-wrap items-center gap-2 justify-between" >
+								<div className="flex flex-wrap items-center gap-2 gap-2 flex-wrap" >
 									<strong className="text-sm">
 										{req.tool_name}
 									</strong>
@@ -158,10 +158,10 @@ className="card flex items-center justify-between mb-4"  >
 							<pre className="text-xs bg-card p-[0.5rem] rounded overflow-auto">
 								{JSON.stringify(req.arguments, null, 2)}
 							</pre>
-							<div className="frow gap-2 mt-2" >
+							<div className="flex flex-wrap items-center gap-2 gap-2 mt-2" >
 								<button
 									type="button"
-									className="btn btn-danger"
+									className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--danger)] border border-[color-mix(in_oklch,var(--danger)_35%,transparent)] transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] hover:border-[var(--danger)]"
 									disabled={isBusy}
 									onClick={() => setDenyTarget(req.id)}
 								>
@@ -169,7 +169,7 @@ className="card flex items-center justify-between mb-4"  >
 								</button>
 								<button
 									type="button"
-									className="btn"
+									className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none"
 									disabled={isBusy}
 									onClick={() => handleApproval(req.id, true)}
 								>

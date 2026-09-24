@@ -40,11 +40,9 @@ export function ModePicker({ policyConfigured }: { policyConfigured: boolean }) 
 							setMode(m.id);
 							setHint(m.hint);
 						}}
-						className={`rounded-lg border border-border px-2.5 py-1 text-xs ${
-							mode === m.id
+						className={`rounded-lg border border-border px-2.5 py-1 text-xs${mode === m.id
 								? "bg-primary text-primary-foreground"
-								: "bg-card text-inherit"
-						} ${locked ? "cursor-not-allowed opacity-45" : "cursor-pointer"}`}
+								: "bg-card text-inherit"}${locked ? "cursor-not-allowed opacity-45" : "cursor-pointer"}`}
 					>
 						{m.label}
 						{locked && " 🔒"}
