@@ -1,5 +1,5 @@
 {
-  "note": "634 of 659 blocks converted (96%). The remaining 25 are canvas/three imperative code (Graph3D/Orbit allowlist), semantic color-map tables, and runtime-computed values (gradients, strength scores, tree indents). Decreases only.",
-  "baseline": 25,
+  "note": "634 of 659 blocks converted (96%). The remaining 22 are canvas/three imperative code (Graph3D/Orbit allowlist), semantic color-map tables, and runtime-computed values (gradients, strength scores, tree indents). Decreases only.",
+  "baseline": 22,
   "updated": "2026-09-24"
 }

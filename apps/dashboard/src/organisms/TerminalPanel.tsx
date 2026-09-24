@@ -27,7 +27,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 		<button
 			type="button"
 			onClick={() => setExpanded((e) => !e)}
-			className="fixed right-6 bottom-5 z-[9999] flex cursor-pointer items-center gap-2 rounded-full border border-border bg-[oklch(13%_0.015_220_/_0.96)] px-3.5 py-1.5 text-inherit shadow-[0_4px_18px_oklch(0%_0_0_/_0.5)] backdrop-blur-[12px] transition-transform duration-150 select-none hover:scale-[1.04]"
+			className="fixed right-3 bottom-3 z-[9999] flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-border bg-background px-3.5 py-2 text-inherit shadow-lg transition-transform duration-150 select-none hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:right-6 sm:bottom-5"
 		>
 			<span className="text-[0.82rem]">⌨</span>
 			<span className="text-xs text-muted-foreground font-semibold">
@@ -45,7 +45,7 @@ export const TerminalPanel = memo(function TerminalPanel() {
 	);
 
 	const panel = expanded && (
-		<div className="fixed right-6 bottom-[60px] z-[9998] flex h-90 w-[580px] flex-col overflow-hidden rounded-[10px] border border-[oklch(28%_0.04_220)] bg-[oklch(9%_0.012_215)] shadow-[0_12px_50px_oklch(0%_0_0_/_0.7)] backdrop-blur-[14px] [animation:fadeSlideUp_0.15s_ease]">
+		<div className="fixed inset-x-3 bottom-[68px] z-[9998] flex h-[min(24rem,70vh)] flex-col overflow-hidden rounded-lg border border-border bg-background shadow-xl [animation:fadeSlideUp_0.15s_ease] sm:right-6 sm:bottom-[60px] sm:left-auto sm:w-[580px]">
 			<div className="flex items-center justify-between px-3.5 py-2 border-b bg-[oklch(11% 0.012 215)]">
 				<span className="text-[0.76rem] font-bold tracking-[0.1em] text-muted-foreground">
 					OPERATIONS LOG

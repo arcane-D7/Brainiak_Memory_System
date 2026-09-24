@@ -1,8 +1,16 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
+import { Menu } from "lucide-react";
 import { BrainakMark } from "../atoms/BrainakMark";
 import { Icons } from "../atoms/Icon";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "../components/ui/sheet";
 import {
   NAV_SECTIONS,
   type NavPage,
@@ -40,7 +48,7 @@ function navPageToPath(label: NavPage): string {
   return map[label];
 }
 
-export const Sidebar = memo(function Sidebar() {
+function SidebarContents({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
   const location = useLocation();
   const page = useDashboardStore((s) => s.page);
@@ -51,7 +59,7 @@ export const Sidebar = memo(function Sidebar() {
   const hasKey = useDashboardStore((s) => s.hasKey);
 
   return (
-    <nav className="flex h-screen w-56 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar" aria-label={t("shell.primaryNav")}>
+    <div className="flex h-full flex-col overflow-hidden bg-sidebar" aria-label={t("shell.primaryNav")}>
       {/* Brand */}
       <div className="border-b border-border px-4 pt-5 pb-3.5">
         <div className="flex items-center gap-2.5">
@@ -120,8 +128,11 @@ aria-label={t("shell.openPalette")} className="w-full rounded-[7px] border bg-ba
                 <Link
                   key={label}
                   to={path}
-                  className={`nav-item${isActive ? "active" : ""}relative mx-2 my-px w-auto rounded-[7px] px-2.5 py-1.5`}
-                  onClick={() => setPage(label)}
+                  className={`relative mx-2 my-px flex min-h-10 w-auto items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-[var(--t2)] transition-colors hover:bg-[var(--surface-hi)] hover:text-[var(--t1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isActive ? "bg-[color-mix(in_oklch,var(--accent)_10%,var(--surface))] text-[var(--accent)]" : ""}`}
+                  onClick={() => {
+                    setPage(label);
+                    onNavigate?.();
+                  }}
                 >
                   {isActive && (
                     <span className="absolute -left-2 top-1/2 h-[18px] w-[3px] -translate-y-1/2 rounded-sm bg-primary shadow-[0_0_8px_oklch(68%_0.11_152_/_0.6)]" />
@@ -138,10 +149,9 @@ aria-label={t("shell.openPalette")} className="w-full rounded-[7px] border bg-ba
       {/* Footer — API status */}
       <div className="border-t border-border px-4 py-3">
         <div
-          className="flex items-center gap-2 text-[0.7rem] font-medium tracking-[0.04em]"
-          style={{ color: hasKey ? "var(--accent)" : "var(--danger)" }}
+          className={`flex items-center gap-2 text-[0.7rem] font-medium tracking-[0.04em] ${hasKey ? "text-primary" : "text-destructive"}`}
         >
-          <span className={`inline-block size-1.5 rounded-full shrink-0 align-middle mr-1${hasKey ? "bg-[var(--accent)] shadow-[0_0_5px_oklch(68%_0.11_152/0.5)] animate-[pulse-glow_2.8s_ease-in-out_infinite]" : "bg-[var(--danger)]"}`} />
+          <span className={`inline-block size-1.5 shrink-0 rounded-full align-middle ${hasKey ? "bg-primary shadow-[0_0_5px_oklch(68%_0.11_152/0.5)] animate-[pulse-glow_2.8s_ease-in-out_infinite]" : "bg-destructive"}`} />
           {hasKey ? t("shell.apiKeyActive") : t("shell.noApiKey")}
         </div>
         {!hasKey && (
@@ -156,6 +166,37 @@ aria-label={t("shell.openPalette")} className="w-full rounded-[7px] border bg-ba
           </span>
         </div>
       </div>
-    </nav>
+    </div>
+  );
+}
+
+export const Sidebar = memo(function Sidebar() {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <nav className="hidden h-screen w-56 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar md:flex" aria-label={t("shell.primaryNav")}>
+        <SidebarContents />
+      </nav>
+      <div className="fixed left-3 top-2 z-50 md:hidden">
+        <Sheet>
+          <SheetTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("shell.openNavigation")}
+              className="inline-flex size-10 items-center justify-center rounded-md border border-border bg-background text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Menu className="size-5" aria-hidden="true" />
+            </button>
+          </SheetTrigger>
+          <SheetContent side="left" className="w-[min(86vw,18rem)] p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{t("shell.primaryNav")}</SheetTitle>
+            </SheetHeader>
+            <SidebarContents />
+          </SheetContent>
+        </Sheet>
+      </div>
+    </>
   );
 });

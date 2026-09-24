@@ -1,4 +1,5 @@
 import React, { lazy, memo, Suspense } from "react";
+import { useTranslation } from "react-i18next";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { _apiKey, _keyInit } from "./api";
 import type { NavPage } from "./constants/navigation";
@@ -66,8 +67,10 @@ const PageFallback = memo(function PageFallback() {
 });
 
 function AppLayout() {
+  const { t } = useTranslation();
   const current = useDashboardStore((s) => s.currentWorkspace);
   const setHasKey = useDashboardStore((s) => s.setHasKey);
+  const [dismissedWorkspaceError, setDismissedWorkspaceError] = React.useState(false);
 
   // P8 plugin host: resolved views render dynamically so the shell does not
   // need to know about plugin pages ahead of time (audit §P8). Failure is
@@ -97,6 +100,10 @@ function AppLayout() {
   // Workspace sync hook
   const workspaceSync = useWorkspaceSync();
 
+  React.useEffect(() => {
+    setDismissedWorkspaceError(false);
+  }, [workspaceSync.error]);
+
   // Sync API key status
   React.useEffect(() => {
     _keyInit.then(() => setHasKey(!!_apiKey));
@@ -108,10 +115,29 @@ function AppLayout() {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className="flex-1 overflow-auto px-8 py-7">
-          {workspaceSync.error && (
-            <div className="text-[var(--danger)] text-[0.8rem] py-1.5" role="alert">
-              Unable to load workspaces: {workspaceSync.error}
+        <main className="min-w-0 flex-1 overflow-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+          {workspaceSync.error && !dismissedWorkspaceError && (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between" role="alert">
+              <div>
+                <p className="font-medium">{t("connection.offlineTitle")}</p>
+                <p className="mt-1 text-xs text-destructive/80">{t("connection.offlineDescription")}</p>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  className="min-h-9 rounded-md border border-destructive/30 px-3 text-xs font-semibold hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={workspaceSync.refreshWorkspaces}
+                >
+                  {t("connection.retry")}
+                </button>
+                <button
+                  type="button"
+                  className="min-h-9 rounded-md px-3 text-xs font-semibold hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setDismissedWorkspaceError(true)}
+                >
+                  {t("connection.dismiss")}
+                </button>
+              </div>
             </div>
           )}
           <Suspense fallback={<PageFallback />}>
