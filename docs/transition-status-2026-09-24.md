@@ -4,7 +4,9 @@
 
 - **UI system:** S92–S96 complete. Tailwind v4 + shadcn/ui is the single
   styling system; the legacy CSS string is deleted, preflight is enabled, and
-  25 dynamic/canvas inline-style exceptions remain under the ratchet allowlist.
+  the remaining dynamic/canvas inline-style exceptions sit under the ratchet
+  allowlist (current count is whatever `scripts/inline-style-baseline.json`
+  reports; it was lowered to 22 in `693ada3`).
 - **Internationalization:** S89-001 complete. English is bundled, pt/es load
   through the HTTP backend, shell and manifest `title_i18n` are localized.
 - **Training labels:** B-1 and B-2 complete. Triage emits the four
