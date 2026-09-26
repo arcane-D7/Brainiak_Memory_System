@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                              |
 | **Sprint Type**       | Multi-domain                                                                                                                                    |
 | **Primary Owner**     | Search and MCP platform                                                                                                                         |
-| **Source**            | [sprint-62/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
+| **Source**            | [sprint-62/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
 | **Depends On**        | Sprint 61                                                                                                                                       |
 | **Status**            | ✅ Complete — commit `3a4d402`                                                                                                                  |
 
@@ -162,3 +162,4 @@ Long-running MCP operations had no streaming capability declaration. The registr
 git add -A
 git commit -m "feat(sprint-62): add semantic search and cross-crate references (p1)"
 ```
+

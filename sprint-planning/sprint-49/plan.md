@@ -477,7 +477,7 @@ A comprehensive tool audit identified 3 critical security vulnerabilities, 5 arc
 12 confirmed bugs, and 20 performance bottlenecks across 36 tools. Sprints 45-49 address all
 findings in priority order.
 
-**Source audit:** [`audits/tool-audit-report.md`](../audits/tool-audit-report.md)
+**Source audit:** [`audits/deprecated/tool-audit-report.md`](../audits/deprecated/tool-audit-report.md)
 
 | Sprint | Theme                                   | Tickets | Priority |
 | ------ | --------------------------------------- | ------- | -------- |
@@ -543,3 +543,4 @@ Overall tool readiness: 9.3+/10.
 - [ ] All tests pass
 - [ ] Health check: 7/7 gates pass
 - [ ] Tool audit scorecard: 9.3+/10
+

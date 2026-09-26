@@ -6,7 +6,7 @@
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 58 (MCP Tools Critical Fixes), Sprint 59 (MCP Tools Quality Improvements)
 > **Status:** ✅ Complete — commit `9a01096`
-> **Audit Reference:** `audits/mcp-tools-test-plan.md` (Apêndice C — Issues persistentes pós-v5)
+> **Audit Reference:** `audits/deprecated/mcp-tools-test-plan.md` (Apêndice C — Issues persistentes pós-v5)
 
 ---
 
@@ -994,3 +994,4 @@ Wave 2 (parallel): MCP-6005, MCP-6006, MCP-6007
 - [ ] Todos os testes passam: `cargo test --workspace`
 - [ ] Clippy sem warnings: `cargo clippy --workspace -- -D warnings`
 - [ ] Health check: `pwsh -File scripts/health-check.ps1` — 7/7 gates pass
+

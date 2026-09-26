@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                              |
 | **Sprint Type**       | Multi-domain                                                                                                                                    |
 | **Primary Owner**     | Platform infrastructure                                                                                                                         |
-| **Source**            | [sprint-65/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
+| **Source**            | [sprint-65/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
 | **Depends On**        | Sprint 64                                                                                                                                       |
 | **Status**            | ✅ Complete — commit `437e280`                                                                                                                  |
 
@@ -162,3 +162,4 @@ Incremental file changes could make shard sizes uneven. The shard manager now de
 git add -A
 git commit -m "feat(sprint-65): add distributed cache and snapshots (p1)"
 ```
+

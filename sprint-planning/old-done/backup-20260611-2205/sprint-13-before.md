@@ -205,7 +205,8 @@ crates/brainiak-mcp/src/      # MODIFICADO — novas tools, JSON-first responses
 ## Auditoria Final
 
 Derivado de:
-1. **Relatório de Arquitetura** (`docs/audit/external-audit/Relatorio_Arquitetura_Agentic_Brainiak_MCP.md`) — §1-4
-2. **Roadmap Priorizado** (`docs/audit/external-audit/Brainiak_MCP_Roadmap_Priorizado.md`) — FASE 1 (1.1-1.6)
+1. **Relatório de Arquitetura** (`docs/deprecated/audit/external-audit/Relatorio_Arquitetura_Agentic_Brainiak_MCP.md`) — §1-4
+2. **Roadmap Priorizado** (`docs/deprecated/audit/external-audit/Brainiak_MCP_Roadmap_Priorizado.md`) — FASE 1 (1.1-1.6)
 3. **Código atual**: `brainiak-indexer/src/lib.rs` (regex ll. 90-95), `brainiak-mcp/src/lib.rs` (diff engine ll. 420-460), `brainiak-search/src/lib.rs` (BM25/RRF)
 4. **Papers**: SWE-Agent (Princeton 2024), RepoCoder (Microsoft Research), Reflexion (Shinn et al.)
+

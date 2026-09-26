@@ -6,13 +6,13 @@
 > **Duration:** 1 week
 > **Dependencies:** Sprint 56
 > **Status:** ✅ Complete — commits `83f8c11`, `435caca`, `9ffafd8`, `d4bd51a`, `786091b`
-> **Audit Reference:** `audits/dashboard-ux-evaluation-2026-07-04.md`
+> **Audit Reference:** `audits/deprecated/dashboard-ux-evaluation-2026-07-04.md`
 
 ---
 
 ## 1. Executive Summary
 
-The UX evaluation report (`audits/dashboard-ux-evaluation-2026-07-04.md`) audited all 20 dashboard pages and found an average score of **3.9/5**. While 14 pages are beta-ready, **2 pages are critically below the quality bar** (Approval Queue 2/5, Policy 3/5) and **4 pages need minor improvements** (Skills, Security, Backup, Conversations).
+The UX evaluation report (`audits/deprecated/dashboard-ux-evaluation-2026-07-04.md`) audited all 20 dashboard pages and found an average score of **3.9/5**. While 14 pages are beta-ready, **2 pages are critically below the quality bar** (Approval Queue 2/5, Policy 3/5) and **4 pages need minor improvements** (Skills, Security, Backup, Conversations).
 
 This sprint addresses every finding from the report — from critical page rewrites to accessibility improvements — to bring the dashboard to a consistent, polished beta-ready state. The icon system was already fixed in commit `d1f3f44` (4 missing icons added); this sprint focuses on the remaining UX debt.
 
@@ -952,3 +952,4 @@ The following items from the UX report are NOT included in this sprint (deferred
 - **Keyboard shortcuts** (A for approve, D for deny) — nice-to-have, not blocking
 - **Undo/redo for destructive actions** — complex, post-beta
 - **Internationalization (i18n)** — post-beta
+

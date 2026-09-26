@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                              |
 | **Sprint Type**       | UX                                                                                                                                                              |
 | **Primary Owner**     | API and dashboard platform                                                                                                                                      |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.7 and 12 Phase 7                  |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.7 and 12 Phase 7                  |
 | **Depends On**        | Sprint 68 and Sprint 70                                                                                                                                         |
 | **Status**            | ✅ Complete — API/dashboard implementation and full health check passed; target-device certification remains in S74 |
 
@@ -187,3 +187,4 @@ git commit -m "feat(sprint-73): add model control plane and dashboard (p1)"
 - S73-004: Build capability-aware model management UI (Improvement Plan §5.1)
 - S73-005: Display live installation and stack progress (Improvement Plan §5.11)
 ```
+

@@ -3,7 +3,7 @@
 > **Date:** 2026-06-11  
 > **Sprint:** 16  
 > **Theme:** Close all P1/P2 security gaps from the 2026-06-09 Security Audit  
-> **Audit Reference:** `docs/audit/architect-audit.md` §1–§11 (Security section)  
+> **Audit Reference:** `docs/deprecated/audit/architect-audit.md` §1–§11 (Security section)  
 > **OWASP Coverage:** A01, A02, A03, A04, A05, LLM01, LLM06, LLM07  
 > **Dependencies:** Sprint 15  
 > **Status:** Planning
@@ -175,7 +175,7 @@ After the enum is in `brainiak-core`, these files must be updated to replace `se
 
 ### RAI Audit Citation
 
-> *docs/audit/responsible-ai-audit.md, Section 1 — Data Privacy & Sensitivity Classification:*  
+> *docs/deprecated/audit/responsible-ai-audit.md, Section 1 — Data Privacy & Sensitivity Classification:*  
 > "No `SensitivityLevel` enum in Rust — Sensitivity is a free-form string with no compile-time validation. … The `SensitivityLevel` enum recommendation (REC-2) is the most important architectural fix because it establishes a typed contract that every crate can depend on."
 
 > *Appendix A — Sensitivity Model Comparison:*  
@@ -183,7 +183,7 @@ After the enum is in `brainiak-core`, these files must be updated to replace `se
 
 ### Architect Review Citation
 
-> *Architect Review in docs/audit/responsible-ai-audit.md:*  
+> *Architect Review in docs/deprecated/audit/responsible-ai-audit.md:*  
 > "The `SensitivityLevel` enum recommendation (REC-2) is the most important architectural fix because it establishes a typed contract that every crate can depend on. Without this contract, the storage layer, retrieval layer, memory layer, and dashboard all implement their own ad-hoc sensitivity logic (or none at all)."
 
 ---
@@ -351,7 +351,7 @@ fn default_retention_days() -> u32 { 365 }
 
 ### RAI Audit Citation
 
-> *Architect Review in docs/audit/responsible-ai-audit.md:*  
+> *Architect Review in docs/deprecated/audit/responsible-ai-audit.md:*  
 > "Add 'Implement a DataGovernanceService trait' as Architecture Recommendation R12 — this is a new recommendation that sits alongside the existing architecture R4 (service traits). It should define an async trait for: `classify_sensitivity`, `check_consent`, `scan_content`, `enforce_retention`."
 
 > *Cross-Cutting Architectural Concerns, Point 1:*  
@@ -549,7 +549,7 @@ Add to `handle_tool()` match block after `record_memory_event` handler (~line 14
 
 ### RAI Audit Citation
 
-> *docs/audit/responsible-ai-audit.md, Section 4 — User Consent & Control:*  
+> *docs/deprecated/audit/responsible-ai-audit.md, Section 4 — User Consent & Control:*  
 > "No explicit consent flow — There is no consent dialog or prompt when data is about to be sent to a remote provider for the first time."
 
 > *Section 4, Gaps:*  
@@ -671,7 +671,7 @@ The RAI audit states:
 
 ### RAI Audit Citation
 
-> *docs/audit/responsible-ai-audit.md, Section 8 — Data Retention & Right to be Forgotten:*  
+> *docs/deprecated/audit/responsible-ai-audit.md, Section 8 — Data Retention & Right to be Forgotten:*  
 > "No data retention policy — There is no configurable retention period. … No per-event deletion API: Users cannot delete individual memory events, episodes, or facts through the MCP tools or REST API."
 
 > *Section 8, Risk Level:*  
@@ -744,7 +744,7 @@ The `Session` struct in `brainiak-core` has `sensitive_unlocked_until: Option<Da
 
 ### RAI Audit Citation
 
-> *docs/audit/responsible-ai-audit.md, Section 1 — Data Privacy & Sensitivity Classification:*  
+> *docs/deprecated/audit/responsible-ai-audit.md, Section 1 — Data Privacy & Sensitivity Classification:*  
 > "Sensitivity is not enforced at retrieval time … There is no session-based sensitivity gate on read operations."
 
 > *Architect Review — Priority Adjustments:*  
@@ -856,7 +856,7 @@ fn default_diversity_weight() -> f32 { 0.5 }
 
 ### RAI Audit Citation
 
-> *docs/audit/responsible-ai-audit.md, Section 2 — Bias & Fairness:*  
+> *docs/deprecated/audit/responsible-ai-audit.md, Section 2 — Bias & Fairness:*  
 > "No diversity/re-ranking — The retrieval pipeline does not apply any diversity re-ranking. If the top 8 files are all from the same subdirectory, the context pack will be heavily skewed toward that area."
 
 > *Section 2 — Potential Bias Vectors:*  
@@ -1033,7 +1033,7 @@ use anyhow::Result;
 
 ### RAI Audit Citation
 
-> *docs/audit/responsible-ai-audit.md, Section 5 — Content Filtering & PII Protection:*  
+> *docs/deprecated/audit/responsible-ai-audit.md, Section 5 — Content Filtering & PII Protection:*  
 > "**CRITICAL** — PII and secrets can leak to remote model providers through context pack snippets and embedding queries. The scrubbing is incomplete and only applies to one code path."
 
 > *Section 5, Gaps:*  
@@ -1089,3 +1089,4 @@ graph TD
 - [ ] Embedding queries are scrubbed before sending to remote providers
 - [ ] `cargo test` passes for all affected crates
 - [ ] `cargo clippy` has no new warnings
+

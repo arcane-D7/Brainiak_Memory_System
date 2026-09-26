@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                         |
 | **Sprint Type**       | Multi-domain                                                                                                                                               |
 | **Primary Owner**     | MCP and storage platform                                                                                                                                   |
-| **Source**            | [sprint-59/plan.md](plan.md), [mcp-tools-test-plan.md](../../audits/mcp-tools-test-plan.md)                                                                |
+| **Source**            | [sprint-59/plan.md](plan.md), [mcp-tools-test-plan.md](../../audits/deprecated/mcp-tools-test-plan.md)                                                                |
 | **Depends On**        | Sprint 58                                                                                                                                                  |
 | **Status**            | ✅ Complete — commit `d79b789`                                                                                                                             |
 
@@ -162,3 +162,4 @@ Clients lacked stable output schemas and documented values for patch and AST too
 git add -A
 git commit -m "feat(sprint-59): improve MCP quality and persistence (p1)"
 ```
+

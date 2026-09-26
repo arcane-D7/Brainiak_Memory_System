@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                        |
 | **Sprint Type**       | Security                                                                                                                                                  |
 | **Primary Owner**     | Rust platform and security                                                                                                                                |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.2, 5.6, 5.9, and 12 Phase 2 |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.2, 5.6, 5.9, and 12 Phase 2 |
 | **Depends On**        | Sprint 67                                                                                                                                                 |
 | **Status**            | 🔄 Planned                                                                                                                                                |
 
@@ -186,3 +186,4 @@ git commit -m "feat(sprint-68): add secure model installation and hardware profi
 - S68-004: Install artifacts with explicit consent and verification (Improvement Plan §5.9)
 - S68-005: Publish installation progress events (Improvement Plan §5.11)
 ```
+

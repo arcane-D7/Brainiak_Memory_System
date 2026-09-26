@@ -243,8 +243,9 @@ A model recipe or preset may be marked `production_recommended` only when all of
 - `sprint-planning/README.md` is retained as a historical navigation document and now points to this overview.
 - `sprint-planning/sprint-58` through `sprint-66` contain normalized `sprint.md` records plus their original `plan.md` files.
 - `sprint-planning/sprint-67-p1-model-catalog` through `sprint-75-p1-model-hardening` contain the new implementation plans.
-- The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
+- The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
 - S67–S69 implementation tickets are complete; S70–S75 remain ordered release work.
+
 
 
 

@@ -3,7 +3,7 @@
 **Date:** 2026-09-22
 **Auditor:** AI Agent (Automated)
 **Version:** 0.3.1 (build 9)
-**Baseline:** `audits/beta-readiness-audit-2026-07-05.md` (9/10)
+**Baseline:** `audits/deprecated/beta-readiness-audit-2026-07-05.md` (9/10)
 **Scope:** UI reconstruction sprint (P0–P8) + pending gaps + quality items, per `audits/visual-audit-orb-hermes-2026-09-16.md`
 
 ---
@@ -83,3 +83,4 @@ Dashboard test count grew 101 → 108 (6 new chat store tests).
 ## Recommendation
 
 Ship the beta. The chat-first home is functional end-to-end against the local gateway (session → turn → SSE stream → transcript), all guardrails exist for the modes that are active today, and every removal has a redirect. The limitations above are additive work, not regressions.
+

@@ -7,6 +7,7 @@ coverage/
 *.log
 *.tsbuildinfo
 .pnpm-store/
+deprecated/logs/*.log
 apps/dashboard/node_modules/
 apps/dashboard/dist/
 target/

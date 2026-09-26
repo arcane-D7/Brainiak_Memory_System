@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                     |
 | **Sprint Type**       | Multi-domain                                                                                           |
 | **Primary Owner**     | MCP platform                                                                                           |
-| **Source**            | [sprint-60/plan.md](plan.md), [mcp-tools-test-plan.md](../../audits/mcp-tools-test-plan.md)            |
+| **Source**            | [sprint-60/plan.md](plan.md), [mcp-tools-test-plan.md](../../audits/deprecated/mcp-tools-test-plan.md)            |
 | **Depends On**        | Sprint 59                                                                                              |
 | **Status**            | ✅ Complete — commit `9a01096`                                                                         |
 
@@ -138,3 +138,4 @@ Legacy profiles, terminal errors, and tool field names remained inconsistent aft
 git add -A
 git commit -m "feat(sprint-60): improve MCP reliability and indexing (p1)"
 ```
+

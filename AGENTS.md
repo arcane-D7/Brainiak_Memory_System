@@ -69,7 +69,11 @@ third-party component library):
 
 ### Documentation
 
-Current product documentation lives in `docs/`. Superseded public guides are preserved in `docs/deprecated/`. Audit reports, internal proposals, changelogs, and sprint plans remain historical records and should not be rewritten to describe later code.
+Current product documentation lives in `docs/`. Superseded public guides,
+dated audits, and internal proposals are preserved under `docs/deprecated/`.
+Recent transition audits live in `audits/`; older audit reports and raw test
+artifacts live in `audits/deprecated/`. Sprint plans remain historical
+execution records and should not be rewritten to describe later code.
 
 ## Validation — Health Check
 

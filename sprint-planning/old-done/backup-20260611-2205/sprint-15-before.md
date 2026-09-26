@@ -3,7 +3,7 @@
 > **Date:** 2026-06-11  
 > **Sprint:** 15  
 > **Theme:** Documentation quality — close every 🔴 and ⚠️ gap from the Documentation Audit  
-> **Audit Reference:** `docs/audit/documentation-audit.md`  
+> **Audit Reference:** `docs/deprecated/audit/documentation-audit.md`  
 > **Duration:** 1 week  
 > **Dependencies:** None (pure documentation)  
 > **Status:** Planning
@@ -887,3 +887,4 @@ Key changes:
 7. ✅ All sandbox task arguments validated before `Command::args()` (CWE-88 closed)
 8. ✅ IP extraction uses `ConnectInfo` + trusted proxy CIDR (CWE-923 closed)
 9. ✅ `SECURITY.md` reflects v0.4.0 security posture with resolved limitations
+

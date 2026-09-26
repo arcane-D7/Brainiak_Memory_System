@@ -14,12 +14,16 @@ The previous versions of the public guides are preserved under [deprecated](depr
 
 The following directories are records, not live product references:
 
-- `audits/` — audit findings, test plans, and dated readiness reports.
-- `docs/audit/` — dated audit reports.
-- `docs/internal/` — internal proposals and action plans.
+- `audits/` — current transition audits only; older reports and raw artifacts are in `audits/deprecated/`.
+- `docs/deprecated/audit/` — dated audit reports and assessments.
+- `docs/deprecated/internal/` — internal proposals and superseded action plans.
 - `sprint-planning/` — sprint scope and completion history.
 - `CHANGELOG.md` — release history; old counts describe the release at that time.
 
 ## Maintenance rule
 
-When changing a public contract, update the corresponding active guide in the same change. Do not rewrite a dated audit or sprint plan to match later code; add a new record instead.
+When changing a public contract, update the corresponding active guide in the
+same change. Do not rewrite a dated audit or sprint plan to match later code;
+add a new record instead. New decisions belong in
+[`technical-decisions.md`](technical-decisions.md), and current status belongs
+in [`current-state.md`](current-state.md).
