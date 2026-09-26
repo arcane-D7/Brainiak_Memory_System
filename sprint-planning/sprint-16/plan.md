@@ -3,7 +3,7 @@
 > **Date:** 2026-06-11  
 > **Sprint:** 16  
 > **Theme:** Close all P1/P2 security gaps from the 2026-06-09 Security Audit  
-> **Audit Reference:** `docs/audit/architect-audit.md` §1–§11 (Security section)  
+> **Audit Reference:** `docs/deprecated/audit/architect-audit.md` §1–§11 (Security section)  
 > **OWASP Coverage:** A01, A02, A03, A04, A05, LLM01, LLM06, LLM07  
 > **Duration:** 1 week  
 > **Dependencies:** Sprint 15  
@@ -886,3 +886,4 @@ Key changes:
 7. ✅ All sandbox task arguments validated before `Command::args()` (CWE-88 closed)
 8. ✅ IP extraction uses `ConnectInfo` + trusted proxy CIDR (CWE-923 closed)
 9. ✅ `SECURITY.md` reflects v0.4.0 security posture with resolved limitations
+

@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                        |
 | **Sprint Type**       | Architecture                                                                                                                                              |
 | **Primary Owner**     | Rust inference platform                                                                                                                                   |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.1, 4.4, 5.6, and 12 Phase 3 |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.1, 4.4, 5.6, and 12 Phase 3 |
 | **Depends On**        | Sprint 68                                                                                                                                                 |
 | **Status**            | ✅ Complete — implementation commits `ba2a47e`, `a73e1ce`, `1ae11d6`, `e65544a`, `8135b1d`, and `04205bc` |
 
@@ -185,3 +185,4 @@ git commit -m "feat(sprint-69): add native ONNX embedding runtime (p1)"
 - S69-004: Connect native embeddings to the provider-neutral engine (Improvement Plan §4.4)
 - S69-005: Keep Python as explicit compatibility fallback (Improvement Plan §4.4)
 ```
+

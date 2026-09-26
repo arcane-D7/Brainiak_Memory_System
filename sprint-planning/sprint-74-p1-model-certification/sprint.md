@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                          |
 | **Sprint Type**       | Test                                                                                                                                                        |
 | **Primary Owner**     | Performance and quality engineering                                                                                                                         |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.10 and 11                     |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.10 and 11                     |
 | **Depends On**        | Sprint 71 and Sprint 72                                                                                                                                     |
 | **Status**            | ✅ Complete — evidence harness and real device certification complete; NPU/GPU/OpenVINO combinations remain untested by design |
 
@@ -183,3 +183,4 @@ git commit -m "test(sprint-74): certify model quality and device execution (p1)"
 - S74-004: Certify actual NPU/GPU/CPU execution (Improvement Plan §5.8)
 - S74-005: Promote test levels from smoke to production recommendation (Improvement Plan §5.10)
 ```
+

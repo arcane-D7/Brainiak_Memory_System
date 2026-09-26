@@ -3,7 +3,7 @@
 > **Date:** 2026-06-10  
 > **Sprint:** 14  
 > **Theme:** Break the god crate — ToolRegistry, tool module extraction, branch-aware indexing with content-addressable AST nodes  
-> **Audit Reference:** `docs/audit/architect-audit.md` §1–§6, `docs/audit/external-audit/Brainiak_MCP_Roadmap_Priorizado.md` FASE 2.1–2.1.B  
+> **Audit Reference:** `docs/deprecated/audit/architect-audit.md` §1–§6, `docs/deprecated/audit/external-audit/Brainiak_MCP_Roadmap_Priorizado.md` FASE 2.1–2.1.B  
 > **Dependencies:** Sprint 18 (brainiak-ast crate must exist for branch-aware AST node hashing)  
 > **Status:** Planning
 
@@ -1069,3 +1069,4 @@ std::thread::spawn(move || {
 | Concurrent API read throughput | ≥2× improvement (RwLock vs Mutex) |
 | Dead code removed | `brainiak-tools` crate eliminated |
 | File change detection latency | ≤2 seconds |
+

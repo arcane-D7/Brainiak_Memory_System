@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                 |
 | **Sprint Type**       | Architecture                                                                                                                                       |
 | **Primary Owner**     | Rust inference and product platform                                                                                                                |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.3-5.5 and 12 Phase 4 |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.3-5.5 and 12 Phase 4 |
 | **Depends On**        | Sprint 69                                                                                                                                          |
 | **Status**            | ✅ Complete — `2b8bbbc`                                                                                                                               |
 
@@ -187,3 +187,4 @@ git commit -m "feat(sprint-70): add independent resident model stacks (p1)"
 - S70-004: Implement load ordering, eviction, and rollback (Improvement Plan §5.3)
 - S70-005: Expose embedding-plus-reranker fast path (Improvement Plan §5.4)
 ```
+

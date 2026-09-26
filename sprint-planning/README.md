@@ -137,7 +137,7 @@ firewall, context compilation, knowledge graph integration, and smart routing.
 
 ## Sprints 38-44: Gateway Pipeline Integration Roadmap
 
-> **Audit Reference:** [Post-Sprint 37 Audit Report](../docs/audit/audit-post-sprint-37.md)
+> **Audit Reference:** [Post-Sprint 37 Audit Report](../docs/deprecated/audit/audit-post-sprint-37.md)
 > **Overall Audit Score:** 4.7/10 — Excellent module architecture, near-zero runtime orchestration
 > **Key Finding:** 13 of 20 pipeline steps are NOT WIRED. Current flow is a 5-step pass-through.
 
@@ -237,7 +237,7 @@ VS Code Copilot LLM → MCP Server (brainiak-mcp)
 
 ## Sprints 45-49: Tool Audit Remediation
 
-Sprints 45-49 address all findings from the [Tool Audit Report](../audits/tool-audit-report.md). The remediation covers:
+Sprints 45-49 address all findings from the [Tool Audit Report](../audits/deprecated/tool-audit-report.md). The remediation covers:
 
 - **Sprint 45** — Critical security fixes (path traversal, secret policy, staging directory, dead code elimination)
 - **Sprint 46** — Performance fixes (OnceLock registry cache, Arc<IndexOutput>, StoragePool, spawn_blocking, unified schemas)
@@ -304,3 +304,4 @@ Sprint 56 includes a final `scripts/beta-gate.ps1` that validates:
 7. ✅ No deprecated code
 8. ✅ All versions aligned
 9. ✅ `pwsh -File scripts/health-check.ps1` exits 0
+

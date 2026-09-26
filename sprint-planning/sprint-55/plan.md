@@ -281,7 +281,7 @@ Fix all accuracy issues found in the audit:
 2. **docs/architecture.md** — Fix crate names to match actual `Cargo.toml` workspace members. Fix storage table names to match actual migrations
 3. **docs/security-model.md** — Remove "Cloud backup not implemented" (it IS implemented). Update alpha limitations section
 4. **sprint-planning/README.md** — Update "Current Date" to 2026-07-03. Clarify status of sprints 14-18
-5. **docs/mcp-action-plan-2026-06-08.md** — Translate to English or move to `docs/internal/`
+5. **docs/mcp-action-plan-2026-06-08.md** — Translate to English or move to `docs/deprecated/internal/`
 6. **docs/online-only-warning.md** — Translate to English and expand
 
 **Acceptance Criteria:**
@@ -289,7 +289,7 @@ Fix all accuracy issues found in the audit:
 - Architecture doc crate names match Cargo.toml
 - Security model doc reflects current state
 - Sprint README date is current
-- No Portuguese docs in public `docs/` (moved to `docs/internal/` or translated)
+- No Portuguese docs in public `docs/` (moved to `docs/deprecated/internal/` or translated)
 - All internal links verified
 
 ---
@@ -362,3 +362,4 @@ Document all configuration files and options:
 - [ ] UX-5507: Fix inconsistencies
 - [ ] UX-5508: Configuration reference
 ```
+

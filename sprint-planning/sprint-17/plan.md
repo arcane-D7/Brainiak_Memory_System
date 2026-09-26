@@ -3,7 +3,7 @@
 > **Date:** 2026-06-11  
 > **Sprint:** 17  
 > **Theme:** ONNX embeddings, ANN vector index, token budget, concurrency, sensitivity enforcement, consent, and data lifecycle  
-> **Audit References:** `docs/audit/ai-architect-audit.md`, `docs/audit/responsible-ai-audit.md`  
+> **Audit References:** `docs/deprecated/audit/ai-architect-audit.md`, `docs/deprecated/audit/responsible-ai-audit.md`  
 > **Duration:** 2 weeks  
 > **Dependencies:** Sprint 16  
 > **Status:** Planning
@@ -14,7 +14,7 @@
 
 ## Executive Summary
 
-Sprint 17 addresses the **four P0 findings** from the [AI Architecture Audit](../docs/audit/ai-architect-audit.md):
+Sprint 17 addresses the **four P0 findings** from the [AI Architecture Audit](../docs/deprecated/audit/ai-architect-audit.md):
 
 | P0 Finding | Audit Quote | Task |
 |---|---|---|
@@ -2106,3 +2106,4 @@ graph TD
 ---
 
 *End of Sprint 17 plan.*
+

@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                                              |
 | **Sprint Type**       | Architecture                                                                                                                                                                    |
 | **Primary Owner**     | Rust platform                                                                                                                                                                   |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.5 and 5.1-5.3                                     |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.5 and 5.1-5.3                                     |
 | **Depends On**        | Sprint 66                                                                                                                                                                       |
 | **Status**           | ✅ Complete — commits `8654f5c`, `1acb093`, `3a2a023`, `8db28f4`, `c059d6e`                                           |
 
@@ -186,3 +186,4 @@ git commit -m "feat(sprint-67): add capability-aware model contracts and catalog
 - S67-004: Validate and pin catalog revisions (Improvement Plan §5.2)
 - S67-005: Preserve remote provider role configuration (Improvement Plan §4.2)
 ```
+

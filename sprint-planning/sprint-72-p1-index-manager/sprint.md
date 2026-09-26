@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                 |
 | **Sprint Type**       | Performance                                                                                                                                        |
 | **Primary Owner**     | Indexing and retrieval platform                                                                                                                    |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.5, 6, and 12 Phase 6 |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 4.5, 6, and 12 Phase 6 |
 | **Depends On**        | Sprint 69 and Sprint 70                                                                                                                            |
 | **Status**            | ✅ Complete                                                                                                                                            |
 
@@ -189,3 +189,4 @@ git commit -m "feat(sprint-72): integrate model roles with persistent retrieval 
 - S72-004: Isolate vector spaces and cache generations (Improvement Plan §4.5)
 - S72-005: Add selective reranking to retrieval (Improvement Plan §6.2)
 ```
+

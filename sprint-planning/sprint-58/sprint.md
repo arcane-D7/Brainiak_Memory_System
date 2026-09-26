@@ -10,7 +10,7 @@
 | **Priority**          | P0                                                                                                                    |
 | **Sprint Type**       | Multi-domain                                                                                                          |
 | **Primary Owner**     | MCP platform                                                                                                          |
-| **Source**            | [sprint-58/plan.md](plan.md), [mcp-tools-test-plan.md](../../audits/mcp-tools-test-plan.md)                           |
+| **Source**            | [sprint-58/plan.md](plan.md), [mcp-tools-test-plan.md](../../audits/deprecated/mcp-tools-test-plan.md)                           |
 | **Depends On**        | Sprint 57                                                                                                             |
 | **Status**            | ✅ Complete — commit `7af7de5`                                                                                        |
 
@@ -138,3 +138,4 @@ The terminal MCP tools could not locate the native terminal binary. The sprint a
 git add -A
 git commit -m "feat(sprint-58): fix critical MCP tools (p0)"
 ```
+

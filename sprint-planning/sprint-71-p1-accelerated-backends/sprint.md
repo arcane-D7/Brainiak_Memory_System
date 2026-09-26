@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                             |
 | **Sprint Type**       | Multi-domain                                                                                                                                   |
 | **Primary Owner**     | Windows and inference platform                                                                                                                 |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.8 and 12 Phase 5 |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.8 and 12 Phase 5 |
 | **Depends On**        | Sprint 70                                                                                                                                      |
 | **Status**            | ✅ Complete — portable contracts + provider selection shipped; GGUF/llama.cpp on GGML CPU device-certified 2026-08-30; OpenVINO NPU/GPU fail-closed and untested (no provisioned runtime)       |
 
@@ -186,3 +186,4 @@ git commit -m "feat(sprint-71): add optional accelerated model backends (p1)"
 - S71-004: Add GGUF and llama.cpp sidecar adapter (Improvement Plan §5.8)
 - S71-005: Add Windows AI language-model adapter (Improvement Plan §5.8)
 ```
+

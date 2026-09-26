@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                              |
 | **Sprint Type**       | Multi-domain                                                                                                                                    |
 | **Primary Owner**     | MCP platform                                                                                                                                    |
-| **Source**            | [sprint-66/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
+| **Source**            | [sprint-66/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
 | **Depends On**        | Sprint 65                                                                                                                                       |
 | **Status**            | ✅ Complete — commit `fff1109`                                                                                                                  |
 
@@ -162,3 +162,4 @@ Raw bincode snapshots consumed unnecessary disk and transfer space. Snapshot sav
 git add -A
 git commit -m "feat(sprint-66): add tool schemas and reliability controls (p1)"
 ```
+

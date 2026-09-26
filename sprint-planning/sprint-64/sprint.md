@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                              |
 | **Sprint Type**       | Architecture                                                                                                                                    |
 | **Primary Owner**     | MCP and indexing platform                                                                                                                       |
-| **Source**            | [sprint-64/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
+| **Source**            | [sprint-64/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
 | **Depends On**        | Sprint 63                                                                                                                                       |
 | **Status**            | ✅ Complete — commit `137e30b`                                                                                                                  |
 
@@ -162,3 +162,4 @@ Cache warming treated all recent entries equally. Priority queues now load criti
 git add -A
 git commit -m "feat(sprint-64): add composition DSL and scale controls (p1)"
 ```
+

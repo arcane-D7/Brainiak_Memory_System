@@ -3,7 +3,7 @@
 > **Date:** 2026-06-12
 > **Sprint:** 21
 > **Theme:** Eliminate performance bottlenecks in the AI retrieval and inference pipeline
-> **Audit Reference:** `docs/audit/ai-architect-audit.md` — §3 Performance, §3.3 Key Gaps, §11 Recommendations
+> **Audit Reference:** `docs/deprecated/audit/ai-architect-audit.md` — §3 Performance, §3.3 Key Gaps, §11 Recommendations
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 17 (ANN stub), Sprint 18 (AST infrastructure, tree-sitter readiness)
 > **Status:** Complete (Issues 1, 3, 4, 5 done; Issue 2 deferred)
@@ -608,7 +608,7 @@ pub fn tokenize(text: &str) -> Vec<String> {
 | `crates/brainiak-bitnet/src/lib.rs` | Insert `LexicalIntentClassifier`, `platt_scale`, refactor confidence | ~+30 lines, -5 lines | Issue 4 |
 | `crates/brainiak-search/Cargo.toml` | Add `whatlang` | Add 1 line | Issue 5 |
 | `crates/brainiak-search/src/lib.rs` | Replace `tokenize` (lines 265–291), add `stop_words` mod | ~+60 lines, -12 lines | Issue 5 |
-| `docs/audit/ai-architect-audit.md` | Update status of P0 recommendations from deferred → in-progress | Append sprint cross-reference | Documentation |
+| `docs/deprecated/audit/ai-architect-audit.md` | Update status of P0 recommendations from deferred → in-progress | Append sprint cross-reference | Documentation |
 
 ---
 
@@ -684,7 +684,7 @@ pub fn tokenize(text: &str) -> Vec<String> {
 
 - Sprint 17 spec (`sprint-planning/sprint-17/plan.md`) — HNSW stub, ONNX stub, BitNet TODO references
 - Sprint 18 spec (`sprint-planning/sprint-18/plan.md`) — `brainiak-ast` tree-sitter infrastructure
-- Audit: `docs/audit/ai-architect-audit.md` §3, §11
+- Audit: `docs/deprecated/audit/ai-architect-audit.md` §3, §11
 - `brainiak-memory/src/lib.rs` TODO at line 131 referencing Sprint 17
 - `brainiak-models/src/lib.rs` TODO at line 600 referencing Sprint 17
 - `brainiak-bitnet/src/lib.rs` TODO at line 126 referencing Sprint 17.5
@@ -700,3 +700,4 @@ pub fn tokenize(text: &str) -> Vec<String> {
 ---
 
 *End of Sprint 21 Specification*
+

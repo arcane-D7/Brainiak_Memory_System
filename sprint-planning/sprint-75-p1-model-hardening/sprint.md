@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                                          |
 | **Sprint Type**       | Security                                                                                                                                                    |
 | **Primary Owner**     | Platform reliability and release engineering                                                                                                                |
-| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.9, 5.11, 11.3, and 12 Phase 9 |
+| **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.9, 5.11, 11.3, and 12 Phase 9 |
 | **Depends On**        | Sprint 73 and Sprint 74                                                                                                                                     |
 | **Status**            | 🔄 Active — privacy/recovery/audit implemented and tested; packaging validation and release promotion blocked on clean-install/device evidence (external: dedicated clean Windows machine + real NPU/GPU) |
 
@@ -43,7 +43,7 @@ pwsh -File scripts/health-check.ps1 -WithUI
 - S75-002: `DataFlowPolicy` per role — `local_only` default; remote recipes cannot bind under local-only; local recipes cannot inherit remote confirmation; enforced at binding persistence AND stack activation; data-flow visible in preview payload and dashboard; adversarial tests assert no secrets/repo text in audit details; progress events redact secrets/URLs/control chars.
 - S75-003: crash consistency partially covered (atomic install + orphan partial recovery tested). Full process-kill injection across every boundary remains open.
 - S75-004: distribution modes documented in the release report; clean-install validation requires a dedicated Windows machine (open).
-- S75-005: release report published (`docs/audit/model-platform-release-report-2026-08-29.md`); benchmark promotion endpoint (`POST /api/v1/models/benchmarks/{run_id}/status`) enforces evidence-backed status transitions with exclusive supersede.
+- S75-005: release report published (`docs/deprecated/audit/model-platform-release-report-2026-08-29.md`); benchmark promotion endpoint (`POST /api/v1/models/benchmarks/{run_id}/status`) enforces evidence-backed status transitions with exclusive supersede.
 - Not granted: `production_recommended` for any recipe (no real artifact hashes, no NPU/GPU device evidence, no native-vs-BM25 corpus benchmark with a provisioned model).
 
 ### S75-001 — Harden update, removal, and rollback flows
@@ -187,3 +187,4 @@ git commit -m "feat(sprint-75): harden optional model platform for release (p1)"
 - S75-004: Validate Windows packaging and optional runtime distribution (Improvement Plan §5.8)
 - S75-005: Run the model platform release gate (Improvement Plan §11.3)
 ```
+

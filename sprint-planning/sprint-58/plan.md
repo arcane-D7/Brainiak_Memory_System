@@ -6,13 +6,13 @@
 > **Duration:** 3 weeks
 > **Dependencies:** Sprint 57 (Dashboard UX Polish)
 > **Status:** ✅ Complete — commit `7af7de5`
-> **Audit Reference:** `audits/mcp-tools-test-plan.md` (Apêndice C — Issues Críticos)
+> **Audit Reference:** `audits/deprecated/mcp-tools-test-plan.md` (Apêndice C — Issues Críticos)
 
 ---
 
 ## 1. Executive Summary
 
-O MCP Tools Test Plan (`audits/mcp-tools-test-plan.md`) testou todas as 34 tools do Brainiak MCP Server. O resultado foi **27 PASS e 7 FAIL**. Os 7 FAIL são divididos em 3 categorias:
+O MCP Tools Test Plan (`audits/deprecated/mcp-tools-test-plan.md`) testou todas as 34 tools do Brainiak MCP Server. O resultado foi **27 PASS e 7 FAIL**. Os 7 FAIL são divididos em 3 categorias:
 
 1. **Parser AST baseado em regex** (2 tools afetadas: `insert_class_method`, indiretamente `outline_module` e `replace_ast_node`) — O parser regex não detecta `impl` blocks corretamente, não gera hierarquia de nós aninhados, e usa keywords como `kind` em vez de nomes semânticos.
 2. **Falta de fallback quando não há LLM provider interno** (1 tool: `prepare_context_pack`) — A tool retorna `ok: false` silenciosamente em vez de delegar para o agente chamador.
@@ -964,3 +964,4 @@ Wave 1 (parallel): MCP-5801, MCP-5802, MCP-5803, MCP-5804
 | Cursor context        | cursor.com/docs                                   | Selective retrieval even with 200k-1M token windows                                             |
 | git2 crate            | docs.rs/git2                                      | Status bitflags, `intersects()` for is_dirty/is_staged                                          |
 | SQLite FTS5           | sqlite.org/fts5.html                              | Triggers before data, `rebuild` command for late triggers                                       |
+

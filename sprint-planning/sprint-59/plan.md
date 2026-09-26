@@ -6,7 +6,7 @@
 > **Duration:** 2 weeks
 > **Dependencies:** Sprint 58 (MCP Tools Critical Fixes)
 > **Status:** ✅ Complete — commit `d79b789`
-> **Audit Reference:** `audits/mcp-tools-test-plan.md` (Apêndice C — Issues de Qualidade)
+> **Audit Reference:** `audits/deprecated/mcp-tools-test-plan.md` (Apêndice C — Issues de Qualidade)
 
 ---
 
@@ -647,3 +647,4 @@ Wave 2 (parallel): MCP-5905, MCP-5906, MCP-5907
 | Profile persistence   | General best practices             | YAML for config + SQLite for runtime; atomic writes                  |
 | Aider repo map        | aider.chat/2023/10/22/repomap.html | Graph ranking (PageRank-like) for hub files                          |
 | MCP audit logging     | MCP spec 2025-06-18                | Log tool usage, sanitize sensitive args, session correlation         |
+

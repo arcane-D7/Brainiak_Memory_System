@@ -10,7 +10,7 @@
 | **Priority**          | P1                                                                                                                                              |
 | **Sprint Type**       | Multi-domain                                                                                                                                    |
 | **Primary Owner**     | MCP and indexing platform                                                                                                                       |
-| **Source**            | [sprint-63/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
+| **Source**            | [sprint-63/plan.md](plan.md), [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md) |
 | **Depends On**        | Sprint 62                                                                                                                                       |
 | **Status**            | ✅ Complete — commit `0a461b9`                                                                                                                  |
 
@@ -162,3 +162,4 @@ Independent tool calls incurred serial dispatch overhead. The registry now execu
 git add -A
 git commit -m "feat(sprint-63): integrate pipelines and ANN search (p1)"
 ```
+

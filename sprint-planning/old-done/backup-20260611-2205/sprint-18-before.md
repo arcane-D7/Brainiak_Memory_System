@@ -3,7 +3,7 @@
 > **Date:** 2026-06-11  
 > **Sprint:** 18  
 > **Theme:** Transform Brainiak MCP into an Agentic Control Plane with AST parsing, skeletonization, and semantic navigation via SCIP/LSIF  
-> **Audit Reference:** `docs/audit/external-audit/Relatorio_Arquitetura_Agentic_Brainiak_MCP.md` §1–4, Roadmap Priorizado FASE 1 (1.1–1.6)  
+> **Audit Reference:** `docs/deprecated/audit/external-audit/Relatorio_Arquitetura_Agentic_Brainiak_MCP.md` §1–4, Roadmap Priorizado FASE 1 (1.1–1.6)  
 > **Duration:** 1 week  
 > **Dependencies:** Sprint 17  
 > **Status:** Planning
@@ -155,7 +155,7 @@ This security policy applies to: `v0.3.0` and later versions until superseded.
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §2 Accuracy — Version Mismatch:*  
+> *docs/deprecated/audit/documentation-audit.md, §2 Accuracy — Version Mismatch:*  
 > "The project has shipped at least two additional versions but the user-facing docs still say 'Public Alpha — v0.1.0-alpha.1.' This undermines credibility and makes it impossible for users to know what features they have."
 
 ---
@@ -319,7 +319,7 @@ And the footer links must be updated — replace lines 112-113:
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §7 Changelog Quality:*  
+> *docs/deprecated/audit/documentation-audit.md, §7 Changelog Quality:*  
 > "The CHANGELOG has only one version entry … The ROADMAP doubles as changelog. The `ROADMAP.md` 'Completed After Audit' section effectively serves as an ad-hoc changelog, but it's not structured by version or date."
 
 > *Same section:*  
@@ -563,7 +563,7 @@ Backups are AES-256-GCM encrypted and stored locally. Cloud sync is available vi
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §4 Onboarding:*  
+> *docs/deprecated/audit/documentation-audit.md, §4 Onboarding:*  
 > "`docs/getting-started.md` is a stub. The file a new developer would naturally click says only 'Documento inicial.'"
 
 > *Same section, Onboarding Score: 5/10:*  
@@ -878,7 +878,7 @@ flowchart LR
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §1 Coverage — Missing entirely:*  
+> *docs/deprecated/audit/documentation-audit.md, §1 Coverage — Missing entirely:*  
 > "No architecture document — No `ARCHITECTURE.md` in root; old one in `sprint-planning/old-done/` is a 1-line stub."
 
 > *Same section:*  
@@ -1047,7 +1047,7 @@ Supported providers: Supabase, Turso, Neon, PlanetScale, Mongo Atlas.
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §1 Coverage — Stub / Placeholder:*  
+> *docs/deprecated/audit/documentation-audit.md, §1 Coverage — Stub / Placeholder:*  
 > "`docs/backup-and-restore.md` — 'Documento inicial.' — 🔴 High impact. Backup is a key feature with encryption."
 
 ---
@@ -1230,7 +1230,7 @@ brainiak context prepare --workspace my-project --task "Explain the authenticati
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §1 Coverage — Stub / Placeholder:*  
+> *docs/deprecated/audit/documentation-audit.md, §1 Coverage — Stub / Placeholder:*  
 > "`docs/subagent-setup.md` — 'Documento inicial.' — ⚠️ Medium impact. Setup steps partially covered in README."
 
 ---
@@ -1380,7 +1380,7 @@ After documenting all public items in a crate, add at the top of `lib.rs`:
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §5 API Documentation — Rust Doc Comments:*  
+> *docs/deprecated/audit/documentation-audit.md, §5 API Documentation — Rust Doc Comments:*  
 > "No crate has `#![deny(missing_docs)]` enabled. Running `cargo doc --workspace` would produce minimal output. This is a significant gap for a library-structured project with 23 crates."
 
 > *Same section, per-crate table:*  
@@ -1892,7 +1892,7 @@ All tools return errors in a consistent format:
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §5 API Documentation — MCP Tools API:*  
+> *docs/deprecated/audit/documentation-audit.md, §5 API Documentation — MCP Tools API:*  
 > "Gap: No output schema documentation for any tool. Users don't know what `prepare_context_pack` returns without reading the code."
 
 > *Same section:*  
@@ -2186,7 +2186,7 @@ The token is generated on first run (`brainiak init`) and stored in SQLite. Use 
 
 ### Audit Citation
 
-> *docs/audit/documentation-audit.md, §5 API Documentation — REST API:*  
+> *docs/deprecated/audit/documentation-audit.md, §5 API Documentation — REST API:*  
 > "No dedicated REST API reference document exists. No request/response examples for most endpoints. No error response documentation. The `docs/mcp-action-plan-2026-06-08.md` mentions standardizing error responses to `{error, message, hint}` but this isn't documented as a contract."
 
 ---
@@ -2321,12 +2321,12 @@ With CSS:
 
 The Dashboard accessibility gap was not directly cited in the Documentation Audit (which focused on text docs), but it falls under the general coverage gap:
 
-> *docs/audit/documentation-audit.md, §1 Coverage — Missing entirely:*  
+> *docs/deprecated/audit/documentation-audit.md, §1 Coverage — Missing entirely:*  
 > "Dashboard guide — 15-page React SPA with zero user-facing docs."
 
 And from the Responsible AI Audit (which applies to all user interfaces):
 
-> *docs/audit/responsible-ai-audit.md:*  
+> *docs/deprecated/audit/responsible-ai-audit.md:*  
 > "Accessibility for assistive technologies — Not assessed. The Dashboard has no documented accessibility features."
 
 ---
@@ -2385,3 +2385,4 @@ And from the Responsible AI Audit (which applies to all user interfaces):
 | Getting-started tutorial | 🔴 Stub | ✅ 10-step walkthrough |
 | Dashboard a11y | ❌ None | ✅ WCAG 2.1 Level AA |
 | Documentation audit score | 5/10 overall | Target: 8/10 overall |
+
