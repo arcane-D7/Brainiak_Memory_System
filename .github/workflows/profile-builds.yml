@@ -1,0 +1,51 @@
+name: Brainiak Profile Builds
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/cli/**"
+      - "crates/**"
+      - "scripts/profile-*.ps1"
+      - "scripts/check-profile-dependencies.ps1"
+      - ".github/workflows/profile-builds.yml"
+
+jobs:
+  profile:
+    name: ${{ matrix.profile }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [full, core, memory, mcp, gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build profile
+        shell: pwsh
+        run: |
+          $profile = '${{ matrix.profile }}'
+          if ($profile -eq 'full') {
+            cargo build -p brainiak-cli --release --features full
+          } else {
+            cargo build -p brainiak-cli --release --no-default-features --features $profile
+          }
+      - name: Profile smoke test
+        shell: pwsh
+        run: |
+          ./scripts/profile-smoke.ps1 -Profile '${{ matrix.profile }}' -Binary './target/release/brainiak.exe' -OutputPath './profile-${{ matrix.profile }}-smoke.json'
+      - name: Dependency contract
+        shell: pwsh
+        run: ./scripts/check-profile-dependencies.ps1 -Profiles '${{ matrix.profile }}'
+      - name: Artifact evidence
+        shell: pwsh
+        run: ./scripts/collect-artifact-evidence.ps1 -Profile '${{ matrix.profile }}' -ArtifactPath './target/release/brainiak.exe' -Target 'windows-x86_64'
+      - name: Upload profile artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: brainiak-${{ matrix.profile }}-${{ github.sha }}
+          path: |
+            target/release/brainiak.exe
+            artifacts/profile-builds/**
+            profile-${{ matrix.profile }}-smoke.json
+          if-no-files-found: error

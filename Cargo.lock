@@ -855,6 +855,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "brainiak-contracts"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "brainiak-conversations"
 version = "0.3.1"
 dependencies = [
