@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "protocol": "brainiak-events",
+  "protocol_version": "1",
+  "message_id": "msg-fixture-1",
+  "correlation_id": "run-fixture-1",
+  "sequence": 7,
+  "idempotency_key": "idem-fixture-1",
+  "event_kind": "tool_call_finished",
+  "capabilities": ["cancel", "deduplication", "replay-safe"],
+  "payload": {
+    "tool": "memory.search",
+    "status": "ok"
+  }
+}

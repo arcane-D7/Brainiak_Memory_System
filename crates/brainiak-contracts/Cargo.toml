@@ -1,0 +1,13 @@
+[package]
+name = "brainiak-contracts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Stable package, protocol, trust, storage, and ANN compatibility contracts"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
