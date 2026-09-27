@@ -12,7 +12,7 @@
 | **Primary Owner** | Brainiak memory team |
 | **Source** | [Product decomposition plan](../../docs/product-decomposition-plan.md), `crates/brainiak-memory` |
 | **Depends On** | S98, S100 |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -23,6 +23,18 @@
 `brainiak-memory` is already reusable but has no standalone product surface.
 This sprint creates a small memory-only distribution without harness, desktop,
 gateway, or full MCP dependencies.
+
+## Execution Summary
+
+- S99-001 stabilized the Memory boundary around public entities, SQLite-owned
+	schema, vector indexes, and ANN generations without exposing aggregator types.
+- S99-002 added the standalone `brainiak-memory` CLI and authenticated local
+	service with init, event/fact/episode, search, list, stats, and export flows.
+- S99-003 added schema-version rejection, stable local tokens, ANN generation
+	staging/activation/reopen coverage, and a clean temporary-database smoke flow.
+- Delivered in `b45498b`; the full health check passed with 1749 Rust tests and
+	123 dashboard tests. Benchmark and Tauri gates were skipped because they are
+	opt-in.
 
 ## Health Check Commands
 
@@ -42,7 +54,7 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Refactor |
 | **Estimated Effort** | L |
 | **Source Finding** | Product independence audit |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Context
 
@@ -68,7 +80,7 @@ the public contract. Define the public API and isolate migrations/index metadata
 | **Type** | Feature |
 | **Estimated Effort** | XL |
 | **Source Finding** | User product-independence objective |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Context
 
@@ -94,7 +106,7 @@ memory product dependencies.
 | **Type** | Reliability + Test |
 | **Estimated Effort** | L |
 | **Source Finding** | Consultant review: storage and ANN edge cases |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
