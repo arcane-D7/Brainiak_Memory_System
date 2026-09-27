@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "baseline": "S97",
+  "source": {
+    "workspace_manifest": "Cargo.toml",
+    "dependency_kind": "direct-normal",
+    "generated_from": [
+      "apps/cli/Cargo.toml",
+      "crates/brainiak-api/Cargo.toml",
+      "crates/brainiak-mcp/Cargo.toml",
+      "crates/brainiak-memory/Cargo.toml",
+      "crates/brainiak-harness/Cargo.toml",
+      "crates/brainiak-sandbox/Cargo.toml",
+      "crates/brainiak-gateway/Cargo.toml",
+      "apps/desktop/src-tauri/Cargo.toml"
+    ]
+  },
+  "products": {
+    "cli": {
+      "package": "brainiak-cli",
+      "manifest": "apps/cli/Cargo.toml",
+      "direct_workspace": ["brainiak-agents", "brainiak-api", "brainiak-app-service", "brainiak-auth", "brainiak-conversations", "brainiak-core", "brainiak-git", "brainiak-harness", "brainiak-indexer", "brainiak-mcp", "brainiak-memory", "brainiak-models", "brainiak-plugins", "brainiak-policy", "brainiak-storage", "brainiak-subagents", "brainiak-telemetry"],
+      "direct_external": ["anyhow", "chrono", "clap", "dirs", "rand", "reqwest", "rusqlite", "serde", "serde_json", "serde_yaml", "sha2", "tokio", "toml", "ureq", "uuid"],
+      "dev_dependencies": ["assert_cmd"]
+    },
+    "api": {
+      "package": "brainiak-api",
+      "manifest": "crates/brainiak-api/Cargo.toml",
+      "direct_workspace": ["brainiak-agents", "brainiak-app-service", "brainiak-audit", "brainiak-auth", "brainiak-backup", "brainiak-bench", "brainiak-conversations", "brainiak-core", "brainiak-graph", "brainiak-harness", "brainiak-indexer", "brainiak-local-models", "brainiak-mcp", "brainiak-memory", "brainiak-models", "brainiak-plugins", "brainiak-policy", "brainiak-storage", "brainiak-subagents", "brainiak-telemetry"],
+      "direct_external": ["anyhow", "async-trait", "axum", "base64", "chrono", "dirs", "governor", "r2d2", "rand", "reqwest", "rusqlite", "serde", "serde_json", "sha2", "tokio", "tower-http", "tracing", "uuid", "walkdir"],
+      "dev_dependencies": ["axum", "tempfile", "tower"]
+    },
+    "mcp": {
+      "package": "brainiak-mcp",
+      "manifest": "crates/brainiak-mcp/Cargo.toml",
+      "direct_workspace": ["brainiak-app-service", "brainiak-ast", "brainiak-audit", "brainiak-backup", "brainiak-bitnet", "brainiak-core", "brainiak-git", "brainiak-graph", "brainiak-harness", "brainiak-indexer", "brainiak-memory", "brainiak-models", "brainiak-plugins", "brainiak-policy", "brainiak-retrieval", "brainiak-sandbox", "brainiak-search", "brainiak-storage", "brainiak-subagents", "brainiak-tool-schema"],
+      "direct_external": ["anyhow", "async-trait", "axum", "chrono", "dunce", "futures-util", "hmac", "moka", "notify", "regex", "reqwest", "rusqlite", "serde", "serde_json", "sha2", "shlex", "tokio", "uuid"],
+      "dev_dependencies": ["criterion", "tempfile", "uuid"]
+    },
+    "memory": {
+      "package": "brainiak-memory",
+      "manifest": "crates/brainiak-memory/Cargo.toml",
+      "direct_workspace": ["brainiak-models", "brainiak-search"],
+      "direct_external": ["anyhow", "bincode", "chrono", "hnsw", "rusqlite", "serde", "serde_json", "sha2", "tokio", "thiserror", "uuid"],
+      "dev_dependencies": ["tempfile"]
+    },
+    "harness": {
+      "package": "brainiak-harness",
+      "manifest": "crates/brainiak-harness/Cargo.toml",
+      "direct_workspace": ["brainiak-core", "brainiak-indexer", "brainiak-memory", "brainiak-models", "brainiak-policy", "brainiak-storage"],
+      "direct_external": ["anyhow", "async-trait", "chrono", "futures-util", "rusqlite", "serde", "serde_json", "sha2", "thiserror", "tokio", "tracing", "uuid"],
+      "dev_dependencies": ["tempfile"]
+    },
+    "sandbox": {
+      "package": "brainiak-sandbox",
+      "manifest": "crates/brainiak-sandbox/Cargo.toml",
+      "direct_workspace": [],
+      "direct_external": ["anyhow", "regex", "serde", "serde_json"],
+      "dev_dependencies": []
+    },
+    "gateway": {
+      "package": "brainiak-gateway",
+      "manifest": "crates/brainiak-gateway/Cargo.toml",
+      "direct_workspace": ["brainiak-core", "brainiak-indexer", "brainiak-mcp", "brainiak-models", "brainiak-policy", "brainiak-storage", "brainiak-telemetry", "brainiak-tool-schema"],
+      "direct_external": ["aes-gcm", "anyhow", "async-stream", "axum", "chrono", "futures-util", "glob", "hmac", "jsonschema", "rand", "regex", "serde", "serde_json", "serde_yaml", "sha2", "shlex", "thiserror", "tokio", "tower-http", "tracing", "uuid", "wait-timeout", "which"],
+      "dev_dependencies": ["futures", "tempfile", "tower"]
+    },
+    "desktop": {
+      "package": "brainiak-desktop",
+      "manifest": "apps/desktop/src-tauri/Cargo.toml",
+      "direct_workspace": ["brainiak-api", "brainiak-core", "brainiak-storage"],
+      "direct_external": ["anyhow", "dirs", "tauri", "tauri-plugin-mcp-bridge", "tauri-plugin-opener", "tokio"],
+      "dev_dependencies": []
+    }
+  }
+}

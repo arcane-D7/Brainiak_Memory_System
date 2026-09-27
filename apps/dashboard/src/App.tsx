@@ -15,6 +15,7 @@ import { useDashboardStore } from "./stores/useDashboardStore";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { loadResolvedViews, type ResolvedViews } from "./shell/viewHost";
 import { DeclarativeViewRenderer } from "./shell/DeclarativeViewRenderer";
+import { LEGACY_REDIRECTS } from "./routes";
 
 // Lazy-loaded pages for code splitting
 const ChatHomePage = lazy(() => import("./pages/ChatHomePage"));
@@ -182,15 +183,9 @@ function AppLayout() {
               <Route path="*" element={<NotFoundPage />} />
               {/* P7 consolidation redirects (audit §16.3 rule 7): legacy routes
                   forward to successor surfaces for >= 2 releases. */}
-              <Route path="/providers" element={<Navigate to="/models" replace />} />
-              <Route path="/context-pack" element={<Navigate to="/memory" replace />} />
-              <Route path="/event-memory" element={<Navigate to="/memory" replace />} />
-              <Route path="/knowledge" element={<Navigate to="/memory" replace />} />
-              <Route path="/tech-stack" element={<Navigate to="/projects" replace />} />
-              <Route path="/approval-queue" element={<Navigate to="/policy" replace />} />
-              <Route path="/backup" element={<Navigate to="/audit" replace />} />
-              <Route path="/security" element={<Navigate to="/audit" replace />} />
-              <Route path="/gateway-metrics" element={<Navigate to="/audit" replace />} />
+              {LEGACY_REDIRECTS.map(({ from, to }) => (
+                <Route key={from} path={from} element={<Navigate to={to} replace />} />
+              ))}
             </Routes>
           </Suspense>
         </main>
