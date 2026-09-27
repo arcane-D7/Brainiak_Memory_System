@@ -1,0 +1,162 @@
+schema_version: 1
+catalog_revision: s97
+status: planned
+independence_levels:
+  library:
+    required_proof: public APIs expose no undeclared host or aggregator types
+  process:
+    required_proof: product owns lifecycle, configuration, state, protocol, health, failure, and recovery
+  distribution:
+    required_proof: product owns artifact, version, manifest, signature, SBOM, install, update, rollback, and release evidence
+products:
+  - id: brainiak-complete
+    owner: core
+    implementation:
+      packages: [brainiak-cli]
+      paths: [apps/cli]
+    owns: [default composition, activation, recovery]
+    allowed_dependencies: [brainiak-memory, brainiak-sandbox, brainiak-mcp, brainiak-gateway, brainiak-harness, brainiak-policy]
+    forbidden_dependencies: [undeclared product implementations]
+    optional_dependencies: [brainiak-desktop, providers, plugins, drivers]
+    data_boundary:
+      owns_schemas: [bundle state, activation state]
+      reads: [declared product manifests]
+      writes: [activation and recovery metadata]
+    standalone_contract:
+      protocol: cli
+      artifact: brainiak
+      release_test: complete-bundle
+    variants:
+      required: [core, memory, sandbox, mcp, gateway, harness]
+      optional: [desktop, providers, plugins, drivers]
+      unavailable: []
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak, manifest: package-manifest-v1, compatibility_window: protocol-and-abi, release_test: complete-bundle }
+
+  - id: brainiak-memory
+    owner: memory
+    implementation:
+      packages: [brainiak-memory]
+      paths: [crates/brainiak-memory]
+    owns: [events, episodes, facts, search, embeddings, ANN, memory storage schema]
+    allowed_dependencies: [brainiak-models, brainiak-search]
+    forbidden_dependencies: [brainiak-harness, brainiak-mcp, brainiak-gateway, brainiak-desktop]
+    optional_dependencies: [harness, mcp, dashboard]
+    data_boundary:
+      owns_schemas: [memory schema, ANN metadata]
+      reads: [embedding model metadata]
+      writes: [memory records, ANN generations]
+    standalone_contract: { protocol: library-or-service, artifact: brainiak-memory, release_test: memory-standalone }
+    variants: { required: [storage], optional: [remote-embeddings], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-memory, manifest: package-manifest-v1, compatibility_window: storage-and-ann, release_test: memory-standalone }
+
+  - id: brainiak-sandbox
+    owner: security
+    implementation: { packages: [brainiak-sandbox], paths: [crates/brainiak-sandbox] }
+    owns: [process isolation, permissions, limits, cancellation]
+    allowed_dependencies: [brainiak-policy]
+    forbidden_dependencies: [brainiak-memory, brainiak-harness, brainiak-gateway]
+    optional_dependencies: []
+    data_boundary: { owns_schemas: [], reads: [sandbox policy], writes: [runtime audit events] }
+    standalone_contract: { protocol: process, artifact: brainiak-sandbox, release_test: sandbox-isolation }
+    variants: { required: [isolation-backend], optional: [], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-sandbox, manifest: package-manifest-v1, compatibility_window: protocol-and-policy, release_test: sandbox-isolation }
+
+  - id: brainiak-mcp
+    owner: mcp
+    implementation: { packages: [brainiak-mcp], paths: [crates/brainiak-mcp] }
+    owns: [MCP transport, tool loading, tool protocol]
+    allowed_dependencies: [brainiak-core, brainiak-tool-schema, declared providers]
+    forbidden_dependencies: [undeclared domain providers]
+    optional_dependencies: [brainiak-memory, brainiak-gateway, plugins]
+    data_boundary: { owns_schemas: [MCP envelopes], reads: [provider capabilities], writes: [protocol events] }
+    standalone_contract: { protocol: MCP, artifact: brainiak-mcp, release_test: mcp-standalone }
+    variants: { required: [core-provider], optional: [memory-provider, plugins], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-mcp, manifest: package-manifest-v1, compatibility_window: mcp-protocol, release_test: mcp-standalone }
+
+  - id: brainiak-gateway
+    owner: gateway
+    implementation: { packages: [brainiak-gateway], paths: [crates/brainiak-gateway] }
+    owns: [provider routing, aliases, streaming, telemetry]
+    allowed_dependencies: [brainiak-core, brainiak-policy, declared drivers]
+    forbidden_dependencies: [brainiak-desktop, dashboard]
+    optional_dependencies: [harness, plugins]
+    data_boundary: { owns_schemas: [gateway configuration], reads: [provider credentials], writes: [request telemetry] }
+    standalone_contract: { protocol: HTTP-and-events, artifact: brainiak-gateway, release_test: gateway-standalone }
+    variants: { required: [provider-driver], optional: [remote-providers], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-gateway, manifest: package-manifest-v1, compatibility_window: gateway-protocol, release_test: gateway-standalone }
+
+  - id: brainiak-harness
+    owner: harness
+    implementation: { packages: [brainiak-harness], paths: [crates/brainiak-harness] }
+    owns: [agent loop, sessions, hooks, Autopilot]
+    allowed_dependencies: [brainiak-core, brainiak-policy, declared providers]
+    forbidden_dependencies: [dashboard-only types, undeclared host internals]
+    optional_dependencies: [memory, sandbox, gateway]
+    data_boundary: { owns_schemas: [session and lifecycle state], reads: [provider capabilities], writes: [working set and events] }
+    standalone_contract: { protocol: lifecycle-events, artifact: brainiak-harness, release_test: harness-restart-and-replay }
+    variants: { required: [provider, policy], optional: [memory, sandbox, gateway], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-harness, manifest: package-manifest-v1, compatibility_window: lifecycle-protocol, release_test: harness-restart-and-replay }
+
+  - id: brainiak-desktop
+    owner: desktop
+    implementation: { packages: [brainiak-desktop], paths: [apps/desktop/src-tauri] }
+    owns: [Tauri shell, dashboard presentation]
+    allowed_dependencies: [brainiak-api, brainiak-core, brainiak-storage]
+    forbidden_dependencies: [undeclared product implementations in the shell]
+    optional_dependencies: [gateway, harness, plugins]
+    data_boundary: { owns_schemas: [desktop settings], reads: [backend manifests], writes: [desktop preferences] }
+    standalone_contract: { protocol: desktop-backend, artifact: brainiak-desktop, release_test: desktop-runtime }
+    variants: { required: [desktop-backend], optional: [windows-msix, plugins], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-desktop, manifest: package-manifest-v1, compatibility_window: backend-protocol, release_test: desktop-runtime }
+
+  - id: brainiak-vscode
+    owner: integrations
+    implementation: { paths: [vscode-extension] }
+    owns: [LM tools, chat participant, session provider]
+    allowed_dependencies: [declared Gateway-or-Harness endpoint]
+    forbidden_dependencies: [Desktop-only runtime]
+    optional_dependencies: [gateway, harness]
+    data_boundary: { owns_schemas: [extension settings], reads: [endpoint capabilities], writes: [session metadata] }
+    standalone_contract: { protocol: VS-Code-host, artifact: brainiak-vscode, release_test: vscode-host-compatibility }
+    variants: { required: [supported-vscode-host], optional: [harness, gateway], unavailable: [] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-vscode, manifest: package-manifest-v1, compatibility_window: vscode-api, release_test: vscode-host-compatibility }
+
+  - id: brainiak-plugins
+    owner: platform
+    implementation: { packages: [brainiak-plugins], paths: [crates/brainiak-plugins, modules] }
+    owns: [plugin loading, ABI, module lifecycle]
+    allowed_dependencies: [declared host capabilities]
+    forbidden_dependencies: [undeclared filesystem, network, policy bypass]
+    optional_dependencies: [host-specific capabilities]
+    data_boundary: { owns_schemas: [plugin manifest], reads: [declared host capabilities], writes: [plugin state] }
+    standalone_contract: { protocol: ABI-and-manifest, artifact: brainiak-plugin, release_test: plugin-lifecycle-and-trust }
+    variants: { required: [signed-manifest], optional: [official-plugin-channel], unavailable: [official-plugin-repository-until-s89] }
+    independence: { library: planned, process: planned, distribution: planned }
+    release: { artifact: brainiak-plugin, manifest: package-manifest-v1, compatibility_window: abi-and-permissions, release_test: plugin-lifecycle-and-trust }
+
+boundary_exceptions:
+  - id: s85-cli-direct-exceptions
+    scope: cli
+    kind: direct
+    observed_in: scripts/check-host-boundary.ps1
+    dependencies: [brainiak-agents, brainiak-conversations, brainiak-git, brainiak-indexer, brainiak-memory, brainiak-models, brainiak-subagents, brainiak-telemetry, brainiak-app-service]
+    reason: transition dependencies retained by CLI command paths
+    owner: core
+    retirement_ticket: S90-003
+    status: open
+  - id: s85-api-transitive-migrated-crates
+    scope: api
+    kind: transitive
+    observed_in: scripts/check-host-boundary.ps1
+    reason: API handlers still link migrated implementation crates
+    owner: api-platform
+    retirement_ticket: S90-001
+    status: open
