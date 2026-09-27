@@ -11,6 +11,7 @@
 pub mod discovery;
 pub mod domain_modules;
 pub mod host_functions;
+pub mod lifecycle;
 pub mod manifest;
 pub mod policy_consent;
 pub mod progress;

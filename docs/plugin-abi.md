@@ -88,6 +88,28 @@ CSP-restrictive, path-traversal rejected.
 Views are **not** WASM (no DOM in extism). Every view install and every view
 API call is consent-gated like tool plugins.
 
+### 3.3.1 Plugin lifecycle and trust contract
+
+The host records an explicit lifecycle for every installed plugin:
+
+```text
+discovered -> installed -> enabled <-> disabled -> uninstalled
+                 |
+                 v
+               updating -> enabled
+                 |           |
+                 v           v
+               crashed -> rolled_back -> enabled
+```
+
+An `Unverified` plugin cannot enter `enabled` without typed consent. Updates
+retain the previous version until readiness succeeds; a crash during update or
+activation transitions to `rolled_back` and restores the previous version.
+Invalid transitions, ABI versions newer than the host, failed SHA-256 checks,
+revoked publishers, and undeclared permissions fail closed. The executable
+state machine is implemented by `brainiak_plugins::lifecycle` and is covered
+by unit tests for consent, update/crash/rollback, and invalid transitions.
+
 #### Drop-in UI contract (implemented S94-010)
 
 The host owns the design system (shadcn/ui + Tailwind + the Hermes OKLCH
