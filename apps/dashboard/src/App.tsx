@@ -149,25 +149,16 @@ function AppLayout() {
               {/* Dev-only: primitive gallery baseline (S93-010) */}
               <Route path="/dev/gallery" element={<DevGalleryPage />} />
               <Route path="/workspaces" element={<WorkspacesPage />} />
-              <Route path="/providers" element={<ProvidersPage />} />
               <Route path="/models" element={<ModelManagementPage />} />
               <Route path="/subagents" element={<SubagentsPage />} />
-              <Route path="/context-pack" element={<ContextPackPage />} />
               <Route path="/memory" element={<MemoryBrowserPage />} />
               <Route path="/galaxy" element={<Graph3DPage />} />
               <Route path="/orbit" element={<OrbitPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/conversations" element={<ConversationsPage />} />
               <Route path="/skills" element={<SkillsPage />} />
-              <Route path="/event-memory" element={<EventMemoryPage />} />
-              <Route path="/knowledge" element={<KnowledgePage />} />
-              <Route path="/tech-stack" element={<TechStackPage />} />
-              <Route path="/approval-queue" element={<ApprovalQueuePage />} />
-              <Route path="/backup" element={<BackupPage />} />
               <Route path="/audit" element={<AuditPage />} />
-              <Route path="/security" element={<SecurityPage />} />
               <Route path="/policy" element={<PolicyPage />} />
-              <Route path="/gateway-metrics" element={<GatewayMetricsPage />} />
               {/* P8 plugin-host routes: declarative views rendered dynamically */}
               {pluginViews?.views.map((v) => (
                 <Route
