@@ -1,0 +1,28 @@
+{
+  "schema_version": 99,
+  "package": "brainiak-memory",
+  "package_version": "1.2.0",
+  "installer_version": "1.0.0",
+  "bundle_version": "2026.09",
+  "protocol_version": "memory-v1",
+  "abi_version": "memory-abi-v1",
+  "storage_schema_version": "memory-schema-v3",
+  "bootstrap_minimum": "1.0.0",
+  "dependencies": {},
+  "capabilities": [],
+  "artifacts": [],
+  "migrations": [],
+  "rollback": { "supported": true, "minimum_retained_generations": 1, "data_rollback_supported": false, "recovery_document": "docs/recovery/memory.md" },
+  "trust": {
+    "publisher": "",
+    "trust_root": "",
+    "key_id": "revoked-key",
+    "signature": "",
+    "issued_at": "2026-09-27T00:00:00Z",
+    "expires_at": "2025-09-27T00:00:00Z",
+    "revocation_epoch": 2,
+    "manifest_nonce": "",
+    "authorization": { "allowed_capabilities": [], "user_consent_required": true },
+    "provenance": { "builder_id": "", "source_revision": "", "workflow_id": "", "signer_id": "" }
+  }
+}

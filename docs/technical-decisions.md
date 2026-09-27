@@ -46,6 +46,31 @@ folders.
 - Raw API keys and sensitive workspace content must not enter audit or telemetry
   payloads.
 
+## Product compatibility contracts (S98)
+
+- Package, bundle, installer/bootstrap, protocol, ABI, and storage schema
+  versions are separate fields. A product release must not require unrelated
+  product version bumps.
+- `brainiak-storage` owns the main SQLite connection and migrations. The Memory
+  product owns memory tables and ANN metadata; Gateway, MCP, Harness, Desktop,
+  and plugins may consume those contracts but do not silently migrate them.
+- ANN compatibility requires model ID, model checksum, vector dimension,
+  normalization, metric, generation, and index-format identity. A mismatch is a
+  hard compatibility error, not an automatic rebuild on the query path.
+- Protocol envelopes carry schema/protocol versions, message and correlation
+  IDs, sequence, idempotency key, event kind, capabilities, and payload.
+  Cancellation, retry, ordering, deduplication, replay, and unsupported
+  capability errors are explicit contract behavior.
+- Artifact signature verification is separate from package authorization and
+  user capability consent. Trust contracts record publisher, trust root, key,
+  expiry, revocation epoch, manifest nonce, signer/builder provenance, and
+  bootstrap minimum.
+- The S98 resolver is deterministic: it selects compatible package versions by
+  platform and bundle, rejects missing or conflicting dependencies before
+  installation, and emits a lock containing exact versions, hashes, and
+  signers. It never silently converts a complete bundle request into a
+  core-only composition.
+
 ## Validation
 
 Every implementation commit requires `scripts/health-check.ps1`. The health
