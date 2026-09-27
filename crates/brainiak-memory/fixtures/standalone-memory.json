@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "workspace_id": "ws-fixture",
+  "event": {
+    "id": "evt-fixture",
+    "event_type": "decision",
+    "source": "fixture",
+    "payload": { "text": "SQLite WAL" },
+    "sensitivity": "low"
+  },
+  "fact": {
+    "id": "fact-fixture",
+    "fact": "SQLite uses WAL",
+    "themes": ["storage"],
+    "category": "architecture",
+    "confidence": 1.0
+  }
+}
