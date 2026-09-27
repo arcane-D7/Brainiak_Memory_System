@@ -108,7 +108,7 @@ feat/sprint-80-execution
 | 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ✅ Complete (main, 2026-09-23) — 5 tickets, shell+palette on shadcn, dead CSS pruned, docs updated | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
 | 96 | P0 | Retire legacy CSS string: migrate class call sites, move Hermes tokens to static CSS, enable Tailwind preflight | 1 | XL | ✅ Complete (main, 2026-09-24) — 529 className sites converted, CSS injection deleted, preflight enabled, dark/light smoke check passed | [sprint](sprint-96-p0-legacy-css-retirement/sprint.md) |
 | 97 | P0 | Routing contract and product-boundary baseline | 3 | L | ✅ Complete — `8008074` + `17780eb`; health check passed | [sprint](sprint-97-p0-routing-contracts/sprint.md) |
-| 98 | P0 | Product contracts and package manifest | 5 | XL | ⏳ Planned — package, trust, protocol, storage, ANN, and resolver contracts | [sprint](sprint-98-p0-contracts-manifest/sprint.md) |
+| 98 | P0 | Product contracts and package manifest | 5 | XL | ✅ Complete — `332b830`; health check passed | [sprint](sprint-98-p0-contracts-manifest/sprint.md) |
 | 100 | P0 | CLI build profiles and composition validation | 3 | XL | ⏳ Planned — additive complete, memory, MCP, gateway, core, and artifact profiles | [sprint](sprint-100-p0-build-profiles/sprint.md) |
 | 99 | P0 | Standalone Memory product | 3 | XL | ⏳ Planned — memory library, CLI, local server, migrations, and ANN recovery | [sprint](sprint-99-p0-memory-product/sprint.md) |
 | 101 | P0 | Independent MCP, Gateway, Sandbox, and runtime products | 8 | XXL | ⏳ Planned — MCP, gateway, sandbox, harness, desktop, VS Code, and plugin products | [sprint](sprint-101-p0-product-services/sprint.md) |
