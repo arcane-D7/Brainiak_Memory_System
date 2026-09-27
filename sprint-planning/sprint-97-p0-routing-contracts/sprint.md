@@ -12,7 +12,7 @@
 | **Primary Owner** | Brainiak core |
 | **Source** | [Migration review](../../audits/migration-plan-review-2026-09-25.md), [current state](../../docs/current-state.md) |
 | **Depends On** | S96 |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -24,6 +24,17 @@ The current App router declares legacy routes twice, so redirects never execute.
 This sprint fixes the P0 regression and creates a route contract test. It also
 records direct/transitive dependency baselines for every planned product unit.
 Product extraction is out of scope.
+
+## Execution Summary
+
+- S97-001 removed the duplicate legacy route declarations and preserved the
+	consolidation redirects (`8008074`).
+- S97-002 added executable redirect/uniqueness tests and the direct dependency
+	baseline checker (`17780eb`).
+- S97-003 added the product independence catalog, ownership map, and S85
+	exception register (`17780eb`).
+- Full health check passed before each commit; benchmark and Tauri gates were
+	skipped because they are opt-in.
 
 ## Health Check Commands
 
@@ -43,7 +54,7 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Fix |
 | **Estimated Effort** | S |
 | **Source Finding** | Migration review P0 route regression |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Context
 
@@ -69,7 +80,7 @@ routes, dev routes, plugin routes, and the 404 route.
 | **Type** | Test |
 | **Estimated Effort** | M |
 | **Source Finding** | Migration review test coverage gap; product decomposition plan |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Context
 
@@ -94,7 +105,7 @@ extraction also needs a repeatable dependency baseline before packages move.
 | **Type** | Architecture + Docs |
 | **Estimated Effort** | M |
 | **Source Finding** | Product decomposition plan; consultant review |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Context
 
@@ -119,4 +130,8 @@ and release responsibility.
 ```bash
 git add -A
 git commit -m "fix(sprint-97): enforce routes and product boundary contracts"
+
+- S97-001: Remove duplicate legacy route declarations (`8008074`)
+- S97-002: Add route and dependency contract tests (`17780eb`)
+- S97-003: Add product independence catalog and ownership map (`17780eb`)
 ```
