@@ -2,18 +2,28 @@ use anyhow::{Result, anyhow};
 // S84-004: brainiak_agents runner moved to process dispatch (commands/agent.rs
 // uses its own local imports); the harness `run` path keeps models via
 // load_default_model_client until the S85-003 driver ABI lands.
+#[cfg(feature = "full")]
 use brainiak_api::{AppState, serve};
+#[cfg(feature = "memory")]
 use brainiak_app_service::AppService;
 use brainiak_auth::{SessionStore, hash_password, verify_password};
-use brainiak_core::{
-    AppConfig, ModelProviderKind, RemoteModelProviderConfig, RuntimeMode, StorageMode, Workspace,
-};
+use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
+#[cfg(feature = "full")]
+use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
+#[cfg(feature = "memory")]
 use brainiak_git::current_branch;
+#[cfg(feature = "memory")]
 use brainiak_indexer::index_manager::IndexManager;
+#[cfg(feature = "mcp")]
 use brainiak_mcp::handle_tool;
+#[cfg(feature = "full")]
 use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
+#[cfg(feature = "full")]
 use brainiak_policy::WorkspacePolicy;
-use brainiak_storage::{Storage, provider_config_to_stored, stored_to_provider_config};
+use brainiak_storage::Storage;
+#[cfg(feature = "full")]
+use brainiak_storage::{provider_config_to_stored, stored_to_provider_config};
+#[cfg(feature = "full")]
 use brainiak_subagents::{
     InstallScope, ModelStrategy, generate_profile, generate_profile_global, install_profile,
     known_profiles, provider_models, save_profile, supported_providers,
@@ -22,10 +32,12 @@ use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
 use rand::RngCore;
+#[cfg(feature = "full")]
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "full")]
 use std::sync::Arc;
 
 /// Detects if a user is trying to create a workspace that looks like a project.
@@ -77,7 +89,8 @@ fn detect_project_workspace_confusion(_id: &str, paths: &[String]) -> Option<Str
 #[command(
     name = "brainiak",
     disable_version_flag = true,
-    allow_external_subcommands = true
+    allow_external_subcommands = true,
+    after_help = "Reduced feature compositions intentionally omit unavailable command families; the default full composition preserves the complete CLI."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -112,14 +125,17 @@ enum Commands {
         #[command(subcommand)]
         command: WorkspaceCommands,
     },
+    #[cfg(feature = "memory")]
     Index {
         #[command(subcommand)]
         command: IndexCommands,
     },
+    #[cfg(feature = "mcp")]
     Mcp {
         #[command(subcommand)]
         command: McpCommands,
     },
+    #[cfg(feature = "mcp")]
     Context {
         #[command(subcommand)]
         command: ContextCommands,
@@ -128,33 +144,40 @@ enum Commands {
         #[command(subcommand)]
         command: SecurityCommands,
     },
+    #[cfg(feature = "full")]
     Subagent {
         #[command(subcommand)]
         command: SubagentCommands,
     },
+    #[cfg(feature = "full")]
     Backup {
         #[command(subcommand)]
         command: BackupCommands,
     },
+    #[cfg(feature = "full")]
     Model {
         #[command(subcommand)]
         command: ModelCommands,
     },
+    #[cfg(feature = "full")]
     Agent {
         #[command(subcommand)]
         command: AgentCommands,
     },
     /// Manage workspace memory (episodes, facts, events)
+    #[cfg(feature = "memory")]
     Memory {
         #[command(subcommand)]
         command: MemoryCommands,
     },
     /// Workspace knowledge graph operations
+    #[cfg(feature = "memory")]
     Graph {
         #[command(subcommand)]
         command: GraphCommands,
     },
     /// Workspace policy management
+    #[cfg(feature = "full")]
     Policy {
         #[command(subcommand)]
         command: PolicyCommands,
@@ -170,21 +193,25 @@ enum Commands {
         command: ProjectCommands,
     },
     /// Manage named model profiles (provider + model + settings)
+    #[cfg(feature = "full")]
     Profiles {
         #[command(subcommand)]
         command: ProfileCommands,
     },
     /// Chat conversation import and management
+    #[cfg(feature = "full")]
     Conversations {
         #[command(subcommand)]
         command: ConversationCommands,
     },
     /// Extracted workflow skills from conversation and event patterns
+    #[cfg(feature = "full")]
     Skills {
         #[command(subcommand)]
         command: SkillCommands,
     },
     /// Hybrid BM25 search across workspace memory
+    #[cfg(feature = "memory")]
     Search {
         #[arg(long)]
         workspace: String,
@@ -194,6 +221,7 @@ enum Commands {
         limit: usize,
     },
     /// Start the REST API server
+    #[cfg(feature = "full")]
     Api {
         #[arg(long, default_value = "127.0.0.1:7747")]
         addr: String,
@@ -202,6 +230,7 @@ enum Commands {
         mode: String,
     },
     /// Start the Local AI Gateway (OpenAI-compatible proxy)
+    #[cfg(feature = "gateway")]
     Gateway {
         #[command(subcommand)]
         command: GatewayCommands,
@@ -213,9 +242,11 @@ enum Commands {
         #[arg(long, default_value_t = 7747)]
         port: u16,
     },
+    #[cfg(feature = "full")]
     /// Print the API Bearer key (same key the server expects)
     ApiKey,
     /// Multi-device sync via user-owned cloud database
+    #[cfg(feature = "full")]
     Sync {
         #[command(subcommand)]
         command: SyncCommands,
@@ -223,8 +254,10 @@ enum Commands {
     /// Run installation and connectivity health checks
     Doctor,
     /// End-to-end smoke test: storage, memory, MCP tools
+    #[cfg(feature = "full")]
     SmokeTest,
     /// Pre-release validation: doctor + smoke-test + storage consistency checks
+    #[cfg(feature = "full")]
     ReleaseCheck,
     /// Crash-reporting opt-in: show status, enable or disable
     Telemetry {
@@ -242,11 +275,13 @@ enum Commands {
         prerelease: bool,
     },
     /// Inspect an existing (possibly orphaned) Brainiak database
+    #[cfg(feature = "full")]
     Db {
         #[command(subcommand)]
         command: DbCommands,
     },
     /// Run a task through the Brainiak harness loop (headless)
+    #[cfg(feature = "full")]
     Run {
         /// The task to execute
         #[arg(long)]
@@ -262,32 +297,38 @@ enum Commands {
         provider: Option<String>,
     },
     /// Manage harness sessions (list, report, resume metadata)
+    #[cfg(feature = "full")]
     Sessions {
         #[command(subcommand)]
         command: SessionsCommands,
     },
     /// Manage WASM tool plugins (list, enable, disable, reload)
+    #[cfg(feature = "full")]
     Plugins {
         #[command(subcommand)]
         command: PluginsCommands,
     },
     /// Manage external prompt packs (list, reset)
+    #[cfg(feature = "full")]
     Prompts {
         #[command(subcommand)]
         command: PromptsCommands,
     },
     /// Manage installable modules (S82): package all builtin module manifests
+    #[cfg(feature = "full")]
     Modules {
         #[command(subcommand)]
         command: ModulesCommands,
     },
     /// Manage OS auto-start for the API and MCP servers
+    #[cfg(feature = "full")]
     Service {
         #[command(subcommand)]
         command: ServiceCommands,
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum ModulesCommands {
     /// Write all builtin module manifests (tools, domains, utils, agents,
@@ -317,6 +358,7 @@ enum ModulesCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum PluginsCommands {
     /// List discovered plugins and their consent state
@@ -329,6 +371,7 @@ enum PluginsCommands {
     Reload,
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum PromptsCommands {
     /// List available prompts (overrides + builtins)
@@ -337,6 +380,7 @@ enum PromptsCommands {
     Reset { name: String },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum SessionsCommands {
     /// List recent harness sessions
@@ -348,6 +392,7 @@ enum SessionsCommands {
     Report { session_id: String },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum DbCommands {
     /// Show non-sensitive metadata about the existing database
@@ -361,6 +406,7 @@ enum DbCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum ServiceCommands {
     /// Register OS auto-start for API and/or MCP (Windows Run key, user scope)
@@ -378,6 +424,7 @@ enum ServiceCommands {
     Status,
 }
 
+#[cfg(feature = "gateway")]
 #[derive(Subcommand)]
 enum GatewayCommands {
     /// Start the gateway server
@@ -435,6 +482,7 @@ enum WorkspaceCommands {
     },
 }
 
+#[cfg(feature = "memory")]
 #[derive(Subcommand)]
 enum IndexCommands {
     Rebuild {
@@ -456,6 +504,7 @@ enum IndexCommands {
     },
 }
 
+#[cfg(feature = "memory")]
 #[derive(Subcommand)]
 enum MemoryCommands {
     /// List episodes and facts for a workspace
@@ -514,6 +563,7 @@ enum MemoryCommands {
     },
 }
 
+#[cfg(feature = "memory")]
 #[derive(Subcommand)]
 enum GraphCommands {
     /// Build workspace knowledge graph from current index
@@ -540,6 +590,7 @@ enum GraphCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum PolicyCommands {
     /// Show current policy for a workspace
@@ -689,6 +740,7 @@ enum ProjectRelationCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum ProfileCommands {
     /// List all saved profiles
@@ -713,6 +765,7 @@ enum ProfileCommands {
     Delete { name: String },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum ConversationCommands {
     /// Detect and list available chat sources on this machine
@@ -758,6 +811,7 @@ enum ConversationCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum SkillCommands {
     /// Create a new workflow skill candidate
@@ -798,6 +852,7 @@ enum SkillCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum SyncCommands {
     /// Configure multi-device sync for a workspace
@@ -843,6 +898,7 @@ enum SyncCommands {
     },
 }
 
+#[cfg(feature = "mcp")]
 #[derive(Subcommand)]
 enum McpCommands {
     /// Start the MCP server (stdio or HTTP)
@@ -868,6 +924,7 @@ enum McpCommands {
     },
 }
 
+#[cfg(feature = "mcp")]
 #[derive(Subcommand)]
 enum ContextCommands {
     Prepare {
@@ -910,6 +967,7 @@ enum SecurityCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum SubagentCommands {
     Setup,
@@ -941,6 +999,7 @@ enum SubagentCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum BackupCommands {
     Setup {
@@ -959,6 +1018,7 @@ enum BackupCommands {
     List,
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum ModelCommands {
     /// Add or update a model provider
@@ -1016,6 +1076,7 @@ enum ModelCommands {
     },
 }
 
+#[cfg(feature = "full")]
 #[derive(Subcommand)]
 enum AgentCommands {
     /// Create and save a managed agent profile
@@ -1154,6 +1215,7 @@ fn parse_runtime(input: &str) -> RuntimeMode {
 
 // ── Profile management ──────────────────────────────────────────────────────────
 
+#[cfg(feature = "full")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
@@ -1165,14 +1227,17 @@ pub struct Profile {
     pub max_tokens: u32,
 }
 
+#[cfg(feature = "full")]
 fn default_temperature() -> f64 {
     0.7
 }
 
+#[cfg(feature = "full")]
 fn default_max_tokens() -> u32 {
     4096
 }
 
+#[cfg(feature = "full")]
 fn profiles_path() -> PathBuf {
     if let Ok(p) = std::env::var("BRAINIAK_PROFILES_PATH") {
         return PathBuf::from(p);
@@ -1181,11 +1246,13 @@ fn profiles_path() -> PathBuf {
     home.join(".brainiak").join("profiles.yaml")
 }
 
+#[cfg(feature = "full")]
 fn active_profile_path() -> PathBuf {
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     home.join(".brainiak").join("active-profile")
 }
 
+#[cfg(feature = "full")]
 fn load_profiles() -> Result<Vec<Profile>, String> {
     let path = profiles_path();
     if !path.exists() {
@@ -1202,6 +1269,7 @@ fn load_profiles() -> Result<Vec<Profile>, String> {
     Ok(file.profiles)
 }
 
+#[cfg(feature = "full")]
 fn save_profiles(profiles: &[Profile]) -> Result<(), String> {
     let path = profiles_path();
     if let Some(parent) = path.parent() {
@@ -1218,6 +1286,7 @@ fn save_profiles(profiles: &[Profile]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(feature = "full")]
 fn read_active_profile() -> Option<String> {
     let path = active_profile_path();
     if !path.exists() {
@@ -1228,6 +1297,7 @@ fn read_active_profile() -> Option<String> {
         .map(|s| s.trim().to_string())
 }
 
+#[cfg(feature = "full")]
 fn write_active_profile(name: &str) -> Result<(), String> {
     let path = active_profile_path();
     if let Some(parent) = path.parent() {
@@ -1244,6 +1314,7 @@ fn write_active_profile(name: &str) -> Result<(), String> {
 /// Parse a provider kind string, accepting both canonical snake_case values
 /// and common human-friendly aliases.  Returns an error on unrecognised input
 /// so callers get a clear message instead of silently defaulting.
+#[cfg(feature = "full")]
 fn parse_kind(s: &str) -> Result<ModelProviderKind> {
     match s {
         "open_ai_compatible" | "openai_compatible" | "openai-compatible" | "openai" => {
@@ -1268,6 +1339,7 @@ mod commands;
 /// Load the first configured model provider as the harness model client
 /// (S76-006). Prefers a provider bound to the "picker" role, else the
 /// first enabled provider.
+#[cfg(feature = "full")]
 fn load_default_model_client(
     storage: &Storage,
     provider_id: Option<&str>,
@@ -1301,6 +1373,7 @@ fn truncate_str(s: &str, max: usize) -> &str {
 ///
 /// Looks in `~/.brainiak/bin/` first, then PATH. Returns None when absent —
 /// callers print install guidance instead of panicking.
+#[cfg(any(feature = "gateway", feature = "full"))]
 pub(crate) fn resolve_module_binary(name: &str) -> Option<std::path::PathBuf> {
     let exe = format!("brainiak-{name}");
     let bin_dir = brainiak_home().map(|b| b.join("bin")).unwrap_or_default();
@@ -1326,6 +1399,7 @@ pub(crate) fn resolve_module_binary(name: &str) -> Option<std::path::PathBuf> {
 
 /// Forward argv to a module binary, inheriting stdio and returning its exit
 /// code as an error when non-zero (S84-002 process dispatch).
+#[cfg(any(feature = "gateway", feature = "full"))]
 pub(crate) fn dispatch_to_module(module: &str, args: &[String]) -> Result<()> {
     let Some(path) = resolve_module_binary(module) else {
         anyhow::bail!(
@@ -1348,6 +1422,7 @@ pub(crate) fn dispatch_to_module(module: &str, args: &[String]) -> Result<()> {
 ///
 /// Builds a ToolRequest from CLI args and executes it via the plugin's
 /// wasm module. Consent + policy gates apply exactly like the harness loop.
+#[cfg(any(feature = "memory", feature = "full"))]
 pub(crate) fn dispatch_plugin_tool(
     storage: &Storage,
     base: &std::path::Path,
@@ -1407,6 +1482,29 @@ pub(crate) fn dispatch_plugin_tool(
     let parsed: serde_json::Value =
         serde_json::from_str(&out).map_err(|e| anyhow!("invalid plugin response: {e}"))?;
     Ok(parsed)
+}
+
+#[cfg(feature = "mcp")]
+fn dispatch_context_tool(
+    base: &std::path::Path,
+    workspace: &str,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let request = brainiak_core::ToolRequest {
+        workspace_id: workspace.to_string(),
+        project_id: None,
+        tool: tool.to_string(),
+        args,
+        request_id: format!("cli-{}", uuid::Uuid::new_v4()),
+    };
+    let index = brainiak_indexer::IndexOutput::default();
+    let response = tokio::runtime::Runtime::new()?.block_on(handle_tool(
+        &request,
+        std::sync::Arc::new(index),
+    ))?;
+    let _ = base;
+    Ok(response.data)
 }
 
 /// Execute an external `brainiak-*` subcommand (S81-005).
@@ -1563,6 +1661,7 @@ fn main() -> Result<()> {
                 // Generate the API key NOW so it exists at installation time
                 // (not lazily on first server start). Show it once so the user
                 // can paste it into MCP clients immediately.
+                #[cfg(feature = "full")]
                 match brainiak_api::load_or_create_api_key(&storage, &base) {
                     Ok(key) => {
                         println!();
@@ -1780,6 +1879,7 @@ fn main() -> Result<()> {
                 println!("workspace_mode_updated:{id}");
             }
         },
+        #[cfg(feature = "mcp")]
         Commands::Mcp { command } => {
             let clients_path = base.join("mcp_clients.json");
             match command {
@@ -1873,11 +1973,11 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "mcp")]
         Commands::Context { command } => match command {
             // S84-003: context subcommands dispatch through the WASM modules.
             ContextCommands::Prepare { workspace, task } => {
-                let out = dispatch_plugin_tool(
-                    &storage,
+                let out = dispatch_context_tool(
                     &base,
                     &workspace,
                     "prepare_context_pack",
@@ -1889,8 +1989,7 @@ fn main() -> Result<()> {
                 );
             }
             ContextCommands::SearchMemory { workspace, query } => {
-                let out = dispatch_plugin_tool(
-                    &storage,
+                let out = dispatch_context_tool(
                     &base,
                     &workspace,
                     "search_workspace_memory",
@@ -1902,8 +2001,7 @@ fn main() -> Result<()> {
                 );
             }
             ContextCommands::SearchGlobal { query } => {
-                let out = dispatch_plugin_tool(
-                    &storage,
+                let out = dispatch_context_tool(
                     &base,
                     "global",
                     "search_global_knowledge",
@@ -1915,8 +2013,7 @@ fn main() -> Result<()> {
                 );
             }
             ContextCommands::PreviewPatch { workspace, patch } => {
-                let out = dispatch_plugin_tool(
-                    &storage,
+                let out = dispatch_context_tool(
                     &base,
                     &workspace,
                     "preview_patch",
@@ -1928,7 +2025,9 @@ fn main() -> Result<()> {
                 );
             }
         },
+        #[cfg(feature = "full")]
         Commands::Backup { command } => commands::backup::run(&storage, &base, command)?,
+        #[cfg(feature = "full")]
         Commands::Subagent { command } => commands::subagent::run(&storage, &base, command)?,
         Commands::Security { command } => {
             let mut sessions = SessionStore::default();
@@ -1980,8 +2079,11 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "full")]
         Commands::Model { command } => commands::model::run(&storage, &base, command)?,
+        #[cfg(feature = "full")]
         Commands::Agent { command } => commands::agent::run(&storage, &base, command)?,
+        #[cfg(feature = "memory")]
         Commands::Memory { command } => {
             // S84-003: memory subcommands dispatch through util-memory wasm.
             match command {
@@ -2083,6 +2185,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "memory")]
         Commands::Graph { command } => {
             // S84-003: graph subcommands dispatch through core-graph/domain-graph wasm.
             match command {
@@ -2140,6 +2243,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "full")]
         Commands::Policy { command } => commands::policy::run(&storage, &base, command)?,
         Commands::Audit { command } => match command {
             AuditCommands::List { workspace, limit } => {
@@ -2173,6 +2277,7 @@ fn main() -> Result<()> {
                 println!("audit_exported:{} events:{}", out.display(), events.len());
             }
         },
+        #[cfg(feature = "memory")]
         Commands::Search {
             workspace,
             query,
@@ -2203,6 +2308,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "full")]
         Commands::Api { addr, mode } => {
             // Opt-in crash reporting bootstrap (silent no-op when disabled).
             bootstrap_crash_reporting();
@@ -2241,6 +2347,7 @@ fn main() -> Result<()> {
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(serve(state, &effective_addr))?;
         }
+        #[cfg(feature = "gateway")]
         Commands::Gateway { command } => commands::gateway::run(&storage, &base, command)?,
         Commands::Dashboard { port } => {
             // ── Launch the Tauri desktop app ──────────────────────────────────
@@ -2270,12 +2377,14 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "full")]
         Commands::ApiKey => {
             // Read the encrypted key (migrates legacy plaintext on first run).
             let base_dir = brainiak_home()?;
             let key = brainiak_api::load_or_create_api_key(&storage, &base_dir)?;
             println!("{key}");
         }
+        #[cfg(feature = "full")]
         Commands::Sync { command } => commands::sync::run(&storage, &base, command)?,
         Commands::Doctor => {
             let mut ok = true;
@@ -2340,6 +2449,7 @@ fn main() -> Result<()> {
             }
 
             // S81-006: plugin inventory + S82-001 ABI version.
+            #[cfg(feature = "full")]
             {
                 println!(
                     "[ok] plugin ABI: host supports v{} (docs/plugin-abi.md)",
@@ -2369,6 +2479,7 @@ fn main() -> Result<()> {
                 println!("doctor: some checks failed — see warnings above");
             }
         }
+        #[cfg(feature = "full")]
         Commands::Db { command } => match command {
             DbCommands::Info => {
                 // Non-sensitive metadata: helps a user with an orphaned DB
@@ -2434,6 +2545,7 @@ fn main() -> Result<()> {
                 println!("next: brainiak api   (start the server; use the same key in clients)");
             }
         },
+        #[cfg(feature = "full")]
         Commands::Run {
             task,
             json,
@@ -2530,6 +2642,7 @@ fn main() -> Result<()> {
                 );
             }
         }
+        #[cfg(feature = "full")]
         Commands::Plugins { command } => match command {
             PluginsCommands::List => {
                 let dir = brainiak_plugins::discovery::default_plugins_dir();
@@ -2610,6 +2723,7 @@ fn main() -> Result<()> {
                 );
             }
         },
+        #[cfg(feature = "full")]
         Commands::Modules { command } => match command {
             ModulesCommands::Install {
                 force,
@@ -2787,6 +2901,7 @@ fn main() -> Result<()> {
                 }
             }
         },
+        #[cfg(feature = "full")]
         Commands::Prompts { command } => match command {
             PromptsCommands::List => {
                 let dir = brainiak_plugins::prompts::default_prompts_dir();
@@ -2808,6 +2923,7 @@ fn main() -> Result<()> {
                 }
             }
         },
+        #[cfg(feature = "full")]
         Commands::Sessions { command } => match command {
             SessionsCommands::List { limit } => {
                 let conn_path = base.join("auth.db");
@@ -2861,6 +2977,7 @@ fn main() -> Result<()> {
                 println!("est. cost:     ${:.4}", metrics.estimated_cost_usd);
             }
         },
+        #[cfg(feature = "full")]
         Commands::Service { command } => match command {
             ServiceCommands::Install { api, mcp } => {
                 if !api && !mcp {
@@ -3101,6 +3218,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        #[cfg(feature = "full")]
         Commands::SmokeTest => {
             let mut passed = 0u32;
             let mut failed = 0u32;
@@ -3303,6 +3421,7 @@ fn main() -> Result<()> {
                 std::process::exit(1);
             }
         }
+        #[cfg(feature = "full")]
         Commands::ReleaseCheck => {
             let mut errors: Vec<String> = vec![];
             let mut warnings: Vec<String> = vec![];
@@ -3463,6 +3582,7 @@ fn main() -> Result<()> {
                 println!("release-check: OK ({} warning(s))", warnings.len());
             }
         }
+        #[cfg(feature = "memory")]
         Commands::Index { command } => match command {
             IndexCommands::Rebuild {
                 workspace,
@@ -3732,6 +3852,7 @@ fn main() -> Result<()> {
                 },
             }
         }
+        #[cfg(feature = "full")]
         Commands::Profiles { command } => match command {
             ProfileCommands::List => {
                 let profiles = load_profiles().map_err(|e| anyhow!("{}", e))?;
@@ -3826,9 +3947,11 @@ fn main() -> Result<()> {
                 println!("profile_deleted:{}", name);
             }
         },
+        #[cfg(feature = "full")]
         Commands::Conversations { command } => {
             commands::conversations::run(&storage, &base, command)?
         }
+        #[cfg(feature = "full")]
         Commands::Skills { command } => commands::skills::run(&storage, &base, command)?,
     }
 

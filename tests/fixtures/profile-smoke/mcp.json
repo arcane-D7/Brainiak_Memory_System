@@ -1,0 +1,1 @@
+{"profile":"mcp","features":["mcp"],"required_commands":["--help","mcp","context"],"forbidden_commands":["api","memory","run","plugins"],"marker":"Reduced feature compositions"}

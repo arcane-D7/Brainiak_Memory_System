@@ -1,0 +1,1 @@
+{"profile":"gateway","features":["gateway"],"required_commands":["--help","gateway"],"forbidden_commands":["api","mcp","memory","run","plugins"],"marker":"Reduced feature compositions"}
