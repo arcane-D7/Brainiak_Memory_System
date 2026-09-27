@@ -14,6 +14,7 @@ This directory contains the current documentation for the Brainiak Memory System
 - [Harness guide](harness.md) — the implemented harness: `brainiak run`, sessions, failure learning, skill library, thinking router, hooks, and the VS Code extension.
 - [Current state](current-state.md) — current implementation status, remaining product gaps, and external blockers.
 - [Technical decisions](technical-decisions.md) — active architecture and product decisions.
+- [Product decomposition plan](product-decomposition-plan.md) — S97–S104 roadmap for independent products, package compatibility, installer, and beta v2 certification.
 
 ## Product surfaces
 

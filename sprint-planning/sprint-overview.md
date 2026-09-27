@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-09-24 (S92–S96 transition complete; external blockers remain documented)
+**Last updated:** 2026-09-27 (S92–S96 complete; S97–S104 product-independence roadmap planned)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -107,6 +107,14 @@ feat/sprint-80-execution
 | 94 | P0 | shadcn migration: all UI surfaces (pages + organisms + chat), 726 inline styles → utilities, drop-in plugin UI platform (theme tokens + view styling contract) | 10 | XXL | ✅ Complete (main, 2026-09-23) — 633/659 blocks converted (96%); plugin platform landed; legacy CSS retirement deferred to S96 | [sprint](sprint-94-p0-shadcn-page-migration/sprint.md) |
 | 95 | P1 | shadcn shell + command UX: Sidebar/TopBar/Terminal, unified cmdk palette, theme parity, cleanup | 5 | L | ✅ Complete (main, 2026-09-23) — 5 tickets, shell+palette on shadcn, dead CSS pruned, docs updated | [sprint](sprint-95-p1-shadcn-shell-chat-cleanup/sprint.md) |
 | 96 | P0 | Retire legacy CSS string: migrate class call sites, move Hermes tokens to static CSS, enable Tailwind preflight | 1 | XL | ✅ Complete (main, 2026-09-24) — 529 className sites converted, CSS injection deleted, preflight enabled, dark/light smoke check passed | [sprint](sprint-96-p0-legacy-css-retirement/sprint.md) |
+| 97 | P0 | Routing contract and product-boundary baseline | 3 | L | ⏳ Planned — duplicate redirects, route/dependency contracts, and independence catalog | [sprint](sprint-97-p0-routing-contracts/sprint.md) |
+| 98 | P0 | Product contracts and package manifest | 5 | XL | ⏳ Planned — package, trust, protocol, storage, ANN, and resolver contracts | [sprint](sprint-98-p0-contracts-manifest/sprint.md) |
+| 100 | P0 | CLI build profiles and composition validation | 3 | XL | ⏳ Planned — additive complete, memory, MCP, gateway, core, and artifact profiles | [sprint](sprint-100-p0-build-profiles/sprint.md) |
+| 99 | P0 | Standalone Memory product | 3 | XL | ⏳ Planned — memory library, CLI, local server, migrations, and ANN recovery | [sprint](sprint-99-p0-memory-product/sprint.md) |
+| 101 | P0 | Independent MCP, Gateway, Sandbox, and runtime products | 8 | XXL | ⏳ Planned — MCP, gateway, sandbox, harness, desktop, VS Code, and plugin products | [sprint](sprint-101-p0-product-services/sprint.md) |
+| 103 | P0 | Harness runtime completion | 3 | XL | ⏳ Planned — working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
+| 102 | P0 | Stable installer and signed package registry | 4 | XXL | ⏳ Planned — signed publication, activation/recovery, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
+| 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ⏳ Planned — standalone matrix, compatibility, independent release rehearsal, and documentation | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
 
 ## Blocked sprints (require external resources)
 
@@ -118,6 +126,35 @@ concrete external resource that unblocks it.
 | 75 | S75-003 (full kill-injection), S75-004 (packaging) | A **dedicated clean Windows machine** for install/upgrade/uninstall validation and **real NPU/GPU device evidence**. S75-001/002/005 are complete. |
 | 89 | S89-002, S89-003, S89-004, S89-005 | The **private `brainiak-official-plugins` repository** (registry URL + deploy key) for the repo split, trust tiers, marketplace catalog, and signing readiness. S89-001 is complete. |
 | 90 | all | Depends on S89 (repo split) and is a multi-week `brainiak-api` boundary refactor (42 transitive violations reported by `scripts/check-host-boundary.ps1`). |
+
+## Product Independence Coverage Matrix
+
+### Corrected execution order
+
+```text
+S97 → S98 → S100-base → S99 → S101 → S103 → S102-final → S104
+```
+
+S100 provides the composition/build infrastructure needed to certify the
+standalone Memory product. S98-005 starts the resolver foundation; S102
+completes registry lifecycle, activation, migration, rollback, and complete
+bundle composition after the standalone products exist.
+
+S75, S89, and S90 are variant tracks, not global blockers: S75 applies to
+Windows/NPU/GPU variants, S89 to official-plugin distribution, and S90 to the
+zero-linkage host variant. Memory/core/gateway-only variants may be certified
+without those external tracks.
+
+| Requirement | Sprint | Tickets | Coverage |
+|---|---:|---|---|
+| Route consolidation and product ownership are executable and tested | 97 | S97-001..003 | Removes duplicate legacy declarations and records independence criteria, owners, and exceptions |
+| Stable package/protocol/ABI/storage/trust contracts | 98 | S98-001..005 | Manifest, trust roots, event/error envelopes, migrations, ANN identity, and resolver foundation |
+| CLI compositions can build without optional products | 100 | S100-001..003 | Additive compositions, build matrix, independent artifacts, SBOM, and provenance |
+| Memory usable without full Brainiak | 99 | S99-001..003 | Public memory API, memory CLI/server, migration, backup, concurrency, and ANN recovery |
+| MCP/Gateway/Sandbox/runners independently distributable | 101 | S101-001..008 | Provider decomposition plus standalone Gateway, Sandbox, Harness, Desktop, VS Code, and plugin lifecycle |
+| Harness product-complete and replay-safe | 103 | S103-001..003 | Working set, lifecycle ordering, reconnect, deduplication, replay safety, budgets, and adapter |
+| Stable installer with independent package releases | 102 | S102-001..004 | Signed publication, activation/recovery, migration/rollback coordinator, and locked complete bundle |
+| Beta v2 independent-product certification | 104 | S104-001..004 | Clean installs, mixed versions, variant-specific blockers, release rehearsal, and evidence |
 
 ## Harness Coverage Matrix
 
