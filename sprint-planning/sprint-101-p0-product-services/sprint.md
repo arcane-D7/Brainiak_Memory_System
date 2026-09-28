@@ -12,7 +12,7 @@
 | **Primary Owner** | Brainiak platform team |
 | **Source** | [Product decomposition plan](../../docs/product-decomposition-plan.md), S81–S88 architecture |
 | **Depends On** | S98, S100 |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -23,6 +23,26 @@
 MCP and API currently aggregate many domain crates. This sprint introduces
 selectable providers and standalone process products so memory, sandbox,
 gateway, drivers, and MCP can be installed without the complete host.
+
+## Execution Summary
+
+- S101-001 added selectable `core`/`memory`/`full` MCP compositions with
+  explicit capability negotiation (`b3dfc18`).
+- S101-002/003 added standalone `brainiak-gateway` and `brainiak-sandbox`
+  binaries with health probes and fail-closed configuration (`1004308`).
+- S101-004 enforced real sandbox timeout cancellation with process kill and
+  documented the standalone sandbox policy (`b1c9344`).
+- S101-005 declared the harness provider composition with protocol
+  negotiation and fail-closed mutation authorization (`3c221f4`).
+- S101-006 declared the desktop backend composition with compatibility
+  windows and recoverable update states (`1fca847`).
+- S101-007 consolidated the duplicate VS Code `enabledApiProposals` entries
+  (`02e456a`).
+- S101-008 added the plugin lifecycle state machine with consent, update,
+  crash, and rollback semantics (`7c67035`).
+- The full health check passed before each commit with 1785 Rust tests and
+  123 dashboard tests. Benchmark and Tauri gates were skipped because they
+  are opt-in.
 
 ## Health Check Commands
 
@@ -42,7 +62,7 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Refactor |
 | **Estimated Effort** | XL |
 | **Source Finding** | MCP dependency graph |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
@@ -62,7 +82,7 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Feature |
 | **Estimated Effort** | XL |
 | **Source Finding** | Product decomposition plan; S85/S87 protocols |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
@@ -83,7 +103,7 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Feature + Test |
 | **Estimated Effort** | L |
 | **Source Finding** | Product decomposition plan; gateway dependency audit |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Context
 
@@ -110,7 +130,7 @@ failures.
 | **Type** | Security + Feature + Test |
 | **Estimated Effort** | XL |
 | **Source Finding** | Sandbox product objective; S85/S87 boundary work |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
@@ -130,7 +150,7 @@ failures.
 | **Type** | Feature + Architecture |
 | **Estimated Effort** | XL |
 | **Source Finding** | Harness completion roadmap; product independence objective |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
@@ -150,7 +170,7 @@ failures.
 | **Type** | Architecture + Feature |
 | **Estimated Effort** | L |
 | **Source Finding** | Desktop distribution objective; stable installer requirement |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
@@ -170,7 +190,7 @@ failures.
 | **Type** | Feature + Compatibility |
 | **Estimated Effort** | M |
 | **Source Finding** | VS Code harness surface; extension manifest audit |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 
@@ -190,7 +210,7 @@ failures.
 | **Type** | Feature + Security + Test |
 | **Estimated Effort** | XL |
 | **Source Finding** | S81/S86 plugin architecture; independent distribution objective |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete |
 
 #### Acceptance Criteria
 

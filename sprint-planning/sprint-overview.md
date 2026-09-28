@@ -111,7 +111,7 @@ feat/sprint-80-execution
 | 98 | P0 | Product contracts and package manifest | 5 | XL | ✅ Complete — `332b830`; health check passed | [sprint](sprint-98-p0-contracts-manifest/sprint.md) |
 | 100 | P0 | CLI build profiles and composition validation | 3 | XL | ✅ Complete — `ed9a014`; five profiles built/smoked and health check passed | [sprint](sprint-100-p0-build-profiles/sprint.md) |
 | 99 | P0 | Standalone Memory product | 3 | XL | ✅ Complete — `b45498b`; clean-machine flow, token auth, schema and ANN recovery passed | [sprint](sprint-99-p0-memory-product/sprint.md) |
-| 101 | P0 | Independent MCP, Gateway, Sandbox, and runtime products | 8 | XXL | ⏳ Planned — MCP, gateway, sandbox, harness, desktop, VS Code, and plugin products | [sprint](sprint-101-p0-product-services/sprint.md) |
+| 101 | P0 | Independent MCP, Gateway, Sandbox, and runtime products | 8 | XXL | ✅ Complete — `b3dfc18`, `1004308`, `b1c9344`, `3c221f4`, `1fca847`, `02e456a`, `7c67035`; health check passed per ticket | [sprint](sprint-101-p0-product-services/sprint.md) |
 | 103 | P0 | Harness runtime completion | 3 | XL | ⏳ Planned — working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
 | 102 | P0 | Stable installer and signed package registry | 4 | XXL | ⏳ Planned — signed publication, activation/recovery, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
 | 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ⏳ Planned — standalone matrix, compatibility, independent release rehearsal, and documentation | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
