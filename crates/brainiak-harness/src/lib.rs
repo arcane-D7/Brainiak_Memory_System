@@ -16,6 +16,7 @@ pub mod loop_;
 pub mod masking;
 pub mod memory_store;
 pub mod metrics;
+pub mod provider_contract;
 pub mod skills;
 pub mod tool_provider;
 
@@ -25,6 +26,9 @@ pub use events::{HarnessEvent, TaskStatus};
 pub use hooks::{HookBus, HookOutcome, HooksConfig};
 pub use loop_::{HarnessConfig, HarnessLoop};
 pub use masking::{MaskStrategy, ToolMask};
+pub use provider_contract::{
+    DeclaredProvider, HarnessCompositionError, HarnessProviderKind, HarnessProviderSet,
+};
 pub use tool_provider::{ToolProvider, ToolProviderError};
 
 use anyhow::Result;
