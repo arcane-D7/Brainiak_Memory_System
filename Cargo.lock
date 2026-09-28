@@ -912,6 +912,8 @@ dependencies = [
  "brainiak-core",
  "brainiak-storage",
  "dirs",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-mcp-bridge",
@@ -1015,6 +1017,7 @@ version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
+ "brainiak-contracts",
  "brainiak-core",
  "brainiak-indexer",
  "brainiak-memory",
