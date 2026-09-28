@@ -1,0 +1,19 @@
+[package]
+name = "brainiak-gateway-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone Brainiak gateway service"
+
+[[bin]]
+name = "brainiak-gateway"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+brainiak-core.workspace = true
+brainiak-gateway = { path = "../../crates/brainiak-gateway" }
+chrono.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
