@@ -1,3 +1,5 @@
+pub mod composition;
+
 use std::sync::Arc;
 use tauri::{
     Manager,
