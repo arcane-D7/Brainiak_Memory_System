@@ -25,15 +25,34 @@ pub mod tools;
 pub mod utils;
 
 // Re-export for backward compatibility and gateway bridge.
-pub use registry::{ToolHandler, ToolMeta, ToolRegistry};
+pub use registry::{McpProfile, ToolHandler, ToolMeta, ToolRegistry};
 pub use utils::default_db_path;
+
+/// Environment variable that selects the MCP composition (`core`/`memory`/`full`).
+pub const MCP_PROFILE_ENV: &str = "BRAINIAK_MCP_PROFILE";
 
 /// Cached tool registry — built once on first access, reused thereafter.
 static REGISTRY: OnceLock<registry::ToolRegistry> = OnceLock::new();
 
-/// Get the cached tool registry, building it on first access.
+/// Resolve the configured MCP composition.
+///
+/// An invalid value fails loudly instead of silently falling back to `full`,
+/// because a misconfigured reduced product must not expose extra tools.
+pub fn configured_profile() -> registry::McpProfile {
+    match std::env::var(MCP_PROFILE_ENV) {
+        Ok(value) => registry::McpProfile::parse(&value).unwrap_or_else(|| {
+            panic!(
+                "invalid {MCP_PROFILE_ENV}='{value}'; expected core, memory, or full"
+            )
+        }),
+        Err(_) => registry::McpProfile::default(),
+    }
+}
+
+/// Get the cached tool registry, building it on first access using the
+/// configured composition.
 fn get_or_build_registry() -> &'static registry::ToolRegistry {
-    REGISTRY.get_or_init(build_registry)
+    REGISTRY.get_or_init(|| build_registry_with_profile(configured_profile()))
 }
 
 /// Build the canonical tool registry with all Brainiak MCP tools.
@@ -42,7 +61,14 @@ fn get_or_build_registry() -> &'static registry::ToolRegistry {
 /// When a new tool is added, register it here rather than adding another
 /// match arm in `handle_tool`.
 pub fn build_registry() -> registry::ToolRegistry {
-    let mut registry = ToolRegistry::new();
+    build_registry_with_profile(registry::McpProfile::Full)
+}
+
+/// Build the registry restricted to a selectable provider profile (S101-001).
+/// `Full` preserves every public/internal tool; reduced profiles register only
+/// their declared domains so unavailable capabilities fail explicitly.
+pub fn build_registry_with_profile(profile: registry::McpProfile) -> registry::ToolRegistry {
+    let mut registry = registry::ToolRegistry::with_profile(profile);
 
     // ── Orientation ─────────────────────────────────────────────────────
     registry.register_sync(
@@ -1805,7 +1831,16 @@ fn jsonrpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> ser
 }
 
 fn mcp_tools_manifest() -> serde_json::Value {
-    build_registry().manifest()
+    build_registry_with_profile(configured_profile()).manifest()
+}
+
+/// Composition and capabilities advertised during negotiation (S101-001).
+fn mcp_composition() -> serde_json::Value {
+    let profile = configured_profile();
+    serde_json::json!({
+        "profile": profile.as_str(),
+        "capabilities": profile.capabilities(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1850,11 +1885,18 @@ pub async fn serve_http(
     });
 
     async fn health() -> Json<serde_json::Value> {
-        Json(serde_json::json!({ "ok": true, "server": "brainiak-mcp" }))
+        Json(serde_json::json!({
+            "ok": true,
+            "server": "brainiak-mcp",
+            "composition": mcp_composition(),
+        }))
     }
 
     async fn list_tools() -> Json<serde_json::Value> {
-        Json(serde_json::json!({ "tools": mcp_tools_manifest() }))
+        Json(serde_json::json!({
+            "tools": mcp_tools_manifest(),
+            "composition": mcp_composition(),
+        }))
     }
 
     async fn rpc(
@@ -2003,6 +2045,40 @@ mod tests {
                 name
             );
         }
+    }
+
+    /// S101-001: the full composition must preserve every tool, while reduced
+    /// compositions expose a strict subset with explicit capabilities.
+    #[test]
+    fn full_composition_preserves_every_tool_and_reduced_ones_are_subsets() {
+        let full = crate::build_registry_with_profile(crate::McpProfile::Full);
+        let memory = crate::build_registry_with_profile(crate::McpProfile::Memory);
+        let core = crate::build_registry_with_profile(crate::McpProfile::Core);
+
+        let full_names = full.tool_names();
+        assert!(
+            full_names.len() >= 25,
+            "full composition must preserve the public tool inventory, got {}",
+            full_names.len()
+        );
+
+        let memory_names = memory.tool_names();
+        let core_names = core.tool_names();
+        assert!(!memory_names.is_empty(), "memory composition must expose tools");
+        assert!(memory_names.len() < full_names.len());
+        assert!(core_names.len() < full_names.len());
+        for name in memory_names.iter().chain(core_names.iter()) {
+            assert!(
+                full_names.contains(name),
+                "reduced composition tool '{name}' must exist in the full composition"
+            );
+        }
+
+        assert_eq!(full.profile().as_str(), "full");
+        assert_eq!(memory.profile().as_str(), "memory");
+        assert_eq!(core.profile().as_str(), "core");
+        assert!(full.capabilities().contains(&"backup"));
+        assert!(!memory.capabilities().contains(&"backup"));
     }
 
     #[test]

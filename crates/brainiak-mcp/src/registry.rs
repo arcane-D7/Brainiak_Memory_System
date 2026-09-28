@@ -56,6 +56,89 @@ pub type ToolHandler = Box<
 >;
 
 // ---------------------------------------------------------------------------
+// Provider profiles (S101-001)
+// ---------------------------------------------------------------------------
+
+/// Selectable MCP product composition. `Full` is the default and preserves
+/// every public/internal tool; `Core` and `Memory` expose only their declared
+/// domains so reduced products negotiate unavailable capabilities explicitly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum McpProfile {
+    Core,
+    Memory,
+    #[default]
+    Full,
+}
+
+impl McpProfile {
+    /// Parse a profile from configuration (CLI flag / env value).
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "core" => Some(Self::Core),
+            "memory" => Some(Self::Memory),
+            "full" | "" => Some(Self::Full),
+            _ => None,
+        }
+    }
+
+    /// Stable wire name for negotiation payloads.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Core => "core",
+            Self::Memory => "memory",
+            Self::Full => "full",
+        }
+    }
+
+    /// Capability set advertised during negotiation. Missing capabilities are
+    /// explicit: reduced products report them instead of hiding tools silently.
+    pub fn capabilities(&self) -> &'static [&'static str] {
+        match self {
+            Self::Core => &["orientation", "search", "context", "files", "terminal", "audit"],
+            Self::Memory => &["memory", "search"],
+            Self::Full => &[
+                "orientation", "search", "context", "files", "terminal", "audit",
+                "memory", "backup", "git", "conversations", "skeleton", "tasks",
+            ],
+        }
+    }
+
+    /// Whether a tool name belongs to this profile's declared domains.
+    pub fn includes_tool(&self, name: &str) -> bool {
+        match self {
+            Self::Full => true,
+            Self::Memory => {
+                matches!(
+                    name,
+                    "search_workspace_memory"
+                        | "search_global_knowledge"
+                        | "record_memory_event"
+                        | "consolidate_memory"
+                        | "search_event_memory"
+                        | "upsert_memory_event"
+                        | "search_workspace"
+                )
+            }
+            Self::Core => {
+                !matches!(
+                    name,
+                    "run_backup"
+                        | "list_backups"
+                        | "git_status"
+                        | "search_conversations"
+                        | "search_workspace_memory"
+                        | "search_global_knowledge"
+                        | "record_memory_event"
+                        | "consolidate_memory"
+                        | "search_event_memory"
+                        | "upsert_memory_event"
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
 
@@ -73,11 +156,49 @@ pub type BatchCall<'a> = (
 pub struct ToolRegistry {
     handlers: HashMap<String, ToolHandler>,
     meta: HashMap<String, ToolMeta>,
+    profile: McpProfile,
 }
 
 impl ToolRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Build a registry restricted to the given provider profile (S101-001).
+    /// Tools outside the profile's domains are not registered, and dispatch
+    /// for them returns None so callers surface an explicit capability error.
+    pub fn with_profile(profile: McpProfile) -> Self {
+        Self {
+            handlers: HashMap::new(),
+            meta: HashMap::new(),
+            profile,
+        }
+    }
+
+    /// The profile this registry was built with.
+    pub fn profile(&self) -> McpProfile {
+        self.profile
+    }
+
+    /// Capability list advertised during negotiation.
+    pub fn capabilities(&self) -> &'static [&'static str] {
+        self.profile.capabilities()
+    }
+
+    /// Tool names registered under this profile (sorted, for stable output).
+    pub fn tool_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.meta.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// Explicit capability error for a tool outside this profile's domains.
+    pub fn unsupported_tool_error(&self, name: &str) -> String {
+        format!(
+            "tool '{name}' is unavailable in the {:?} MCP composition; capabilities: {}",
+            self.profile,
+            self.capabilities().join(", ")
+        )
     }
 
     /// Register an async tool handler.
@@ -89,8 +210,12 @@ impl ToolRegistry {
             + 'static,
         Fut: Future<Output = Result<ToolResponse>> + Send + 'static,
     {
+        let name = name.into();
+        if !self.profile.includes_tool(&name) {
+            return;
+        }
         self.handlers.insert(
-            name.into(),
+            name,
             Box::new(move |req, idx, pid, db| Box::pin(handler(req, idx, pid, db))),
         );
     }
@@ -106,9 +231,13 @@ impl ToolRegistry {
             + Sync
             + 'static,
     {
+        let name = name.into();
+        if !self.profile.includes_tool(&name) {
+            return;
+        }
         let handler = Arc::new(handler);
         self.handlers.insert(
-            name.into(),
+            name,
             Box::new(move |req, idx, pid, db| {
                 let handler = handler.clone();
                 Box::pin(async move {
@@ -128,6 +257,9 @@ impl ToolRegistry {
         input_schema: serde_json::Value,
     ) {
         let name_str = name.into();
+        if !self.profile.includes_tool(&name_str) {
+            return;
+        }
         self.meta.insert(
             name_str.clone(),
             ToolMeta {
@@ -150,6 +282,9 @@ impl ToolRegistry {
         input_schema: serde_json::Value,
     ) {
         let name_str = name.into();
+        if !self.profile.includes_tool(&name_str) {
+            return;
+        }
         self.meta.insert(
             name_str.clone(),
             ToolMeta {
@@ -172,6 +307,9 @@ impl ToolRegistry {
         output_schema: serde_json::Value,
     ) {
         let name_str = name.into();
+        if !self.profile.includes_tool(&name_str) {
+            return;
+        }
         self.meta.insert(
             name_str.clone(),
             ToolMeta {
@@ -193,6 +331,9 @@ impl ToolRegistry {
         input_schema: serde_json::Value,
     ) {
         let name_str = name.into();
+        if !self.profile.includes_tool(&name_str) {
+            return;
+        }
         self.meta.insert(
             name_str.clone(),
             ToolMeta {
@@ -215,6 +356,11 @@ impl ToolRegistry {
         project_id: Option<String>,
         db_path: String,
     ) -> Option<Result<ToolResponse>> {
+        // Explicit capability negotiation: tools outside this profile's
+        // declared domains are a negotiated miss, not a silent no-op.
+        if !self.profile.includes_tool(name) {
+            return None;
+        }
         let handler = self.handlers.get(name)?;
         let future = handler(request, index, project_id, db_path);
         Some(future.await)
@@ -285,6 +431,85 @@ impl ToolRegistry {
 
     pub fn is_empty(&self) -> bool {
         self.handlers.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn default_profile_is_full() {
+        assert_eq!(McpProfile::default(), McpProfile::Full);
+        assert_eq!(McpProfile::default().as_str(), "full");
+    }
+
+    #[test]
+    fn parse_accepts_known_profiles_and_rejects_unknown() {
+        assert_eq!(McpProfile::parse("core"), Some(McpProfile::Core));
+        assert_eq!(McpProfile::parse("MEMORY"), Some(McpProfile::Memory));
+        assert_eq!(McpProfile::parse(" full "), Some(McpProfile::Full));
+        assert_eq!(McpProfile::parse(""), Some(McpProfile::Full));
+        assert_eq!(McpProfile::parse("enterprise"), None);
+    }
+
+    #[test]
+    fn full_profile_includes_every_tool() {
+        let full = McpProfile::Full;
+        for tool in [
+            "get_workspace_orientation",
+            "search_workspace",
+            "prepare_context_pack",
+            "run_backup",
+            "git_status",
+            "search_conversations",
+            "search_workspace_memory",
+            "terminal_run",
+        ] {
+            assert!(full.includes_tool(tool), "full must include {tool}");
+        }
+    }
+
+    #[test]
+    fn memory_profile_is_restricted_to_memory_domains() {
+        let memory = McpProfile::Memory;
+        assert!(memory.includes_tool("search_workspace_memory"));
+        assert!(memory.includes_tool("search_workspace"));
+        assert!(!memory.includes_tool("run_backup"));
+        assert!(!memory.includes_tool("git_status"));
+        assert!(!memory.includes_tool("search_conversations"));
+        assert_eq!(memory.capabilities(), &["memory", "search"]);
+    }
+
+    #[test]
+    fn core_profile_excludes_memory_and_backup_domains() {
+        let core = McpProfile::Core;
+        assert!(core.includes_tool("get_workspace_orientation"));
+        assert!(core.includes_tool("terminal_run"));
+        assert!(core.includes_tool("search_audit_log"));
+        assert!(!core.includes_tool("run_backup"));
+        assert!(!core.includes_tool("list_backups"));
+        assert!(!core.includes_tool("git_status"));
+        assert!(!core.includes_tool("search_workspace_memory"));
+        assert!(!core.includes_tool("consolidate_memory"));
+    }
+
+    #[test]
+    fn reduced_registry_drops_out_of_profile_tools() {
+        let mut registry = ToolRegistry::with_profile(McpProfile::Memory);
+        registry.meta("search_workspace_memory", "memory", json!({}));
+        registry.meta("run_backup", "backup", json!({}));
+        assert_eq!(registry.profile(), McpProfile::Memory);
+        assert_eq!(registry.tool_names(), vec!["search_workspace_memory"]);
+        assert!(registry.unsupported_tool_error("run_backup").contains("unavailable"));
+    }
+
+    #[test]
+    fn full_registry_keeps_all_registered_tools() {
+        let mut registry = ToolRegistry::with_profile(McpProfile::Full);
+        registry.meta("search_workspace_memory", "memory", json!({}));
+        registry.meta("run_backup", "backup", json!({}));
+        assert_eq!(registry.tool_names().len(), 2);
     }
 }
 

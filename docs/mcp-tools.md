@@ -31,6 +31,27 @@ The current registry contains 34 handlers:
 
 The manifest entries contain `name`, `description`, `inputSchema`, and `streaming`. Internal metadata is registered with `meta_internal()` and is deliberately excluded from `tools/list`.
 
+## Provider compositions (S101-001)
+
+The MCP server can run as a reduced, independently releasable composition. Set
+`BRAINIAK_MCP_PROFILE` to `core`, `memory`, or `full`; `full` is the default and
+preserves every public and internal tool.
+
+| Composition | Domains | Notes |
+| ----------- | ------- | ----- |
+| `full` | All 12 domains | Default; byte-for-byte tool compatibility |
+| `memory` | `memory`, `search` | Standalone memory product; no backup/git/conversation tools |
+| `core` | orientation, search, context, files, terminal, audit | Excludes memory, backup, git, and conversation domains |
+
+Reduced compositions register only their declared domains, so dispatch of an
+out-of-profile tool is a negotiated miss rather than a silent no-op.
+`GET /health` and `GET /tools` report the active `composition` with its
+`capabilities`, letting clients detect unavailable domains explicitly. An
+invalid `BRAINIAK_MCP_PROFILE` value fails at startup instead of silently
+expanding to `full`. Provider compositions are covered by
+`registry::profile_tests` and the `full_composition_preserves_every_tool_and_reduced_ones_are_subsets`
+contract test.
+
 ## Public tools
 
 | Tool                        | Required input                                                       | Purpose                                                                         |
