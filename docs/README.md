@@ -33,6 +33,7 @@ This directory contains the current documentation for the Brainiak Memory System
 - [MCP tool architecture](architecture/tool-architecture.md)
 - [Memory engine](memory-engine.md)
 - [Retrieval engine](retrieval-engine.md)
+- [Standalone services](standalone-services.md)
 - [Workspace isolation](workspace-isolation.md)
 
 ## Operations
