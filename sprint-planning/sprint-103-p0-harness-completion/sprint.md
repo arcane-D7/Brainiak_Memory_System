@@ -12,7 +12,8 @@
 | **Primary Owner** | Harness team |
 | **Source** | [Current state](../../docs/current-state.md), beta audit, [harness guide](../../docs/harness.md) |
 | **Depends On** | S98, S100, S101 |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete (2026-09-28) |
+| **Commits** | S103-001 `474ea7b` · S103-002 `a4e53f2` · S103-003 `cc131a5` |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -42,19 +43,19 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Feature |
 | **Estimated Effort** | XL |
 | **Source Finding** | Beta audit limitations |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete (`474ea7b`, health check green) |
 
 #### Acceptance Criteria
 
-- [ ] Active session working set survives process restart and crash recovery.
-- [ ] `tool_call_started`, `tool_call_finished`, `checkpoint_created`, branch, queue, cancel, and resume events are emitted and persisted.
-- [ ] Dashboard adapter maps all lifecycle events without placeholder actions.
-- [ ] Resume validates sequence, workspace, model, policy, and package compatibility.
-- [ ] Reconnect resumes from a server-confirmed sequence/cursor and does not invent missing events.
-- [ ] Event ordering, deduplication keys, and replay behavior are defined and tested.
-- [ ] Replayed lifecycle events cannot duplicate tool calls, approvals, mutations, charges, or checkpoints.
-- [ ] Crash/restart and duplicate-event tests pass.
-- [ ] Run the health check command successfully.
+- [x] Active session working set survives process restart and crash recovery.
+- [x] `tool_call_started`, `tool_call_finished`, `checkpoint_created`, branch, queue, cancel, and resume events are emitted and persisted.
+- [x] Dashboard adapter maps all lifecycle events without placeholder actions.
+- [x] Resume validates sequence, workspace, model, policy, and package compatibility.
+- [x] Reconnect resumes from a server-confirmed sequence/cursor and does not invent missing events.
+- [x] Event ordering, deduplication keys, and replay behavior are defined and tested.
+- [x] Replayed lifecycle events cannot duplicate tool calls, approvals, mutations, charges, or checkpoints.
+- [x] Crash/restart and duplicate-event tests pass.
+- [x] Run the health check command successfully.
 
 ### S103-002 — Runtime Autopilot budgets and kill semantics
 
@@ -66,16 +67,16 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Security + Reliability |
 | **Estimated Effort** | L |
 | **Source Finding** | Autopilot product gap; technical decisions |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete (`a4e53f2`, health check green) |
 
 #### Acceptance Criteria
 
-- [ ] Runtime enforces token, cost, wall-clock, tool-call, and mutation budgets.
-- [ ] Budget exhaustion produces a structured terminal event and recoverable state.
-- [ ] Kill switch cancels provider, tool, subprocess, and pending hook work.
-- [ ] Destructive mutations require policy-approved checkpoints.
-- [ ] Budget decisions are observable without leaking prompt, keys, or workspace content.
-- [ ] Run the health check command successfully.
+- [x] Runtime enforces token, cost, wall-clock, tool-call, and mutation budgets.
+- [x] Budget exhaustion produces a structured terminal event and recoverable state.
+- [x] Kill switch cancels provider, tool, subprocess, and pending hook work.
+- [x] Destructive mutations require policy-approved checkpoints.
+- [x] Budget decisions are observable without leaking prompt, keys, or workspace content.
+- [x] Run the health check command successfully.
 
 ### S103-003 — Complete dashboard harness adapter
 
@@ -87,16 +88,16 @@ pwsh -File scripts/health-check.ps1
 | **Type** | Feature |
 | **Estimated Effort** | L |
 | **Source Finding** | Beta audit limitation |
-| **Status** | ⏳ Planned |
+| **Status** | ✅ Complete (`cc131a5`, health check green: 1804 Rust + 143 dashboard) |
 
 #### Acceptance Criteria
 
-- [ ] Dashboard can select gateway or harness transport through capability negotiation.
-- [ ] Thinking, tools, approvals, diffs, terminal, checkpoints, errors, usage, and completion events render consistently.
-- [ ] Cancel/retry/reconnect behavior is idempotent and tested with event cursors and deduplication.
-- [ ] Fallback to gateway mode is explicit, preserves terminal state, and cannot replay a mutation already accepted by harness.
-- [ ] Harness unavailable state falls back cleanly to gateway mode.
-- [ ] Run the health check command successfully.
+- [x] Dashboard can select gateway or harness transport through capability negotiation.
+- [x] Thinking, tools, approvals, diffs, terminal, checkpoints, errors, usage, and completion events render consistently.
+- [x] Cancel/retry/reconnect behavior is idempotent and tested with event cursors and deduplication.
+- [x] Fallback to gateway mode is explicit, preserves terminal state, and cannot replay a mutation already accepted by harness.
+- [x] Harness unavailable state falls back cleanly to gateway mode.
+- [x] Run the health check command successfully.
 
 ## Sprint Commit
 
