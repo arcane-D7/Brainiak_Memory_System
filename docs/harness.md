@@ -46,6 +46,18 @@ wrapped in versioned `ProtocolEnvelope`s (sequence + idempotency key +
 capabilities), and only known event kinds are accepted. The contract is
 covered by `provider_contract::tests` (7 tests) in `crates/brainiak-harness`.
 
+## Autopilot runtime budgets (S103-002)
+
+Every run carries a `BudgetTracker` with token, cost (exact micro-USD
+integers), wall-clock, tool-call, and mutation limits. Admission is checked
+before each model step and each tool dispatch; exhaustion terminates the loop
+with a structured `budget_exhausted` event (dimension, limit, observed —
+never prompt text, keys, or workspace content) and a recoverable
+`TaskStatus::Cancelled`. The kill switch denies every subsequent admission at
+once. Destructive mutations additionally require a policy-approved checkpoint
+(enforced by the caller through the policy engine); the tracker gates the
+count. The contract is covered by `budgets::tests` (7 tests).
+
 ## Sessions
 
 Sessions persist to SQLite (`harness_sessions` + `harness_session_events`,

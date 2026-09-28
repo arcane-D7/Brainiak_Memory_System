@@ -119,6 +119,7 @@ pub struct HarnessLoop {
     cache_ledger: CacheLedger,
     mask: ToolMask,
     totals: TokenTotals,
+    budgets: crate::budgets::BudgetTracker,
 }
 
 impl HarnessLoop {
@@ -128,6 +129,10 @@ impl HarnessLoop {
         config: HarnessConfig,
         event_tx: tokio::sync::mpsc::Sender<HarnessEvent>,
     ) -> Self {
+        let budgets = crate::budgets::BudgetTracker::new(
+            crate::budgets::BudgetLimits::default(),
+            config.session_id.clone(),
+        );
         let mask = ToolMask::new(LoopPhase::Planning);
         Self {
             provider,
@@ -137,7 +142,18 @@ impl HarnessLoop {
             cache_ledger: CacheLedger::new(),
             mask,
             totals: TokenTotals::default(),
+            budgets,
         }
+    }
+
+    /// Replace the runtime budget limits (tests and Autopilot callers).
+    pub fn set_budget_limits(&mut self, limits: crate::budgets::BudgetLimits) {
+        self.budgets = crate::budgets::BudgetTracker::new(limits, self.config.session_id.clone());
+    }
+
+    /// Activate the kill switch: every subsequent admission is denied.
+    pub fn kill(&mut self) {
+        self.budgets.kill();
     }
 
     /// Run one task to completion.
@@ -188,6 +204,23 @@ impl HarnessLoop {
         let mut summary = String::new();
 
         for step in 0..self.config.max_steps {
+            // S103-002: budget admission before every model step. Exhaustion
+            // terminates with a structured event and recoverable state — the
+            // loop never silently overruns tokens, cost, or wall-clock time.
+            if let Err(error) = self.budgets.admit_step() {
+                let event = self.budgets.terminal_event(&error);
+                let _ = self
+                    .event_tx
+                    .send(crate::events::HarnessEvent::BudgetExhausted {
+                        dimension: event.dimension.as_str().to_string(),
+                        limit: event.limit,
+                        observed: event.observed,
+                    })
+                    .await;
+                summary = format!("budget exhausted: {}", event.dimension.as_str());
+                status = TaskStatus::Cancelled;
+                break;
+            }
             // Mask directive for the current phase (deterministic text).
             let directive = match self.strategy() {
                 MaskStrategy::Prompt => self.mask.prompt_directive(&tools),
@@ -267,6 +300,7 @@ impl HarnessLoop {
             self.totals.prompt_tokens += p;
             self.totals.completion_tokens += c;
             self.totals.steps += 1;
+            self.budgets.record_tokens(p, c);
             let _ = self
                 .event_tx
                 .send(HarnessEvent::Usage {
@@ -311,6 +345,23 @@ impl HarnessLoop {
             }
 
             for tc in &response.tool_calls {
+                // S103-002: tool-call budget admission. Exhaustion stops the
+                // loop with a structured terminal event, never mid-dispatch.
+                if let Err(error) = self.budgets.admit_tool_call() {
+                    let event = self.budgets.terminal_event(&error);
+                    let _ = self
+                        .event_tx
+                        .send(crate::events::HarnessEvent::BudgetExhausted {
+                            dimension: event.dimension.as_str().to_string(),
+                            limit: event.limit,
+                            observed: event.observed,
+                        })
+                        .await;
+                    summary = format!("budget exhausted: {}", event.dimension.as_str());
+                    status = TaskStatus::Cancelled;
+                    break;
+                }
+                self.budgets.record_tool_call();
                 // Mask enforcement: masked tool → deterministic refusal.
                 if !self.mask.is_allowed(&tc.name) {
                     let refusal = serde_json::json!({

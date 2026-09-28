@@ -65,6 +65,14 @@ pub enum HarnessEvent {
         status: TaskStatus,
         summary: String,
     },
+    /// Autopilot budget exhausted (S103-002). Structured terminal event:
+    /// counters only, never prompt text, keys, or workspace content.
+    #[serde(rename_all = "snake_case")]
+    BudgetExhausted {
+        dimension: String,
+        limit: u64,
+        observed: u64,
+    },
     Error {
         message: String,
     },
@@ -81,6 +89,7 @@ impl HarnessEvent {
             HarnessEvent::Usage { .. } => "usage",
             HarnessEvent::CompactionApplied { .. } => "compaction_applied",
             HarnessEvent::TaskFinished { .. } => "task_finished",
+            HarnessEvent::BudgetExhausted { .. } => "budget_exhausted",
             HarnessEvent::Error { .. } => "error",
         }
     }
