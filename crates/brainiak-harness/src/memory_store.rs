@@ -297,6 +297,36 @@ pub fn list_session_events(conn: &rusqlite::Connection, session_id: &str) -> Res
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
+/// Fetch session events at or after a confirmed sequence cursor.
+///
+/// Reconnect resumes from a server-confirmed sequence and never invents
+/// missing events: callers pass the last sequence they applied, and only
+/// strictly newer rows are returned. Gaps must be reported by the caller
+/// (see `LifecycleStore::replay_events`), never filled in.
+pub fn list_session_events_from(
+    conn: &rusqlite::Connection,
+    session_id: &str,
+    from_seq_exclusive: i64,
+    limit: usize,
+) -> Result<Vec<(i64, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT seq, event_json FROM harness_session_events
+         WHERE session_id = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3",
+    )?;
+    let rows = stmt.query_map(params![session_id, from_seq_exclusive, limit as i64], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// Highest confirmed event sequence for a session (0 when no events exist).
+pub fn last_session_event_seq(conn: &rusqlite::Connection, session_id: &str) -> Result<i64> {
+    let mut stmt = conn.prepare(
+        "SELECT COALESCE(MAX(seq), 0) FROM harness_session_events WHERE session_id = ?1",
+    )?;
+    Ok(stmt.query_row(params![session_id], |row| row.get(0))?)
+}
+
 pub fn list_sessions(conn: &rusqlite::Connection, limit: usize) -> Result<Vec<StoredSession>> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS harness_sessions (
@@ -434,5 +464,33 @@ mod tests {
         let loaded = get_session(&conn, "s1").unwrap().unwrap();
         assert_eq!(loaded.task, "t");
         assert_eq!(list_sessions(&conn, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn events_from_cursor_never_invents_missing_rows() {
+        let conn = memory_conn();
+        let s = StoredSession {
+            session_id: "s2".into(),
+            task: "t".into(),
+            workspace_id: "default".into(),
+            status: "running".into(),
+            created_at: "now".into(),
+            updated_at: "now".into(),
+        };
+        save_session(&conn, &s).unwrap();
+        append_session_event(&conn, "s2", 1, r#"{"seq":1}"#).unwrap();
+        append_session_event(&conn, "s2", 2, r#"{"seq":2}"#).unwrap();
+        append_session_event(&conn, "s2", 3, r#"{"seq":3}"#).unwrap();
+        // Cursor 0 → all three rows, strictly newer first.
+        let all = list_session_events_from(&conn, "s2", 0, 50).unwrap();
+        assert_eq!(all.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(), vec![1, 2, 3]);
+        // Cursor 2 → only seq 3; seq 1-2 are never re-delivered.
+        let tail = list_session_events_from(&conn, "s2", 2, 50).unwrap();
+        assert_eq!(tail.len(), 1);
+        assert_eq!(tail[0].0, 3);
+        // Cursor at the tip → empty, not an invented event.
+        assert!(list_session_events_from(&conn, "s2", 3, 50).unwrap().is_empty());
+        assert_eq!(last_session_event_seq(&conn, "s2").unwrap(), 3);
+        assert_eq!(last_session_event_seq(&conn, "missing").unwrap(), 0);
     }
 }

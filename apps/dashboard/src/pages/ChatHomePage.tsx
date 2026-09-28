@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { chatTransport } from "../chat";
+import { chatTransport, getActiveTransportName, resolveChatTransport } from "../chat";
 import { useChatStore } from "../chat/chatStore";
 import type { ChatCapabilities, ChatError, StartTurnInput } from "../chat/chatTypes";
 import { useDashboardStore } from "../stores/useDashboardStore";
@@ -20,6 +20,7 @@ const MODE_LABELS: Record<string, string> = {
  */
 export default function ChatHomePage() {
 	const [capabilities, setCapabilities] = useState<ChatCapabilities | null>(null);
+	const [transportName, setTransportName] = useState<string>("gateway");
 	const [input, setInput] = useState("");
 	const [turnError, setTurnError] = useState<ChatError | null>(null);
 	const [starting, setStarting] = useState(false);
@@ -54,8 +55,15 @@ export default function ChatHomePage() {
 
 	useEffect(() => {
 		let cancelled = false;
-		chatTransport
-			.capabilities()
+		// S103-003: negotiate the transport first (harness when available,
+		// else gateway fallback), then read capabilities from the resolved
+		// transport. The proxy `chatTransport` always delegates to it.
+		resolveChatTransport()
+			.catch(() => ({ name: getActiveTransportName(), transport: chatTransport }))
+			.then(({ name }) => {
+				if (!cancelled) setTransportName(name);
+				return chatTransport.capabilities();
+			})
 			.then((caps) => {
 				if (!cancelled) {
 					setCapabilities(caps);
@@ -200,7 +208,7 @@ rows={2} className="flex-1 bg-card border rounded-[10px] text-inherit px-3 py-2.
 			</footer>
 			<div className="text-[0.688rem] text-muted-foreground text-center">
 				Mode: {MODE_LABELS[useChatStore.getState().mode] ?? useChatStore.getState().mode} ·
-				connection: {connectionState}
+				transport: {transportName} · connection: {connectionState}
 			</div>
 		</div>
 	);
