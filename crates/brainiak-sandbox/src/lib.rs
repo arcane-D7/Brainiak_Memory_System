@@ -3,9 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Default maximum wall-clock time for any sandboxed task.
 const TASK_TIMEOUT_SECS: u64 = 60;
@@ -247,7 +246,7 @@ fn spawn_task(
     timeout_secs: u64,
 ) -> Result<TaskResult> {
     // Spawn the child process with captured stdout/stderr.
-    let child = Command::new(cmd)
+    let mut child = Command::new(cmd)
         .args(cmd_args)
         .current_dir(cwd)
         .stdout(Stdio::piped())
@@ -255,26 +254,45 @@ fn spawn_task(
         .spawn()
         .map_err(|e| anyhow!("failed to spawn '{}': {}", cmd, e))?;
 
-    // Use a background thread + channel for cross-platform timeout.
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
-    });
-
-    let output = match rx.recv_timeout(Duration::from_secs(timeout_secs)) {
-        Ok(Ok(o)) => o,
-        Ok(Err(e)) => return Err(anyhow!("task '{}' I/O error: {}", task_id, e)),
-        Err(_) => {
-            return Err(anyhow!(
-                "task '{}' timed out after {}s",
-                task_id,
-                timeout_secs
-            ));
+    // Poll with try_wait so the deadline always terminates the child. The
+    // previous channel+wait_with_output approach leaked the child process on
+    // timeout: it returned an error but never killed the orphan.
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let output = child
+                    .wait_with_output()
+                    .map_err(|e| anyhow!("task '{}' I/O error: {}", task_id, e))?;
+                return finish_task(task_id, status, output.stdout, output.stderr);
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    // Cancel: kill the runaway child instead of orphaning it.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(anyhow!(
+                        "task '{}' timed out after {}s and was cancelled",
+                        task_id,
+                        timeout_secs
+                    ));
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(anyhow!("task '{}' I/O error: {}", task_id, e)),
         }
-    };
+    }
+}
 
-    let stdout_raw = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr_raw = String::from_utf8_lossy(&output.stderr).to_string();
+/// Build the final TaskResult from an exited child's status and captured streams.
+fn finish_task(
+    task_id: &str,
+    status: std::process::ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+) -> Result<TaskResult> {
+    let stdout_raw = String::from_utf8_lossy(&stdout).to_string();
+    let stderr_raw = String::from_utf8_lossy(&stderr).to_string();
 
     // Build a complete report: stdout first, then stderr if non-empty.
     let mut report = stdout_raw.trim().to_string();
@@ -287,17 +305,17 @@ fn spawn_task(
         report.push_str(&stderr_trimmed);
     }
     let redacted = redact_output(&report);
-    let exit_code = output.status.code().unwrap_or(1);
+    let exit_code = status.code().unwrap_or(1);
 
     Ok(TaskResult {
-        status: if output.status.success() {
+        status: if status.success() {
             "completed"
         } else {
             "failed"
         }
         .to_string(),
         exit_code,
-        summary: if output.status.success() {
+        summary: if status.success() {
             format!("{task_id} completed")
         } else {
             format!("{task_id} failed (exit {exit_code})")
@@ -471,6 +489,36 @@ mod tests {
         }];
         let result = run_task_with_custom("fast", &serde_json::json!({}), ".", &custom);
         assert!(result.is_ok(), "fast custom task should succeed");
+    }
+
+    #[test]
+    fn timeout_cancels_runaway_task() {
+        // Cross-platform "sleep forever" task. The child must be killed at the
+        // deadline instead of leaking as an orphan (S101-004 cancellation).
+        let (command, args) = if cfg!(windows) {
+            ("ping", vec!["-n".to_string(), "60".to_string(), "127.0.0.1".to_string()])
+        } else {
+            ("sleep", vec!["60".to_string()])
+        };
+        let custom = vec![CustomTask {
+            id: "runaway".to_string(),
+            command: command.to_string(),
+            args,
+            timeout_secs: Some(1),
+        }];
+        let started = std::time::Instant::now();
+        let error = run_task_with_custom("runaway", &serde_json::json!({}), ".", &custom)
+            .expect_err("runaway task must hit the deadline");
+        let elapsed = started.elapsed();
+        assert!(
+            error.to_string().contains("timed out"),
+            "error should report cancellation: {error}"
+        );
+        // Well under the 60s child sleep; proves we did not wait for the child.
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "timeout must cancel promptly, took {elapsed:?}"
+        );
     }
 
     #[test]
