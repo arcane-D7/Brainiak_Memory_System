@@ -147,13 +147,16 @@ export function TerminalBlock({ command, output }: { command: string; output: st
 	);
 }
 
-/** Turn summary block: thinking + tools + usage for one turn. */
+/** Turn summary block: thinking + tools + checkpoints + usage for one turn. */
 export function TurnBlock({ turn }: { turn: TurnRecord }) {
 	return (
 		<div className="my-2">
 			{turn.thinking.length > 0 && <ThinkingBlock thinking={turn.thinking} />}
 			{turn.tools.map((t) => (
 				<ToolActivityBlock key={t.toolCall.id} tool={t} />
+			))}
+			{(turn.checkpoints ?? []).map((c) => (
+				<CheckpointRow key={c.checkpointId} checkpointId={c.checkpointId} label={c.label} />
 			))}
 			{turn.error && (
 				<div role="alert" className="my-1 text-xs text-[#c0392b]">

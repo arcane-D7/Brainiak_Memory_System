@@ -685,6 +685,18 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/harness/sessions",
             get(handlers::harness::harness_sessions),
         )
+        .route(
+            "/api/v1/harness/capabilities",
+            get(handlers::harness::harness_capabilities),
+        )
+        .route(
+            "/api/v1/harness/sessions/{session_id}/events",
+            get(handlers::harness::harness_session_events),
+        )
+        .route(
+            "/api/v1/harness/sessions/{session_id}/events/stream",
+            get(handlers::harness::harness_session_events_stream),
+        )
         .route("/api/v1/context/orientation/{id}", get(get_orientation))
         .route("/api/v1/search/symbol", get(search_workspace_symbols))
         .route("/api/v1/search/files", get(search_workspace_files))

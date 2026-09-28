@@ -58,6 +58,33 @@ once. Destructive mutations additionally require a policy-approved checkpoint
 (enforced by the caller through the policy engine); the tracker gates the
 count. The contract is covered by `budgets::tests` (7 tests).
 
+## Dashboard harness adapter (S103-003)
+
+The dashboard talks to the harness through a negotiated transport
+(`apps/dashboard/src/chat/`):
+
+- `GET /api/v1/harness/capabilities` advertises protocol version `1` plus
+  the capability set (`streaming`, `thinking`, `tool_activity`, `approvals`,
+  `checkpoints`, `branch`, `cancel`, `resume`, `sse`, `mode:*`). The
+  dashboard selects harness mode only when the protocol matches and
+  `cancel` + `resume` are present; otherwise it stays on — or falls back
+  to — gateway mode.
+- `POST /api/v1/harness/run` executes a turn; the adapter then replays the
+  persisted lifecycle events from the server-confirmed cursor
+  (`GET /api/v1/harness/sessions/{id}/events?from_sequence=N`, or the
+  `.../events/stream` SSE variant). Only strictly newer rows are returned;
+  gaps are reported (`gap: true`), never invented.
+- Re-delivery cannot duplicate tool calls, approvals, mutations, charges,
+  or checkpoints: every replayed event carries the envelope
+  `idempotency_key` and the store dedupes by `(session_id, sequence)`.
+- Cancel is idempotent (repeats resolve without I/O); fallback to gateway
+  is explicit via `harnessFallbackCursor()` and never replays an accepted
+  mutation (`replayMutations: false`).
+- Backend coverage: `handlers::harness::tests` (4 tests: capabilities,
+  cursor replay, tip-empty, SSE framing). Dashboard coverage:
+  `harnessEventMapping.test.ts` (8 tests) +
+  `harnessChatAdapter.test.ts` (10 tests).
+
 ## Sessions
 
 Sessions persist to SQLite (`harness_sessions` + `harness_session_events`,

@@ -50,6 +50,8 @@ export interface TurnRecord {
 	tools: ToolActivity[];
 	/** Failed attempts are kept as evidence, never hidden (audit principle 7). */
 	failures: ChatError[];
+	/** Checkpoints accepted by the harness for this turn (S103-003). */
+	checkpoints: Array<{ checkpointId: string; label: string; sequence: number }>;
 }
 
 interface ChatState {
@@ -152,6 +154,7 @@ export const useChatStore = create<ChatState>()(
 								thinking: [],
 								tools: [],
 								failures: [],
+								checkpoints: [],
 							},
 						};
 						break;
@@ -308,6 +311,29 @@ export const useChatStore = create<ChatState>()(
 						patch.activeTurnId = null;
 						break;
 					}
+					case "checkpoint_created": {
+						const turn = state.turns[event.turnId];
+						if (turn) {
+							patch.turns = {
+								...state.turns,
+								[event.turnId]: {
+									...turn,
+									checkpoints: [
+										...turn.checkpoints,
+										{
+											checkpointId: event.checkpointId,
+											label: event.label,
+											sequence: event.sequence,
+										},
+									],
+								},
+							};
+						}
+						break;
+					}
+					case "session_completed":
+						patch.activeTurnId = null;
+						break;
 					default:
 						break;
 				}
