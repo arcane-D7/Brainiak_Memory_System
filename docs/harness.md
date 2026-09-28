@@ -25,6 +25,27 @@ Events emitted (`--json`): `task_started`, `tool_call_started`,
 `tool_call_finished`, `thinking`, `stream_delta`, `usage`,
 `compaction_applied`, `task_finished`, `error`.
 
+## Standalone provider composition (S101-005)
+
+The harness is an independently releasable product, so its dependencies are
+**declared** through `brainiak_harness::provider_contract::HarnessProviderSet`
+rather than assumed from monorepo imports:
+
+| Provider | Required | Notes |
+| -------- | -------- | ----- |
+| `tools` | yes | MCP/tool registry; the loop cannot run without it |
+| `gateway` | yes | Model client/protocol; required to execute tasks |
+| `memory` | no | Optional degradation; declared when the standalone product includes memory |
+| `sandbox` | no | **Fail-closed**: mutating operations are denied without it |
+
+`HarnessProviderSet::standalone(version)` declares every domain with its
+capability set. Validation rejects a missing required provider and negotiates
+the S98 protocol window per provider, so an incompatible protocol version is
+an explicit startup error rather than a runtime surprise. Lifecycle events are
+wrapped in versioned `ProtocolEnvelope`s (sequence + idempotency key +
+capabilities), and only known event kinds are accepted. The contract is
+covered by `provider_contract::tests` (7 tests) in `crates/brainiak-harness`.
+
 ## Sessions
 
 Sessions persist to SQLite (`harness_sessions` + `harness_session_events`,

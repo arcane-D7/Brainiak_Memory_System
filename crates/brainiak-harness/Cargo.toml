@@ -6,6 +6,7 @@ license.workspace = true
 description = "Brainiak agent harness — context engine, tool masking, sessions, triage"
 
 [dependencies]
+brainiak-contracts = { path = "../brainiak-contracts" }
 brainiak-core = { workspace = true }
 brainiak-policy = { workspace = true }
 brainiak-models = { workspace = true }
