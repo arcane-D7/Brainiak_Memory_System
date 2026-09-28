@@ -2,6 +2,9 @@
 resolver = "2"
 members = [
   "apps/cli",
+  "apps/gateway",
+  "apps/sandbox",
+  "apps/memory",
   "crates/brainiak-core",
   "crates/brainiak-api",
   "crates/brainiak-auth",

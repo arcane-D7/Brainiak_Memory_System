@@ -973,6 +973,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "brainiak-gateway-cli"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "brainiak-core",
+ "brainiak-gateway",
+ "chrono",
+ "clap",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "brainiak-git"
 version = "0.3.1"
 dependencies = [
@@ -1258,6 +1271,18 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "brainiak-sandbox-cli"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "brainiak-sandbox",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

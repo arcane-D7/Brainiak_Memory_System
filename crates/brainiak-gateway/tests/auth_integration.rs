@@ -8,6 +8,11 @@
 
 use brainiak_gateway::GatewayAuth;
 
+/// Serializes tests that mutate BRAINIAK_GATEWAY_TOKEN. The test harness runs
+/// tests in parallel threads; concurrent set_var/remove_var on the same key
+/// races and made auth_from_env_* flaky under full-workspace runs.
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn auth_validates_correct_bearer_token() {
     // UX-4305: Request with valid token succeeds
@@ -60,7 +65,7 @@ fn auth_rejects_non_bearer_scheme() {
 #[test]
 fn auth_from_env_loads_token_when_set() {
     // UX-4305: GatewayAuth::from_env() loads token from BRAINIAK_GATEWAY_TOKEN
-    // SAFETY: tests run sequentially; we save and restore the env var.
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let saved = std::env::var("BRAINIAK_GATEWAY_TOKEN").ok();
     unsafe {
         std::env::set_var("BRAINIAK_GATEWAY_TOKEN", "env-loaded-token");
@@ -85,6 +90,7 @@ fn auth_from_env_loads_token_when_set() {
 #[test]
 fn auth_from_env_returns_none_when_unset() {
     // UX-4305: from_env returns None when env var is not set
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let saved = std::env::var("BRAINIAK_GATEWAY_TOKEN").ok();
     unsafe {
         std::env::remove_var("BRAINIAK_GATEWAY_TOKEN");
@@ -96,13 +102,14 @@ fn auth_from_env_returns_none_when_unset() {
     // Restore
     match saved {
         Some(v) => unsafe { std::env::set_var("BRAINIAK_GATEWAY_TOKEN", v) },
-        None => {}
+        None => unsafe { std::env::remove_var("BRAINIAK_GATEWAY_TOKEN") },
     }
 }
 
 #[test]
 fn auth_from_env_returns_none_when_empty() {
     // UX-4305: from_env returns None when env var is empty
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let saved = std::env::var("BRAINIAK_GATEWAY_TOKEN").ok();
     unsafe {
         std::env::set_var("BRAINIAK_GATEWAY_TOKEN", "");
