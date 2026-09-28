@@ -12,6 +12,7 @@ pub mod context;
 pub mod distillation;
 pub mod events;
 pub mod hooks;
+pub mod lifecycle;
 pub mod loop_;
 pub mod masking;
 pub mod memory_store;
@@ -28,6 +29,10 @@ pub use loop_::{HarnessConfig, HarnessLoop};
 pub use masking::{MaskStrategy, ToolMask};
 pub use provider_contract::{
     DeclaredProvider, HarnessCompositionError, HarnessProviderKind, HarnessProviderSet,
+};
+pub use lifecycle::{
+    LifecycleStore, QueuedTask, ReplayReport, ResumeCheck, ResumeContext, ResumeFingerprint,
+    StoredCheckpoint,
 };
 pub use tool_provider::{ToolProvider, ToolProviderError};
 
