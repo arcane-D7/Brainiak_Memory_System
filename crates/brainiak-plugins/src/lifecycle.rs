@@ -28,7 +28,10 @@ pub struct PluginLifecycleRecord {
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum LifecycleError {
     #[error("invalid plugin lifecycle transition from {from:?} to {to:?}")]
-    InvalidTransition { from: PluginLifecycle, to: PluginLifecycle },
+    InvalidTransition {
+        from: PluginLifecycle,
+        to: PluginLifecycle,
+    },
     #[error("plugin consent is required before enabling an unverified plugin")]
     ConsentRequired,
 }
@@ -54,7 +57,10 @@ impl PluginLifecycleRecord {
                 | (PluginLifecycle::RolledBack, PluginLifecycle::Enabled)
         );
         if !valid {
-            return Err(LifecycleError::InvalidTransition { from: self.state, to: next });
+            return Err(LifecycleError::InvalidTransition {
+                from: self.state,
+                to: next,
+            });
         }
         if next == PluginLifecycle::Enabled
             && self.trust.requires_typed_confirmation()
@@ -99,7 +105,10 @@ mod tests {
     fn unverified_plugins_require_consent() {
         let mut plugin = record(TrustTier::Unverified);
         plugin.transition(PluginLifecycle::Installed).unwrap();
-        assert_eq!(plugin.transition(PluginLifecycle::Enabled), Err(LifecycleError::ConsentRequired));
+        assert_eq!(
+            plugin.transition(PluginLifecycle::Enabled),
+            Err(LifecycleError::ConsentRequired)
+        );
         plugin.consented = true;
         plugin.transition(PluginLifecycle::Enabled).unwrap();
     }
@@ -120,6 +129,9 @@ mod tests {
     #[test]
     fn invalid_transition_is_rejected() {
         let mut plugin = record(TrustTier::Official);
-        assert!(matches!(plugin.transition(PluginLifecycle::Enabled), Err(LifecycleError::InvalidTransition { .. })));
+        assert!(matches!(
+            plugin.transition(PluginLifecycle::Enabled),
+            Err(LifecycleError::InvalidTransition { .. })
+        ));
     }
 }

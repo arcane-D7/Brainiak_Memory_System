@@ -9,7 +9,11 @@ use std::path::{Path, PathBuf};
 const CONFIG_ENV: &str = "BRAINIAK_SANDBOX_CONFIG";
 
 #[derive(Debug, Parser)]
-#[command(name = "brainiak-sandbox", version, about = "Run policy-approved Brainiak sandbox tasks")]
+#[command(
+    name = "brainiak-sandbox",
+    version,
+    about = "Run policy-approved Brainiak sandbox tasks"
+)]
 struct Cli {
     /// JSON policy/configuration file. If omitted, BRAINIAK_SANDBOX_CONFIG is required.
     #[arg(long, global = true)]
@@ -34,7 +38,7 @@ struct RunArgs {
     #[arg(long)]
     cwd: PathBuf,
     /// JSON object passed to the sandbox task.
-    #[arg(long, default_value = "{}")] 
+    #[arg(long, default_value = "{}")]
     args: String,
 }
 
@@ -72,8 +76,8 @@ fn execute(cli: Cli) -> Result<()> {
             if !policy.allowed_tasks.iter().any(|task| task == &run.task) {
                 bail!("task '{}' is not allowed by the sandbox policy", run.task);
             }
-            let args: Value = serde_json::from_str(&run.args)
-                .context("--args must be valid JSON")?;
+            let args: Value =
+                serde_json::from_str(&run.args).context("--args must be valid JSON")?;
             if !args.is_object() {
                 bail!("--args must be a JSON object");
             }
@@ -94,14 +98,16 @@ fn load_policy(path: Option<&Path>) -> Result<SandboxPolicy> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os(CONFIG_ENV).map(PathBuf::from));
     let path = path.as_deref().ok_or_else(|| {
-        anyhow!(
-            "sandbox policy/configuration is required; pass --config or set {CONFIG_ENV}"
-        )
+        anyhow!("sandbox policy/configuration is required; pass --config or set {CONFIG_ENV}")
     })?;
     let contents = fs::read_to_string(path)
         .with_context(|| format!("failed to read sandbox policy '{}'", path.display()))?;
-    let policy: SandboxPolicy = serde_json::from_str(&contents)
-        .with_context(|| format!("failed to parse sandbox policy '{}'; expected JSON", path.display()))?;
+    let policy: SandboxPolicy = serde_json::from_str(&contents).with_context(|| {
+        format!(
+            "failed to parse sandbox policy '{}'; expected JSON",
+            path.display()
+        )
+    })?;
     if policy.allowed_tasks.is_empty() {
         bail!("sandbox policy contains no allowed_tasks; refusing to run fail-closed");
     }
@@ -110,7 +116,10 @@ fn load_policy(path: Option<&Path>) -> Result<SandboxPolicy> {
 
 fn validate_cwd(cwd: &Path) -> Result<()> {
     if !cwd.exists() {
-        bail!("--cwd must point to an existing directory: {}", cwd.display());
+        bail!(
+            "--cwd must point to an existing directory: {}",
+            cwd.display()
+        );
     }
     if !cwd.is_dir() {
         bail!("--cwd must point to a directory: {}", cwd.display());
@@ -151,7 +160,11 @@ mod tests {
     #[test]
     fn missing_policy_fails_closed() {
         let error = load_policy(None).expect_err("missing policy must be rejected");
-        assert!(error.to_string().contains("policy/configuration is required"));
+        assert!(
+            error
+                .to_string()
+                .contains("policy/configuration is required")
+        );
     }
 
     #[test]

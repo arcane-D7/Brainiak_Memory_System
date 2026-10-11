@@ -260,9 +260,8 @@ pub(crate) async fn harness_session_events(
         limit,
     )
     .map_err(|e| anyhow::anyhow!("event replay failed: {e}"))?;
-    let last_sequence =
-        brainiak_harness::memory_store::last_session_event_seq(&conn, &session_id)
-            .map_err(|e| anyhow::anyhow!("event replay failed: {e}"))?;
+    let last_sequence = brainiak_harness::memory_store::last_session_event_seq(&conn, &session_id)
+        .map_err(|e| anyhow::anyhow!("event replay failed: {e}"))?;
     let gap = rows
         .first()
         .is_some_and(|(seq, _)| *seq != query.from_sequence + 1);
@@ -337,9 +336,8 @@ pub(crate) async fn harness_session_events_stream(
                 .into_response();
         }
     };
-    let last_sequence =
-        brainiak_harness::memory_store::last_session_event_seq(&conn, &session_id)
-            .unwrap_or(query.from_sequence);
+    let last_sequence = brainiak_harness::memory_store::last_session_event_seq(&conn, &session_id)
+        .unwrap_or(query.from_sequence);
     let gap = rows
         .first()
         .is_some_and(|(seq, _)| *seq != query.from_sequence + 1);
@@ -363,7 +361,10 @@ pub(crate) async fn harness_session_events_stream(
         [
             ("content-type", "text/event-stream"),
             ("cache-control", "no-cache"),
-            ("x-harness-last-sequence", last_sequence.to_string().as_str()),
+            (
+                "x-harness-last-sequence",
+                last_sequence.to_string().as_str(),
+            ),
         ],
         body,
     )
@@ -462,7 +463,9 @@ mod tests {
             .unwrap();
         let resp2 = app2.oneshot(req2).await.unwrap();
         assert_eq!(resp2.status(), StatusCode::OK);
-        let body2 = axum::body::to_bytes(resp2.into_body(), 65536).await.unwrap();
+        let body2 = axum::body::to_bytes(resp2.into_body(), 65536)
+            .await
+            .unwrap();
         let val2: serde_json::Value = serde_json::from_slice(&body2).unwrap();
         let events2 = val2["events"].as_array().unwrap();
         assert_eq!(events2.len(), 1);

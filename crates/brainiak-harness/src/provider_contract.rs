@@ -206,7 +206,9 @@ impl HarnessProviderSet {
                 | "session_resumed"
                 | "task_finished"
         ) {
-            return Err(HarnessCompositionError::UnsupportedEvent(event_kind.to_string()));
+            return Err(HarnessCompositionError::UnsupportedEvent(
+                event_kind.to_string(),
+            ));
         }
         Ok(ProtocolEnvelope {
             schema_version: brainiak_contracts::PROTOCOL_SCHEMA_VERSION,
@@ -265,14 +267,23 @@ mod tests {
             set.authorize_mutation(),
             Err(HarnessCompositionError::SandboxRequired)
         ));
-        assert!(HarnessProviderSet::standalone("1").authorize_mutation().is_ok());
+        assert!(
+            HarnessProviderSet::standalone("1")
+                .authorize_mutation()
+                .is_ok()
+        );
     }
 
     #[test]
     fn lifecycle_envelope_is_versioned_and_replay_safe() {
         let set = HarnessProviderSet::standalone("1");
         let envelope = set
-            .lifecycle_envelope("1", 7, "tool_call_finished", serde_json::json!({"tool": "read_file"}))
+            .lifecycle_envelope(
+                "1",
+                7,
+                "tool_call_finished",
+                serde_json::json!({"tool": "read_file"}),
+            )
             .unwrap();
         assert_eq!(envelope.protocol, "brainiak-harness");
         assert_eq!(envelope.sequence, 7);
@@ -295,7 +306,12 @@ mod tests {
         let mut set = HarnessProviderSet::new();
         set.declare(DeclaredProvider::new(HarnessProviderKind::Memory, "1"));
         set.declare(DeclaredProvider::new(HarnessProviderKind::Memory, "2"));
-        assert_eq!(set.get(HarnessProviderKind::Memory).unwrap().protocol_version, "2");
+        assert_eq!(
+            set.get(HarnessProviderKind::Memory)
+                .unwrap()
+                .protocol_version,
+            "2"
+        );
         assert_eq!(set.kinds().len(), 1);
     }
 }

@@ -54,15 +54,16 @@ pub(crate) fn is_safe_path(path: &std::path::Path) -> bool {
     // mixed separators, or `\\?\` prefixes; raw `starts_with` misses those.
     // Lexical normalization keeps this cheap (no fs access on the deny path).
     let normalized = normalize_path(path);
-    safe.iter().any(|base| {
-        normalized.starts_with(normalize_path(base))
-    })
+    safe.iter()
+        .any(|base| normalized.starts_with(normalize_path(base)))
 }
 
 /// Lexically normalize a path: forward slashes -> platform separators,
 /// resolve `.`/`..`, strip Windows verbatim prefixes. No filesystem calls.
 fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
-    let as_str = path.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR);
+    let as_str = path
+        .to_string_lossy()
+        .replace('/', std::path::MAIN_SEPARATOR_STR);
     let as_str = as_str
         .strip_prefix(r"\\?\UNC\")
         .map(|rest| format!(r"\\{rest}"))

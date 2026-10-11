@@ -6,8 +6,8 @@
 //! The harness is a *consumer* of the existing MCP tool registry and the
 //! memory system — it never re-implements them.
 
-pub mod cache_policy;
 pub mod budgets;
+pub mod cache_policy;
 pub mod compaction;
 pub mod context;
 pub mod distillation;
@@ -22,19 +22,21 @@ pub mod provider_contract;
 pub mod skills;
 pub mod tool_provider;
 
+pub use budgets::{
+    BudgetDimension, BudgetError, BudgetExhaustedEvent, BudgetLimits, BudgetTracker,
+};
 pub use cache_policy::{CacheMode, CachePolicy, CacheStats};
-pub use budgets::{BudgetDimension, BudgetError, BudgetExhaustedEvent, BudgetLimits, BudgetTracker};
 pub use context::{ContextBuilder, ContextError, Section, SectionContent};
 pub use events::{HarnessEvent, TaskStatus};
 pub use hooks::{HookBus, HookOutcome, HooksConfig};
+pub use lifecycle::{
+    LifecycleStore, QueuedTask, ReplayReport, ResumeCheck, ResumeContext, ResumeFingerprint,
+    StoredCheckpoint,
+};
 pub use loop_::{HarnessConfig, HarnessLoop};
 pub use masking::{MaskStrategy, ToolMask};
 pub use provider_contract::{
     DeclaredProvider, HarnessCompositionError, HarnessProviderKind, HarnessProviderSet,
-};
-pub use lifecycle::{
-    LifecycleStore, QueuedTask, ReplayReport, ResumeCheck, ResumeContext, ResumeFingerprint,
-    StoredCheckpoint,
 };
 pub use tool_provider::{ToolProvider, ToolProviderError};
 

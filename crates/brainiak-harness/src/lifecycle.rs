@@ -430,20 +430,18 @@ impl<'a> LifecycleStore<'a> {
         )?;
         let mut report = ReplayReport::default();
         for (seq, idempotency_key, event_kind) in events {
-            let inserted = self
-                .conn
-                .execute(
-                    "INSERT OR IGNORE INTO harness_event_dedup(
+            let inserted = self.conn.execute(
+                "INSERT OR IGNORE INTO harness_event_dedup(
                         session_id, seq, idempotency_key, event_kind, applied_at
                     ) VALUES (?1,?2,?3,?4,?5)",
-                    params![
-                        session_id,
-                        seq,
-                        idempotency_key,
-                        event_kind,
-                        chrono::Utc::now().to_rfc3339()
-                    ],
-                )?;
+                params![
+                    session_id,
+                    seq,
+                    idempotency_key,
+                    event_kind,
+                    chrono::Utc::now().to_rfc3339()
+                ],
+            )?;
             if inserted == 0 {
                 report.duplicated.push(*seq);
                 continue;
@@ -486,7 +484,9 @@ mod tests {
     fn checkpoint_lineage_walks_to_branch_root() {
         let conn = conn();
         let store = LifecycleStore::new(&conn);
-        let root = store.create_checkpoint("s1", "main", None, 1, "root").unwrap();
+        let root = store
+            .create_checkpoint("s1", "main", None, 1, "root")
+            .unwrap();
         let child = store
             .create_checkpoint("s1", "main", Some(&root.checkpoint_id), 5, "mid")
             .unwrap();
@@ -540,13 +540,25 @@ mod tests {
         let store = LifecycleStore::new(&conn);
 
         let first = store
-            .replay_events("s1", &[(1, "idem-1", "tool_call_started"), (2, "idem-2", "tool_call_finished")])
+            .replay_events(
+                "s1",
+                &[
+                    (1, "idem-1", "tool_call_started"),
+                    (2, "idem-2", "tool_call_finished"),
+                ],
+            )
             .unwrap();
         assert_eq!(first.accepted, vec![1, 2]);
         assert!(first.duplicated.is_empty());
 
         let replay = store
-            .replay_events("s1", &[(1, "idem-1", "tool_call_started"), (5, "idem-5", "checkpoint_created")])
+            .replay_events(
+                "s1",
+                &[
+                    (1, "idem-1", "tool_call_started"),
+                    (5, "idem-5", "checkpoint_created"),
+                ],
+            )
             .unwrap();
         assert_eq!(replay.duplicated, vec![1]);
         assert_eq!(replay.out_of_order, vec![5]);

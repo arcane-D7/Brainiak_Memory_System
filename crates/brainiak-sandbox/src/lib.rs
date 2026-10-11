@@ -496,7 +496,10 @@ mod tests {
         // Cross-platform "sleep forever" task. The child must be killed at the
         // deadline instead of leaking as an orphan (S101-004 cancellation).
         let (command, args) = if cfg!(windows) {
-            ("ping", vec!["-n".to_string(), "60".to_string(), "127.0.0.1".to_string()])
+            (
+                "ping",
+                vec!["-n".to_string(), "60".to_string(), "127.0.0.1".to_string()],
+            )
         } else {
             ("sleep", vec!["60".to_string()])
         };

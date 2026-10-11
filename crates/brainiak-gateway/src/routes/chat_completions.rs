@@ -58,7 +58,15 @@ pub async fn chat_completions(
         let provider_id = state.provider_config.id.clone();
 
         // Build the SSE stream
-        let stream = build_sse_stream(rx, request_id.clone(), model.clone(), stream_start, collector, store, provider_id);
+        let stream = build_sse_stream(
+            rx,
+            request_id.clone(),
+            model.clone(),
+            stream_start,
+            collector,
+            store,
+            provider_id,
+        );
 
         let mut response = Response::new(Body::from_stream(stream));
         response.headers_mut().insert(

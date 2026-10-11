@@ -200,7 +200,11 @@ fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
     let parse = |value: &str| -> Vec<u64> {
         value
             .split('.')
-            .map(|part| part.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+            .map(|part| {
+                part.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+            })
             .map(|part| part.parse::<u64>().unwrap_or(0))
             .collect()
     };
@@ -233,7 +237,12 @@ mod tests {
         let state = composition
             .classify(DesktopBackendKind::Gateway, "1", "0.3.1")
             .unwrap();
-        assert_eq!(state, BackendState::Ready { version: "0.3.1".into() });
+        assert_eq!(
+            state,
+            BackendState::Ready {
+                version: "0.3.1".into()
+            }
+        );
     }
 
     #[test]
@@ -260,29 +269,48 @@ mod tests {
         let state = composition
             .classify(DesktopBackendKind::Memory, "1", "0.4.0")
             .unwrap();
-        assert_eq!(state, BackendState::Ready { version: "0.4.0".into() });
+        assert_eq!(
+            state,
+            BackendState::Ready {
+                version: "0.4.0".into()
+            }
+        );
     }
 
     #[test]
     fn undeclared_backend_is_rejected() {
         let composition = DesktopComposition::default_composition();
-        assert!(composition
-            .classify(DesktopBackendKind::Memory, "1", "0.3.1")
-            .is_ok());
+        assert!(
+            composition
+                .classify(DesktopBackendKind::Memory, "1", "0.3.1")
+                .is_ok()
+        );
         let empty = DesktopComposition::default();
-        assert!(empty
-            .classify(DesktopBackendKind::Memory, "1", "0.3.1")
-            .is_err());
+        assert!(
+            empty
+                .classify(DesktopBackendKind::Memory, "1", "0.3.1")
+                .is_err()
+        );
     }
 
     #[test]
     fn missing_required_api_blocks_product_surfaces() {
         let composition = DesktopComposition::default_composition();
         let mut states = BTreeMap::new();
-        states.insert(DesktopBackendKind::Gateway, BackendState::Ready { version: "0.3.1".into() });
+        states.insert(
+            DesktopBackendKind::Gateway,
+            BackendState::Ready {
+                version: "0.3.1".into(),
+            },
+        );
         assert!(composition.validate_states(&states).is_err());
 
-        states.insert(DesktopBackendKind::Api, BackendState::Ready { version: "0.3.1".into() });
+        states.insert(
+            DesktopBackendKind::Api,
+            BackendState::Ready {
+                version: "0.3.1".into(),
+            },
+        );
         assert!(composition.validate_states(&states).is_ok());
     }
 
@@ -294,19 +322,28 @@ mod tests {
             .unwrap();
         assert_eq!(
             state,
-            BackendState::Recoverable { previous_version: "0.3.1".into() }
+            BackendState::Recoverable {
+                previous_version: "0.3.1".into()
+            }
         );
         // Harness is optional: recoverable state is visible but does not block
         // product surfaces. The required API backend still gates rendering.
         let mut states = BTreeMap::new();
-        states.insert(DesktopBackendKind::Api, BackendState::Ready { version: "0.3.1".into() });
+        states.insert(
+            DesktopBackendKind::Api,
+            BackendState::Ready {
+                version: "0.3.1".into(),
+            },
+        );
         states.insert(DesktopBackendKind::Harness, state);
         assert!(composition.validate_states(&states).is_ok());
 
         let mut required_recoverable = BTreeMap::new();
         required_recoverable.insert(
             DesktopBackendKind::Api,
-            BackendState::Recoverable { previous_version: "0.3.1".into() },
+            BackendState::Recoverable {
+                previous_version: "0.3.1".into(),
+            },
         );
         assert!(composition.validate_states(&required_recoverable).is_err());
     }

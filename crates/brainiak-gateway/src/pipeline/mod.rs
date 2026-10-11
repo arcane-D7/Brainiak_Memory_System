@@ -386,18 +386,19 @@ impl GatewayPipeline {
         );
 
         // ── Step 10: Compile context ─────────────────────────────────
-        let (context_tokens_injected, skills_injected, context_profile) =
-            if let Some(ref ws) = workspace_id {
-                let context = self.context_compiler.compile(&canonical, ws, &task_type);
-                let tokens = context.total_token_estimate as u32;
-                let skills = context.selected_skills.len() as u32;
-                let profile = context.context_profile.clone();
-                tracing::debug!(step = 10, tokens, skills, %profile, "context compiled and injected");
-                (tokens, skills, profile)
-            } else {
-                tracing::debug!(step = 10, "no workspace — skipping context compilation");
-                (0, 0, "default".to_string())
-            };
+        let (context_tokens_injected, skills_injected, context_profile) = if let Some(ref ws) =
+            workspace_id
+        {
+            let context = self.context_compiler.compile(&canonical, ws, &task_type);
+            let tokens = context.total_token_estimate as u32;
+            let skills = context.selected_skills.len() as u32;
+            let profile = context.context_profile.clone();
+            tracing::debug!(step = 10, tokens, skills, %profile, "context compiled and injected");
+            (tokens, skills, profile)
+        } else {
+            tracing::debug!(step = 10, "no workspace — skipping context compilation");
+            (0, 0, "default".to_string())
+        };
 
         // ── Step 12: Build provider request (handled by adapter) ─────
         // PassThroughProvider::chat() converts canonical → ChatRequest internally.

@@ -1499,10 +1499,8 @@ fn dispatch_context_tool(
         request_id: format!("cli-{}", uuid::Uuid::new_v4()),
     };
     let index = brainiak_indexer::IndexOutput::default();
-    let response = tokio::runtime::Runtime::new()?.block_on(handle_tool(
-        &request,
-        std::sync::Arc::new(index),
-    ))?;
+    let response = tokio::runtime::Runtime::new()?
+        .block_on(handle_tool(&request, std::sync::Arc::new(index)))?;
     let _ = base;
     Ok(response.data)
 }

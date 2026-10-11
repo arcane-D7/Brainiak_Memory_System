@@ -313,9 +313,10 @@ pub fn list_session_events_from(
         "SELECT seq, event_json FROM harness_session_events
          WHERE session_id = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3",
     )?;
-    let rows = stmt.query_map(params![session_id, from_seq_exclusive, limit as i64], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-    })?;
+    let rows = stmt.query_map(
+        params![session_id, from_seq_exclusive, limit as i64],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    )?;
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
@@ -483,13 +484,20 @@ mod tests {
         append_session_event(&conn, "s2", 3, r#"{"seq":3}"#).unwrap();
         // Cursor 0 → all three rows, strictly newer first.
         let all = list_session_events_from(&conn, "s2", 0, 50).unwrap();
-        assert_eq!(all.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(
+            all.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
         // Cursor 2 → only seq 3; seq 1-2 are never re-delivered.
         let tail = list_session_events_from(&conn, "s2", 2, 50).unwrap();
         assert_eq!(tail.len(), 1);
         assert_eq!(tail[0].0, 3);
         // Cursor at the tip → empty, not an invented event.
-        assert!(list_session_events_from(&conn, "s2", 3, 50).unwrap().is_empty());
+        assert!(
+            list_session_events_from(&conn, "s2", 3, 50)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(last_session_event_seq(&conn, "s2").unwrap(), 3);
         assert_eq!(last_session_event_seq(&conn, "missing").unwrap(), 0);
     }
