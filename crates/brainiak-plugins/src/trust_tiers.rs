@@ -53,7 +53,10 @@ mod tests {
 
     #[test]
     fn tiers_classify_correctly() {
-        assert_eq!(TrustTier::classify(Some("brainiak-official")), TrustTier::Official);
+        assert_eq!(
+            TrustTier::classify(Some("brainiak-official")),
+            TrustTier::Official
+        );
         assert_eq!(TrustTier::classify(Some("alice")), TrustTier::Verified);
         assert_eq!(TrustTier::classify(None), TrustTier::Unverified);
     }

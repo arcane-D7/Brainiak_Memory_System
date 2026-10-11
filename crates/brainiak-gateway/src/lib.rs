@@ -501,10 +501,16 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/health", get(routes::health))
         .route("/v1/models", get(routes::list_models))
         .route("/v1/chat/completions", post(routes::chat_completions))
-        .route("/v1/chat/sessions", post(routes::create_session).get(routes::list_sessions))
+        .route(
+            "/v1/chat/sessions",
+            post(routes::create_session).get(routes::list_sessions),
+        )
         .route("/v1/chat/sessions/{id}", get(routes::get_session))
         .route("/v1/chat/sessions/{id}/turns", post(routes::start_turn))
-        .route("/v1/chat/sessions/{id}/turns/{turn_id}/cancel", post(routes::cancel_turn))
+        .route(
+            "/v1/chat/sessions/{id}/turns/{turn_id}/cancel",
+            post(routes::cancel_turn),
+        )
         .route("/dashboard", get(routes::dashboard))
         .route("/metrics/models", get(routes::models))
         .route("/metrics/providers", get(routes::providers))

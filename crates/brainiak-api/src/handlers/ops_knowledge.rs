@@ -40,9 +40,7 @@ pub(crate) async fn ops_populate_global_knowledge(
         )
         .into());
     }
-    let tech_stack: TechStackMirror = serde_json::from_str(
-        &std::fs::read_to_string(&ts_path)?,
-    )?;
+    let tech_stack: TechStackMirror = serde_json::from_str(&std::fs::read_to_string(&ts_path)?)?;
 
     // 3. Shared HTTP client for external API enrichment
     let http_client = reqwest::Client::builder()

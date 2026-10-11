@@ -1,6 +1,14 @@
 use anyhow::{Context, Result, bail};
-use axum::{Json, Router, extract::{Path as AxumPath, State}, http::{HeaderMap, StatusCode}, routing::get};
-use brainiak_memory::{add_fact_db, create_episode_db, record_event_db, search_workspace_memory_db, search_workspace_memory_raw_events_db};
+use axum::{
+    Json, Router,
+    extract::{Path as AxumPath, State},
+    http::{HeaderMap, StatusCode},
+    routing::get,
+};
+use brainiak_memory::{
+    add_fact_db, create_episode_db, record_event_db, search_workspace_memory_db,
+    search_workspace_memory_raw_events_db,
+};
 use clap::{Parser, Subcommand};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -12,7 +20,11 @@ use uuid::Uuid;
 const MEMORY_SCHEMA_VERSION: i64 = 1;
 
 #[derive(Parser)]
-#[command(name = "brainiak-memory", version, about = "Standalone Brainiak memory product")]
+#[command(
+    name = "brainiak-memory",
+    version,
+    about = "Standalone Brainiak memory product"
+)]
 struct Cli {
     #[arg(long, global = true)]
     db: Option<PathBuf>,
@@ -30,41 +42,62 @@ enum Commands {
         bind: String,
     },
     AddEvent {
-        #[arg(long)] workspace: String,
-        #[arg(long)] event_type: String,
-        #[arg(long, default_value = "cli")] source: String,
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        event_type: String,
+        #[arg(long, default_value = "cli")]
+        source: String,
         #[arg(long, default_value = "{}")]
         payload: String,
-        #[arg(long, default_value = "low")] sensitivity: String,
+        #[arg(long, default_value = "low")]
+        sensitivity: String,
     },
     AddFact {
-        #[arg(long)] workspace: String,
-        #[arg(long)] fact: String,
-        #[arg(long, value_delimiter = ',')] themes: Vec<String>,
-        #[arg(long, default_value = "general")] category: String,
-        #[arg(long, default_value_t = 1.0)] confidence: f64,
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        fact: String,
+        #[arg(long, value_delimiter = ',')]
+        themes: Vec<String>,
+        #[arg(long, default_value = "general")]
+        category: String,
+        #[arg(long, default_value_t = 1.0)]
+        confidence: f64,
     },
     AddEpisode {
-        #[arg(long)] workspace: String,
-        #[arg(long)] title: String,
-        #[arg(long)] summary: String,
-        #[arg(long, value_delimiter = ',')] themes: Vec<String>,
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        summary: String,
+        #[arg(long, value_delimiter = ',')]
+        themes: Vec<String>,
     },
     Search {
-        #[arg(long)] workspace: String,
-        #[arg(long)] query: String,
-        #[arg(long, default_value_t = 20)] limit: usize,
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        query: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
     },
     List {
-        #[arg(long)] workspace: String,
-        #[arg(long, default_value_t = 20)] limit: usize,
+        #[arg(long)]
+        workspace: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
     },
     Stats {
-        #[arg(long)] workspace: Option<String>,
+        #[arg(long)]
+        workspace: Option<String>,
     },
     Export {
-        #[arg(long)] output: PathBuf,
-        #[arg(long)] workspace: Option<String>,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        workspace: Option<String>,
     },
 }
 
@@ -100,21 +133,38 @@ async fn search_endpoint(
     headers: HeaderMap,
     AxumPath((workspace, query)): AxumPath<(String, String)>,
 ) -> Result<Json<Value>, StatusCode> {
-    if !authorized(&headers, &state.token) { return Err(StatusCode::UNAUTHORIZED); }
-    let episodes = search_workspace_memory_db(state.db.to_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?, &workspace, &query, 50)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(serde_json::to_value(episodes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?))
+    if !authorized(&headers, &state.token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let episodes = search_workspace_memory_db(
+        state.db.to_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?,
+        &workspace,
+        &query,
+        50,
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(
+        serde_json::to_value(episodes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+    ))
 }
 
 async fn stats_endpoint(
     State(state): State<ServerState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
-    if !authorized(&headers, &state.token) { return Err(StatusCode::UNAUTHORIZED); }
+    if !authorized(&headers, &state.token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     let conn = open_db(&state.db).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let count = |table: &str| conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get::<_, i64>(0))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
-    Ok(Json(serde_json::json!({"schema_version": MEMORY_SCHEMA_VERSION, "events": count("memory_raw_events")?, "episodes": count("memory_episodes")?, "facts": count("memory_facts")?})))
+    let count = |table: &str| {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    };
+    Ok(Json(
+        serde_json::json!({"schema_version": MEMORY_SCHEMA_VERSION, "events": count("memory_raw_events")?, "episodes": count("memory_episodes")?, "facts": count("memory_facts")?}),
+    ))
 }
 
 async fn serve_memory(db: PathBuf, token: String, bind: String) -> Result<()> {
@@ -148,7 +198,8 @@ fn open_db(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let conn = Connection::open(path).with_context(|| format!("open memory database {}", path.display()))?;
+    let conn = Connection::open(path)
+        .with_context(|| format!("open memory database {}", path.display()))?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
     Ok(conn)
 }
@@ -180,16 +231,28 @@ fn migrate(conn: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS idx_memory_facts_workspace ON memory_facts(workspace_id, created_at DESC);",
     )?;
     let current: Option<i64> = conn
-        .query_row("SELECT value FROM memory_schema_meta WHERE key='schema_version'", [], |row| row.get::<_, String>(0))
+        .query_row(
+            "SELECT value FROM memory_schema_meta WHERE key='schema_version'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
         .optional()?
         .and_then(|value| value.parse().ok());
     match current {
         None => {
-            conn.execute("INSERT INTO memory_schema_meta(key,value) VALUES('schema_version',?1)", [MEMORY_SCHEMA_VERSION.to_string()])?;
+            conn.execute(
+                "INSERT INTO memory_schema_meta(key,value) VALUES('schema_version',?1)",
+                [MEMORY_SCHEMA_VERSION.to_string()],
+            )?;
         }
-        Some(version) if version > MEMORY_SCHEMA_VERSION => bail!("database schema {version} is newer than supported schema {MEMORY_SCHEMA_VERSION}"),
+        Some(version) if version > MEMORY_SCHEMA_VERSION => bail!(
+            "database schema {version} is newer than supported schema {MEMORY_SCHEMA_VERSION}"
+        ),
         Some(version) if version < MEMORY_SCHEMA_VERSION => {
-            conn.execute("UPDATE memory_schema_meta SET value=?1 WHERE key='schema_version'", [MEMORY_SCHEMA_VERSION.to_string()])?;
+            conn.execute(
+                "UPDATE memory_schema_meta SET value=?1 WHERE key='schema_version'",
+                [MEMORY_SCHEMA_VERSION.to_string()],
+            )?;
         }
         _ => {}
     }
@@ -197,15 +260,25 @@ fn migrate(conn: &Connection) -> Result<()> {
 }
 
 fn require_token(cli: &Cli, db: &Path) -> Result<()> {
-    if matches!(cli.command, Commands::Init) { return Ok(()); }
+    if matches!(cli.command, Commands::Init) {
+        return Ok(());
+    }
     let conn = open_db(db)?;
-    let stored: Option<String> = conn.query_row("SELECT value FROM memory_installation WHERE key='local_token'", [], |row| row.get(0)).optional()?;
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT value FROM memory_installation WHERE key='local_token'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
     if let Some(expected) = stored {
         let supplied = cli
             .token
             .clone()
             .or_else(|| std::env::var("BRAiNIAK_MEMORY_TOKEN").ok());
-        if supplied.as_deref() != Some(expected.as_str()) { bail!("memory token required; set BRAiNIAK_MEMORY_TOKEN or pass --token"); }
+        if supplied.as_deref() != Some(expected.as_str()) {
+            bail!("memory token required; set BRAiNIAK_MEMORY_TOKEN or pass --token");
+        }
     }
     Ok(())
 }
@@ -218,13 +291,20 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Commands::Init => {
             let existing: Option<String> = conn
-                .query_row("SELECT value FROM memory_installation WHERE key='local_token'", [], |row| row.get(0))
+                .query_row(
+                    "SELECT value FROM memory_installation WHERE key='local_token'",
+                    [],
+                    |row| row.get(0),
+                )
                 .optional()?;
             let token = existing
                 .or(cli.token)
                 .or_else(|| std::env::var("BRAINIAK_MEMORY_TOKEN").ok())
                 .unwrap_or_else(|| format!("mem_{}", Uuid::new_v4()));
-            conn.execute("INSERT OR REPLACE INTO memory_installation(key,value) VALUES('local_token',?1)", [&token])?;
+            conn.execute(
+                "INSERT OR REPLACE INTO memory_installation(key,value) VALUES('local_token',?1)",
+                [&token],
+            )?;
             println!("memory_initialized:{}", db.display());
             println!("memory_token:{token}");
         }
@@ -232,25 +312,89 @@ fn run(cli: Cli) -> Result<()> {
             let token = cli
                 .token
                 .or_else(|| std::env::var("BRAiNIAK_MEMORY_TOKEN").ok())
-                .ok_or_else(|| anyhow::anyhow!("memory token required for server; run init first"))?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!("memory token required for server; run init first")
+                })?;
             tokio::runtime::Runtime::new()?.block_on(serve_memory(db, token, bind))?;
         }
-        Commands::AddEvent { workspace, event_type, source, payload, sensitivity } => {
-            let value: Value = serde_json::from_str(&payload).context("payload must be valid JSON")?;
-            let id = record_event_db(db.to_str().context("invalid database path")?, &workspace, None, &event_type, &source, value, &sensitivity)?;
+        Commands::AddEvent {
+            workspace,
+            event_type,
+            source,
+            payload,
+            sensitivity,
+        } => {
+            let value: Value =
+                serde_json::from_str(&payload).context("payload must be valid JSON")?;
+            let id = record_event_db(
+                db.to_str().context("invalid database path")?,
+                &workspace,
+                None,
+                &event_type,
+                &source,
+                value,
+                &sensitivity,
+            )?;
             println!("event_created:{id}");
         }
-        Commands::AddFact { workspace, fact, themes, category, confidence } => {
-            let id = add_fact_db(db.to_str().context("invalid database path")?, &workspace, None, &fact, themes, &category, None, vec![], confidence, "low", None, None)?;
+        Commands::AddFact {
+            workspace,
+            fact,
+            themes,
+            category,
+            confidence,
+        } => {
+            let id = add_fact_db(
+                db.to_str().context("invalid database path")?,
+                &workspace,
+                None,
+                &fact,
+                themes,
+                &category,
+                None,
+                vec![],
+                confidence,
+                "low",
+                None,
+                None,
+            )?;
             println!("fact_created:{id}");
         }
-        Commands::AddEpisode { workspace, title, summary, themes } => {
-            let id = create_episode_db(db.to_str().context("invalid database path")?, &workspace, &title, &summary, themes, "low")?;
+        Commands::AddEpisode {
+            workspace,
+            title,
+            summary,
+            themes,
+        } => {
+            let id = create_episode_db(
+                db.to_str().context("invalid database path")?,
+                &workspace,
+                &title,
+                &summary,
+                themes,
+                "low",
+            )?;
             println!("episode_created:{id}");
         }
-        Commands::Search { workspace, query, limit } => {
-            let mut episodes = search_workspace_memory_db(db.to_str().context("invalid database path")?, &workspace, &query, limit)?;
-            if episodes.len() < limit { episodes.extend(search_workspace_memory_raw_events_db(db.to_str().context("invalid database path")?, &workspace, &query, limit - episodes.len())?); }
+        Commands::Search {
+            workspace,
+            query,
+            limit,
+        } => {
+            let mut episodes = search_workspace_memory_db(
+                db.to_str().context("invalid database path")?,
+                &workspace,
+                &query,
+                limit,
+            )?;
+            if episodes.len() < limit {
+                episodes.extend(search_workspace_memory_raw_events_db(
+                    db.to_str().context("invalid database path")?,
+                    &workspace,
+                    &query,
+                    limit - episodes.len(),
+                )?);
+            }
             println!("{}", serde_json::to_string_pretty(&episodes)?);
         }
         Commands::List { workspace, limit } => {
@@ -260,29 +404,60 @@ fn run(cli: Cli) -> Result<()> {
         Commands::Stats { workspace } => {
             let scope = workspace.clone();
             let count = |table: &str| -> Result<i64> {
-                let sql = if scope.is_some() { format!("SELECT COUNT(*) FROM {table} WHERE workspace_id=?1") } else { format!("SELECT COUNT(*) FROM {table}") };
-                Ok(if let Some(value) = scope.as_deref() { conn.query_row(&sql, [value], |row| row.get(0))? } else { conn.query_row(&sql, [], |row| row.get(0))? })
+                let sql = if scope.is_some() {
+                    format!("SELECT COUNT(*) FROM {table} WHERE workspace_id=?1")
+                } else {
+                    format!("SELECT COUNT(*) FROM {table}")
+                };
+                Ok(if let Some(value) = scope.as_deref() {
+                    conn.query_row(&sql, [value], |row| row.get(0))?
+                } else {
+                    conn.query_row(&sql, [], |row| row.get(0))?
+                })
             };
-            println!("{}", serde_json::to_string_pretty(&Stats { schema_version: MEMORY_SCHEMA_VERSION, workspace, events: count("memory_raw_events")?, episodes: count("memory_episodes")?, facts: count("memory_facts")? })?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&Stats {
+                    schema_version: MEMORY_SCHEMA_VERSION,
+                    workspace,
+                    events: count("memory_raw_events")?,
+                    episodes: count("memory_episodes")?,
+                    facts: count("memory_facts")?
+                })?
+            );
         }
         Commands::Export { output, workspace } => {
-            let mut stmt = if workspace.is_some() { conn.prepare("SELECT id,workspace_id,event_type,source,payload,created_at FROM memory_raw_events WHERE workspace_id=?1")? } else { conn.prepare("SELECT id,workspace_id,event_type,source,payload,created_at FROM memory_raw_events")? };
-            let rows: Vec<Value> = if let Some(value) = workspace { stmt.query_map([value], |row| Ok(serde_json::json!({"id": row.get::<_,String>(0)?, "workspace_id": row.get::<_,String>(1)?, "event_type": row.get::<_,String>(2)?, "source": row.get::<_,String>(3)?, "payload": row.get::<_,String>(4)?, "created_at": row.get::<_,String>(5)?})))?.collect::<rusqlite::Result<_>>()? } else { stmt.query_map([], |row| Ok(serde_json::json!({"id": row.get::<_,String>(0)?, "workspace_id": row.get::<_,String>(1)?, "event_type": row.get::<_,String>(2)?, "source": row.get::<_,String>(3)?, "payload": row.get::<_,String>(4)?, "created_at": row.get::<_,String>(5)?})))?.collect::<rusqlite::Result<_>>()? };
+            let mut stmt = if workspace.is_some() {
+                conn.prepare("SELECT id,workspace_id,event_type,source,payload,created_at FROM memory_raw_events WHERE workspace_id=?1")?
+            } else {
+                conn.prepare("SELECT id,workspace_id,event_type,source,payload,created_at FROM memory_raw_events")?
+            };
+            let rows: Vec<Value> = if let Some(value) = workspace {
+                stmt.query_map([value], |row| Ok(serde_json::json!({"id": row.get::<_,String>(0)?, "workspace_id": row.get::<_,String>(1)?, "event_type": row.get::<_,String>(2)?, "source": row.get::<_,String>(3)?, "payload": row.get::<_,String>(4)?, "created_at": row.get::<_,String>(5)?})))?.collect::<rusqlite::Result<_>>()?
+            } else {
+                stmt.query_map([], |row| Ok(serde_json::json!({"id": row.get::<_,String>(0)?, "workspace_id": row.get::<_,String>(1)?, "event_type": row.get::<_,String>(2)?, "source": row.get::<_,String>(3)?, "payload": row.get::<_,String>(4)?, "created_at": row.get::<_,String>(5)?})))?.collect::<rusqlite::Result<_>>()?
+            };
             fs::write(&output, serde_json::to_vec_pretty(&rows)?)?;
-            println!("memory_exported:{} records:{}", output.display(), rows.len());
+            println!(
+                "memory_exported:{} records:{}",
+                output.display(),
+                rows.len()
+            );
         }
     }
     Ok(())
 }
 
-fn main() -> Result<()> { run(Cli::parse()) }
+fn main() -> Result<()> {
+    run(Cli::parse())
+}
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use brainiak_memory::{VectorIndex, ann_generations::AnnGenerationStore};
     use brainiak_models::VectorSpaceManifest;
     use std::collections::HashSet;
-    use super::*;
     use tempfile::tempdir;
 
     #[test]
@@ -291,10 +466,23 @@ mod tests {
         let db = dir.path().join("memory.db");
         let conn = open_db(&db)?;
         migrate(&conn)?;
-        conn.execute("INSERT INTO memory_installation(key,value) VALUES('local_token','test')", [])?;
-        let id = record_event_db(db.to_str().unwrap(), "ws", None, "test", "unit", serde_json::json!({"ok":true}), "low")?;
+        conn.execute(
+            "INSERT INTO memory_installation(key,value) VALUES('local_token','test')",
+            [],
+        )?;
+        let id = record_event_db(
+            db.to_str().unwrap(),
+            "ws",
+            None,
+            "test",
+            "unit",
+            serde_json::json!({"ok":true}),
+            "low",
+        )?;
         assert!(id.starts_with("evt_"));
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM memory_raw_events", [], |row| row.get(0))?;
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM memory_raw_events", [], |row| {
+            row.get(0)
+        })?;
         assert_eq!(count, 1);
         Ok(())
     }
@@ -304,7 +492,10 @@ mod tests {
         let dir = tempdir()?;
         let conn = open_db(&dir.path().join("memory.db"))?;
         migrate(&conn)?;
-        conn.execute("UPDATE memory_schema_meta SET value='99' WHERE key='schema_version'", [])?;
+        conn.execute(
+            "UPDATE memory_schema_meta SET value='99' WHERE key='schema_version'",
+            [],
+        )?;
         assert!(migrate(&conn).is_err());
         Ok(())
     }
@@ -339,7 +530,9 @@ mod tests {
         store.stage(1, manifest, index, HashSet::new())?;
         store.activate(1)?;
         let reopened = AnnGenerationStore::open(dir.path().join("ann"))?;
-        let current = reopened.current()?.context("active ANN generation missing")?;
+        let current = reopened
+            .current()?
+            .context("active ANN generation missing")?;
         assert_eq!(current.generation, 1);
         assert_eq!(current.manifest.dimension, 2);
         assert_eq!(current.vector_index.search(&[1.0, 0.0], 1)[0].0, "event-1");
@@ -352,9 +545,16 @@ mod tests {
         let db = dir.path().join("memory.db");
         let conn = open_db(&db)?;
         migrate(&conn)?;
-        conn.execute("INSERT INTO memory_installation(key,value) VALUES('local_token','stable-token')", [])?;
+        conn.execute(
+            "INSERT INTO memory_installation(key,value) VALUES('local_token','stable-token')",
+            [],
+        )?;
         let existing: Option<String> = conn
-            .query_row("SELECT value FROM memory_installation WHERE key='local_token'", [], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM memory_installation WHERE key='local_token'",
+                [],
+                |row| row.get(0),
+            )
             .optional()?;
         assert_eq!(existing.as_deref(), Some("stable-token"));
         Ok(())

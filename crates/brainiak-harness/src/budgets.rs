@@ -169,14 +169,22 @@ impl BudgetTracker {
                     self.limits.max_tokens,
                     self.prompt_tokens + self.completion_tokens,
                 ),
-                BudgetDimension::Cost => (*dimension, self.limits.max_cost_micro_usd, self.cost_micro_usd),
+                BudgetDimension::Cost => (
+                    *dimension,
+                    self.limits.max_cost_micro_usd,
+                    self.cost_micro_usd,
+                ),
                 BudgetDimension::WallClock => (
                     *dimension,
                     self.limits.max_duration.as_millis() as u64,
                     self.started_at.elapsed().as_millis() as u64,
                 ),
-                BudgetDimension::ToolCalls => (*dimension, self.limits.max_tool_calls, self.tool_calls),
-                BudgetDimension::Mutations => (*dimension, self.limits.max_mutations, self.mutations),
+                BudgetDimension::ToolCalls => {
+                    (*dimension, self.limits.max_tool_calls, self.tool_calls)
+                }
+                BudgetDimension::Mutations => {
+                    (*dimension, self.limits.max_mutations, self.mutations)
+                }
             },
         };
         BudgetExhaustedEvent {
@@ -194,11 +202,7 @@ impl BudgetTracker {
         }
         let total = self.prompt_tokens + self.completion_tokens;
         if total >= self.limits.max_tokens {
-            return Err(self.exhausted(
-                BudgetDimension::Tokens,
-                self.limits.max_tokens,
-                total,
-            ));
+            return Err(self.exhausted(BudgetDimension::Tokens, self.limits.max_tokens, total));
         }
         if self.cost_micro_usd >= self.limits.max_cost_micro_usd {
             return Err(self.exhausted(

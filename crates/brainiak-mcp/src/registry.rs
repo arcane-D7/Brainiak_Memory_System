@@ -94,11 +94,28 @@ impl McpProfile {
     /// explicit: reduced products report them instead of hiding tools silently.
     pub fn capabilities(&self) -> &'static [&'static str] {
         match self {
-            Self::Core => &["orientation", "search", "context", "files", "terminal", "audit"],
+            Self::Core => &[
+                "orientation",
+                "search",
+                "context",
+                "files",
+                "terminal",
+                "audit",
+            ],
             Self::Memory => &["memory", "search"],
             Self::Full => &[
-                "orientation", "search", "context", "files", "terminal", "audit",
-                "memory", "backup", "git", "conversations", "skeleton", "tasks",
+                "orientation",
+                "search",
+                "context",
+                "files",
+                "terminal",
+                "audit",
+                "memory",
+                "backup",
+                "git",
+                "conversations",
+                "skeleton",
+                "tasks",
             ],
         }
     }
@@ -119,21 +136,19 @@ impl McpProfile {
                         | "search_workspace"
                 )
             }
-            Self::Core => {
-                !matches!(
-                    name,
-                    "run_backup"
-                        | "list_backups"
-                        | "git_status"
-                        | "search_conversations"
-                        | "search_workspace_memory"
-                        | "search_global_knowledge"
-                        | "record_memory_event"
-                        | "consolidate_memory"
-                        | "search_event_memory"
-                        | "upsert_memory_event"
-                )
-            }
+            Self::Core => !matches!(
+                name,
+                "run_backup"
+                    | "list_backups"
+                    | "git_status"
+                    | "search_conversations"
+                    | "search_workspace_memory"
+                    | "search_global_knowledge"
+                    | "record_memory_event"
+                    | "consolidate_memory"
+                    | "search_event_memory"
+                    | "upsert_memory_event"
+            ),
         }
     }
 }
@@ -501,7 +516,11 @@ mod profile_tests {
         registry.meta("run_backup", "backup", json!({}));
         assert_eq!(registry.profile(), McpProfile::Memory);
         assert_eq!(registry.tool_names(), vec!["search_workspace_memory"]);
-        assert!(registry.unsupported_tool_error("run_backup").contains("unavailable"));
+        assert!(
+            registry
+                .unsupported_tool_error("run_backup")
+                .contains("unavailable")
+        );
     }
 
     #[test]

@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use axum::{
+    body::Body,
     extract::{Path, Query, State},
     http::HeaderValue,
     response::{Json, Response},
-    body::Body,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -109,9 +109,10 @@ impl SessionStore {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 if let Ok(body) = std::fs::read_to_string(entry.path())
-                    && let Ok(session) = serde_json::from_str::<ChatSession>(&body) {
-                        out.push(session);
-                    }
+                    && let Ok(session) = serde_json::from_str::<ChatSession>(&body)
+                {
+                    out.push(session);
+                }
             }
         }
         out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -344,9 +345,10 @@ pub async fn start_turn(
     session.last_sequence = base_sequence + 1; // user message sequence counted
     SessionStore::persist(&session);
     if let Some(store) = state.chat_sessions.as_ref()
-        && let Ok(mut guard) = store.sessions.lock() {
-            guard.insert(session.id.clone(), session);
-        }
+        && let Ok(mut guard) = store.sessions.lock()
+    {
+        guard.insert(session.id.clone(), session);
+    }
 
     let mut response = Response::new(Body::from_stream(stream));
     response.headers_mut().insert(
@@ -366,11 +368,16 @@ pub async fn cancel_turn(
 ) -> Result<Json<serde_json::Value>, GatewayError> {
     // The turn stream closes when the client aborts; the cancel endpoint
     // acknowledges so the composer can stop optimistically.
-    Ok(Json(json!({ "ok": true, "sessionId": id, "turnId": turn_id })))
+    Ok(Json(
+        json!({ "ok": true, "sessionId": id, "turnId": turn_id }),
+    ))
 }
 
 fn sse_event(v: serde_json::Value) -> String {
-    format!("data: {}\n\n", serde_json::to_string(&v).unwrap_or_default())
+    format!(
+        "data: {}\n\n",
+        serde_json::to_string(&v).unwrap_or_default()
+    )
 }
 
 impl Default for SessionStore {

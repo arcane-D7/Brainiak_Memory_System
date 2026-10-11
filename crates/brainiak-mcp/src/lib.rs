@@ -41,9 +41,7 @@ static REGISTRY: OnceLock<registry::ToolRegistry> = OnceLock::new();
 pub fn configured_profile() -> registry::McpProfile {
     match std::env::var(MCP_PROFILE_ENV) {
         Ok(value) => registry::McpProfile::parse(&value).unwrap_or_else(|| {
-            panic!(
-                "invalid {MCP_PROFILE_ENV}='{value}'; expected core, memory, or full"
-            )
+            panic!("invalid {MCP_PROFILE_ENV}='{value}'; expected core, memory, or full")
         }),
         Err(_) => registry::McpProfile::default(),
     }
@@ -2064,7 +2062,10 @@ mod tests {
 
         let memory_names = memory.tool_names();
         let core_names = core.tool_names();
-        assert!(!memory_names.is_empty(), "memory composition must expose tools");
+        assert!(
+            !memory_names.is_empty(),
+            "memory composition must expose tools"
+        );
         assert!(memory_names.len() < full_names.len());
         assert!(core_names.len() < full_names.len());
         for name in memory_names.iter().chain(core_names.iter()) {

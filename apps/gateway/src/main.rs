@@ -9,7 +9,11 @@ use std::path::{Path, PathBuf};
 const CONFIG_ENV: &str = "BRAINIAK_GATEWAY_CONFIG";
 
 #[derive(Parser)]
-#[command(name = "brainiak-gateway", version, about = "Standalone Brainiak [OI]-compatible gateway")]
+#[command(
+    name = "brainiak-gateway",
+    version,
+    about = "Standalone Brainiak [OI]-compatible gateway"
+)]
 struct Cli {
     /// Path to brainiak.providers.yaml. Falls back to BRAINIAK_GATEWAY_CONFIG.
     #[arg(long, global = true)]
@@ -94,12 +98,18 @@ fn load_config(path: Option<&Path>) -> Result<GatewayConfig> {
     let config = GatewayConfig::from_file(&path.to_string_lossy())
         .with_context(|| format!("invalid gateway configuration '{}'", path.display()))?;
     if config.providers.is_empty() {
-        bail!("gateway configuration '{}' defines no providers", path.display());
+        bail!(
+            "gateway configuration '{}' defines no providers",
+            path.display()
+        );
     }
     Ok(config)
 }
 
-fn select_provider(config: &GatewayConfig, requested: Option<&str>) -> Result<(String, brainiak_gateway::config::ProviderConfig)> {
+fn select_provider(
+    config: &GatewayConfig,
+    requested: Option<&str>,
+) -> Result<(String, brainiak_gateway::config::ProviderConfig)> {
     match requested {
         Some(id) => config
             .providers
@@ -144,7 +154,10 @@ fn parse_kind(kind: &str) -> Result<ModelProviderKind> {
     })
 }
 
-fn to_provider(id: &str, provider: brainiak_gateway::config::ProviderConfig) -> Result<RemoteModelProviderConfig> {
+fn to_provider(
+    id: &str,
+    provider: brainiak_gateway::config::ProviderConfig,
+) -> Result<RemoteModelProviderConfig> {
     Ok(RemoteModelProviderConfig {
         id: id.to_string(),
         kind: parse_kind(&provider.kind)?,
@@ -196,7 +209,8 @@ mod tests {
 
     #[test]
     fn single_provider_is_selected_implicitly() {
-        let (id, provider) = select_provider(&config(), None).expect("single provider selects itself");
+        let (id, provider) =
+            select_provider(&config(), None).expect("single provider selects itself");
         assert_eq!(id, "openai");
         assert_eq!(provider.api_key_env, "OPENAI_API_KEY");
     }
@@ -217,7 +231,10 @@ mod tests {
     #[test]
     fn unknown_kind_is_rejected() {
         assert!(parse_kind("not-a-kind").is_err());
-        assert!(matches!(parse_kind("openai_compatible"), Ok(ModelProviderKind::OpenAiCompatible)));
+        assert!(matches!(
+            parse_kind("openai_compatible"),
+            Ok(ModelProviderKind::OpenAiCompatible)
+        ));
     }
 
     #[test]
@@ -234,7 +251,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(provider.id, "openai");
-        assert_eq!(provider.api_key_secret_ref.as_deref(), Some("OPENAI_API_KEY"));
+        assert_eq!(
+            provider.api_key_secret_ref.as_deref(),
+            Some("OPENAI_API_KEY")
+        );
         assert_eq!(provider.chat_path, "/chat/completions");
     }
 }
