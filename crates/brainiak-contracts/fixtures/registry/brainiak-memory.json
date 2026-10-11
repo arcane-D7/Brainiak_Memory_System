@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "package": "brainiak-memory",
+  "package_version": "0.3.0",
+  "installer_version": "1.0.0",
+  "bundle_version": "3",
+  "protocol_version": "1",
+  "abi_version": "memory-abi-v1",
+  "storage_schema_version": "memory-schema-v3",
+  "bootstrap_minimum": "1.0.0",
+  "dependencies": {},
+  "capabilities": ["memory.read", "memory.write"],
+  "artifacts": [
+    {
+      "platform": "windows-x86_64",
+      "url": "https://registry.invalid/brainiak-memory-0.3.0.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size_bytes": 1024,
+      "signer": "key-1",
+      "provenance_id": "prov-memory-0.3.0"
+    }
+  ],
+  "migrations": [
+    {
+      "id": "mem-001",
+      "owner": "brainiak-memory",
+      "from_schema": "memory-schema-v2",
+      "to_schema": "memory-schema-v3",
+      "backup_required": true,
+      "forward_compatible": false
+    }
+  ],
+  "rollback": {
+    "supported": true,
+    "minimum_retained_generations": 2,
+    "data_rollback_supported": false,
+    "recovery_document": "docs/recovery/memory.md"
+  },
+  "trust": {
+    "publisher": "brainiak",
+    "trust_root": "root-2026",
+    "key_id": "key-1",
+    "signature": "signature-fixture",
+    "issued_at": "2026-09-27T00:00:00Z",
+    "expires_at": "2027-09-27T00:00:00Z",
+    "revocation_epoch": 1,
+    "manifest_nonce": "nonce-memory-0.3.0",
+    "authorization": {
+      "allowed_capabilities": ["memory.read", "memory.write"],
+      "user_consent_required": true
+    },
+    "provenance": {
+      "builder_id": "builder-brainiak",
+      "source_revision": "fixture-revision",
+      "workflow_id": "release-memory",
+      "signer_id": "key-1"
+    }
+  }
+}

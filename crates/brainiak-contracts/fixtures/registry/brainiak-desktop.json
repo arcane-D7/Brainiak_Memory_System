@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "package": "brainiak-desktop",
+  "package_version": "0.3.0",
+  "installer_version": "1.0.0",
+  "bundle_version": "3",
+  "protocol_version": "1",
+  "abi_version": "desktop-abi-v1",
+  "storage_schema_version": "desktop-schema-v1",
+  "bootstrap_minimum": "1.0.0",
+  "dependencies": { "brainiak-gateway": "^0", "brainiak-harness": "^0" },
+  "capabilities": ["desktop.ui"],
+  "artifacts": [
+    {
+      "platform": "windows-x86_64",
+      "url": "https://registry.invalid/brainiak-desktop-0.3.0.zip",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "size_bytes": 8192,
+      "signer": "key-1",
+      "provenance_id": "prov-desktop-0.3.0"
+    }
+  ],
+  "migrations": [],
+  "rollback": {
+    "supported": true,
+    "minimum_retained_generations": 2,
+    "data_rollback_supported": false,
+    "recovery_document": "docs/recovery/desktop.md"
+  },
+  "trust": {
+    "publisher": "brainiak",
+    "trust_root": "root-2026",
+    "key_id": "key-1",
+    "signature": "signature-fixture",
+    "issued_at": "2026-09-27T00:00:00Z",
+    "expires_at": "2027-09-27T00:00:00Z",
+    "revocation_epoch": 1,
+    "manifest_nonce": "nonce-desktop-0.3.0",
+    "authorization": {
+      "allowed_capabilities": ["desktop.ui"],
+      "user_consent_required": true
+    },
+    "provenance": {
+      "builder_id": "builder-brainiak",
+      "source_revision": "fixture-revision",
+      "workflow_id": "release-desktop",
+      "signer_id": "key-1"
+    }
+  }
+}

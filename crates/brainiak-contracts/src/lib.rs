@@ -3,6 +3,18 @@
 //! This crate deliberately contains no product implementation logic. It owns
 //! the serialized compatibility shapes used by manifests, protocols, trust,
 //! storage migrations, ANN generations, and deterministic resolution.
+//!
+//! The installer lifecycle (`installer` module, S102) operationalizes these
+//! shapes: signed registry publication, the single activation authority,
+//! migration/rollback coordination, and complete-bundle composition.
+
+pub mod installer;
+
+pub use installer::{
+    ACTIVATION_AUTHORITY, ActivationPlan, ActivationState, COMPLETE_BUNDLE_PACKAGES,
+    CompleteBundle, FailureKind, InstallerError, MigrationOutcome, MigrationPlan,
+    OPTIONAL_BUNDLE_PACKAGES, OptionalCapabilityState, PublishedRegistry, RecoveryPoint,
+};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -349,6 +361,12 @@ pub fn resolve_registry(
 }
 
 fn version_matches(version: &str, requirement: &str) -> bool {
+    version_matches_public(version, requirement)
+}
+
+/// Public semver-requirement check shared with the installer lifecycle
+/// (S102-003 single-product rollback guard): `*`, exact, or `^major`.
+pub fn version_matches_public(version: &str, requirement: &str) -> bool {
     requirement == "*"
         || requirement == version
         || requirement
