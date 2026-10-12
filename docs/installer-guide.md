@@ -37,7 +37,11 @@ Activation is atomic per package.
 
 Every failure maps to exactly one resumable or explicitly terminal state.
 Installer logs record the `RecoveryPoint` (package, version, state, resume
-token, detail) — actionable, secret-free.
+token, detail) — actionable, secret-free. `encode_recovery_point` /
+`decode_recovery_point` round-trip the point through JSON so the installer
+can persist it (next to the package state file) and resume across process
+restarts. `audit_log_entry(point)` composes a single greppable line that
+carries no signature or key material.
 
 | Failure | State | Resumable? | Operator action |
 |---|---|---|---|

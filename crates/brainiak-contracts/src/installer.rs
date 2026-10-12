@@ -225,6 +225,31 @@ impl ActivationState {
     }
 }
 
+/// Persisted-recovery codec (S102-002 AC: recovery points + persisted recovery).
+///
+/// `RecoveryPoint` is the structured identifier; `encode_recovery_point` and
+/// `decode_recovery_point` round-trip it through JSON so the installer can
+/// write it to disk (next to the package state file) and resume across
+/// process restarts. The payload contains only identity + state + an opaque
+/// resume token — never the signature, key material, or the artifact bytes.
+pub fn encode_recovery_point(point: &RecoveryPoint) -> Result<String, InstallerError> {
+    serde_json::to_string(point).map_err(|e| InstallerError::ActivationTerminal(e.to_string()))
+}
+
+pub fn decode_recovery_point(raw: &str) -> Result<RecoveryPoint, InstallerError> {
+    serde_json::from_str(raw).map_err(|e| InstallerError::ActivationTerminal(e.to_string()))
+}
+
+/// Compose a single secret-free audit log line for a recovery point
+/// (S102-002 AC: installer logs contain actionable recovery identifiers
+/// without secrets). The line is greppable and stable.
+pub fn audit_log_entry(point: &RecoveryPoint) -> String {
+    format!(
+        "brainiak-installer recovery package={} version={} state={:?} token={} detail={}",
+        point.package, point.version, point.state, point.resume_token, point.detail
+    )
+}
+
 /// Recovery identifier for installer logs — actionable, secret-free.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecoveryPoint {
@@ -913,8 +938,30 @@ mod tests {
             let terminal = state.is_terminal();
             let resumable = state.is_resumable();
             let live = matches!(state, ActivationState::Staged | ActivationState::Active);
-            assert_eq!(terminal || resumable || live, true, "{state:?}");
+            assert!(terminal || resumable || live, "{state:?}");
         }
+    }
+
+    #[test]
+    fn recovery_point_round_trips_and_logs_carry_no_secrets() {
+        let point = RecoveryPoint {
+            package: "brainiak-memory".into(),
+            version: "0.3.0".into(),
+            state: ActivationState::Interrupted,
+            resume_token: "gen-3/step-2".into(),
+            detail: "crash before commit".into(),
+        };
+        let raw = encode_recovery_point(&point).unwrap();
+        // Round-trip: persisted to disk and read back.
+        let parsed = decode_recovery_point(&raw).unwrap();
+        assert_eq!(parsed, point);
+        // Audit log line is greppable and carries no signature/key bytes.
+        let line = audit_log_entry(&parsed);
+        assert!(line.contains("brainiak-memory"));
+        assert!(line.contains("Interrupted"));
+        assert!(line.contains("gen-3/step-2"));
+        assert!(!line.contains("signature"));
+        assert!(!line.contains("private_key"));
     }
 
     // S102-003 ----------------------------------------------------------
