@@ -1,6 +1,6 @@
 # Current State
 
-**As of:** September 26, 2026
+**As of:** October 12, 2026
 
 This is the current implementation status for the Brainiak Memory System. Dated
 transition snapshots and historical audits are archived under `docs/deprecated/`
@@ -20,27 +20,44 @@ and `audits/deprecated/`.
 - Impeccable UI remediation: mobile Sheet navigation, responsive TopBar,
   accessible Settings fields, offline retry/dismiss state, and reduced inline
   styles are implemented in `693ada3`.
+- S97–S101: product decomposition groundwork — route consolidation, shared
+  contracts, build profiles, the standalone Memory product, and the
+  independently distributable MCP, Gateway, Sandbox, Harness, Desktop, and
+  VS Code products.
+- S103: harness runtime completion — persistent working set, lifecycle event
+  ordering, reconnect/dedup/replay safety, Autopilot budgets with a kill
+  switch, and the dashboard SSE adapter (`474ea7b`, `a4e53f2`, `cc131a5`,
+  `38d90bc`).
+- S102: stable installer and signed package registry — signed publication over
+  the S98 trust contract, single activation authority with staged groups,
+  failure classification with persisted recovery points and secret-free audit
+  logs, migration/rollback coordination, and locked complete-bundle
+  composition (`0e06b82`, `845d394`).
+- S104: independent product certification and beta v2 release report —
+  product matrix, compatibility certification, release rehearsal evidence,
+  and documented limitations (`docs/independent-product-certification.md`).
 
 ## Current Validation
 
 The official health check passes all enabled gates: Rust check, 1738 Rust tests,
 Clippy, Boundary, Cargo Audit, TypeScript, 108 dashboard tests, Biome,
-INLINE-STYLE, and pnpm Audit. BENCH and TAURI are opt-in gates.
+INLINE-STYLE, and pnpm Audit. BENCH and TAURI are opt-in gates. The
+`brainiak-contracts` gates (22 tests, clippy `-D warnings`, fmt) were re-run
+green on 2026-10-12; the full PowerShell workspace gate requires `pwsh` and a
+workstation with the Tauri toolchain (see
+`docs/independent-product-certification.md` for the evidence table).
 
 ## Remaining Product Work
 
-1. Persist the active session working set across gateway restarts.
-2. Complete the harness SSE/tool-event adapter used by dashboard chat.
-3. Emit real turn lifecycle events for checkpoints, branch, queue/steer, and
-   resume.
-4. Enforce Autopilot cost, time, and token budgets at runtime.
-5. Fix the duplicate legacy route declarations so consolidation redirects are
-   actually executed, then add route-contract tests.
+The S97–S104 product-independence roadmap is complete. Remaining work is
+limited to the external tracks below plus routine release operations
+(signed release pipeline runs, SBOM publication, registry hosting).
 
 ## Blocked or Deferred
 
 - S75 requires a clean Windows installation environment and real NPU/GPU
-  evidence.
+  evidence; it blocks the end-to-end install/upgrade/uninstall rehearsal and
+  Windows certification variants of the certified products.
 - S89-002..005 require the private `brainiak-official-plugins` repository,
   registry, deploy key, and signing infrastructure.
 - S90 depends on the S89 repo split and the API boundary refactor.
