@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-09-27 (S92–S96 complete; S97–S104 product-independence roadmap planned)
+**Last updated:** 2026-10-12 (S97–S104 product-independence roadmap complete; S75/S89/S90 external tracks remain blocked)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -112,9 +112,9 @@ feat/sprint-80-execution
 | 100 | P0 | CLI build profiles and composition validation | 3 | XL | ✅ Complete — `ed9a014`; five profiles built/smoked and health check passed | [sprint](sprint-100-p0-build-profiles/sprint.md) |
 | 99 | P0 | Standalone Memory product | 3 | XL | ✅ Complete — `b45498b`; clean-machine flow, token auth, schema and ANN recovery passed | [sprint](sprint-99-p0-memory-product/sprint.md) |
 | 101 | P0 | Independent MCP, Gateway, Sandbox, and runtime products | 8 | XXL | ✅ Complete — `b3dfc18`, `1004308`, `b1c9344`, `3c221f4`, `1fca847`, `02e456a`, `7c67035`; health check passed per ticket | [sprint](sprint-101-p0-product-services/sprint.md) |
-| 103 | P0 | Harness runtime completion | 3 | XL | ⏳ Planned — working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
-| 102 | P0 | Stable installer and signed package registry | 4 | XXL | ⏳ Planned — signed publication, activation/recovery, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
-| 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ⏳ Planned — standalone matrix, compatibility, independent release rehearsal, and documentation | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
+| 103 | P0 | Harness runtime completion | 3 | XL | ✅ Complete — `474ea7b`, `a4e53f2`, `cc131a5`, `38d90bc`; working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
+| 102 | P0 | Stable installer and signed package registry | 4 | XXL | ✅ Complete — `0e06b82`, `845d394`; signed publication, activation/recovery with persisted recovery points, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
+| 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ✅ Complete — certification report at `docs/independent-product-certification.md`; S75/S89/S90 external variants remain blocked by design | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
 
 ## Blocked sprints (require external resources)
 
