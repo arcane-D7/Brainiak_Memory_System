@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-10-12 (S97–S104 product-independence roadmap complete; S75/S89/S90 external tracks remain blocked)
+**Last updated:** 2026-10-17 (S105 multi-platform standards registered; S75 re-scoped to multi-platform; `brainiak-official-plugins` repo created — S89-002 unblocked)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -115,6 +115,7 @@ feat/sprint-80-execution
 | 103 | P0 | Harness runtime completion | 3 | XL | ✅ Complete — `474ea7b`, `a4e53f2`, `cc131a5`, `38d90bc`; working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
 | 102 | P0 | Stable installer and signed package registry | 4 | XXL | ✅ Complete — `0e06b82`, `845d394`; signed publication, activation/recovery with persisted recovery points, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
 | 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ✅ Complete — certification report at `docs/independent-product-certification.md`; S75/S89/S90 external variants remain blocked by design | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
+| 105 | P1 | Multi-platform packaging, signing, and CI standards | 5 | M–L | ⏳ Pending — S105-001 (docs multi-plat) is a P0 prerequisite for S89-005/S90-005 | [sprint](sprint-105-p1-multiplatform-standards/sprint.md) |
 
 ## Blocked sprints (require external resources)
 
@@ -123,9 +124,9 @@ concrete external resource that unblocks it.
 
 | Sprint | Blocked tickets | External requirement |
 | -----: | --------------- | -------------------- |
-| 75 | S75-003 (full kill-injection), S75-004 (packaging) | A **dedicated clean Windows machine** for install/upgrade/uninstall validation and **real NPU/GPU device evidence**. S75-001/002/005 are complete. |
-| 89 | S89-002, S89-003, S89-004, S89-005 | The **private `brainiak-official-plugins` repository** (registry URL + deploy key) for the repo split, trust tiers, marketplace catalog, and signing readiness. S89-001 is complete. |
-| 90 | all | Depends on S89 (repo split) and is a multi-week `brainiak-api` boundary refactor (42 transitive violations reported by `scripts/check-host-boundary.ps1`). |
+| 75 | S75-003 (full kill-injection), S75-004 (packaging validation) | A **dedicated clean machine on any supported OS (Linux/macOS/Windows)** for install/upgrade/uninstall validation and **real NPU/GPU device evidence**. S75-001/002/005 are complete. |
+| 89 | S89-002, S89-003, S89-004, S89-005 | The **private `brainiak-official-plugins` repository** — ✅ **created 2026-10-17**; remaining: deploy key + registry wiring (S105-002), signing workflow (S105-003). S89-001 is complete. S89-005 additionally requires S105-001 (multi-platform docs). |
+| 90 | all | Depends on S89 (repo split) and is a multi-week `brainiak-api` boundary refactor (42 transitive violations reported by `scripts/check-host-boundary.ps1`). S90-005 (release) additionally requires S105-001/S105-003. |
 
 ## Product Independence Coverage Matrix
 

@@ -12,7 +12,7 @@
 | **Primary Owner**     | Platform reliability and release engineering                                                                                                                |
 | **Source**            | [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md), sections 5.9, 5.11, 11.3, and 12 Phase 9 |
 | **Depends On**        | Sprint 73 and Sprint 74                                                                                                                                     |
-| **Status**            | 🔄 Active — privacy/recovery/audit implemented and tested; packaging validation and release promotion blocked on clean-install/device evidence (external: dedicated clean Windows machine + real NPU/GPU) |
+| **Status**            | 🔄 Active — privacy/recovery/audit implemented and tested; packaging validation and release promotion blocked on clean-install/device evidence (external: dedicated clean machine on any supported OS — Linux, macOS, or Windows — with real NPU/GPU; S75-004 re-scoped to multi-platform packaging in S105-001) |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -124,29 +124,29 @@ Installation, compilation, stack activation, unload, index generation, and event
 - [ ] Add recovery tests for stale runtime sessions and orphan temporary artifacts.
 - [ ] Run `pwsh -File scripts/health-check.ps1 -WithUI` successfully.
 
-### S75-004 — Validate Windows packaging and optional runtime distribution
+### S75-004 — Validate packaging and optional runtime distribution (multi-platform)
 
 | Field                | Value                                                        |
 | -------------------- | ------------------------------------------------------------ |
 | **Ticket ID**        | S75-004                                                      |
-| **Title**            | Validate Windows packaging and optional runtime distribution |
+| **Title**            | Validate packaging and optional runtime distribution (multi-platform) |
 | **Priority**         | P1                                                           |
 | **Type**             | DevOps                                                       |
 | **Estimated Effort** | L                                                            |
 | **Source Finding**   | Improvement Plan §5.8 Windows AI and desktop packaging       |
-| **Status**           | 🔄 Blocked — requires clean Windows install validation |
+| **Status**           | 🔄 Re-scoped — was "Validate Windows packaging"; now validates packaging on any supported OS (Linux/macOS/Windows). Windows-specific MSIX packaging remains a Windows *variant* only, per S105-001. |
 
 #### Context
 
-The current desktop configuration uses Tauri/NSIS and does not visibly define `systemAIModels` or MSIX identity. Windows AI and provider DLL distribution may require a separate packaged or external-location path.
+The current desktop configuration uses Tauri/NSIS and does not visibly define `systemAIModels` or MSIX identity. Windows AI and provider DLL distribution may require a separate packaged or external-location path. Brainiak is platform-agnostic: packaging validation must cover Linux, macOS, and Windows with equal standing, and Windows AI (Phi Silica/Aion) remains an opt-in Windows variant, not a hard requirement.
 
 #### Acceptance Criteria
 
-- [ ] Define the supported distribution mode for base Tauri/NSIS, optional runtime packs, and Windows AI integration.
-- [ ] Validate DLL loading, execution-provider registration, model directories, permissions, and uninstall behavior on a clean Windows install.
-- [ ] Document package identity/MSIX or external-location requirements when Windows AI is enabled.
+- [ ] Define the supported distribution mode for base Tauri (tar.gz / pkg / deb / dmg / exe / msi) per OS; optional runtime packs; and Windows AI as an opt-in Windows-only variant.
+- [ ] Validate optional runtime loading, execution-provider registration, model directories, permissions, and uninstall behavior on a clean install on at least one non-Windows OS (Linux or macOS) in addition to the Windows variant.
+- [ ] Document package-identity requirements per OS (MSIX only when Windows AI is enabled; minisign/tarball otherwise).
 - [ ] Keep optional runtimes out of the minimal installer unless the user selects them.
-- [ ] Add installation, upgrade, uninstall, and offline-artifact tests.
+- [ ] Add installation, upgrade, uninstall, and offline-artifact tests per supported OS.
 - [ ] Run `pwsh -File scripts/health-check.ps1 -WithUI` successfully.
 
 ### S75-005 — Run the model platform release gate
