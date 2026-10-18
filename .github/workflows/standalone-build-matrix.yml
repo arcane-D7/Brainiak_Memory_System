@@ -1,0 +1,87 @@
+name: Standalone Binaries — 3-OS Build & Test (S105-004)
+
+# S105-004: prove the five standalone binaries (brainiak-sync, brainiak-backup,
+# brainiak-sandbox, brainiak-terminal, brainiak-indexer) build and pass
+# `cargo test` on Linux, macOS, and Windows. Required (blocking) for main.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/standalone-build-matrix.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/standalone-build-matrix.yml"
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  standalone:
+    name: ${{ matrix.os }} — five standalone binaries
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: standalone-${{ matrix.os }}
+
+      - name: Build five standalone binaries
+        run: cargo build -p brainiak-modules-bin --release
+
+      - name: Test five standalone binaries
+        run: cargo test -p brainiak-modules-bin
+
+      - name: Upload standalone binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: brainiak-standalone-${{ matrix.os }}-${{ github.sha }}
+          path: target/release/brainiak-{sync,backup,sandbox,terminal,indexer}*
+          if-no-files-found: warn
+
+  workspace-check:
+    name: workspace cargo check — ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ws-check-${{ matrix.os }}
+      - name: Install Linux desktop deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libglib2.0-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            pkg-config
+      - name: Workspace check
+        run: cargo check --workspace
