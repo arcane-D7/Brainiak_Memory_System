@@ -8,8 +8,13 @@
   "abi_version": "desktop-abi-v1",
   "storage_schema_version": "desktop-schema-v1",
   "bootstrap_minimum": "1.0.0",
-  "dependencies": { "brainiak-gateway": "^0", "brainiak-harness": "^0" },
-  "capabilities": ["desktop.ui"],
+  "dependencies": {
+    "brainiak-gateway": "^0",
+    "brainiak-harness": "^0"
+  },
+  "capabilities": [
+    "desktop.ui"
+  ],
   "artifacts": [
     {
       "platform": "windows-x86_64",
@@ -17,7 +22,9 @@
       "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "size_bytes": 8192,
       "signer": "key-1",
-      "provenance_id": "prov-desktop-0.3.0"
+      "provenance_id": "prov-desktop-0.3.0",
+      "target_os": "windows",
+      "target_arch": "x86_64"
     }
   ],
   "migrations": [],
@@ -37,7 +44,9 @@
     "revocation_epoch": 1,
     "manifest_nonce": "nonce-desktop-0.3.0",
     "authorization": {
-      "allowed_capabilities": ["desktop.ui"],
+      "allowed_capabilities": [
+        "desktop.ui"
+      ],
       "user_consent_required": true
     },
     "provenance": {

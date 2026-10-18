@@ -8,8 +8,12 @@
   "abi_version": "mcp-abi-v1",
   "storage_schema_version": "mcp-schema-v1",
   "bootstrap_minimum": "1.0.0",
-  "dependencies": { "brainiak-memory": "^0" },
-  "capabilities": ["mcp.tools"],
+  "dependencies": {
+    "brainiak-memory": "^0"
+  },
+  "capabilities": [
+    "mcp.tools"
+  ],
   "artifacts": [
     {
       "platform": "windows-x86_64",
@@ -17,7 +21,9 @@
       "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "size_bytes": 1536,
       "signer": "key-1",
-      "provenance_id": "prov-mcp-0.3.0"
+      "provenance_id": "prov-mcp-0.3.0",
+      "target_os": "windows",
+      "target_arch": "x86_64"
     }
   ],
   "migrations": [],
@@ -37,7 +43,9 @@
     "revocation_epoch": 1,
     "manifest_nonce": "nonce-mcp-0.3.0",
     "authorization": {
-      "allowed_capabilities": ["mcp.tools"],
+      "allowed_capabilities": [
+        "mcp.tools"
+      ],
       "user_consent_required": true
     },
     "provenance": {
