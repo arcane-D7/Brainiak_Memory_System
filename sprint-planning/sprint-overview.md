@@ -115,7 +115,7 @@ feat/sprint-80-execution
 | 103 | P0 | Harness runtime completion | 3 | XL | ✅ Complete — `474ea7b`, `a4e53f2`, `cc131a5`, `38d90bc`; working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
 | 102 | P0 | Stable installer and signed package registry | 4 | XXL | ✅ Complete — `0e06b82`, `845d394`; signed publication, activation/recovery with persisted recovery points, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
 | 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ✅ Complete — certification report at `docs/independent-product-certification.md`; S75/S89/S90 external variants remain blocked by design | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
-| 105 | P1 | Multi-platform packaging, signing, and CI standards | 5 | M–L | ⏳ Pending — S105-001 (docs multi-plat) is a P0 prerequisite for S89-005/S90-005 | [sprint](sprint-105-p1-multiplatform-standards/sprint.md) |
+| 105 | P1 | Multi-platform packaging, signing, and CI standards | 5 | M–L | 🔵 In Progress — S105-001/004/005 implemented (`ea5be02`,`f5dc4d8`,`608b053`); S105-002/003 blocked on external GitHub access (evidence-2026-10-17.md) | [sprint](sprint-105-p1-multiplatform-standards/sprint.md) |
 
 ## Blocked sprints (require external resources)
 
