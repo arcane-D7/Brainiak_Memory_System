@@ -9,7 +9,10 @@
   "storage_schema_version": "memory-schema-v3",
   "bootstrap_minimum": "1.0.0",
   "dependencies": {},
-  "capabilities": ["memory.read", "memory.write"],
+  "capabilities": [
+    "memory.read",
+    "memory.write"
+  ],
   "artifacts": [
     {
       "platform": "windows-x86_64",
@@ -17,7 +20,9 @@
       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "size_bytes": 1024,
       "signer": "key-1",
-      "provenance_id": "prov-memory-0.3.0"
+      "provenance_id": "prov-memory-0.3.0",
+      "target_os": "windows",
+      "target_arch": "x86_64"
     }
   ],
   "migrations": [
@@ -46,7 +51,10 @@
     "revocation_epoch": 1,
     "manifest_nonce": "nonce-memory-0.3.0",
     "authorization": {
-      "allowed_capabilities": ["memory.read", "memory.write"],
+      "allowed_capabilities": [
+        "memory.read",
+        "memory.write"
+      ],
       "user_consent_required": true
     },
     "provenance": {

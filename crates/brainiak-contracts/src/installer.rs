@@ -598,6 +598,8 @@ pub struct CompleteBundle {
 pub fn compose_complete_bundle(
     registry: &PublishedRegistry,
     platform: &str,
+    target_os: &str,
+    target_arch: &str,
     bundle_version: &str,
     bootstrap_id: &str,
 ) -> Result<CompleteBundle, InstallerError> {
@@ -610,6 +612,8 @@ pub fn compose_complete_bundle(
         &ResolutionRequest {
             required_packages: required,
             platform: platform.to_string(),
+            target_os: target_os.to_string(),
+            target_arch: target_arch.to_string(),
             bundle_version: bundle_version.to_string(),
         },
     )
@@ -727,6 +731,8 @@ mod tests {
             capabilities: BTreeSet::new(),
             artifacts: vec![Artifact {
                 platform: "windows-x86_64".into(),
+                target_os: "windows".into(),
+                target_arch: "x86_64".into(),
                 url: format!("https://registry.invalid/{package}-{version}"),
                 sha256: "a".repeat(64),
                 size_bytes: 1024,
@@ -791,7 +797,7 @@ mod tests {
         let registry = offline_registry_fixture();
         assert_eq!(registry.manifests.len(), 6);
         let bundle =
-            compose_complete_bundle(&registry, "windows-x86_64", "3", "bootstrap-1").unwrap();
+            compose_complete_bundle(&registry, "windows-x86_64", "windows", "x86_64", "3", "bootstrap-1").unwrap();
         assert_eq!(bundle.lock.packages.len(), 6);
         // Provenance records for every manifest carry no secrets.
         for manifest in &registry.manifests {
@@ -837,6 +843,8 @@ mod tests {
             &ResolutionRequest {
                 required_packages: vec!["brainiak-desktop".into()],
                 platform: "windows-x86_64".into(),
+                target_os: "windows".into(),
+                target_arch: "x86_64".into(),
                 bundle_version: "3".into(),
             },
         )
@@ -1044,7 +1052,7 @@ mod tests {
     fn complete_bundle_is_locked_and_transitive_closed() {
         let registry = bundle_registry();
         let bundle =
-            compose_complete_bundle(&registry, "windows-x86_64", "3", "bootstrap-1").unwrap();
+            compose_complete_bundle(&registry, "windows-x86_64", "windows", "x86_64", "3", "bootstrap-1").unwrap();
         assert_eq!(bundle.lock.packages.len(), 6);
         assert_eq!(bundle.bootstrap_id, "bootstrap-1");
         // Optional products absent → explicit capability state.
@@ -1058,7 +1066,7 @@ mod tests {
             PublishedRegistry::publish("3", vec![manifest("brainiak-memory", "0.3.0", "3", &[])])
                 .unwrap();
         assert!(matches!(
-            compose_complete_bundle(&registry, "windows-x86_64", "3", "bootstrap-1"),
+            compose_complete_bundle(&registry, "windows-x86_64", "windows", "x86_64", "3", "bootstrap-1"),
             Err(InstallerError::BundleIncomplete(_))
         ));
     }
@@ -1066,7 +1074,7 @@ mod tests {
     #[test]
     fn unchanged_products_stay_byte_identical_across_releases() {
         let registry = bundle_registry();
-        let first = compose_complete_bundle(&registry, "windows-x86_64", "3", "bootstrap-1")
+        let first = compose_complete_bundle(&registry, "windows-x86_64", "windows", "x86_64", "3", "bootstrap-1")
             .unwrap()
             .lock;
         // Second release bumps only desktop: other digests must match.
@@ -1077,7 +1085,7 @@ mod tests {
             }
         }
         let registry2 = PublishedRegistry::publish("3", manifests).unwrap();
-        let second = compose_complete_bundle(&registry2, "windows-x86_64", "3", "bootstrap-1")
+        let second = compose_complete_bundle(&registry2, "windows-x86_64", "windows", "x86_64", "3", "bootstrap-1")
             .unwrap()
             .lock;
         let changed = verify_bundle_stability(&first, &second).unwrap();

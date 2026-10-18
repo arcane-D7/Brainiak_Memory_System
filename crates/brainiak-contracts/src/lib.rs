@@ -55,6 +55,13 @@ pub struct Artifact {
     pub size_bytes: u64,
     pub signer: String,
     pub provenance_id: String,
+    /// Platform triplet per artifact (S105-005): the target OS and arch the
+    /// artifact was built for. Defaults to "unknown" so pre-S105 fixtures
+    /// (which only carry the combined `platform` string) keep deserializing.
+    #[serde(default)]
+    pub target_os: String,
+    #[serde(default)]
+    pub target_arch: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -267,6 +274,14 @@ pub struct RegistryFixture {
 pub struct ResolutionRequest {
     pub required_packages: Vec<String>,
     pub platform: String,
+    /// Host platform triplet (S105-005). Empty when the caller only has the
+    /// combined `platform` string (legacy requests); the resolver then falls
+    /// back to exact `platform` match. When set, artifact selection is strict
+    /// on both `target_os` and `target_arch` and never falls across platforms.
+    #[serde(default)]
+    pub target_os: String,
+    #[serde(default)]
+    pub target_arch: String,
     pub bundle_version: String,
 }
 
@@ -283,6 +298,21 @@ pub struct LockedPackage {
     pub version: String,
     pub artifact_sha256: String,
     pub signer: String,
+}
+
+/// Whether an artifact targets the host described by `request`.
+///
+/// S105-005: when the request carries a platform triplet (`target_os` +
+/// `target_arch`), only an artifact whose triplet matches exactly qualifies —
+/// there is no cross-platform fallback. Legacy requests (triplet empty) keep
+/// matching on the combined `platform` string.
+fn artifact_matches_host(request: &ResolutionRequest, artifact: &Artifact) -> bool {
+    let triplet = !request.target_os.is_empty() && !request.target_arch.is_empty();
+    if triplet {
+        artifact.target_os == request.target_os && artifact.target_arch == request.target_arch
+    } else {
+        artifact.platform == request.platform
+    }
 }
 
 pub fn resolve_registry(
@@ -315,7 +345,7 @@ pub fn resolve_registry(
                 manifest
                     .artifacts
                     .iter()
-                    .any(|a| a.platform == request.platform)
+                    .any(|a| artifact_matches_host(request, a))
             })
             .max_by(|left, right| left.package_version.cmp(&right.package_version))
             .ok_or_else(|| {
@@ -340,7 +370,7 @@ pub fn resolve_registry(
         let artifact = candidate
             .artifacts
             .iter()
-            .find(|artifact| artifact.platform == request.platform)
+            .find(|artifact| artifact_matches_host(request, artifact))
             .ok_or_else(|| ContractError::Conflict(format!("missing artifact for {name}")))?;
         selected.insert(
             name,
@@ -423,6 +453,8 @@ mod tests {
             capabilities: BTreeSet::new(),
             artifacts: vec![Artifact {
                 platform: "windows-x86_64".into(),
+                target_os: "windows".into(),
+                target_arch: "x86_64".into(),
                 url: format!("https://registry.invalid/{name}-{version}"),
                 sha256: "a".repeat(64),
                 size_bytes: 1,
@@ -494,6 +526,8 @@ mod tests {
         let request = ResolutionRequest {
             required_packages: vec!["core".into()],
             platform: "windows-x86_64".into(),
+            target_os: "windows".into(),
+            target_arch: "x86_64".into(),
             bundle_version: "1".into(),
         };
         let lock = resolve_registry(&registry, &request).unwrap();
@@ -541,5 +575,128 @@ mod tests {
         assert_eq!(envelope.protocol, "brainiak-events");
         assert_eq!(envelope.sequence, 7);
         assert!(envelope.capabilities.contains("replay-safe"));
+    }
+
+    // ── S105-005: per-platform triplet, strict host-OS selection ────────────
+
+    /// Package whose artifact targets a specific OS/arch triplet.
+    fn package_for(
+        name: &str,
+        version: &str,
+        platform: &str,
+        os: &str,
+        arch: &str,
+    ) -> PackageManifest {
+        let mut m = package(name, version);
+        m.artifacts = vec![Artifact {
+            platform: platform.into(),
+            target_os: os.into(),
+            target_arch: arch.into(),
+            url: format!("https://registry.invalid/{name}-{version}-{os}-{arch}"),
+            sha256: sha256_hex(format!("{name}:{version}:{os}:{arch}").as_bytes()),
+            size_bytes: 1,
+            signer: "key-1".into(),
+            provenance_id: "prov-1".into(),
+        }];
+        m
+    }
+
+    #[test]
+    fn triplet_selects_correct_artifact_per_os() {
+        // Same package published for two OSes with different artifact digests.
+        let registry = RegistryFixture {
+            packages: vec![
+                package_for("mem", "1.0.0", "windows-x86_64", "windows", "x86_64"),
+                package_for("mem", "1.0.0", "linux-x86_64", "linux", "x86_64"),
+            ],
+        };
+        let win = resolve_registry(
+            &registry,
+            &ResolutionRequest {
+                required_packages: vec!["mem".into()],
+                platform: "windows-x86_64".into(),
+                target_os: "windows".into(),
+                target_arch: "x86_64".into(),
+                bundle_version: "1".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(win.platform, "windows-x86_64");
+        assert_eq!(win.packages["mem"].version, "1.0.0");
+
+        let linux = resolve_registry(
+            &registry,
+            &ResolutionRequest {
+                required_packages: vec!["mem".into()],
+                platform: "linux-x86_64".into(),
+                target_os: "linux".into(),
+                target_arch: "x86_64".into(),
+                bundle_version: "1".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(linux.platform, "linux-x86_64");
+        // Different artifacts → different locked digests, proving no
+        // cross-OS fallback.
+        assert_ne!(win.packages["mem"].artifact_sha256, linux.packages["mem"].artifact_sha256);
+    }
+
+    #[test]
+    fn triplet_rejects_missing_platform_instead_of_falling_back() {
+        // Only windows artifact exists; a linux host must error closed.
+        let registry = RegistryFixture {
+            packages: vec![package_for(
+                "mem",
+                "1.0.0",
+                "windows-x86_64",
+                "windows",
+                "x86_64",
+            )],
+        };
+        let err = resolve_registry(
+            &registry,
+            &ResolutionRequest {
+                required_packages: vec!["mem".into()],
+                platform: "linux-x86_64".into(),
+                target_os: "linux".into(),
+                target_arch: "x86_64".into(),
+                bundle_version: "1".into(),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ContractError::Conflict(_)),
+            "expected closed error, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn triplet_assembles_mixed_platform_bundle() {
+        // core is linux-only, memory is windows-only; a linux request must
+        // reject the missing memory artifact rather than silently using a
+        // cross-platform one.
+        let mut core = package_for("core", "1.0.0", "linux-x86_64", "linux", "x86_64");
+        core.dependencies.insert("memory".into(), "^1".into());
+        let registry = RegistryFixture {
+            packages: vec![
+                core,
+                package_for("memory", "1.0.0", "windows-x86_64", "windows", "x86_64"),
+            ],
+        };
+        let err = resolve_registry(
+            &registry,
+            &ResolutionRequest {
+                required_packages: vec!["core".into()],
+                platform: "linux-x86_64".into(),
+                target_os: "linux".into(),
+                target_arch: "x86_64".into(),
+                bundle_version: "1".into(),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ContractError::Conflict(_)),
+            "expected closed error for mixed-platform bundle, got {err:?}"
+        );
     }
 }

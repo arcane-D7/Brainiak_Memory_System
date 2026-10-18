@@ -9,7 +9,10 @@
   "storage_schema_version": "sandbox-schema-v1",
   "bootstrap_minimum": "1.0.0",
   "dependencies": {},
-  "capabilities": ["sandbox.exec", "sandbox.isolation"],
+  "capabilities": [
+    "sandbox.exec",
+    "sandbox.isolation"
+  ],
   "artifacts": [
     {
       "platform": "windows-x86_64",
@@ -17,7 +20,9 @@
       "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "size_bytes": 2048,
       "signer": "key-1",
-      "provenance_id": "prov-sandbox-0.3.0"
+      "provenance_id": "prov-sandbox-0.3.0",
+      "target_os": "windows",
+      "target_arch": "x86_64"
     }
   ],
   "migrations": [],
@@ -37,7 +42,9 @@
     "revocation_epoch": 1,
     "manifest_nonce": "nonce-sandbox-0.3.0",
     "authorization": {
-      "allowed_capabilities": ["sandbox.exec"],
+      "allowed_capabilities": [
+        "sandbox.exec"
+      ],
       "user_consent_required": true
     },
     "provenance": {
