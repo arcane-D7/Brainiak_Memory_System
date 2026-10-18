@@ -2,7 +2,15 @@ name: Standalone Binaries — 3-OS Build & Test (S105-004)
 
 # S105-004: prove the five standalone binaries (brainiak-sync, brainiak-backup,
 # brainiak-sandbox, brainiak-terminal, brainiak-indexer) build and pass
-# `cargo test` on Linux, macOS, and Windows. Required (blocking) for main.
+# `cargo test` on Linux, macOS, and Windows, and that the whole workspace
+# `cargo check` passes on all three OS. Required (blocking) for main.
+#
+# Platform-specific failures are intentional and must stay explicit: each
+# matrix leg is named with its OS and runs with `fail-fast: false`, so a
+# failure on any single platform is attributed to that platform and never
+# silently swallowed. Any known, unresolved platform gap must be documented
+# as a variant gap (see docs/architecture/product-independence-catalog.yaml)
+# rather than hidden with continue-on-error.
 
 on:
   workflow_dispatch:
@@ -65,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
