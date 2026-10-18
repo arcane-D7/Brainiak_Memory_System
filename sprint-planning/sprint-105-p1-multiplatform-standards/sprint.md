@@ -12,7 +12,7 @@
 | **Primary Owner** | Release engineering |
 | **Source** | User requirement 2026-10-17 — "o objetivo é que o sistema brainiak seja completamente multi plataforma e agnóstico"; gap analysis of `docs/signing-readiness.md` and `docs/architecture/product-independence-catalog.yaml` |
 | **Depends On** | S89-002 (repo split — the private registry must exist before deploy-key and signing workflows can target it) |
-| **Status** | ⏳ Pending |
+| **Status**            | 🔵 In Progress — S105-001/004/005 implemented; S105-002/003 blocked on external GitHub access (see `evidence-2026-10-17.md`) |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -64,7 +64,7 @@ if any platform fails.
 | **Priority** | P0 (blocks S89-005 and S90-005) |
 | **Type** | Docs |
 | **Estimated Effort** | M |
-| **Status** | ⏳ Pending |
+| **Status** | ✅ Implemented (2026-10-17) — evidence in `evidence-2026-10-17.md` |
 
 #### Context
 
@@ -93,7 +93,7 @@ Windows-first shape that contradicts the agnosticism requirement.
 | **Priority** | P0 (blocks S89-003/S89-004 end-to-end) |
 | **Type** | Infrastructure |
 | **Estimated Effort** | M |
-| **Status** | ⏳ Pending |
+| **Status** | 🔒 Blocked — external (deploy key + CI secrets on private repo; see `evidence-2026-10-17.md`) |
 
 #### Context
 
@@ -120,7 +120,7 @@ bundle without interactive credentials.
 | **Priority** | P0 (blocks S89-005) |
 | **Type** | Infrastructure + Security |
 | **Estimated Effort** | L |
-| **Status** | ⏳ Pending |
+| **Status** | 🔒 Blocked — external (`MINISIGN_SECRET_KEY` secrets in both repos + private registry publish; see `evidence-2026-10-17.md`) |
 
 #### Context
 
@@ -147,7 +147,7 @@ registry's published plugins.
 | **Priority** | P1 |
 | **Type** | CI |
 | **Estimated Effort** | L |
-| **Status** | ⏳ Pending |
+| **Status** | ✅ Implemented (2026-10-17) — `standalone-build-matrix.yml`; evidence in `evidence-2026-10-17.md` |
 
 #### Context
 
@@ -174,7 +174,7 @@ dependencies and are the natural first targets.
 | **Priority** | P1 |
 | **Type** | Feature |
 | **Estimated Effort** | L |
-| **Status** | ⏳ Pending |
+| **Status** | ✅ Implemented (2026-10-17) — strict triplet resolver + 3 tests; evidence in `evidence-2026-10-17.md` |
 
 #### Context
 
