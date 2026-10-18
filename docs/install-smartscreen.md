@@ -1,4 +1,10 @@
-# Instalando o Brainiak em outros PCs — SmartScreen & ASR
+# Instalando o Brainiak — visão multiplataforma
+
+> **Sistemas operativos suportados:** Linux, macOS e Windows são
+> plataformas de *release* equivalentes (sibling platforms). O
+> `docs/signing-readiness.md` §4 é a matriz normativa; este documento
+> cobre a instalação no **Windows** (SmartScreen/ASR) e aponta para os
+> guias por OS.
 
 > **Problema:** o Windows marca binários baixados da internet com _Mark-of-the-Web_
 > (MotW) e o SmartScreen/ASR bloqueia executáveis **não assinados** ou com pouca
@@ -7,7 +13,28 @@
 
 ---
 
-## Opção 1 (recomendada): instalador oficial — já contorna o SmartScreen
+## Matriz de instalação multiplataforma (S105-001)
+
+Nenhum instalador é "o" instalador — cada plataforma tem formatos
+equivalentes, todos assinados (minisign + SHA-256 publicado; assinatura
+nativa onde disponível). Matriz completa e normativa:
+[`docs/signing-readiness.md` §4](signing-readiness.md#4-release-engineering--platform-matrix-s105-001);
+variantes por produto no
+[`product-independence-catalog.yaml`](architecture/product-independence-catalog.yaml).
+
+| Plataforma | Formatos de distribuição | Assinatura |
+|---|---|---|
+| **Linux** | `tar.gz` (portátil), `.deb` | minisign + SHA-256 |
+| **macOS** | `.pkg` (instalador), `.app` (bundle) | minisign ou Apple `codesign` + SHA-256 |
+| **Windows** | MSIX (empacotado), `exe`/MSI (NSIS) — variantes, não padrão | minisign + Authenticode/Azure Trusted Signing + SHA-256 |
+
+O canal de atualização (S105-005) é **strict por plataforma**: um host
+Linux nunca recebe, nem é resolvido silenciosamente, para um artefato
+Windows (e vice-versa).
+
+## Instalação no Windows — SmartScreen & ASR
+
+### Opção 1 (recomendada): instalador oficial — já contorna o SmartScreen
 
 O instalador oficial agora remove o MotW automaticamente após verificar o SHA-256:
 
@@ -26,7 +53,7 @@ O que ele faz:
 Se ainda assim o SmartScreen aparecer em alguma execução posterior, clique em
 **"More info" → "Run anyway"** (o aviso é informativo, não destrutivo).
 
-## Opção 2: Scoop (gerenciador de pacotes — sem SmartScreen)
+### Opção 2: Scoop (gerenciador de pacotes — sem SmartScreen)
 
 O Scoop remove MotW de binários baixados automaticamente:
 
@@ -39,7 +66,7 @@ scoop install brainiak
 > ou pode ser apontada diretamente ao JSON via `scoop install
 https://brainiak-landing.vercel.app/scoop/brainiak.json` (instalação direta).
 
-## Opção 3: unblock manual (para quem baixou o .exe direto)
+### Opção 3: unblock manual (para quem baixou o .exe direto)
 
 Se você baixou o `brainiak.exe` pelo browser e o SmartScreen bloqueou:
 
@@ -50,7 +77,7 @@ Unblock-File -Path "$env:LOCALAPPDATA\Programs\brainiak\brainiak.exe"
 
 Ou via GUI: botão direito no arquivo → **Propriedades** → marcar **"Unblock"** → OK.
 
-## Opção 4: MSIX/MSI do desktop (Tauri)
+### Opção 4: MSIX/MSI do desktop (Tauri) — variante Windows
 
 O instalador desktop (.msi/.exe NSIS do GitHub Releases) **também não é assinado**
 e o SmartScreen vai bloquear. Mesmo contorno: "More info" → "Run anyway", ou
@@ -62,7 +89,7 @@ Unblock-File -Path "$env:USERPROFILE\Downloads\brainiak-desktop-setup.exe"
 
 ---
 
-## ASR corporativo: "Access is denied" mesmo sem MotW
+### ASR corporativo: "Access is denied" mesmo sem MotW
 
 Em máquinas gerenciadas por empresa (Intune/GPO), o **Defender Exploit Guard ASR**
 pode bloquear o `brainiak-desktop.exe` com `Access is denied` mesmo com ACL correta
@@ -106,7 +133,7 @@ na mesma pasta, um executa e o outro nega leitura+execução, com evento 1121 no
 
 ---
 
-## Por que o SmartScreen bloqueia? (explicação técnica)
+### Por que o SmartScreen bloqueia? (explicação técnica)
 
 O filtro **SmartScreen** checa duas coisas:
 
@@ -168,7 +195,7 @@ algumas semanas de distribuição.
 
 ---
 
-## Checklist rápido (novo PC)
+### Checklist rápido (novo PC Windows)
 
 ```powershell
 # 1. Instalar (contorna SmartScreen automaticamente)
