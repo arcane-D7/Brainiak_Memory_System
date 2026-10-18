@@ -2,9 +2,8 @@ pub mod composition;
 
 use std::sync::Arc;
 use tauri::{
-    Manager,
     menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager,
 };
 
 // Default Brainiak API port (aligned with CLI and dashboard).
@@ -299,68 +298,46 @@ pub fn run() {
 
     builder
         .setup(|app| {
-            // ── System tray ───────────────────────────────────────────────────
+            // ── App menu (S105-001: tray-icon feature disabled) ──────────────
+            // The tauri `tray-icon` feature was removed (see Cargo.toml
+            // decision note): it is the sole consumer of libappindicator,
+            // which pulled gtk 0.18.2 / registry glib 0.18 next to the
+            // workspace's patched glib 0.18.5, breaking the GTK tree on
+            // non-Windows platforms. The tray icon's behavior is covered by
+            // the application menu + close-to-background; a native tray can
+            // be re-introduced when the glib backport is dropped.
             let show_item = MenuItem::with_id(app, "show", "Show Dashboard", true, None::<&str>)?;
             let devtools_item =
                 MenuItem::with_id(app, "devtools", "Open DevTools", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Brainiak", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &devtools_item, &quit_item])?;
-
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .ok_or_else(|| anyhow::anyhow!("no default window icon"))?;
-
-            TrayIconBuilder::new()
-                .icon(icon)
-                .menu(&menu)
-                .tooltip("Brainiak — click to show/hide")
-                // Left-click toggles the window
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(win) = app.get_webview_window("main") {
-                            if win.is_visible().unwrap_or(false) {
-                                win.hide().ok();
-                            } else {
-                                win.show().ok();
-                                win.set_focus().ok();
-                            }
-                        }
+            app.set_menu(menu)?;
+            app.on_menu_event(|app, event| match event.id.as_ref() {
+                "show" => {
+                    if let Some(win) = app.get_webview_window("main") {
+                        win.show().ok();
+                        win.set_focus().ok();
                     }
-                })
-                // Menu item actions
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            win.show().ok();
-                            win.set_focus().ok();
-                        }
+                }
+                "devtools" => {
+                    if let Some(win) = app.get_webview_window("main") {
+                        win.open_devtools();
                     }
-                    "devtools" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            win.open_devtools();
-                        }
-                    }
-                    "quit" => {
-                        // Clean up the single-instance lock file before exiting
-                        // so the next launch doesn't hit a stale lock.
-                        let lock_file = std::env::temp_dir().join("brainiak-desktop.lock");
-                        let _ = std::fs::remove_file(&lock_file);
-                        std::process::exit(0);
-                    }
-                    _ => {}
-                })
-                .build(app)?;
+                }
+                "quit" => {
+                    // Clean up the single-instance lock file before exiting
+                    // so the next launch doesn't hit a stale lock.
+                    let lock_file = std::env::temp_dir().join("brainiak-desktop.lock");
+                    let _ = std::fs::remove_file(&lock_file);
+                    std::process::exit(0);
+                }
+                _ => {}
+            });
 
             Ok(())
         })
-        // Close button hides to tray instead of quitting.
+        // Close button hides to background (menu provides Quit) instead of
+        // quitting, preserving the original hide-to-tray behavior.
         .on_window_event(|win, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();

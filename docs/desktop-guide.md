@@ -24,7 +24,7 @@ npm run dev
 npm run build
 ```
 
-The Tauri configuration builds the dashboard from `../../dashboard/dist` using `scripts/pre-tauri-build.ps1`. On Windows, the installer uses the repository NSIS template and current-user install mode.
+The Tauri configuration builds the dashboard from `../../dashboard/dist` using `scripts/pre-tauri-build.ps1`. On Windows, the installer uses the repository NSIS template and current-user install mode. (S105-001: Windows is one *sibling* release platform — the three-OS installer matrix, where MSIX/NSIS is just the Windows variant, is normative in [`docs/signing-readiness.md` §4](signing-readiness.md#4-release-engineering--platform-matrix-s105-001).)
 
 ## API and storage
 

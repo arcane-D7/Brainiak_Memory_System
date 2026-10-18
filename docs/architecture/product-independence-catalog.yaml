@@ -112,7 +112,20 @@ products:
     optional_dependencies: [gateway, harness, plugins]
     data_boundary: { owns_schemas: [desktop settings], reads: [backend manifests], writes: [desktop preferences] }
     standalone_contract: { protocol: desktop-backend, artifact: brainiak-desktop, release_test: desktop-runtime }
-    variants: { required: [desktop-backend], optional: [windows-msix, plugins], unavailable: [] }
+    # S105-001: Linux, macOS, and Windows are sibling release platforms.
+    # windows-msix is a Windows variant, not the default installer; every
+    # platform carries equivalent install/distribution formats.
+    variants:
+      required: [desktop-backend]
+      optional:
+        - windows-msix
+        - windows-exe
+        - linux-deb
+        - linux-tarball
+        - macos-pkg
+        - macos-app
+        - plugins
+      unavailable: []
     independence: { library: planned, process: planned, distribution: planned }
     release: { artifact: brainiak-desktop, manifest: package-manifest-v1, compatibility_window: backend-protocol, release_test: desktop-runtime }
 

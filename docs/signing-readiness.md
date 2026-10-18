@@ -26,14 +26,32 @@ Azure Trusted Signing.
 - [x] Trust tiers implemented (official/verified/unverified) with typed confirmation
 - [ ] Official registry URL + signing key in CI secrets (`MINISIGN_SECRET_KEY`)
 
-## 4. Release engineering
+## 4. Release engineering — platform matrix (S105-001)
 
-- [ ] MSIX installer builds in release CI (S90-005)
-- [ ] First-run flow downloads + verifies the official pack
+Linux, macOS, and Windows are **sibling release platforms**; no installer is
+the default for the product as a whole. The matrix below is normative for
+release CI (S90-005): every artifact class has a counterpart on every OS,
+and no platform is offered or resolved to another platform's artifact
+(S105-005 update channel is platform-strict, no cross-OS fallback).
+
+| Platform | Installer / distribution formats | Signing |
+|---|---|---|
+| **Linux** | `tar.gz` (portable), `.deb` (Debian/Ubuntu), native launcher | minisign (`.minisig`) + published SHA-256 |
+| **macOS** | `.pkg` (installer), `.app` (drag-in bundle) | minisign **or** Apple `codesign` (Developer ID) + published SHA-256 |
+| **Windows** | MSIX (packaged), classic `exe`/MSI (NSIS) | minisign + Authenticode/Azure Trusted Signing where available + published SHA-256 |
+
+MSIX is a **Windows variant** of the installer, not the default installer:
+it carries the same standing as `tar.gz`, `.deb`, `.pkg`, `.app`, and
+`exe`/MSI. Desktop (Tauri) and CLI releases are built and signed per
+platform in release CI, and every format publishes a verifiable signature
+(S86-001 minisign baseline; native OS signing where available).
+
+- [ ] Per-platform installer builds in release CI (S90-005): tar.gz/deb (Linux), pkg/app (macOS), MSIX/exe (Windows) — three-OS matrix, no Windows-only shape
+- [ ] First-run flow downloads + verifies the official pack for the running platform
 - [ ] Installer upgrade preserves `~/.brainiak/`
 
 ## 5. Signing step (final phase, NOT this sprint)
 
 - [ ] SignPath.io project registered (OSS) or Azure Trusted Signing subscription
-- [ ] Sign the MSIX + CLI host binaries with the project certificate
+- [ ] Sign the per-platform installers (MSIX + CLI host binaries on Windows; native signing on Linux/macOS where available) with the project certificate
 - [ ] Publish signed release; verify Defender ASR prevalence rule no longer blocks

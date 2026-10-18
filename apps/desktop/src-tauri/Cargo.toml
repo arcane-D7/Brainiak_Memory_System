@@ -16,7 +16,16 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "devtools"] }
+# S105-001 decision: tray-icon was the sole tauri feature pulling in
+# libappindicator → gtk 0.18.2 → registry glib 0.18, while the
+# workspace-level security backport (S98, [patch.crates-io]) pins glib to
+# the gtk-rs git rev 0.18.5; the two glib copies are type-incompatible
+# and broke the whole GTK tree on non-Windows platforms. The tray icon
+# behavior (hide-to-tray on close, left-click toggle, menu) is reproduced
+# with stock tauri menu APIs, so tray-icon ships disabled everywhere;
+# native appindicator tray support can be re-enabled as a follow-up once
+# the glib backport is dropped.
+tauri = { version = "2", features = ["devtools"] }
 tauri-plugin-opener = "2"
 tauri-plugin-mcp-bridge = "0.12"
 

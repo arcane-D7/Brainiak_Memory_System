@@ -92,6 +92,16 @@ not a monolithic rebuild:
   byte-identical (version + digest + signer), so releasing one product never
   republishes unrelated artifacts.
 
+### Platform matrix (S105-001)
+
+Every artifact in a complete bundle is per-platform: a Linux install never
+resolves to a Windows artifact, and vice versa. The three-OS release
+platforms and their sibling installer formats (MSIX is a Windows variant,
+not the default) are normative in
+[`docs/signing-readiness.md` §4](signing-readiness.md#4-release-engineering--platform-matrix-s105-001);
+per-product variant lists live in
+[`docs/architecture/product-independence-catalog.yaml`](architecture/product-independence-catalog.yaml).
+
 ## 5. Offline / interrupted installs
 
 The offline fixture plus the resumable states (`download_failed`,
