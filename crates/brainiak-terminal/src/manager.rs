@@ -6,7 +6,6 @@ use crate::log::{log_dir, log_path, pid_path};
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 /// Information about a terminal session.
 #[derive(Debug, Clone, Serialize)]
