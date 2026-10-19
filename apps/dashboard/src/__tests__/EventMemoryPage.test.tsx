@@ -44,7 +44,7 @@ vi.mock("../api", () => ({
 
 describe("EventMemoryPage", () => {
 	beforeEach(() => {
-		localStorage.clear();
+		globalThis.localStorage?.clear();
 		vi.clearAllMocks();
 	});
 

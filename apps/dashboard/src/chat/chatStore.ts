@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type {
 	ApprovalRequest,
 	ChatError,
@@ -11,7 +11,11 @@ import type {
 	TurnUsage,
 } from "./chatTypes";
 
-export type ConnectionState = "disconnected" | "connecting" | "connected" | "error";
+export type ConnectionState =
+	| "disconnected"
+	| "connecting"
+	| "connected"
+	| "error";
 
 export interface ChatMessage {
 	id: string;
@@ -67,7 +71,9 @@ interface ChatState {
 	turns: Record<string, TurnRecord>;
 	activeTurnId: string | null;
 	connectionState: ConnectionState;
-	pendingApproval: (ApprovalRequest & { sessionId: string; turnId: string }) | null;
+	pendingApproval:
+		| (ApprovalRequest & { sessionId: string; turnId: string })
+		| null;
 	contextSnapshot: ContextSnapshot | null;
 	lastEventId: number;
 	errorByTurn: Record<string, ChatError>;
@@ -82,7 +88,11 @@ interface ChatState {
 }
 
 /** Dedup: reject or drop repeated sequence per session (audit §7.2). */
-function seen(eventsBySequence: Record<string, number[]>, sessionId: string, sequence: number) {
+function seen(
+	eventsBySequence: Record<string, number[]>,
+	sessionId: string,
+	sequence: number,
+) {
 	const list = eventsBySequence[sessionId] ?? [];
 	return list.includes(sequence);
 }
@@ -111,7 +121,7 @@ export const useChatStore = create<ChatState>()(
 			upsertSession: (session) =>
 				set((state) => ({
 					sessionsById: { ...state.sessionsById, [session.id]: session },
-						})),
+				})),
 			setSessionList: (sessionList) => set({ sessionList }),
 
 			applyEvent: (event) => {
@@ -139,7 +149,10 @@ export const useChatStore = create<ChatState>()(
 
 				switch (event.type) {
 					case "session_started":
-						patch.sessionsById = { ...state.sessionsById, [event.session.id]: event.session };
+						patch.sessionsById = {
+							...state.sessionsById,
+							[event.session.id]: event.session,
+						};
 						patch.activeSessionId = event.session.id;
 						break;
 					case "turn_started":
@@ -169,7 +182,9 @@ export const useChatStore = create<ChatState>()(
 						patch.messagesById = {
 							...state.messagesById,
 							[key]: [
-								...(prev.length && event.type === "message_delta" ? prev.slice(0, -1) : prev),
+								...(prev.length && event.type === "message_delta"
+									? prev.slice(0, -1)
+									: prev),
 								{
 									id: key,
 									sessionId: event.sessionId,
@@ -192,7 +207,11 @@ export const useChatStore = create<ChatState>()(
 									...turn,
 									thinking: [
 										...turn.thinking,
-										{ turnId: event.turnId, text: event.text, sequence: event.sequence },
+										{
+											turnId: event.turnId,
+											text: event.text,
+											sequence: event.sequence,
+										},
 									],
 								},
 							};
@@ -231,7 +250,10 @@ export const useChatStore = create<ChatState>()(
 									...turn,
 									tools: turn.tools.map((t) =>
 										t.toolCall.id === event.toolCallId
-											? { ...t, progressLines: [...t.progressLines, event.text] }
+											? {
+													...t,
+													progressLines: [...t.progressLines, event.text],
+												}
 											: t,
 									),
 								},
@@ -298,7 +320,10 @@ export const useChatStore = create<ChatState>()(
 									}
 								: turn,
 						};
-						patch.errorByTurn = { ...state.errorByTurn, [event.turnId]: event.error };
+						patch.errorByTurn = {
+							...state.errorByTurn,
+							[event.turnId]: event.error,
+						};
 						patch.activeTurnId = null;
 						break;
 					}
@@ -306,7 +331,9 @@ export const useChatStore = create<ChatState>()(
 						const turn = state.turns[event.turnId];
 						patch.turns = {
 							...state.turns,
-							[event.turnId]: turn ? { ...turn, state: "cancelled", completedAt: event.timestamp } : turn,
+							[event.turnId]: turn
+								? { ...turn, state: "cancelled", completedAt: event.timestamp }
+								: turn,
 						};
 						patch.activeTurnId = null;
 						break;
@@ -354,6 +381,17 @@ export const useChatStore = create<ChatState>()(
 		}),
 		{
 			name: "brainiak:chat",
+			// Storage can be unavailable (restricted contexts, Node 26 test
+			// env) — degrade to in-memory persistence instead of crashing.
+			storage: createJSONStorage(() =>
+				typeof globalThis.localStorage !== "undefined"
+					? globalThis.localStorage
+					: {
+							getItem: () => null,
+							setItem: () => {},
+							removeItem: () => {},
+						},
+			),
 			// Persist only small references/preferences; transcripts come from the
 			// backend (audit §7.4). AbortControllers/streams are never persisted.
 			partialize: (state) => ({

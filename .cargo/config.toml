@@ -1,2 +1,9 @@
 [target.'cfg(target_os = "macos")']
 rustflags = ["-C", "link-arg=-F", "-C", "link-arg=C:\\macsdk\\Frameworks"]
+
+# Linux VM builds: rust-lld instead of GNU ld. The default linker is
+# OOM-killed by the 3 GB cgroup limit when linking the brainiak-mcp test
+# binary (wasmtime + extism + tree-sitter); rust-lld needs a fraction of
+# the memory for the same objects. clang drives lld via -fuse-ld.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))']
+linker = "/opt/data/home/.local/ldtools/gcc-lld"

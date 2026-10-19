@@ -185,17 +185,29 @@ pub async fn prepare_context_pack(
     let mut snippets: Vec<Snippet> = Vec::new();
     for s in &retrieved_snippets {
         let scan = scan_content_for_pii(&s.content);
-        let content = if let Some(ref redacted) = scan.redacted_content {
-            pii_scan_results.extend(scan.found_pii);
-            redacted.clone()
+        if let Some(ref redacted) = scan.redacted_content {
+            let found_pii = scan.found_pii.clone();
+            pii_scan_results.extend(found_pii.clone());
+            let content = apply_pii_overrides(
+                db_path,
+                &request.workspace_id,
+                &s.file,
+                found_pii,
+                redacted,
+                &s.content,
+            );
+            snippets.push(Snippet {
+                file: s.file.clone(),
+                reason: s.reason.clone(),
+                content,
+            });
         } else {
-            s.content.clone()
-        };
-        snippets.push(Snippet {
-            file: s.file.clone(),
-            reason: s.reason.clone(),
-            content,
-        });
+            snippets.push(Snippet {
+                file: s.file.clone(),
+                reason: s.reason.clone(),
+                content: s.content.clone(),
+            });
+        }
     }
 
     let tests = files
@@ -211,14 +223,13 @@ pub async fn prepare_context_pack(
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(crate::utils::default_db_path);
-
     if let Err(e) = brainiak_memory::record_event_db(
         &db_path,
         &request.workspace_id,
         None,
         "context.prepare",
         "mcp",
-        serde_json::json!({"task": task, "estimated_tokens": estimated_tokens}),
+        serde_json::json!({ "task": task, "estimated_tokens": estimated_tokens }),
         "internal",
     ) {
         eprintln!("audit WARN: failed to record context.prepare: {}", e);
@@ -636,6 +647,50 @@ fn calculate_hub_files(index: &IndexOutput, top_n: usize) -> Vec<serde_json::Val
 // Helper: find top files (most symbols defined)
 // ---------------------------------------------------------------------------
 
+/// Applies persisted PII redaction overrides (UX-2801) to a snippet.
+///
+/// `redacted` has every detected PII value replaced with `[REDACTED_PII]`.
+/// For each override row matching `(workspace_id, file, pii_type)` the
+/// approved match values are restored; all other PII stays redacted.
+///
+/// Rebuilds the snippet from the original content, redacting only the
+/// matches not covered by an override, so restored values never collide
+/// with remaining redactions.
+fn apply_pii_overrides(
+    db_path: &str,
+    workspace_id: &str,
+    file: &str,
+    found_pii: Vec<brainiak_core::PiiMatch>,
+    redacted: &str,
+    original: &str,
+) -> String {
+    let storage = match brainiak_storage::Storage::open(db_path) {
+        Ok(s) => s,
+        Err(_) => return redacted.to_string(),
+    };
+    let overrides = storage.list_pii_overrides(workspace_id).unwrap_or_default();
+    if overrides.is_empty() {
+        return redacted.to_string();
+    }
+    let approved_kinds: std::collections::HashSet<&str> = overrides
+        .iter()
+        .filter(|row| row.file == file)
+        .map(|row| row.pii_type.as_str())
+        .collect();
+    if approved_kinds.is_empty() {
+        return redacted.to_string();
+    }
+    // Start from the original text and redact only matches that are NOT
+    // covered by an override in this file.
+    let mut content = original.to_string();
+    for m in &found_pii {
+        if !approved_kinds.contains(m.kind.as_str()) {
+            content = content.replace(&m.matched, "[REDACTED_PII]");
+        }
+    }
+    content
+}
+
 fn calculate_top_files(index: &IndexOutput, top_n: usize) -> Vec<serde_json::Value> {
     let mut symbol_counts: std::collections::HashMap<&str, usize> =
         std::collections::HashMap::new();
@@ -768,6 +823,77 @@ mod tests {
         let index = IndexOutput::default();
         let result = prepare_context_pack(&request, &index, None, ":memory:").await;
         assert!(result.is_err());
+    }
+
+    // UX-2801: overrides restore approved PII values on the next pack.
+    #[tokio::test]
+    async fn pii_override_restores_approved_value_in_next_pack() {
+        use brainiak_storage::PiiOverride;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src/app")).unwrap();
+        std::fs::write(
+            root.join("src/app/main.py"),
+            "EMAIL=admin@example.com  TOKEN=sk-testkey1234567890abcdef\nprint(\"hi\")\n",
+        )
+        .unwrap();
+
+        // Same database the pipeline tool reads via Storage::open.
+        let db = root.join("test.db");
+        let db_path = db.to_str().unwrap();
+        let storage = brainiak_storage::Storage::open(db_path).unwrap();
+        let now = chrono::Utc::now().to_rfc3339();
+        // The index stores absolute paths; the override must reference the
+        // same absolute file path that pii_scan_results reports.
+        let abs_file = root.join("src/app/main.py").to_string_lossy().to_string();
+        storage
+            .add_pii_override(&PiiOverride {
+                id: "ov-1".to_string(),
+                workspace_id: "ws-pii".to_string(),
+                file: abs_file,
+                line: 1,
+                pii_type: "email".to_string(),
+                created_at: now,
+                created_by: "user".to_string(),
+            })
+            .unwrap();
+
+        let index = brainiak_indexer::build_index(&[root.to_str().unwrap().to_string()])
+            .expect("index build");
+
+        let request = ToolRequest {
+            workspace_id: "ws-pii".to_string(),
+            project_id: None,
+            tool: "prepare_context_pack".to_string(),
+            args: serde_json::json!({
+                "task": "update main app config",
+                "files": ["src/app/main.py"],
+                "db_path": db_path,
+                "budget": { "max_files": 4, "max_tokens": 4000, "max_snippet_lines": 40 }
+            }),
+            request_id: "req-pii".to_string(),
+        };
+        let resp = prepare_context_pack(&request, &index, None, db_path)
+            .await
+            .unwrap();
+        let pack = resp.output.as_object().expect("json object");
+        let snippets = pack
+            .get("snippets")
+            .and_then(|v| v.as_array())
+            .expect("snippets array");
+        let joined: String = snippets
+            .iter()
+            .filter_map(|s| s.get("content").and_then(|v| v.as_str()))
+            .collect();
+        assert!(
+            joined.contains("admin@example.com"),
+            "email with an override must keep its original value: {joined}"
+        );
+        assert!(
+            joined.contains("[REDACTED_PII]"),
+            "non-overridden PII must stay redacted: {joined}"
+        );
     }
 
     #[tokio::test]

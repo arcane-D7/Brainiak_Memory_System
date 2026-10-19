@@ -9,6 +9,7 @@ pub(crate) use axum::{
 };
 pub(crate) use serde::Deserialize;
 pub(crate) use serde_json::{Value, json};
+pub(crate) use uuid::Uuid;
 
 // Shared path/extractor structs used by multiple handler modules.
 pub(crate) use super::memory::MemoryWorkspaceId;

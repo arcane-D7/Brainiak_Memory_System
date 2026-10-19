@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-10-17 (S105 multi-platform standards registered; S75 re-scoped to multi-platform; `brainiak-official-plugins` repo created — S89-002 unblocked)
+**Last updated:** 2026-10-19 (S27 + S28 complete: HITL approval persistence, agent cancellation, PII override — sprint.md records with test evidence; async-trait 0.1.92 bump for clippy 1.99)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -35,8 +35,8 @@ Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalize
 |  24 |    P1    | AI pipeline production readiness                                                    |       9 | legacy | ✅ Complete — verified in Git                                                          | [plan](sprint-24/plan.md)                             |
 |  25 |    P1    | Human oversight, privacy, and polish                                                |      10 | legacy | ✅ Complete — verified in Git                                                          | [plan](sprint-25/plan.md)                             |
 |  26 |    P1    | UX gap closure and security hardening                                               |       7 | legacy | ✅ Complete — verified in Git                                                          | [plan](sprint-26/plan.md)                             |
-|  27 |    P0    | Agent control and data persistence blockers                                         |       2 | legacy | 🔄 Planned                                                                             | [plan](sprint-27/plan.md)                             |
-|  28 |    P0    | PII override critical fix                                                           |       1 | legacy | 🔄 Planned                                                                             | [plan](sprint-28/plan.md)                             |
+|  27 |    P0    | Agent control and data persistence blockers                                         |       2 | legacy | ✅ Complete — UX-2703 + UX-2702 (sprint.md)                                            | [sprint](sprint-27/sprint.md)                          |
+|  28 |    P0    | PII override critical fix                                                           |       1 | legacy | ✅ Complete — UX-2801 (sprint.md)                                                      | [sprint](sprint-28/sprint.md)                          |
 |  29 |    P1    | Local AI gateway minimum compatibility                                              |       4 | legacy | ✅ Complete — verified in Git                                                          | [plan](sprint-29/plan.md)                             |
 |  30 |    P1    | Gateway provider adapters and capabilities                                          |       4 | legacy | ✅ Complete — verified in Git                                                          | [plan](sprint-30/plan.md)                             |
 |  31 |    P0    | Gateway secret firewall                                                             |       5 | legacy | ✅ Complete — verified in Git                                                          | [plan](sprint-31/plan.md)                             |

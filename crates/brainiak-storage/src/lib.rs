@@ -60,6 +60,7 @@ pub struct Storage {
 }
 
 pub mod agent_runs;
+pub mod approvals;
 pub mod audit_events;
 pub mod conversation_graph;
 pub mod conversations;
@@ -72,6 +73,7 @@ pub mod model_benchmark_runs;
 pub mod model_benchmarks;
 pub mod model_providers;
 pub mod model_registry;
+pub mod pii_overrides;
 pub mod policy_audit;
 pub mod pool;
 pub mod projects;
@@ -118,6 +120,44 @@ pub struct StoredAgentRun {
     pub error: Option<String>,
     pub started_at: String,
     pub finished_at: String,
+}
+
+/// Persisted HITL approval request row (UX-2703).
+///
+/// Status is one of `pending` / `approved` / `denied` / `expired`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredApprovalRequest {
+    pub id: String,
+    pub agent_id: String,
+    pub tool_name: String,
+    /// JSON-encoded tool arguments.
+    pub arguments: String,
+    pub reason: String,
+    pub workspace_id: String,
+    /// ISO 8601 creation timestamp.
+    pub created_at: String,
+    /// ISO 8601 expiry timestamp; pending rows past this are `expired`.
+    pub expires_at: String,
+    pub status: String,
+    pub resolved_at: Option<String>,
+    pub resolved_by: Option<String>,
+}
+
+/// A user-approved exception to PII redaction for one detected match
+/// (UX-2801). Context-pack generation must skip redaction for rows
+/// matching `(workspace_id, file, line, pii_type)`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PiiOverride {
+    pub id: String,
+    pub workspace_id: String,
+    pub file: String,
+    pub line: i64,
+    /// PII kind label from the scanner, e.g. `email`, `api_key_sk`.
+    pub pii_type: String,
+    /// ISO 8601 creation timestamp.
+    pub created_at: String,
+    /// Actor who approved the override.
+    pub created_by: String,
 }
 
 #[derive(Debug, Clone)]
@@ -711,6 +751,33 @@ impl Storage {
               started_at TEXT NOT NULL,
               finished_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS approval_requests (
+              id TEXT PRIMARY KEY,
+              agent_id TEXT NOT NULL,
+              tool_name TEXT NOT NULL,
+              arguments TEXT NOT NULL,
+              reason TEXT NOT NULL,
+              workspace_id TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              expires_at TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'pending',
+              resolved_at TEXT,
+              resolved_by TEXT
+            );
+            CREATE TABLE IF NOT EXISTS pii_overrides (
+              id TEXT PRIMARY KEY,
+              workspace_id TEXT NOT NULL,
+              file TEXT NOT NULL,
+              line INTEGER NOT NULL,
+              pii_type TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              created_by TEXT NOT NULL DEFAULT 'user'
+            );
+            CREATE INDEX IF NOT EXISTS idx_pii_overrides_ws ON pii_overrides(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_approval_requests_status
+              ON approval_requests(status, expires_at);
+            CREATE INDEX IF NOT EXISTS idx_approval_requests_agent
+              ON approval_requests(agent_id);
             CREATE TABLE IF NOT EXISTS projects (
               id TEXT PRIMARY KEY,
               workspace_id TEXT NOT NULL,

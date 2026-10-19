@@ -312,12 +312,14 @@ export interface ExcludedItem {
 }
 
 export interface PIIScanResult {
-	id: string;
+	id?: string;
 	kind: string;
 	file: string;
 	line: number;
 	col: number;
 	severity: string;
+	/** True when the user approved an override for this match (UX-2801). */
+	overridden?: boolean;
 }
 
 export interface BudgetEnforcementResult {

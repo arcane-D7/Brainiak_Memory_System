@@ -40,3 +40,88 @@ pub(crate) async fn prepare_context(
 }
 
 // ---------------------------------------------------------------------------
+// PII redaction overrides (UX-2801)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub(crate) struct PiiOverrideBody {
+    pub workspace: String,
+    pub file: String,
+    pub line: i64,
+    pub pii_type: String,
+}
+
+/// POST /api/v1/context/pii-override — persist a user-approved exception to
+/// PII redaction. Respected on every subsequent context-pack generation.
+pub(crate) async fn add_pii_override(
+    State(state): State<SharedState>,
+    Json(body): Json<PiiOverrideBody>,
+) -> Result<Json<Value>, ApiError> {
+    let storage = state.get_storage()?;
+    let override_ = brainiak_storage::PiiOverride {
+        id: Uuid::new_v4().to_string(),
+        workspace_id: body.workspace.clone(),
+        file: body.file.clone(),
+        line: body.line,
+        pii_type: body.pii_type.clone(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        created_by: "user".to_string(),
+    };
+    storage.add_pii_override(&override_)?;
+
+    // Audit the override decision (UX-2801 acceptance criterion).
+    let audit = brainiak_storage::StoredAuditEvent {
+        id: Uuid::new_v4().to_string(),
+        event_type: "pii_override".to_string(),
+        workspace_id: body.workspace.clone(),
+        detail: format!(
+            "PII redaction override added: {} L{} ({})",
+            body.file, body.line, body.pii_type
+        ),
+        actor: "user".to_string(),
+        decision: "allow".to_string(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+    };
+    let _ = storage.append_audit_event(&audit);
+
+    Ok(Json(json!({
+        "status": "added",
+        "id": override_.id,
+    })))
+}
+
+/// GET /api/v1/context/pii-override/{workspace} — list overrides.
+pub(crate) async fn list_pii_overrides(
+    State(state): State<SharedState>,
+    Path(workspace_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let storage = state.get_storage()?;
+    let overrides = storage.list_pii_overrides(&workspace_id)?;
+    let items: Vec<Value> = overrides
+        .iter()
+        .map(|o| {
+            json!({
+                "id": o.id,
+                "workspace": o.workspace_id,
+                "file": o.file,
+                "line": o.line,
+                "pii_type": o.pii_type,
+                "created_at": o.created_at,
+                "created_by": o.created_by,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "overrides": items, "count": items.len() })))
+}
+
+/// DELETE /api/v1/context/pii-override/{workspace}/{id}
+pub(crate) async fn remove_pii_override(
+    State(state): State<SharedState>,
+    Path((workspace_id, id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let storage = state.get_storage()?;
+    let n = storage.remove_pii_override(&workspace_id, &id)?;
+    Ok(Json(json!({
+        "status": if n > 0 { "removed" } else { "not_found" },
+    })))
+}
