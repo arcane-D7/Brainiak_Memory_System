@@ -109,6 +109,9 @@ impl AppState {
             .ok_or_else(|| anyhow::anyhow!("invalid db path"))?;
         let pool = crate::pool::create_pool(db_path_str)
             .map_err(|e| anyhow::anyhow!("failed to create pool: {e}"))?;
+        // UX-2703: route the HITL approval queue through SQLite so pending
+        // approvals survive a server restart.
+        brainiak_agents::set_approval_db_path(db_path_str);
         // Get a connection to load/create the API key
         let storage = pool.get().map_err(|e| anyhow::anyhow!("pool error: {e}"))?;
         let api_key = load_or_create_api_key(&storage, &base_dir)?;
@@ -698,6 +701,16 @@ pub fn build_router(state: SharedState) -> Router {
             get(handlers::harness::harness_session_events_stream),
         )
         .route("/api/v1/context/orientation/{id}", get(get_orientation))
+        // PII redaction overrides (UX-2801)
+        .route("/api/v1/context/pii-override", post(add_pii_override))
+        .route(
+            "/api/v1/context/pii-override/{workspace}",
+            get(list_pii_overrides),
+        )
+        .route(
+            "/api/v1/context/pii-override/{workspace}/{id}",
+            delete(remove_pii_override),
+        )
         .route("/api/v1/search/symbol", get(search_workspace_symbols))
         .route("/api/v1/search/files", get(search_workspace_files))
         // Graph
@@ -805,6 +818,12 @@ pub fn build_router(state: SharedState) -> Router {
             get(get_pending_approvals_handler),
         )
         .route("/api/v1/approvals/{id}", post(resolve_approval_handler))
+        // Agent runtime control (UX-2702)
+        .route("/api/v1/agents/running", get(list_running_agents_handler))
+        .route(
+            "/api/v1/agents/{id}/cancel",
+            post(cancel_agent_handler),
+        )
         // Policies (Sprint 26)
         .route("/api/v1/policies", get(list_policies).post(create_policy))
         .route(
@@ -1088,6 +1107,71 @@ mod tests {
         let providers: Vec<serde_json::Value> = serde_json::from_slice(&list_body).unwrap();
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0]["id"].as_str().unwrap(), "test-prov");
+    }
+
+    #[tokio::test]
+    async fn agents_running_lists_registered_agents() {
+        let (state, key, _dir) = test_state().await;
+        let app = build_router(state);
+        let reg = brainiak_agents::register_agent_run(
+            "api-agent-1",
+            "ws-1",
+            "test task",
+        )
+        .expect("register");
+        let req = Request::builder()
+            .uri("/api/v1/agents/running")
+            .header("authorization", bearer(&key))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(v["agents"].as_array().unwrap().iter().any(|a| a["agent_id"]
+            == "api-agent-1"));
+        drop(reg);
+    }
+
+    #[tokio::test]
+    async fn cancel_agent_endpoint_is_idempotent() {
+        let (state, key, _dir) = test_state().await;
+        let app = build_router(state);
+        // Cancel an agent that never ran — must be a 200 noop, not an error.
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/agents/ghost-agent/cancel")
+            .header("authorization", bearer(&key))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["status"], "noop");
+    }
+
+    #[tokio::test]
+    async fn cancel_agent_endpoint_cancels_live_run() {
+        let (state, key, _dir) = test_state().await;
+        let app = build_router(state);
+        let (_reg, _rx) = brainiak_agents::register_agent_run(
+            "api-agent-2",
+            "ws-1",
+            "long task",
+        )
+        .expect("register");
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/agents/api-agent-2/cancel")
+            .header("authorization", bearer(&key))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["status"], "cancelled");
     }
 
     #[tokio::test]

@@ -15,11 +15,20 @@ export const SUPPORTED_LANGS = ["en", "pt", "es"] as const;
 export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
 
 function resolveInitialLang(): SupportedLang {
-	const cached = localStorage.getItem("brainiak-lang");
+	// Storage can be unavailable (SSR, restricted contexts, and the Node 26
+	// jsdom test environment where `localStorage` is undefined) — fall back
+	// to the browser language instead of panicking at import time.
+	let cached: string | null = null;
+	try {
+		cached = globalThis.localStorage?.getItem("brainiak-lang") ?? null;
+	} catch {
+		cached = null;
+	}
 	if (cached && (SUPPORTED_LANGS as readonly string[]).includes(cached)) {
 		return cached as SupportedLang;
 	}
-	const browser = navigator.language.slice(0, 2).toLowerCase();
+	const browser =
+		globalThis.navigator?.language?.slice(0, 2).toLowerCase() ?? "en";
 	return (SUPPORTED_LANGS as readonly string[]).includes(browser)
 		? (browser as SupportedLang)
 		: "en";

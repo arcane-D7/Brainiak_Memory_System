@@ -11,6 +11,11 @@ use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
 // Approval queue — human-in-the-loop for PolicyDecisionKind::Ask
+//
+// UX-2703: the queue is persisted to SQLite so pending approvals survive a
+// server restart. The process keeps the database path in a global OnceLock
+// set at startup (`set_approval_db_path`); when unset the queue falls back
+// to the legacy in-memory behaviour (used by unit tests and the runner).
 // ---------------------------------------------------------------------------
 
 /// Pending approval request from an agent.
@@ -37,6 +42,71 @@ pub enum ApprovalStatus {
 
 lazy_static::lazy_static! {
     static ref APPROVAL_QUEUE: Mutex<Vec<ApprovalRequest>> = Mutex::new(Vec::new());
+    /// SQLite database backing the approval queue (UX-2703). When set, all
+    /// queue operations read/write through it instead of the in-memory Vec.
+    static ref APPROVAL_DB_PATH: Mutex<Option<String>> = Mutex::new(None);
+}
+
+/// Point the approval queue at a SQLite database (UX-2703).
+///
+/// Call once at server startup with the shared `auth.db` path; every
+/// subsequent queue operation persists through it.
+pub fn set_approval_db_path(path: &str) {
+    let mut guard = APPROVAL_DB_PATH
+        .lock()
+        .expect("approval db path lock poisoned");
+    *guard = Some(path.to_string());
+}
+
+fn approval_storage() -> Option<brainiak_storage::Storage> {
+    let guard = APPROVAL_DB_PATH
+        .lock()
+        .expect("approval db path lock poisoned");
+    guard
+        .as_ref()
+        .and_then(|p| brainiak_storage::Storage::open(p).ok())
+}
+
+fn to_stored(req: &ApprovalRequest) -> brainiak_storage::StoredApprovalRequest {
+    brainiak_storage::StoredApprovalRequest {
+        id: req.id.clone(),
+        agent_id: req.agent_id.clone(),
+        tool_name: req.tool_name.clone(),
+        arguments: serde_json::to_string(&req.arguments).unwrap_or_else(|_| "{}".into()),
+        reason: req.reason.clone(),
+        workspace_id: req.workspace_id.clone(),
+        created_at: req.created_at.to_rfc3339(),
+        expires_at: req.expires_at.to_rfc3339(),
+        status: match req.status {
+            ApprovalStatus::Pending => "pending",
+            ApprovalStatus::Approved => "approved",
+            ApprovalStatus::Denied => "denied",
+            ApprovalStatus::Expired => "expired",
+        }
+        .to_string(),
+        resolved_at: None,
+        resolved_by: None,
+    }
+}
+
+fn from_stored(row: &brainiak_storage::StoredApprovalRequest) -> Option<ApprovalRequest> {
+    Some(ApprovalRequest {
+        id: row.id.clone(),
+        agent_id: row.agent_id.clone(),
+        tool_name: row.tool_name.clone(),
+        arguments: serde_json::from_str(&row.arguments).unwrap_or(Value::Null),
+        reason: row.reason.clone(),
+        workspace_id: row.workspace_id.clone(),
+        created_at: DateTime::parse_from_rfc3339(&row.created_at).ok()?.with_timezone(&Utc),
+        expires_at: DateTime::parse_from_rfc3339(&row.expires_at).ok()?.with_timezone(&Utc),
+        status: match row.status.as_str() {
+            "pending" => ApprovalStatus::Pending,
+            "approved" => ApprovalStatus::Approved,
+            "denied" => ApprovalStatus::Denied,
+            "expired" => ApprovalStatus::Expired,
+            _ => return None,
+        },
+    })
 }
 
 /// Submit a tool call for human approval.
@@ -61,6 +131,15 @@ pub fn request_approval(
         status: ApprovalStatus::Pending,
     };
 
+    // Persisted path first (UX-2703): a crash right after this call still
+    // leaves the pending approval visible to the dashboard.
+    if let Some(storage) = approval_storage() {
+        if let Err(e) = storage.insert_approval_request(&to_stored(&request)) {
+            eprintln!("approval queue: failed to persist request {id}: {e}");
+        }
+        return id;
+    }
+
     if let Ok(mut queue) = APPROVAL_QUEUE.lock() {
         queue.push(request);
     }
@@ -69,6 +148,14 @@ pub fn request_approval(
 
 /// Get all pending approval requests.
 pub fn get_pending_approvals() -> Vec<ApprovalRequest> {
+    if let Some(storage) = approval_storage() {
+        return storage
+            .list_approval_requests("pending")
+            .unwrap_or_default()
+            .iter()
+            .filter_map(from_stored)
+            .collect();
+    }
     if let Ok(queue) = APPROVAL_QUEUE.lock() {
         let now = Utc::now();
         let mut pending: Vec<ApprovalRequest> = queue
@@ -90,6 +177,12 @@ pub fn get_pending_approvals() -> Vec<ApprovalRequest> {
 
 /// Approve or deny a pending request.
 pub fn resolve_approval(request_id: &str, approved: bool) -> Result<bool, String> {
+    if let Some(storage) = approval_storage() {
+        return storage
+            .resolve_approval_request(request_id, approved, "dashboard")
+            .map(|_| approved)
+            .map_err(|e| e.to_string());
+    }
     if let Ok(mut queue) = APPROVAL_QUEUE.lock() {
         if let Some(request) = queue.iter_mut().find(|r| r.id == request_id) {
             if request.status != ApprovalStatus::Pending {
@@ -110,6 +203,121 @@ pub fn resolve_approval(request_id: &str, approved: bool) -> Result<bool, String
         }
     } else {
         Err("queue lock failed".to_string())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Agent cancellation (UX-2702)
+// ---------------------------------------------------------------------------
+
+/// A registered running agent that can be cancelled from the dashboard.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunningAgent {
+    pub agent_id: String,
+    pub workspace_id: String,
+    pub task: String,
+    pub started_at: DateTime<Utc>,
+}
+
+lazy_static::lazy_static! {
+    /// Per-agent cancellation signal plus run metadata (UX-2702). The sender
+    /// half is kept here so the API layer can trigger it; the agent loop
+    /// holds the receiver in a `tokio::select!`.
+    static ref CANCELLATIONS: Mutex<HashMap<String, (RunningAgent, tokio::sync::oneshot::Sender<()>)>> =
+        Mutex::new(HashMap::new());
+}
+
+use std::collections::HashMap;
+
+/// RAII registration of a running agent. Dropping it deregisters the agent
+/// (normal completion or panic), so the dashboard never shows stale runs.
+pub struct AgentRunRegistration {
+    agent_id: String,
+}
+
+impl Drop for AgentRunRegistration {
+    fn drop(&mut self) {
+        if let Ok(mut map) = CANCELLATIONS.lock() {
+            map.remove(&self.agent_id);
+        }
+    }
+}
+
+/// Register a running agent and obtain its cancellation receiver.
+///
+/// Returns `None` if the agent_id is already running (the caller should
+/// reject duplicate concurrent runs of the same agent).
+pub fn register_agent_run(
+    agent_id: &str,
+    workspace_id: &str,
+    task: &str,
+) -> Option<(AgentRunRegistration, tokio::sync::oneshot::Receiver<()>)> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let mut map = CANCELLATIONS.lock().ok()?;
+    if map.contains_key(agent_id) {
+        return None; // already running
+    }
+    let entry = (
+        RunningAgent {
+            agent_id: agent_id.to_string(),
+            workspace_id: workspace_id.to_string(),
+            task: task.to_string(),
+            started_at: Utc::now(),
+        },
+        tx,
+    );
+    map.insert(agent_id.to_string(), entry);
+    Some((
+        AgentRunRegistration {
+            agent_id: agent_id.to_string(),
+        },
+        rx,
+    ))
+}
+
+/// Request cancellation of a running agent.
+///
+/// Idempotent: cancelling an unknown or already-finished agent reports
+/// `false` (no-op) instead of failing, so UI double-clicks are harmless.
+/// Fires an audit event when a live cancellation happens.
+pub fn cancel_agent(agent_id: &str, actor: &str, db_path: &str) -> Result<bool> {
+    let tx = {
+        let mut map = CANCELLATIONS
+            .lock()
+            .map_err(|_| anyhow!("cancellation registry lock poisoned"))?;
+        match map.remove(agent_id) {
+            Some((meta, tx)) => {
+                let _ = tx.send(());
+                let _ = meta; // metadata only needed by list_running_agents
+                true
+            }
+            None => false,
+        }
+    };
+    if tx {
+        // Audit the cancellation (best-effort — audit failure must not
+        // block the cancel signal that already fired).
+        let event = brainiak_storage::StoredAuditEvent {
+            id: Uuid::new_v4().to_string(),
+            event_type: "agent_cancelled".to_string(),
+            workspace_id: String::new(),
+            detail: format!("agent {agent_id} cancelled by {actor}"),
+            actor: actor.to_string(),
+            decision: "allow".to_string(),
+            created_at: Utc::now().to_rfc3339(),
+        };
+        if let Ok(storage) = brainiak_storage::Storage::open(db_path) {
+            let _ = storage.append_audit_event(&event);
+        }
+    }
+    Ok(tx)
+}
+
+/// List agents currently registered as running.
+pub fn list_running_agents() -> Vec<RunningAgent> {
+    match CANCELLATIONS.lock() {
+        Ok(map) => map.values().map(|(meta, _)| meta.clone()).collect(),
+        Err(_) => vec![],
     }
 }
 
@@ -199,6 +407,10 @@ pub struct AgentRunResult {
     pub final_response: Option<String>,
     pub success: bool,
     pub error: Option<String>,
+    /// Terminal state of the run: `completed`, `cancelled`, or `failed`
+    /// (UX-2702). Absent/None is treated as completed by older readers.
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +577,36 @@ pub async fn run_managed_agent(
     model_client: Arc<dyn ModelClient>,
     workspace_root: &str,
 ) -> Result<AgentRunResult> {
+    run_managed_agent_with_cancel(
+        profile,
+        task,
+        index,
+        policy,
+        model_client,
+        workspace_root,
+        None,
+    )
+    .await
+}
+
+/// Run a managed agent with an external cancellation channel (UX-2702).
+///
+/// The loop races each model call against the cancellation receiver: when
+/// the signal fires the run stops at the current step, records the
+/// `cancelled` status, and returns (never waits for the provider).
+pub async fn run_managed_agent_with_cancel(
+    profile: &ManagedAgentProfile,
+    task: &str,
+    index: &brainiak_indexer::IndexOutput,
+    policy: &WorkspacePolicy,
+    model_client: Arc<dyn ModelClient>,
+    workspace_root: &str,
+    cancel: Option<tokio::sync::oneshot::Receiver<()>>,
+) -> Result<AgentRunResult> {
+    // Split the optional receiver so every iteration can race the SAME
+    // signal: `select!` consumes the future without consuming the receiver.
+    let mut cancel = cancel;
+
     let mut result = AgentRunResult {
         agent_id: profile.id.clone(),
         workspace_id: profile.workspace_id.clone(),
@@ -373,6 +615,7 @@ pub async fn run_managed_agent(
         final_response: None,
         success: false,
         error: None,
+        status: None,
     };
 
     // Policy gate: check provider access
@@ -427,10 +670,35 @@ pub async fn run_managed_agent(
         };
 
         let resilient = brainiak_models::ResilientModelClient::new(model_client.clone());
-        let response = resilient
-            .chat(request)
-            .await
-            .map_err(|e| anyhow!("model call failed at step {step_num}: {e}"))?;
+        let chat_fut = resilient.chat(request);
+        let response = match cancel.take() {
+            Some(mut rx) => {
+                tokio::select! {
+                    biased;
+                    _ = &mut rx => {
+                        // UX-2702: cancellation fired — stop immediately.
+                        result.status = Some("cancelled".to_string());
+                        result.error = Some("agent cancelled by user".to_string());
+                        result.steps.push(AgentStep {
+                            step: step_num,
+                            tool_called: None,
+                            tool_args: None,
+                            tool_result: None,
+                            policy_denied: false,
+                            model_response: None,
+                        });
+                        return Ok(result);
+                    }
+                    response = chat_fut => {
+                        // Keep the receiver alive so later steps can cancel too.
+                        cancel = Some(rx);
+                        response
+                    }
+                }
+            }
+            None => chat_fut.await,
+        }
+        .map_err(|e| anyhow!("model call failed at step {step_num}: {e}"))?;
 
         // Check for finish or no tool calls
         if response.tool_calls.is_empty() {
@@ -445,6 +713,7 @@ pub async fn run_managed_agent(
             });
             result.final_response = Some(content);
             result.success = true;
+            result.status = Some("completed".to_string());
             return Ok(result);
         }
 
@@ -466,6 +735,7 @@ pub async fn run_managed_agent(
             });
             result.final_response = Some(answer);
             result.success = true;
+            result.status = Some("completed".to_string());
             return Ok(result);
         }
 
@@ -544,6 +814,7 @@ pub async fn run_managed_agent(
                                         final_response: None,
                                         success: false,
                                         error: Some(format!("tool {tool_name} was denied by user")),
+                                        status: Some("completed".to_string()),
                                     });
                                 }
                                 ApprovalStatus::Expired => {
@@ -586,6 +857,7 @@ pub async fn run_managed_agent(
     }
 
     result.error = Some(format!("agent exhausted max_steps ({})", profile.max_steps));
+    result.status = Some("completed".to_string());
     Ok(result)
 }
 
@@ -684,5 +956,96 @@ mod tests {
             result.get("exit_code").is_some(),
             "expected real sandbox response, got: {result}"
         );
+    }
+
+    // ── UX-2703: persisted approval queue ──────────────────────────────────
+
+    #[test]
+    fn approval_queue_persists_across_db_reopen() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap().to_string();
+        {
+            set_approval_db_path(&path);
+            let id = request_approval("agent-x", "run_task", &json!({"task": "cargo test"}), "needs approval", "ws-1");
+            let pending = get_pending_approvals();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].id, id);
+        }
+        // Simulated restart: storage is reopened from the same file inside
+        // approval_storage(), and the pending request must still be there.
+        let pending = get_pending_approvals();
+        assert_eq!(
+            pending.len(),
+            1,
+            "pending approvals must survive storage reopen (UX-2703)"
+        );
+        assert_eq!(pending[0].agent_id, "agent-x");
+        assert_eq!(pending[0].status, ApprovalStatus::Pending);
+        // Reset the global db path so other tests use the in-memory queue.
+        *(APPROVAL_DB_PATH.lock().unwrap()) = None;
+    }
+
+    #[test]
+    fn resolve_via_db_updates_status() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap().to_string();
+        set_approval_db_path(&path);
+        let id = request_approval("agent-y", "apply_patch", &json!({}), "write", "ws-2");
+        resolve_approval(&id, true).expect("approve should succeed");
+        assert!(get_pending_approvals().is_empty());
+        *(APPROVAL_DB_PATH.lock().unwrap()) = None;
+    }
+
+    // ── UX-2702: agent cancellation ────────────────────────────────────────
+
+    #[tokio::test]
+    async fn cancel_agent_signals_running_run() {
+        // Serialise tests that touch the global CANCELLATIONS registry.
+        let _lock = CANCEL_TEST_MUTEX.lock().unwrap_or_else(|p| p.into_inner());
+
+        let (_reg, mut rx) = register_agent_run("agent-c1", "ws-1", "long task")
+            .expect("registration must succeed for a fresh agent");
+        assert!(list_running_agents().iter().any(|a| a.agent_id == "agent-c1"));
+
+        // No db file needed for the signal itself; pass a temp path so the
+        // audit write is exercised harmlessly.
+        let db = tempfile::NamedTempFile::new().unwrap();
+        let cancelled = cancel_agent("agent-c1", "tester", db.path().to_str().unwrap())
+            .expect("cancel must not error");
+        assert!(cancelled, "a running agent must report cancelled=true");
+
+        // The agent loop would be parked in select!; the receiver fires.
+        let fired = tokio::time::timeout(std::time::Duration::from_secs(1), rx).await;
+        assert!(fired.is_ok(), "cancellation signal must fire immediately");
+    }
+
+    #[tokio::test]
+    async fn cancel_agent_is_idempotent_for_finished_agent() {
+        let _lock = CANCEL_TEST_MUTEX.lock().unwrap_or_else(|p| p.into_inner());
+
+        let (reg, _rx) = register_agent_run("agent-c2", "ws-1", "task").unwrap();
+        drop(reg); // run finished — registration cleaned up
+        let db = tempfile::NamedTempFile::new().unwrap();
+        let cancelled = cancel_agent("agent-c2", "tester", db.path().to_str().unwrap())
+            .expect("cancel of a finished agent is a no-op, not an error");
+        assert!(!cancelled, "cancelling a finished agent reports false");
+    }
+
+    #[test]
+    fn duplicate_run_of_same_agent_rejected() {
+        let _lock = CANCEL_TEST_MUTEX.lock().unwrap_or_else(|p| p.into_inner());
+
+        let reg = register_agent_run("agent-c3", "ws-1", "task");
+        assert!(reg.is_some());
+        let dup = register_agent_run("agent-c3", "ws-1", "task again");
+        assert!(dup.is_none(), "duplicate concurrent run must be rejected");
+        drop(reg);
+        let again = register_agent_run("agent-c3", "ws-1", "task after finish");
+        assert!(again.is_some(), "after deregistration the agent can run again");
+    }
+
+    lazy_static::lazy_static! {
+        /// Tests touching CANCELLATIONS run one at a time.
+        static ref CANCEL_TEST_MUTEX: Mutex<()> = Mutex::new(());
     }
 }

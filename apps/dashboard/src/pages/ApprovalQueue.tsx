@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { api, type ApprovalRequest } from "../api";
+import { type ApprovalRequest, api } from "../api";
 import { Bdg } from "../atoms/Bdg";
 import { PageHead } from "../atoms/PageHead";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import type { Workspace } from "../types";
 
 export function ApprovalQueue() {
-	const [requests, setRequests] = useState<ApprovalRequest[]>(
-		[],
-	);
+	const [requests, setRequests] = useState<ApprovalRequest[]>([]);
 	const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
@@ -16,6 +14,16 @@ export function ApprovalQueue() {
 	const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 	const [denyTarget, setDenyTarget] = useState<string | null>(null);
 	const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+	// UX-2702: running agents (cancellable)
+	const [running, setRunning] = useState<
+		Array<{
+			agent_id: string;
+			workspace_id: string;
+			task: string;
+			started_at: string;
+		}>
+	>([]);
+	const [cancelBusy, setCancelBusy] = useState(false);
 	const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const [isPolling, setIsPolling] = useState(true);
 
@@ -35,6 +43,38 @@ export function ApprovalQueue() {
 		setLastUpdated(new Date());
 	}, []);
 
+	const fetchRunning = useCallback(async () => {
+		try {
+			const data = await api.approvals.running();
+			setRunning(data.agents ?? []);
+		} catch {
+			// Running-agent view is best-effort; approvals stay authoritative.
+			setRunning([]);
+		}
+	}, []);
+
+	// UX-2702: cancel a running agent (idempotent — a no-op if it already
+	// finished, so double-clicks are harmless).
+	const cancelAgent = async (agentId: string) => {
+		if (cancelBusy) return;
+		setCancelBusy(true);
+		setSuccessMsg("");
+		try {
+			const resp = await api.approvals.cancel(agentId);
+			setSuccessMsg(
+				resp.status === "cancelled"
+					? `Agent ${agentId} cancelled.`
+					: `Agent ${agentId} was not running (no-op).`,
+			);
+			fetchRunning();
+			setTimeout(() => setSuccessMsg(""), 3000);
+		} catch (e) {
+			setError(`Cancel failed: ${String(e)}`);
+		} finally {
+			setCancelBusy(false);
+		}
+	};
+
 	// Load workspaces for name resolution
 	useEffect(() => {
 		api.workspaces
@@ -43,16 +83,20 @@ export function ApprovalQueue() {
 			.catch(() => {});
 	}, []);
 
-	// Auto-polling
+	// Auto-polling: approvals + running agents
 	useEffect(() => {
 		if (isPolling) {
 			fetchRequests();
-			pollRef.current = setInterval(fetchRequests, 2000);
+			fetchRunning();
+			pollRef.current = setInterval(() => {
+				fetchRequests();
+				fetchRunning();
+			}, 2000);
 		}
 		return () => {
 			if (pollRef.current) clearInterval(pollRef.current);
 		};
-	}, [isPolling, fetchRequests]);
+	}, [isPolling, fetchRequests, fetchRunning]);
 
 	const handleApproval = async (id: string, approved: boolean) => {
 		setBusyIds((prev) => new Set(prev).add(id));
@@ -61,9 +105,7 @@ export function ApprovalQueue() {
 		try {
 			await api.approvals.resolve(id, approved);
 			setRequests((prev) => prev.filter((r) => r.id !== id));
-			setSuccessMsg(
-				approved ? "Request approved." : "Request denied.",
-			);
+			setSuccessMsg(approved ? "Request approved." : "Request denied.");
 			setTimeout(() => setSuccessMsg(""), 3000);
 		} catch (e) {
 			setError(String(e));
@@ -91,12 +133,14 @@ export function ApprovalQueue() {
 			<PageHead prefix="sys.16" title="Approval Queue" />
 
 			{/* Toolbar */}
-			<div
-className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] flex items-center justify-between mb-4"  >
+			<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] flex items-center justify-between mb-4">
 				<div className="flex items-center gap-3">
 					{isPolling && (
-						<span title="Auto-polling active" className="inline-flex items-center gap-1.5 text-[0.78rem] text-primary">
-							<span className="w-[8px] h-[8px] rounded-[50px] bg-primary animate-pulse"/>
+						<span
+							title="Auto-polling active"
+							className="inline-flex items-center gap-1.5 text-[0.78rem] text-primary"
+						>
+							<span className="w-[8px] h-[8px] rounded-[50px] bg-primary animate-pulse" />
 							Live
 						</span>
 					)}
@@ -130,7 +174,48 @@ className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surf
 
 			{/* Feedback */}
 			{successMsg && <div className="msg-info">{successMsg}</div>}
-			{error && <div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>}
+			{error && (
+				<div className="text-[var(--danger)] text-[0.8rem] py-1.5">{error}</div>
+			)}
+
+			{/* UX-2702 — running agents, each with a Cancel button */}
+			{running.length > 0 && (
+				<div className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)]">
+					<div className="mb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.1em] text-[var(--t3)]">
+						Running Agents ({running.length})
+					</div>
+					<ul className="pl-[1.1rempx]">
+						{running.map((a) => {
+							const ws = wsMap.get(a.workspace_id);
+							return (
+								<li
+									key={a.agent_id}
+									className="flex items-center justify-between gap-3 text-[0.81rem] mb-[5px]"
+								>
+									<span className="text-[var(--t1)] font-mono text-[0.78rem]">
+										{a.agent_id}
+										{ws && (
+											<span className="text-[var(--t3)]">
+												{" "}
+												· {ws.name || ws.id}
+											</span>
+										)}
+										<span className="text-[var(--t3)]"> · {a.task}</span>
+									</span>
+									<button
+										type="button"
+										className="inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--danger)] border border-[color-mix(in_oklch,var(--danger)_35%,transparent)] transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] hover:border-[var(--danger)] disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed"
+										disabled={cancelBusy}
+										onClick={() => cancelAgent(a.agent_id)}
+									>
+										{cancelBusy ? "…" : "Cancel Agent"}
+									</button>
+								</li>
+							);
+						})}
+					</ul>
+				</div>
+			)}
 
 			{requests.length === 0 ? (
 				<div className="msg-info">No pending approval requests.</div>
@@ -139,12 +224,13 @@ className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surf
 					const ws = wsMap.get(req.workspace_id);
 					const isBusy = busyIds.has(req.id);
 					return (
-						<div key={req.id} className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-3" >
-							<div className="flex flex-wrap items-center gap-2 justify-between" >
-								<div className="flex flex-wrap items-center gap-2 gap-2 flex-wrap" >
-									<strong className="text-sm">
-										{req.tool_name}
-									</strong>
+						<div
+							key={req.id}
+							className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surface)_92%,transparent)] px-5 py-[18px] mb-3 shadow-[0_1px_2px_oklch(0%_0_0/0.18),0_4px_14px_oklch(0%_0_0/0.12)] backdrop-blur-[6px] transition-colors duration-150 hover:border-[var(--border-hi)] mb-3"
+						>
+							<div className="flex flex-wrap items-center gap-2 justify-between">
+								<div className="flex flex-wrap items-center gap-2 gap-2 flex-wrap">
+									<strong className="text-sm">{req.tool_name}</strong>
 									<Bdg color="c">{req.agent_id}</Bdg>
 									{ws && <Bdg color="p">{ws.name || ws.id}</Bdg>}
 								</div>
@@ -158,7 +244,7 @@ className="rounded-[10px] border border-border bg-[color-mix(in_oklch,var(--surf
 							<pre className="text-xs bg-card p-[0.5rem] rounded overflow-auto">
 								{JSON.stringify(req.arguments, null, 2)}
 							</pre>
-							<div className="flex flex-wrap items-center gap-2 gap-2 mt-2" >
+							<div className="flex flex-wrap items-center gap-2 gap-2 mt-2">
 								<button
 									type="button"
 									className="inline-flex items-center gap-[5px] rounded-[5px] px-3.5 py-1.5 text-[0.75rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-[var(--accent)] text-[var(--bg)] transition-colors duration-150 hover:bg-gold hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-35 disabled:cursor-not-allowed disabled:transform-none inline-flex items-center gap-[5px] rounded-[5px] px-[13px] py-[5px] text-[0.75rem] font-medium uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer bg-transparent text-[var(--danger)] border border-[color-mix(in_oklch,var(--danger)_35%,transparent)] transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] hover:border-[var(--danger)]"
