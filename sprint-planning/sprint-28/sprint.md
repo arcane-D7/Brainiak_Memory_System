@@ -1,8 +1,8 @@
 # Sprint 28 — Critical Bug Fix: PII Override
 
 > **Sprint:** 28 · **Type:** P0 bug fix
-> **Status:** ✅ Complete (2026-10-19) — UX-2801 implemented and verified;
-> commit created on `main` in this working session (SHA recorded below after push)
+> **Status:** ✅ Complete (commit `e00f817`, pushed to `origin/main` on
+> 2026-10-19 — UX-2801 implemented, tested, and committed)
 > **Commit:** `feat(s28): wire PII redaction override to backend`
 > **Source plan:** [plan.md](plan.md) (2026-06-19 restructure: 1 ticket only)
 
