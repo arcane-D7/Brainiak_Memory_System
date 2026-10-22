@@ -94,7 +94,9 @@ Commands and real exit codes (this VM, `CARGO_BUILD_JOBS=1`, Linux aarch64, no `
 | RUST-TEST (agents) | `cargo test -p brainiak-agents --lib` | **11 passed, 0 failed** (incl. 5 cancellation tests), exit 0 |
 | RUST-TEST (api) | `cargo test -p brainiak-api --lib -- --test-threads=1` | **17 passed, 0 failed**, exit 0 |
 | RUST-TEST (mcp) | `cargo test -p brainiak-mcp --lib` | **286 passed, 0 failed**, exit 0 |
-| CLIPPY | `cargo clippy -p brainiak-storage -p brainiak-agents -p brainiak-api -p brainiak-mcp -- -D warnings` | exit 0 (after dep bump) |
+| CLIPPY (4 crates) | `cargo clippy -p brainiak-storage -p brainiak-agents -p brainiak-api -p brainiak-mcp -- -D warnings` | exit 0 (after dep bump) |
+| CLIPPY (workspace, excl. desktop) | `cargo clippy --workspace --exclude brainiak-desktop` | exit 0 (0 errors — after `async-trait` 0.1.92 + `brainiak-terminal` collapsible-if fix) |
+| TEST (brainiak-terminal) | `cargo test -p brainiak-terminal` | **26 passed, 0 failed**, exit 0 |
 | TSC | `node node_modules/typescript/bin/tsc --noEmit` (apps/dashboard) | exit 0 |
 | VITEST | `node node_modules/vitest/vitest.mjs run` (apps/dashboard) | **122 passed (21 files), 0 failed**, exit 0 |
 | CHECK (workspace) | `cargo check --workspace` | ❌ VM-only: `glib-sys` build needs system `libglib2.0-dev`; no `sudo` on this VM. Runs in CI (`standalone-build-matrix.yml` workspace-check job) where Linux deps are installed. Not a sprint gap. |
