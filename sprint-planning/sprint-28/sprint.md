@@ -71,6 +71,17 @@ way to un-redact an approved match — the feature was non-functional
   `libglib2.0-dev`, no sudo); covered by the CI `workspace-check` job on all
   three OS. See S27 sprint.md environment notes (lld linker, cgroup limit).
 
+## Re-verification 2026-10-22 (HEAD `231c212`, clean tree)
+
+- `cargo test -p brainiak-mcp --lib` — **286 passed, 0 failed**, exit 0.
+- `cargo test -p brainiak-mcp` (separate test-binary build, hash
+  `d7cf9286594938b1`) — **286 passed, 0 failed** at both `--test-threads=1`
+  and `--test-threads=4`, exit 0 (the 10 test failures seen in an earlier
+  concurrent background run were a transient OOM race from the 3 GB cgroup
+  limit; no source change needed).
+- PII e2e `pii_override_restores_approved_value_in_next_pack` — ok in both
+  binaries.
+
 ## Blockers
 
 None. Deferred tickets remain in `BACKLOG.md` (UX-2802..2804, RAI-2801..2803,
