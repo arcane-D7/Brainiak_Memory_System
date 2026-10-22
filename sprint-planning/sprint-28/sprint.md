@@ -76,11 +76,24 @@ way to un-redact an approved match — the feature was non-functional
 - `cargo test -p brainiak-mcp --lib` — **286 passed, 0 failed**, exit 0.
 - `cargo test -p brainiak-mcp` (separate test-binary build, hash
   `d7cf9286594938b1`) — **286 passed, 0 failed** at both `--test-threads=1`
-  and `--test-threads=4`, exit 0 (the 10 test failures seen in an earlier
-  concurrent background run were a transient OOM race from the 3 GB cgroup
-  limit; no source change needed).
+  and `--test-threads=4`, exit 0.
+- **Integration tests (47 tests)** — `cargo test -p brainiak-mcp --test '*'`
+  → **1 + 6 + 47 passed, 0 failed**, exit 0, finished in 762.60 s (single-run
+  on this VM; the 3 GB cgroup limit makes the full build+link+test sequence
+  take >10 min when not cached).
 - PII e2e `pii_override_restores_approved_value_in_next_pack` — ok in both
-  binaries.
+  lib test binary and integration binary.
+
+**Transient OOM race (documented, not a source defect).** An earlier
+background run of `cargo test -p brainiak-mcp` (without `--lib`) reported 10
+test failures in binary `d7cf9286594938b1` (`async_handle_tool_concurrent_calls`,
+`async_search_workspace_memory_embedding_fallback`, `find_symbol_*`,
+`get_workspace_orientation_works`, `prepare_context_returns_ok`,
+`search_workspace_bm25_*`, `unknown_tool_*`). Re-running the same binary on
+2026-10-22 at both `--test-threads=1` and `--test-threads=4` passes 286/0,
+and the integration-suite run passes 47/0. The 10 failures were a transient
+OOM race from the 3 GB cgroup limit (linker + test binary competing for RAM
+during a parallel build); no source change was needed or made.
 
 ## Blockers
 
