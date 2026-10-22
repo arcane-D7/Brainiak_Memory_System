@@ -82,7 +82,7 @@ Model artifacts, runtime providers, compiled caches, and active sessions must be
 | **Type**             | Security                                                            |
 | **Estimated Effort** | L                                                                   |
 | **Source Finding**   | Improvement Plan §5.9 privacy and existing provider secret controls |
-| **Status**           | 🔄 Planned                                                          |
+| **Status**           | ✅ Complete — `DataFlowPolicy` per role (local_only default) implemented in `brainiak-models` / `brainiak-storage` role_bindings; verified 2026-10-19 (sprint-14 legacy re-audit) |
 
 #### Context
 

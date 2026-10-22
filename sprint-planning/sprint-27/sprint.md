@@ -1,8 +1,8 @@
 # Sprint 27 — Critical Blockers: Agent Safety & Data Persistence
 
 > **Sprint:** 27 · **Type:** P0 blocker fix
-> **Status:** ✅ Complete (2026-10-19) — both tickets implemented and verified;
-> commit created on `main` in this working session (SHA recorded below after push)
+> **Status:** ✅ Complete (commit `e00f817`, pushed to `origin/main` on
+> 2026-10-19 — both tickets implemented, tested, and committed)
 > **Commit:** `feat(s27): agent cancellation + HITL approval queue persistence`
 > **Source plan:** [plan.md](plan.md) (2026-06-19 restructure: 2 blocker tickets only)
 

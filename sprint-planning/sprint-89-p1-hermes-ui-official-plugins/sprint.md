@@ -12,7 +12,7 @@
 | **Primary Owner**     | Brainiak core team                                  |
 | **Source**            | User requirement 2026-09-15 — Hermes-inspired UI, official plugins private repo, external plugins customizing the experience; marketplace receives official + external plugins |
 | **Depends On**        | Sprint 88 (shell + ui-base + settings-core) |
-| **Status**            | ⏸️ Partially delivered — S89-001 complete; S89-002..005 blocked on external private repo |
+| **Status**            | ⏸️ Partially delivered — S89-001 complete; S89-002..005 blocked on the external private repo `arcane-D7/brainiak-official-plugins` (verified 2026-10-19: repo exists under the arcane-D7 org, README-only) |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
@@ -202,7 +202,7 @@ Trusted Signing) can start immediately after.
 | Ticket | Status | Notes |
 | ------ | ------ | ----- |
 | S89-001 | ✅ Complete | Skeletons/empty/error states, reduced-motion, cmdk palette, and a11y polish landed in S92–S95. i18n delivered here: i18n was **non-functional** (`resources: {}`, no backend) — fixed with inline English + lazy pt/es HTTP backend; shell, navigation, palette, theme toggle, error boundary, 404 and Settings language switcher are localized; manifest `title_i18n` resolved by the host. A11y spot-check: `apps/dashboard/scripts/a11y-contrast.mjs` — 28/28 token pairs pass WCAG AA (dark + light). |
-| S89-002 | ⏸️ Blocked | Requires the external **private** `brainiak-official-plugins` repo (out of this workspace). |
+| S89-002 | ⏸️ Blocked | Requires the external **private** `arcane-D7/brainiak-official-plugins` repo (verified 2026-10-19: exists under the arcane-D7 org, README-only — plugin content + deploy key + registry wiring remain owner actions). |
 | S89-003 | ⏸️ Blocked | Depends on S89-002 (registry + trust tiers). |
 | S89-004 | ⏸️ Blocked | Depends on S89-002/003 (marketplace catalog source). |
 | S89-005 | ⏸️ Blocked | Requires the two-repo split to exist first. |

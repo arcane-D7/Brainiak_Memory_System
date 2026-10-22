@@ -12,7 +12,7 @@
 | **Primary Owner** | Release engineering |
 | **Source** | User requirement 2026-10-17 — "o objetivo é que o sistema brainiak seja completamente multi plataforma e agnóstico"; gap analysis of `docs/signing-readiness.md` and `docs/architecture/product-independence-catalog.yaml` |
 | **Depends On** | S89-002 (repo split — the private registry must exist before deploy-key and signing workflows can target it) |
-| **Status**            | 🔵 In Progress — S105-001/005 implemented; S105-002/003 blocked on external GitHub access; S105-004 code-complete but CI acceptance UNVERIFIED (account billing block — see `evidence-2026-10-17.md` §2026-10-18) |
+| **Status**            | 🔵 In Progress (re-confirmed 2026-10-19: S105-001/005 implemented; S105-002/003 blocked on external GitHub secrets; S105-004 code-complete, billing block re-confirmed via run 39259224431 on `e00f817` — see `evidence-2026-10-17.md` §2026-10-19) |
 
 ## ⚠️ MANDATORY COMPLETION REQUIREMENT
 
