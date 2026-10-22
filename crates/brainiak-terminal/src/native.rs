@@ -23,10 +23,10 @@ pub fn detect_shell() -> PathBuf {
 
     // 2. SHELL env var (Unix)
     #[cfg(unix)]
-    if let Ok(shell) = std::env::var("SHELL") {
-        if !shell.is_empty() {
-            return PathBuf::from(shell);
-        }
+    if let Ok(shell) = std::env::var("SHELL")
+        && !shell.is_empty()
+    {
+        return PathBuf::from(shell);
     }
 
     // 3-5. Windows shells
