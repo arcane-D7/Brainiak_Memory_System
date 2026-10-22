@@ -83,6 +83,11 @@ way to un-redact an approved match — the feature was non-functional
   take >10 min when not cached).
 - PII e2e `pii_override_restores_approved_value_in_next_pack` — ok in both
   lib test binary and integration binary.
+- **Dashboard (re-installed 2026-10-22)** — `npm install --no-audit --no-fund
+  --ignore-scripts` (52 packages, exit 0; `--ignore-scripts` used because the
+  root `prepare` hook (`husky`) fails on this VM where the git worktree is not
+  a full checkout). Then `tsc --noEmit -p apps/dashboard` → **exit 0**;
+  `vitest run` (apps/dashboard) → **122 passed, 0 failed**, exit 0 (35.91 s).
 
 **Transient OOM race (documented, not a source defect).** An earlier
 background run of `cargo test -p brainiak-mcp` (without `--lib`) reported 10
