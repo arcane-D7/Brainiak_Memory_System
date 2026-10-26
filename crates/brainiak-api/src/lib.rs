@@ -820,10 +820,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/v1/approvals/{id}", post(resolve_approval_handler))
         // Agent runtime control (UX-2702)
         .route("/api/v1/agents/running", get(list_running_agents_handler))
-        .route(
-            "/api/v1/agents/{id}/cancel",
-            post(cancel_agent_handler),
-        )
+        .route("/api/v1/agents/{id}/cancel", post(cancel_agent_handler))
         // Policies (Sprint 26)
         .route("/api/v1/policies", get(list_policies).post(create_policy))
         .route(
@@ -1113,12 +1110,8 @@ mod tests {
     async fn agents_running_lists_registered_agents() {
         let (state, key, _dir) = test_state().await;
         let app = build_router(state);
-        let reg = brainiak_agents::register_agent_run(
-            "api-agent-1",
-            "ws-1",
-            "test task",
-        )
-        .expect("register");
+        let reg = brainiak_agents::register_agent_run("api-agent-1", "ws-1", "test task")
+            .expect("register");
         let req = Request::builder()
             .uri("/api/v1/agents/running")
             .header("authorization", bearer(&key))
@@ -1128,8 +1121,13 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert!(v["agents"].as_array().unwrap().iter().any(|a| a["agent_id"]
-            == "api-agent-1"));
+        assert!(
+            v["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["agent_id"] == "api-agent-1")
+        );
         drop(reg);
     }
 
@@ -1155,12 +1153,8 @@ mod tests {
     async fn cancel_agent_endpoint_cancels_live_run() {
         let (state, key, _dir) = test_state().await;
         let app = build_router(state);
-        let (_reg, _rx) = brainiak_agents::register_agent_run(
-            "api-agent-2",
-            "ws-1",
-            "long task",
-        )
-        .expect("register");
+        let (_reg, _rx) = brainiak_agents::register_agent_run("api-agent-2", "ws-1", "long task")
+            .expect("register");
         let req = Request::builder()
             .method("POST")
             .uri("/api/v1/agents/api-agent-2/cancel")

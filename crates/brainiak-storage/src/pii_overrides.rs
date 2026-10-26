@@ -42,12 +42,10 @@ impl Storage {
 
     /// Remove a single override by id (scoped to the workspace).
     pub fn remove_pii_override(&self, workspace_id: &str, id: &str) -> Result<usize> {
-        Ok(self
-            .conn
-            .execute(
-                "DELETE FROM pii_overrides WHERE workspace_id = ?1 AND id = ?2",
-                params![workspace_id, id],
-            )?)
+        Ok(self.conn.execute(
+            "DELETE FROM pii_overrides WHERE workspace_id = ?1 AND id = ?2",
+            params![workspace_id, id],
+        )?)
     }
 }
 

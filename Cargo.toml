@@ -72,7 +72,7 @@ brainiak-ast = { path = "crates/brainiak-ast" }
 brainiak-app-service = { path = "crates/brainiak-app-service" }
 walkdir = "2"
 whatlang = "0.16"
-zstd = "0.13"
+zstd = "0.14"
 toml = "0.8"
 url = "2"
 windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }

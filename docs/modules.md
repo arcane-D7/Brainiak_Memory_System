@@ -4,6 +4,13 @@ Every Brainiak capability ships as an installable module. The host shell
 (`brainiak`, `brainiak-desktop`) is a fixed-hash loader — see
 [plugin-abi.md](plugin-abi.md) for the frozen ABI contract.
 
+> **S89-002 repo split:** the official module *sources* (core-*,
+> domain-*, util-*, ui-base, settings-core) live in the private
+> [`arcane-D7/brainiak-official-plugins`](https://github.com/arcane-D7/brainiak-official-plugins)
+> repository. This repo keeps the host, PDK, and ABI contract. Build the
+> official registry locally with
+> `bash scripts/publish-registry.sh` in that repo.
+
 Install everything:
 
 ```bash

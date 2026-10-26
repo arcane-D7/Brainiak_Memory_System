@@ -66,4 +66,15 @@ ignore = [
     # the plugin path is exercised only with JSON in/out.
     # Exit: extism pins a wasmtime that no longer pulls sized-chunks 0.6.x.
     "RUSTSEC-2026-0255",
+
+    # zstd 0.13.3 / zstd-safe 7.3.0 (unsound, 2026-10-16 advisories
+    # 0391/0398/0403): pulled ONLY via wasmtime-internal-cache 49 (extism
+    # 1.41). The unsound paths (reused streaming contexts, Seekable
+    # decompress, legacy-frame failure) are not exercised: the wasmtime
+    # cache reads/writes whole module files with fresh contexts. Our own
+    # zstd usage is 0.14.3/zstd-safe 8.2.0 (patched).
+    # Exit: extism/wasmtime bumps its internal zstd to >=0.14.3/>=8.2.0.
+    "RUSTSEC-2026-0391",
+    "RUSTSEC-2026-0398",
+    "RUSTSEC-2026-0403",
 ]
