@@ -33,7 +33,7 @@ landing, and each commit is signed with a CI-PASS log:
 
 ## Official Plugins
 
-The official modules (core-*, domain-*, util-*, ui-base, settings-core)
+The official modules (core-_, domain-_, util-\*, ui-base, settings-core)
 moved to the private registry repo. To consume them:
 
 ```bash
@@ -49,5 +49,3 @@ pwsh -File scripts/health-check.ps1   # full workspace health check
 
 See [AGENTS.md](AGENTS.md) for repository rules and
 [docs/README.md](docs/README.md) for the documentation index.
-
-
