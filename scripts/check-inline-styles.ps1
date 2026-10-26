@@ -44,17 +44,17 @@ if (Test-Path $baselineFile) {
 }
 
 if ($count -gt $baseline) {
-    Write-Host "[FAIL] INLINE-STYLE ($count > baseline $baseline)"
+    Write-Host "[FAIL] INLINE-STYLE (violations exceed the accepted baseline)"
     Write-Host "  Inline styles may only DECREASE. See docs/tailwind-migration.md."
     $violations | Select-Object -First 20 | ForEach-Object { Write-Host "    $_" }
     exit 1
 }
 
 if ($count -lt $baseline) {
-    Write-Host "[PASS] INLINE-STYLE ($count, baseline $baseline) — lower the baseline!"
-    Write-Host "  Update scripts/inline-style-baseline.json baseline to $count to lock the gain."
+    Write-Host "[PASS] INLINE-STYLE (below the accepted baseline)"
+    Write-Host "  Lower scripts/inline-style-baseline.json to lock the improvement."
     exit 0
 }
 
-Write-Host "[PASS] INLINE-STYLE ($count at baseline)"
+Write-Host "[PASS] INLINE-STYLE (at the accepted baseline)"
 exit 0

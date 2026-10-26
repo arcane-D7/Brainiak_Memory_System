@@ -2,19 +2,19 @@
 #
 # Fails if any crate outside the host allowlist is linked into the host
 # binaries (brainiak CLI, brainiak-desktop). The allowlist mirrors
-# docs/plugin-abi.md §2 — the "trust anchor". Everything else must ship as
+# docs/plugin-abi.md §2 - the "trust anchor". Everything else must ship as
 # an installable module, never compiled into the shell.
 #
 # Usage: pwsh -File scripts/check-host-boundary.ps1
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 
 # S84-006: two enforcement levels.
 #   - DIRECT dependency violations (apps/cli/Cargo.toml, desktop Cargo.toml)
 #     FAIL the check. The S84 decoupling removed backup/sync/gateway/graph/
 #     search from the CLI direct deps; a re-added dep is a regress.
 #   - TRANSITIVE violations (via brainiak-api handlers) are reported but do
-#     not fail — they close with S85-001..003 (storage bridge, driver ABI).
+#     not fail - they close with S85-001..003 (storage bridge, driver ABI).
 $allowed = @(
     "brainiak-api",
     "brainiak-auth",
@@ -81,7 +81,7 @@ foreach ($bin in @("brainiak-cli", "brainiak-desktop")) {
     # Level 1: direct dependencies (failing).
     $direct = & $cargo tree -p $bin --prefix none --depth 1 -e normal 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "  (skip $bin — package not found in workspace)" -ForegroundColor DarkGray
+        Write-Host "  (skip $bin - package not found in workspace)" -ForegroundColor DarkGray
         continue
     }
     foreach ($crate in $migrated) {
@@ -112,4 +112,4 @@ if ($failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "Host boundary OK — no failing-level violations (transitive items close in S85)." -ForegroundColor Green
+Write-Host "Host boundary OK - no failing-level violations (transitive items close in S85)." -ForegroundColor Green

@@ -1,2 +1,16 @@
+#!/bin/sh
+set -e
+# Brainiak local CI gate - fail-closed health gates + pass marker.
+# Preserves the existing lint-staged + gitleaks stages, then runs the
+# mandatory health gates for the staged tree before the commit lands.
+# Fail closed: if the gate script is missing, the commit is blocked.
 pnpm exec lint-staged
 gitleaks protect --staged
+root=$(git rev-parse --show-toplevel) || { echo "brainiak-ci-log: cannot determine repo root; aborting commit" >&2; exit 1; }
+gate="$root/scripts/brainiak-ci-log.sh"
+if [ ! -f "$gate" ]; then
+  echo "brainiak-ci-log: FATAL: $gate not found - commit blocked." >&2
+  echo "Restore scripts/brainiak-ci-log.sh to continue committing." >&2
+  exit 1
+fi
+exec bash "$gate" precommit

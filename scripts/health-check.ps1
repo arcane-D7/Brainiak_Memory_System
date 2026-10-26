@@ -1,4 +1,4 @@
-# Brainiak Workspace Health Check
+﻿# Brainiak Workspace Health Check
 # Usage: pwsh -File scripts/health-check.ps1
 #        pwsh -File scripts/health-check.ps1 -WithUI
 #
@@ -141,8 +141,8 @@ if (Get-Command $cargoAudit -ErrorAction SilentlyContinue) {
 Write-Host ""
 Write-Host "  ── Dashboard (TypeScript / React) ────────────" -ForegroundColor Magenta
 
-$dashboardDir = Join-Path $PSScriptRoot ".." "apps" "dashboard"
-$dashboardDir = [System.IO.Path]::GetFullPath($dashboardDir)
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$dashboardDir = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($repoRoot, "apps", "dashboard"))
 
 if (Test-Path $dashboardDir) {
     Write-Host "  Running tsc --noEmit..." -ForegroundColor Yellow
