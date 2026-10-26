@@ -4,8 +4,8 @@ Every Brainiak capability ships as an installable module. The host shell
 (`brainiak`, `brainiak-desktop`) is a fixed-hash loader — see
 [plugin-abi.md](plugin-abi.md) for the frozen ABI contract.
 
-> **S89-002 repo split:** the official module *sources* (core-*,
-> domain-*, util-*, ui-base, settings-core) live in the private
+> **S89-002 repo split:** the official module _sources_ (core-_,
+> domain-_, util-\*, ui-base, settings-core) live in the private
 > [`arcane-D7/brainiak-official-plugins`](https://github.com/arcane-D7/brainiak-official-plugins)
 > repository. This repo keeps the host, PDK, and ABI contract. Build the
 > official registry locally with
@@ -25,52 +25,52 @@ brainiak modules list
 
 ## Tool modules (`~/.brainiak/modules/tools/`)
 
-| Module | Tools | Execution |
-| ------ | ----- | --------- |
-| `core-files` | read_file, write_file, preview_patch, apply_patch, list_directory | native (wasm after cutover) |
-| `core-search` | search_workspace, search_workspace_memory, search_global_knowledge, search_symbols | native |
-| `core-index` | rebuild_index, skeletonize_file, symbol_skeleton | native |
-| `core-graph` | build_graph, graph_traverse, export_graph | native |
-| `core-context` | prepare_context_pack, create_task, update_task_status | native |
-| `core-system` | run_terminal_command, git_status, backup_workspace | native |
+| Module         | Tools                                                                              | Execution                   |
+| -------------- | ---------------------------------------------------------------------------------- | --------------------------- |
+| `core-files`   | read_file, write_file, preview_patch, apply_patch, list_directory                  | native (wasm after cutover) |
+| `core-search`  | search_workspace, search_workspace_memory, search_global_knowledge, search_symbols | native                      |
+| `core-index`   | rebuild_index, skeletonize_file, symbol_skeleton                                   | native                      |
+| `core-graph`   | build_graph, graph_traverse, export_graph                                          | native                      |
+| `core-context` | prepare_context_pack, create_task, update_task_status                              | native                      |
+| `core-system`  | run_terminal_command, git_status, backup_workspace                                 | native                      |
 
 ## Domain modules (`~/.brainiak/modules/domains/`)
 
-| Module | Tools | Prompt packs |
-| ------ | ----- | ------------ |
+| Module             | Tools                             | Prompt packs    |
+| ------------------ | --------------------------------- | --------------- |
 | `domain-retrieval` | retrieval.query, retrieval.rerank | retrieval-query |
-| `domain-graph` | graph.build, graph.god_nodes | graph-traverse |
-| `domain-search` | search.hybrid, search.files | — |
+| `domain-graph`     | graph.build, graph.god_nodes      | graph-traverse  |
+| `domain-search`    | search.hybrid, search.files       | —               |
 
 ## Utility modules (`~/.brainiak/modules/utils/`)
 
-| Module | Tools | Notes |
-| ------ | ----- | ----- |
-| `util-ast` | ast.skeleton, ast.symbols | |
-| `util-conversations` | conversations.search, conversations.compact | |
-| `util-telemetry` | telemetry.status | **OFF by default**, double consent gate |
-| `util-audit` | audit.list, audit.export | |
-| `util-techstack` | techstack.detect | |
-| `util-mcp` | mcp.status, mcp.register_client | |
-| `util-memory` | memory.add_event, memory.add_episode, memory.add_fact | |
-| `util-git` | git.history, git.branch | |
-| `util-tool-schema` | schema.validate | |
-| `util-app-service` | service.status | |
+| Module               | Tools                                                 | Notes                                   |
+| -------------------- | ----------------------------------------------------- | --------------------------------------- |
+| `util-ast`           | ast.skeleton, ast.symbols                             |                                         |
+| `util-conversations` | conversations.search, conversations.compact           |                                         |
+| `util-telemetry`     | telemetry.status                                      | **OFF by default**, double consent gate |
+| `util-audit`         | audit.list, audit.export                              |                                         |
+| `util-techstack`     | techstack.detect                                      |                                         |
+| `util-mcp`           | mcp.status, mcp.register_client                       |                                         |
+| `util-memory`        | memory.add_event, memory.add_episode, memory.add_fact |                                         |
+| `util-git`           | git.history, git.branch                               |                                         |
+| `util-tool-schema`   | schema.validate                                       |                                         |
+| `util-app-service`   | service.status                                        |                                         |
 
 ## Agent modules (`~/.brainiak/modules/agents/`)
 
-| Module | Tools | Packs |
-| ------ | ----- | ----- |
-| `agent-subagents` | agent.setup, agent.create, agent.run | `brainiak-agent-*` binaries on PATH |
-| `agent-skills` | skills.create, skills.approve, skills.search | seed skills in `~/.brainiak/skills/` |
+| Module            | Tools                                        | Packs                                |
+| ----------------- | -------------------------------------------- | ------------------------------------ |
+| `agent-subagents` | agent.setup, agent.create, agent.run         | `brainiak-agent-*` binaries on PATH  |
+| `agent-skills`    | skills.create, skills.approve, skills.search | seed skills in `~/.brainiak/skills/` |
 
 ## Provider drivers (`~/.brainiak/drivers/`)
 
-| Driver | Capabilities |
-| ------ | ------------ |
-| `anthropic` | thinking, tools, vision |
-| `openai_compatible` | thinking, tools |
-| `ollama` | tools |
+| Driver              | Capabilities            |
+| ------------------- | ----------------------- |
+| `anthropic`         | thinking, tools, vision |
+| `openai_compatible` | thinking, tools         |
+| `ollama`            | tools                   |
 
 ## UI views (`~/.brainiak/views/`)
 
