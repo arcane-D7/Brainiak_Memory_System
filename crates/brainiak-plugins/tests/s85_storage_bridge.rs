@@ -65,13 +65,25 @@ fn handle_rejects_injection_payload() {
 #[test]
 fn without_handle_structured_denial() {
     // No StorageHandle → the S83 structured denial (no crash, no data).
+    // The util-common wasm now lives in the private official-plugins repo
+    // (S89-002 repo split); when it is not checked out locally the test
+    // skips — the denial path is also covered by the in-repo wasm fixtures.
     let rt = WasmRuntime::new();
-    let wasm = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../modules/util-common/target/wasm32-wasip1/debug/brainiak_mod_util_common.wasm")
-        .canonicalize()
+    let candidates = [
+        // Private repo checkout (sibling of the public repo).
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../brainiak-official-plugins/util-common/target/wasm32-wasip1/debug/brainiak_mod_util_common.wasm"),
+        // Legacy in-repo location (pre-split).
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../modules/util-common/target/wasm32-wasip1/debug/brainiak_mod_util_common.wasm"),
+    ];
+    let wasm = candidates
+        .iter()
+        .map(|p| p.canonicalize().unwrap_or_default())
+        .find(|p| p.exists())
         .unwrap_or_default();
     if !wasm.exists() {
-        eprintln!("skipping: build util-common wasm first");
+        eprintln!("skipping: util-common wasm not built (official-plugins repo not checked out)");
         return;
     }
     let plugin = brainiak_plugins::DiscoveredPlugin {

@@ -193,7 +193,10 @@ mod tests {
         // Expiry in the past — must flip to expired on read.
         s.insert_approval_request(&pending("a3", -60)).unwrap();
         let list = s.list_approval_requests("pending").unwrap();
-        assert!(list.is_empty(), "expired requests must not appear as pending");
+        assert!(
+            list.is_empty(),
+            "expired requests must not appear as pending"
+        );
         let expired = s.list_approval_requests("expired").unwrap();
         assert_eq!(expired.len(), 1);
     }
@@ -225,7 +228,9 @@ mod tests {
     #[test]
     fn resolve_missing_fails() {
         let s = storage();
-        let err = s.resolve_approval_request("nope", true, "user").unwrap_err();
+        let err = s
+            .resolve_approval_request("nope", true, "user")
+            .unwrap_err();
         assert!(err.to_string().contains("not found"));
     }
 

@@ -2,8 +2,8 @@ pub mod composition;
 
 use std::sync::Arc;
 use tauri::{
-    menu::{Menu, MenuItem},
     Manager,
+    menu::{Menu, MenuItem},
 };
 
 // Default Brainiak API port (aligned with CLI and dashboard).

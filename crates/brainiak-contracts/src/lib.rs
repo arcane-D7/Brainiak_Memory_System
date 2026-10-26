@@ -638,7 +638,10 @@ mod tests {
         assert_eq!(linux.platform, "linux-x86_64");
         // Different artifacts → different locked digests, proving no
         // cross-OS fallback.
-        assert_ne!(win.packages["mem"].artifact_sha256, linux.packages["mem"].artifact_sha256);
+        assert_ne!(
+            win.packages["mem"].artifact_sha256,
+            linux.packages["mem"].artifact_sha256
+        );
     }
 
     #[test]
