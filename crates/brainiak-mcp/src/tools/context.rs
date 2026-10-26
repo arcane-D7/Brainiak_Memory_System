@@ -672,9 +672,13 @@ fn apply_pii_overrides(
     if overrides.is_empty() {
         return redacted.to_string();
     }
+    // Path comparison must be separator-agnostic: overrides may be stored
+    // with forward slashes while the index reports OS-native separators
+    // (Windows backslashes), and vice versa.
+    let normalize = |p: &str| p.replace('\\', "/");
     let approved_kinds: std::collections::HashSet<&str> = overrides
         .iter()
-        .filter(|row| row.file == file)
+        .filter(|row| normalize(&row.file) == normalize(file))
         .map(|row| row.pii_type.as_str())
         .collect();
     if approved_kinds.is_empty() {
@@ -851,7 +855,7 @@ mod tests {
             .add_pii_override(&PiiOverride {
                 id: "ov-1".to_string(),
                 workspace_id: "ws-pii".to_string(),
-                file: abs_file,
+                file: abs_file.clone(),
                 line: 1,
                 pii_type: "email".to_string(),
                 created_at: now,
