@@ -193,10 +193,14 @@ mod tests {
 
     #[test]
     fn test_run_with_timeout() {
-        // On Unix, `sleep 10` will timeout
-        // On Windows, `timeout 10` will timeout
+        // On Unix, `sleep 10` will timeout.
+        // On Windows, `timeout` reads stdin and can exit immediately when
+        // stdin is not a console (flaky under test harnesses); `ping -n`
+        // sleeps without touching stdin, so it is the reliable sleep.
+        // No output redirection: `>nul` is a cmd-only device path and fails
+        // outright under PowerShell hosts.
         let cmd = if cfg!(windows) {
-            "timeout 10"
+            "ping -n 11 127.0.0.1"
         } else {
             "sleep 10"
         };
