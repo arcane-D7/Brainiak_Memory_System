@@ -1,0 +1,9 @@
+#!/bin/sh
+# After commit, write a simple CI-PASS log under the commit SHA.
+root=$(git rev-parse --show-toplevel) || { echo "brainiak-ci-log: cannot determine repo root" >&2; exit 1; }
+gate="$root/scripts/brainiak-ci-log.sh"
+if [ ! -f "$gate" ]; then
+  echo "brainiak-ci-log: missing $gate; no log written." >&2
+  exit 1
+fi
+exec bash "$gate" postcommit
