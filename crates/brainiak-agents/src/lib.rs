@@ -97,8 +97,12 @@ fn from_stored(row: &brainiak_storage::StoredApprovalRequest) -> Option<Approval
         arguments: serde_json::from_str(&row.arguments).unwrap_or(Value::Null),
         reason: row.reason.clone(),
         workspace_id: row.workspace_id.clone(),
-        created_at: DateTime::parse_from_rfc3339(&row.created_at).ok()?.with_timezone(&Utc),
-        expires_at: DateTime::parse_from_rfc3339(&row.expires_at).ok()?.with_timezone(&Utc),
+        created_at: DateTime::parse_from_rfc3339(&row.created_at)
+            .ok()?
+            .with_timezone(&Utc),
+        expires_at: DateTime::parse_from_rfc3339(&row.expires_at)
+            .ok()?
+            .with_timezone(&Utc),
         status: match row.status.as_str() {
             "pending" => ApprovalStatus::Pending,
             "approved" => ApprovalStatus::Approved,
@@ -962,11 +966,21 @@ mod tests {
 
     #[test]
     fn approval_queue_persists_across_db_reopen() {
+        // Serialise tests that swap the global APPROVAL_DB_PATH.
+        let _lock = APPROVAL_TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap().to_string();
         {
             set_approval_db_path(&path);
-            let id = request_approval("agent-x", "run_task", &json!({"task": "cargo test"}), "needs approval", "ws-1");
+            let id = request_approval(
+                "agent-x",
+                "run_task",
+                &json!({"task": "cargo test"}),
+                "needs approval",
+                "ws-1",
+            );
             let pending = get_pending_approvals();
             assert_eq!(pending.len(), 1);
             assert_eq!(pending[0].id, id);
@@ -987,6 +1001,10 @@ mod tests {
 
     #[test]
     fn resolve_via_db_updates_status() {
+        // Serialise tests that swap the global APPROVAL_DB_PATH.
+        let _lock = APPROVAL_TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap().to_string();
         set_approval_db_path(&path);
@@ -1005,7 +1023,11 @@ mod tests {
 
         let (_reg, mut rx) = register_agent_run("agent-c1", "ws-1", "long task")
             .expect("registration must succeed for a fresh agent");
-        assert!(list_running_agents().iter().any(|a| a.agent_id == "agent-c1"));
+        assert!(
+            list_running_agents()
+                .iter()
+                .any(|a| a.agent_id == "agent-c1")
+        );
 
         // No db file needed for the signal itself; pass a temp path so the
         // audit write is exercised harmlessly.
@@ -1041,11 +1063,16 @@ mod tests {
         assert!(dup.is_none(), "duplicate concurrent run must be rejected");
         drop(reg);
         let again = register_agent_run("agent-c3", "ws-1", "task after finish");
-        assert!(again.is_some(), "after deregistration the agent can run again");
+        assert!(
+            again.is_some(),
+            "after deregistration the agent can run again"
+        );
     }
 
     lazy_static::lazy_static! {
         /// Tests touching CANCELLATIONS run one at a time.
         static ref CANCEL_TEST_MUTEX: Mutex<()> = Mutex::new(());
+        /// Tests that swap the global APPROVAL_DB_PATH run one at a time.
+        static ref APPROVAL_TEST_MUTEX: Mutex<()> = Mutex::new(());
     }
 }
