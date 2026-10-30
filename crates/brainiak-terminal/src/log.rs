@@ -141,11 +141,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_log_dir_permissions() {
+        // Exercise the production path: MirrorLog::new owns the directory
+        // creation contract (create_dir_all + chmod 0700). Creating the dir
+        // here with std::fs::create_dir_all directly would race the
+        // production chmod and assert on umask-default (755) permissions.
+        let mut log = MirrorLog::new("perm-check-test").unwrap();
         let dir = log_dir();
-        // Ensure dir exists
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir).unwrap();
-        }
         let perms = std::fs::metadata(&dir).unwrap().permissions();
         let mode = perms.mode();
         // Check that the directory has 0o700 permissions (or more restrictive)
@@ -155,5 +156,6 @@ mod tests {
             "log dir should have 0700 permissions, got {:o}",
             mode & 0o777
         );
+        let _ = std::fs::remove_file(log.path());
     }
 }
