@@ -51,8 +51,8 @@ importers:
         specifier: ^26.3.1
         version: 26.3.1(typescript@5.9.3)
       i18next-http-backend:
-        specifier: ^4.0.0
-        version: 4.0.0
+        specifier: ^4.0.4
+        version: 4.0.4
       lucide-react:
         specifier: ^1.47.0
         version: 1.47.0(react@19.2.5)
@@ -1677,8 +1677,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  i18next-http-backend@4.0.0:
-    resolution: {integrity: sha512-EgSjO3Q1G6f2Q5oy7u9mmxuesE0oSfzAD97NFBjC8EmkK4guBSYLljM0Fng3DarMWIIkU70jfo4+mUzmyVISTA==}
+  i18next-http-backend@4.0.4:
+    resolution: {integrity: sha512-nG9OQKvUsPiTVUBg1rCGmvmWhzxC9GOxVbGdTYyejHVMSUjutt1hiBNVSzhB/ZE7keL9Xkb880kUfhDovV5T5g==}
     engines: {node: '>=18'}
 
   i18next@26.3.1:
@@ -3919,7 +3919,7 @@ snapshots:
 
   husky@9.1.7: {}
 
-  i18next-http-backend@4.0.0: {}
+  i18next-http-backend@4.0.4: {}
 
   i18next@26.3.1(typescript@5.9.3):
     optionalDependencies:
