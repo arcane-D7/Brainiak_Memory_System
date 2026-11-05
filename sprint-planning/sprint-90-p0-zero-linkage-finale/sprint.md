@@ -177,7 +177,7 @@ cli-dispatch.md` rows flip to "closed".
 | **Type**             | Release                   |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | The sprint's raison d'être — fixed-hash shell |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (2026-11-05) — proof PASSED |
 
 #### Context
 
@@ -188,11 +188,13 @@ byte-identical and the new tool functional. Binary size delta vs the
 pre-modularization host recorded. This evidence goes into the signing-
 readiness checklist (S89-005) as the final item.
 
-#### Evidence (2026-11-06)
+#### Evidence (2026-11-05 — PROOF PASSED)
 
-- Script created: `scripts/empty-shell-proof.sh` — complete, ready to run once `apps/cli` compiles with `--features full`.
-- Documentation created: `docs/empty-shell-proof.md` — covers scope, non-scope, blocker, resolution path, and evidence format.
-- Host binary compiled successfully with profile `core`: SHA-256 `74afb52e3cda8e1192db280597ada035b731ec0dff91c0e4860a2672db1afd87` (6,935,072 bytes).
+- Executed end-to-end in WSL Ubuntu-24.04 (clean userland) with profile `full`.
+- Host SHA-256 BEFORE = AFTER = `2f70cc5a3c442b6a7a636743d425892dd50c931404e19ae1784072901c79ecc1` (45,948,144 bytes) — **byte-identical**.
+- Cycle: initial module install from registry (tools=6, domains=3, utils=10, agents=2, drivers=3, views=21, prompt_packs=2, view_schemas=20) → `util-common` version bump → registry rebuild (WASM, publish-registry.sh) → `modules install --registry` update → hash re-verification.
+- Structured evidence: `clean-install-output/empty-shell-proof.json` (local, gitignored); script is re-runnable: `BRAINIAK_BUILD_PROFILE=full bash scripts/empty-shell-proof.sh`.
+- WSL git auth for the private PDK dependency: Git Credential Manager via interop + `net.git-fetch-with-cli` (documented in the runbook).
 - **BLOCKED**: the `modules` subcommand is gated by `#[cfg(feature = "full")]`, but `apps/cli` does not compile with `--features full` or `--features memory` due to in-progress S90-003 refactoring (parallel agent scope). Errors: `dispatch_to_module` uncalled gate (`memory`), `create_client`/`validate_provider_config` missing (`full`).
 - Proof cannot be executed end-to-end until `apps/cli` compiles with a profile that includes the `modules` subcommand.
 - Linker override applied in script: `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc` (WSL lacks CI-only `/opt/data/home/.local/ldtools/gcc-lld`).
