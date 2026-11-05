@@ -5,9 +5,12 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::get,
 };
+use brainiak_memory::embedding::{
+    EmbedRequest, EmbeddingProvider, OpenAiCompatibleConfig, OpenAiCompatibleProvider,
+};
 use brainiak_memory::{
-    add_fact_db, create_episode_db, record_event_db, search_workspace_memory_db,
-    search_workspace_memory_raw_events_db,
+    add_fact_db, create_episode_db, hybrid_search_episodes, record_event_db,
+    search_workspace_memory_raw_events_db, store_episode_embedding, store_fact_embedding,
 };
 use clap::{Parser, Subcommand};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -15,6 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use uuid::Uuid;
 
 const MEMORY_SCHEMA_VERSION: i64 = 1;
@@ -114,6 +118,33 @@ struct Stats {
 struct ServerState {
     db: PathBuf,
     token: String,
+    embedding: Option<Arc<dyn EmbeddingProvider>>,
+}
+
+/// Build the domain embedding provider from environment variables when configured.
+/// Returns None (local_only) when any required variable is absent (RULE-4).
+fn build_embedding_provider() -> Option<Arc<dyn EmbeddingProvider>> {
+    let base_url = std::env::var("BRAINIAK_EMBEDDING_BASE_URL").ok()?;
+    let model = std::env::var("BRAINIAK_EMBEDDING_MODEL").ok()?;
+    let api_key_env = std::env::var("BRAINIAK_EMBEDDING_API_KEY_ENV")
+        .unwrap_or_else(|_| "BRAINIAK_EMBEDDING_API_KEY".to_string());
+    let dimension: usize = std::env::var("BRAINIAK_EMBEDDING_DIMENSION")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1536);
+    let config = OpenAiCompatibleConfig {
+        base_url,
+        model,
+        api_key_env,
+        dimension,
+    };
+    match OpenAiCompatibleProvider::new(config) {
+        Ok(p) => Some(Arc::new(p)),
+        Err(e) => {
+            eprintln!("embedding_provider_config_error:{e}");
+            None
+        }
+    }
 }
 
 fn authorized(headers: &HeaderMap, token: &str) -> bool {
@@ -136,15 +167,23 @@ async fn search_endpoint(
     if !authorized(&headers, &state.token) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    let episodes = search_workspace_memory_db(
-        state.db.to_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?,
-        &workspace,
-        &query,
-        50,
-    )
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let db_path = state.db.to_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    let query_embedding = if let Some(provider) = &state.embedding {
+        provider
+            .embed(EmbedRequest {
+                inputs: vec![query.clone()],
+            })
+            .await
+            .ok()
+            .and_then(|r| r.embeddings.into_iter().next())
+    } else {
+        None
+    };
+    let results =
+        hybrid_search_episodes(db_path, &workspace, &query, query_embedding.as_deref(), 50)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(
-        serde_json::to_value(episodes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+        serde_json::to_value(results).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
     ))
 }
 
@@ -167,8 +206,17 @@ async fn stats_endpoint(
     ))
 }
 
-async fn serve_memory(db: PathBuf, token: String, bind: String) -> Result<()> {
-    let state = ServerState { db, token };
+async fn serve_memory(
+    db: PathBuf,
+    token: String,
+    bind: String,
+    embedding: Option<Arc<dyn EmbeddingProvider>>,
+) -> Result<()> {
+    let state = ServerState {
+        db,
+        token,
+        embedding,
+    };
     let app = Router::new()
         .route("/health", get(health))
         .route("/v1/stats", get(stats_endpoint))
@@ -283,11 +331,13 @@ fn require_token(cli: &Cli, db: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run(cli: Cli) -> Result<()> {
+async fn run_async(cli: Cli) -> Result<()> {
     let db = db_path(&cli);
     let conn = open_db(&db)?;
     migrate(&conn)?;
     require_token(&cli, &db)?;
+    let embedding = build_embedding_provider();
+    let db_str = db.to_str().context("invalid database path")?;
     match cli.command {
         Commands::Init => {
             let existing: Option<String> = conn
@@ -315,7 +365,7 @@ fn run(cli: Cli) -> Result<()> {
                 .ok_or_else(|| {
                     anyhow::anyhow!("memory token required for server; run init first")
                 })?;
-            tokio::runtime::Runtime::new()?.block_on(serve_memory(db, token, bind))?;
+            serve_memory(db, token, bind, embedding).await?;
         }
         Commands::AddEvent {
             workspace,
@@ -345,7 +395,7 @@ fn run(cli: Cli) -> Result<()> {
             confidence,
         } => {
             let id = add_fact_db(
-                db.to_str().context("invalid database path")?,
+                db_str,
                 &workspace,
                 None,
                 &fact,
@@ -358,6 +408,17 @@ fn run(cli: Cli) -> Result<()> {
                 None,
                 None,
             )?;
+            if let Some(provider) = &embedding {
+                let resp = provider
+                    .embed(EmbedRequest {
+                        inputs: vec![fact.clone()],
+                    })
+                    .await
+                    .context("embedding provider failed for fact")?;
+                if let Some(vec) = resp.embeddings.into_iter().next() {
+                    store_fact_embedding(db_str, &id, &vec, provider.model_id())?;
+                }
+            }
             println!("fact_created:{id}");
         }
         Commands::AddEpisode {
@@ -366,14 +427,17 @@ fn run(cli: Cli) -> Result<()> {
             summary,
             themes,
         } => {
-            let id = create_episode_db(
-                db.to_str().context("invalid database path")?,
-                &workspace,
-                &title,
-                &summary,
-                themes,
-                "low",
-            )?;
+            let id = create_episode_db(db_str, &workspace, &title, &summary, themes, "low")?;
+            if let Some(provider) = &embedding {
+                let text = format!("{title} {summary}");
+                let resp = provider
+                    .embed(EmbedRequest { inputs: vec![text] })
+                    .await
+                    .context("embedding provider failed for episode")?;
+                if let Some(vec) = resp.embeddings.into_iter().next() {
+                    store_episode_embedding(db_str, &id, &vec, provider.model_id())?;
+                }
+            }
             println!("episode_created:{id}");
         }
         Commands::Search {
@@ -381,21 +445,45 @@ fn run(cli: Cli) -> Result<()> {
             query,
             limit,
         } => {
-            let mut episodes = search_workspace_memory_db(
-                db.to_str().context("invalid database path")?,
+            let query_embedding = if let Some(provider) = &embedding {
+                provider
+                    .embed(EmbedRequest {
+                        inputs: vec![query.clone()],
+                    })
+                    .await
+                    .ok()
+                    .and_then(|r| r.embeddings.into_iter().next())
+            } else {
+                None
+            };
+            let scored = hybrid_search_episodes(
+                db_str,
                 &workspace,
                 &query,
+                query_embedding.as_deref(),
                 limit,
             )?;
+            let episodes: Vec<_> = scored.iter().map(|s| &s.episode).collect();
             if episodes.len() < limit {
-                episodes.extend(search_workspace_memory_raw_events_db(
-                    db.to_str().context("invalid database path")?,
+                let mut fallback = search_workspace_memory_raw_events_db(
+                    db_str,
                     &workspace,
                     &query,
                     limit - episodes.len(),
-                )?);
+                )?;
+                let mut out: Vec<Value> = episodes
+                    .iter()
+                    .map(|e| serde_json::to_value(e).unwrap_or_default())
+                    .collect();
+                out.extend(
+                    fallback
+                        .drain(..)
+                        .map(|e| serde_json::to_value(e).unwrap_or_default()),
+                );
+                println!("{}", serde_json::to_string_pretty(&out)?);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&scored)?);
             }
-            println!("{}", serde_json::to_string_pretty(&episodes)?);
         }
         Commands::List { workspace, limit } => {
             let events: Vec<(String,String,String)> = conn.prepare("SELECT id,event_type,payload FROM memory_raw_events WHERE workspace_id=?1 ORDER BY created_at DESC LIMIT ?2")?.query_map(params![workspace, limit as i64], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -449,7 +537,7 @@ fn run(cli: Cli) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    run(Cli::parse())
+    tokio::runtime::Runtime::new()?.block_on(run_async(Cli::parse()))
 }
 
 #[cfg(test)]
@@ -558,5 +646,14 @@ mod tests {
             .optional()?;
         assert_eq!(existing.as_deref(), Some("stable-token"));
         Ok(())
+    }
+
+    #[test]
+    fn local_only_when_embedding_env_absent() {
+        unsafe {
+            std::env::remove_var("BRAINIAK_EMBEDDING_BASE_URL");
+            std::env::remove_var("BRAINIAK_EMBEDDING_MODEL");
+        }
+        assert!(build_embedding_provider().is_none());
     }
 }

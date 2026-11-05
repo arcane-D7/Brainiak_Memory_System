@@ -91,6 +91,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub mod ann_generations;
+pub mod embedding;
 
 /// A vector index that uses HNSW (via `fast-hnsw`) for O(log N) approximate
 /// nearest-neighbour search with cosine distance, falling back to O(N) linear
