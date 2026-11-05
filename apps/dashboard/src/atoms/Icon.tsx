@@ -41,7 +41,8 @@ export type IconName =
   | "Projects"
   | "Conversations"
   | "Skills"
-  | "Event Memory"
+    | "Marketplace"
+    | "Event Memory"
   | "Knowledge"
   | "Security"
   | "Settings"
@@ -69,7 +70,8 @@ const LUCIDE: Record<string, React.ComponentType<{ size?: number; className?: st
   Projects: LayoutGrid,
   Conversations: MessageSquare,
   Skills: Sparkles,
-  "Event Memory": Clock,
+    Marketplace: Package,
+    "Event Memory": Clock,
   Knowledge: BookOpen,
   Security: Shield,
   Settings: SettingsIcon,

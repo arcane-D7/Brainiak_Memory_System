@@ -17,7 +17,8 @@
 		"projects": "Projects",
 		"conversations": "Conversations",
 		"skills": "Skills",
-		"audit": "Audit",
+				"marketplace": "Marketplace",
+				"audit": "Audit",
 		"policy": "Policy",
 		"settings": "Settings"
 	},

@@ -24,6 +24,7 @@ export const enCommon = {
 		projects: "Projects",
 		conversations: "Conversations",
 		skills: "Skills",
+		marketplace: "Marketplace",
 		audit: "Audit",
 		policy: "Policy",
 		settings: "Settings",

@@ -264,6 +264,21 @@ pub struct StoredFact {
     pub created_at: String,
 }
 
+/// Episode row from memory_episodes table — mirrors brainiak_memory::Episode
+/// but lives in the trust-anchor storage crate so API handlers can query
+/// episodes without linking the migrated brainiak-memory crate (S90-001).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredEpisode {
+    pub id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub summary: String,
+    pub related_events: Vec<String>,
+    pub themes: Vec<String>,
+    pub sensitivity: String,
+    pub created_at: String,
+}
+
 // ---------------------------------------------------------------------------
 // UX-4401: New storage table row types
 // ---------------------------------------------------------------------------

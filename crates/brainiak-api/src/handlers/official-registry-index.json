@@ -1,0 +1,14 @@
+[
+  {"name": "core-context", "version": "dev", "artifact": "core-context.wasm", "sha256": "4566e1dff759e17a646b9e9096804d41bab0e2ec9022bcd36aff3672390aadd1"},
+  {"name": "core-files", "version": "dev", "artifact": "core-files.wasm", "sha256": "abee124ad4657718a58092e663e12d3394c0730bc7d96206bf8703814fdcf5f9"},
+  {"name": "core-graph", "version": "dev", "artifact": "core-graph.wasm", "sha256": "49a11fbb85d7bd5f833c7b085f54359242774a5a3c2e4d537e935f2e197c92d1"},
+  {"name": "core-index", "version": "dev", "artifact": "core-index.wasm", "sha256": "dd6efedde96de43364d310061bdeaa3a5e74edc46a41db1cba6c9ce68a46201e"},
+  {"name": "core-search", "version": "dev", "artifact": "core-search.wasm", "sha256": "ff1ec17ef38fe39610b33a96f383dc30ecd0bf77b354b61eb1f105195911fee2"},
+  {"name": "core-system", "version": "dev", "artifact": "core-system.wasm", "sha256": "fda30a8f13628d63ecd39ffd816df83597d8dc2307141eb64151d053b2f3cb75"},
+  {"name": "domain-graph", "version": "dev", "artifact": "domain-graph.wasm", "sha256": "174ab3032d8ba62c11da17da63e9cf6284325f79b175986c1d9d7d41a4f44675"},
+  {"name": "domain-retrieval", "version": "dev", "artifact": "domain-retrieval.wasm", "sha256": "0badbd4e40d2311fc0f80b54fe9ff4795c88ee9912cd13de530238b37c76630b"},
+  {"name": "domain-search", "version": "dev", "artifact": "domain-search.wasm", "sha256": "0eb54a4ae4482a9ebd112e2834f370bd79662dbcc6679c6131e94865df09c6e3"},
+  {"name": "util-common", "version": "dev", "artifact": "util-common.wasm", "sha256": "a7d49afb4bc4bc828231a1694bd95f95f180cca6ef45decbbfcb8d350409d3c9"},
+  {"name": "settings-core", "version": "0.3.1", "artifact": null, "sha256": null, "kind": "ui"},
+  {"name": "ui-base", "version": "0.3.1", "artifact": null, "sha256": null, "kind": "ui"}
+]

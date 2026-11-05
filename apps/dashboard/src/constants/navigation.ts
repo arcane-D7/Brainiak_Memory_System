@@ -12,6 +12,7 @@ export type NavPage =
   | "Projects"
   | "Conversations"
   | "Skills"
+  | "Marketplace"
   | "Event Memory"
   | "Knowledge"
   | "Tech Stack"
@@ -44,6 +45,7 @@ export const NAV_SECTIONS = [
       "Projects",
       "Conversations",
       "Skills",
+      "Marketplace",
     ] as NavPage[],
   },
   {
@@ -70,6 +72,7 @@ const NAV_LABEL_KEY: Partial<Record<NavPage, string>> = {
   Projects: "nav.projects",
   Conversations: "nav.conversations",
   Skills: "nav.skills",
+  Marketplace: "nav.marketplace",
   Audit: "nav.audit",
   Policy: "nav.policy",
   Settings: "nav.settings",

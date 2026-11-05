@@ -21,7 +21,7 @@ use brainiak_local_models::stack::{ModelStackManager, StackActivationReport, Sta
 use brainiak_memory::{
     add_fact_db, find_duplicate_facts_db, get_session_facts_db, hybrid_search_episodes,
     list_sessions_db, load_graph_db, merge_duplicate_facts_db, record_event_db,
-    search_workspace_memory_db, store_episode_embedding,
+    store_episode_embedding,
 };
 use brainiak_models::{
     AcceleratorPreference, ArtifactFile, ArtifactSource, BrainiakRole, EmbeddingRequest,
@@ -594,6 +594,15 @@ pub fn build_router(state: SharedState) -> Router {
         .route(
             "/api/v1/modules",
             get(handlers::modules::list_installed_modules),
+        )
+        // Marketplace catalog (S89-004): official + external registry index
+        .route(
+            "/api/v1/marketplace/catalog",
+            get(handlers::marketplace::marketplace_catalog),
+        )
+        .route(
+            "/api/v1/marketplace/install",
+            post(handlers::marketplace::marketplace_install),
         )
         // Views (S88-005): resolved navigation + routes for the shell
         .route(
