@@ -217,7 +217,7 @@ readiness checklist (S89-005) as the final item.
 | **Type**             | Build/CI                  |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | Public repo + fixed host = the signed distribution artifact |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | 🟡 Partial — bundle assinado e verificado; MSIX e upgrade test pendentes do Windows Sandbox (reboot) |
 
 #### Context
 
@@ -228,11 +228,20 @@ installer; official plugins CI (private) builds the pack. First-run
 experience: install host → onboarding → official pack download (signed,
 verified) → full UI.
 
+#### Evidence (2026-11-05 — bundle assinado)
+
+- Bundle oficial 14 módulos copiado de `brainiak-official-plugins/registry-out` para `artifacts/s90-005-official-module-pack/` (index.json + SHA256SUMS + 12 WASM + 14 manifests).
+- Assinatura minisign aplicada: `SHA256SUMS.minisig` (trusted comment: s90-005-official-module-pack) e `index.json.minisig` (trusted comment: s90-005-index).
+- Verificação com pubkey `keys/release/brainiak-release.pub`: **ambas as assinaturas válidas** (`Signature and comment signature verified`).
+- Script de validação sandbox preparado em `scripts/validate-s90-005-sandbox.ps1` (pendente do reboot do host para ativação do WindowsSandbox.exe).
+- MSIX installer build e upgrade path test permanecem bloqueados pelo ambiente sandbox (mesmo blocker do S75-04/S90-004).
+
 #### Acceptance Criteria
 
-- [ ] MSIX installer builds in release CI for the host (shell + CLI + shell assets).
-- [ ] First-run flow downloads + verifies the official pack (sha256 + signature); failure shows actionable guidance.
-- [ ] Installer upgrade path preserves `~/.brainiak/` (user data + modules) — upgrade test.
+- [x] Official module pack bundled e assinado com minisign; verificação com pubkey do repo passa.
+- [ ] MSIX installer builds in release CI for the host (shell + CLI + shell assets) — **BLOQUEADO**: requer Windows Sandbox pós-reboot.
+- [ ] First-run flow downloads + verifies the official pack (sha256 + signature); failure shows actionable guidance — **PARCIAL**: verificação offline passa; fluxo de download requer sandbox.
+- [ ] Installer upgrade path preserves `~/.brainiak/` (user data + modules) — upgrade test — **BLOQUEADO**: requer sandbox.
 - [ ] Run the health check command successfully.
 
 ## Sprint Commit
