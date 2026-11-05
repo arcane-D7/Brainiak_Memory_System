@@ -19,8 +19,7 @@ use brainiak_local_models::RuntimeLoadRequest;
 use brainiak_local_models::provider_catalog::ProviderSelection;
 use brainiak_local_models::stack::{ModelStackManager, StackActivationReport, StackResourceBudget};
 use brainiak_memory::{
-    add_fact_db, find_duplicate_facts_db, get_session_facts_db, hybrid_search_episodes,
-    list_sessions_db, load_graph_db, merge_duplicate_facts_db, record_event_db,
+    get_session_facts_db, hybrid_search_episodes, list_sessions_db, load_graph_db,
     store_episode_embedding,
 };
 use brainiak_models::{

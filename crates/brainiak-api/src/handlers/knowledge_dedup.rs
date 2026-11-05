@@ -15,15 +15,10 @@ pub(crate) async fn find_knowledge_duplicates(
     State(state): State<SharedState>,
     Query(q): Query<DedupQuery>,
 ) -> ApiResult<Value> {
-    let db_path = {
-        state
-            .base_dir
-            .join("auth.db")
-            .to_string_lossy()
-            .into_owned()
-    };
+    // S90: dispatch via storage bridge instead of brainiak_memory crate
+    let storage = state.get_storage()?;
     let ws_id = q.workspace.as_deref().unwrap_or("global");
-    let groups = find_duplicate_facts_db(&db_path, ws_id)?;
+    let groups = storage.find_duplicate_facts(ws_id)?;
     let groups_json: Vec<Value> = groups
         .into_iter()
         .map(|facts| {
@@ -62,15 +57,10 @@ pub(crate) async fn merge_knowledge_duplicates(
     State(state): State<SharedState>,
     Json(body): Json<MergeDedupBody>,
 ) -> ApiResult<Value> {
-    let db_path = {
-        state
-            .base_dir
-            .join("auth.db")
-            .to_string_lossy()
-            .into_owned()
-    };
+    // S90: dispatch via storage bridge instead of brainiak_memory crate
+    let storage = state.get_storage()?;
     let ws_id = body.workspace.as_deref().unwrap_or("global");
-    merge_duplicate_facts_db(&db_path, ws_id, &body.keep_id, &body.merge_ids)?;
+    storage.merge_duplicate_facts(ws_id, &body.keep_id, &body.merge_ids)?;
     Ok(Json(json!({"ok": true, "merged": body.merge_ids.len()})))
 }
 
