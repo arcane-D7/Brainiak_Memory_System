@@ -249,19 +249,112 @@ pub fn run_terminal(_args: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub fn run_indexer(_args: &[String]) -> Result<()> {
+pub fn run_indexer(args: &[String]) -> Result<()> {
     let base = brainiak_home();
     let storage = brainiak_storage::Storage::open(base.join("auth.db").to_str().unwrap_or(""))?;
-    let workspaces = storage.list_workspaces()?;
-    let Some(ws) = workspaces.first() else {
-        anyhow::bail!("no workspaces — run: brainiak workspace create");
+    let op = args.first().map(String::as_str).unwrap_or("rebuild");
+    let flag = |name: &str| -> Option<String> {
+        args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
     };
-    let output = brainiak_indexer::build_index(&ws.roots)?;
-    println!(
-        "indexer: workspace={} files={} symbols={}",
-        ws.id,
-        output.files.len(),
-        output.symbols.len()
-    );
+    let has_flag = |name: &str| -> bool { args.iter().any(|a| a == name) };
+    match op {
+        "rebuild" => {
+            let workspace = flag("--workspace")
+                .ok_or_else(|| anyhow::anyhow!("brainiak-indexer rebuild --workspace <id>"))?;
+            let full = has_flag("--full");
+            let all = storage.list_workspaces()?;
+            let ws = all
+                .into_iter()
+                .find(|w| w.id == workspace)
+                .ok_or_else(|| anyhow::anyhow!("workspace not found"))?;
+            let roots = ws.roots.clone();
+            let persistence_path = base
+                .join("workspaces")
+                .join(&workspace)
+                .join("index.manager.bin");
+            let manager = brainiak_indexer::index_manager::IndexManager::open(
+                &workspace,
+                roots,
+                Some(persistence_path.clone()),
+                None,
+            )?;
+            let job = tokio::runtime::Runtime::new()?.block_on(
+                brainiak_app_service::AppService::rebuild_manager_index_with_embedding_role(
+                    &storage, &workspace, &manager, None, false, full,
+                ),
+            )?;
+            let snapshot = manager.snapshot();
+            let index = &snapshot.index;
+            let revision = manager.status().revision;
+            println!(
+                "{}",
+                serde_json::to_string(&serde_json::json!({
+                    "command": "rebuild",
+                    "workspace": workspace,
+                    "out_path": persistence_path.display().to_string(),
+                    "files_indexed": job.files_indexed,
+                    "symbols_found": job.symbols_found,
+                    "tests": index.tests.len(),
+                    "mode": if full { "full" } else { "incremental" },
+                    "revision": revision,
+                }))?
+            );
+        }
+        "status" => {
+            let workspace = flag("--workspace")
+                .ok_or_else(|| anyhow::anyhow!("brainiak-indexer status --workspace <id>"))?;
+            let out_path = base
+                .join("workspaces")
+                .join(&workspace)
+                .join("index.manager.bin");
+            if !out_path.exists() {
+                println!(
+                    "{}",
+                    serde_json::to_string(&serde_json::json!({
+                        "command": "status",
+                        "workspace": workspace,
+                        "exists": false,
+                    }))?
+                );
+                return Ok(());
+            }
+            let ws = storage
+                .list_workspaces()?
+                .into_iter()
+                .find(|candidate| candidate.id == workspace)
+                .ok_or_else(|| anyhow::anyhow!("workspace not found"))?;
+            let roots = ws.roots.clone();
+            let manager = brainiak_indexer::index_manager::IndexManager::open(
+                &workspace,
+                roots,
+                Some(out_path.clone()),
+                None,
+            )?;
+            let snapshot = manager.snapshot();
+            let branch = ws
+                .roots
+                .first()
+                .and_then(|root| brainiak_git::current_branch(root).ok())
+                .unwrap_or_else(|| "unknown".to_string());
+            let files = snapshot.index.files.len();
+            let symbols = snapshot.index.symbols.len();
+            let tests = snapshot.index.tests.len();
+            let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+            println!(
+                "{}",
+                serde_json::to_string(&serde_json::json!({
+                    "command": "status",
+                    "workspace": workspace,
+                    "exists": true,
+                    "branch": branch,
+                    "files": files,
+                    "symbols": symbols,
+                    "tests": tests,
+                    "index_size_kb": size / 1024,
+                }))?
+            );
+        }
+        other => anyhow::bail!("unknown brainiak-indexer op '{other}' (rebuild|status)"),
+    }
     Ok(())
 }
