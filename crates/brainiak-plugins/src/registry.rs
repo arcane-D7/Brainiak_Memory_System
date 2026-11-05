@@ -127,7 +127,10 @@ fn tier_allowed(actual: TrustTier, min: TrustTier) -> bool {
     matches!(
         (actual, min),
         (TrustTier::Official, _)
-            | (TrustTier::Verified, TrustTier::Verified | TrustTier::Unverified)
+            | (
+                TrustTier::Verified,
+                TrustTier::Verified | TrustTier::Unverified
+            )
             | (TrustTier::Unverified, TrustTier::Unverified)
     )
 }
@@ -277,7 +280,8 @@ mod tests {
     fn explicit_unverified_min_tier_allows_unsigned() {
         let wasm = b"\0asm-community";
         let manifest = manifest_with_trust("community-mod", wasm, None);
-        let base = std::env::temp_dir().join(format!("brainiak-trust-explicit-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("brainiak-trust-explicit-{}", std::process::id()));
         let dir = install_module_with_trust(
             &base,
             "community-mod",
@@ -294,7 +298,8 @@ mod tests {
     fn official_only_policy_rejects_verified() {
         let wasm = b"\0asm-third";
         let manifest = manifest_with_trust("third-mod", wasm, Some("bob"));
-        let base = std::env::temp_dir().join(format!("brainiak-trust-official-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("brainiak-trust-official-{}", std::process::id()));
         let err = install_module_with_trust(
             &base,
             "third-mod",
