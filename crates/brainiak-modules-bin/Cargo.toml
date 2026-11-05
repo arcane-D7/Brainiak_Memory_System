@@ -2,26 +2,27 @@
 name = "brainiak-modules-bin"
 version = "0.3.1"
 edition = "2024"
+description = "Thin brainiak-* module binaries (S82-004 / S90-003): separate entry points per service"
 
 [[bin]]
 name = "brainiak-sync"
-path = "src/main.rs"
+path = "src/bin/brainiak-sync.rs"
 
 [[bin]]
 name = "brainiak-backup"
-path = "src/main.rs"
+path = "src/bin/brainiak-backup.rs"
 
 [[bin]]
 name = "brainiak-sandbox"
-path = "src/main.rs"
+path = "src/bin/brainiak-sandbox.rs"
 
 [[bin]]
 name = "brainiak-terminal"
-path = "src/main.rs"
+path = "src/bin/brainiak-terminal.rs"
 
 [[bin]]
 name = "brainiak-indexer"
-path = "src/main.rs"
+path = "src/bin/brainiak-indexer.rs"
 
 [dependencies]
 brainiak-sync = { path = "../brainiak-sync" }

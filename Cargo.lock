@@ -1308,6 +1308,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "brainiak-subagent-runner"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "brainiak-storage",
+ "brainiak-subagents",
+ "chrono",
+ "clap",
+ "serde_json",
+]
+
+[[package]]
 name = "brainiak-subagents"
 version = "0.3.1"
 dependencies = [
