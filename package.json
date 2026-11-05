@@ -39,7 +39,7 @@
   },
   "lint-staged": {
     "apps/dashboard/src/**/*.{ts,tsx}": [
-      "biome check --formatter-enabled=true --linter-enabled=true --write --unsafe"
+      "npx biome check --formatter-enabled=true --linter-enabled=true --write --unsafe"
     ],
     "*.rs": [
       "sh scripts/lint-rust.sh"
