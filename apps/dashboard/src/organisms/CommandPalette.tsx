@@ -40,6 +40,7 @@ function navPath(label: NavPage): string {
 		Projects: "/projects",
 		Conversations: "/conversations",
 		Skills: "/skills",
+		Marketplace: "/marketplace",
 		"Event Memory": "/event-memory",
 		Knowledge: "/knowledge",
 		"Tech Stack": "/tech-stack",

@@ -21,6 +21,7 @@ pub mod knowledge_dedup;
 pub mod knowledge_import;
 pub mod knowledge_sessions;
 pub mod localkey;
+pub mod marketplace;
 pub mod memory;
 pub mod model_control;
 pub mod modules;

@@ -227,4 +227,36 @@ impl Storage {
         )?;
         Ok(())
     }
+
+    /// Search episodes by keyword in a workspace (S90-001: replaces
+    /// brainiak_memory::search_workspace_memory_db for API read handlers).
+    pub fn search_workspace_episodes(
+        &self,
+        workspace_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::StoredEpisode>> {
+        let q = format!("%{}%", query.to_lowercase());
+        let mut stmt = self.conn.prepare(
+            "SELECT id,workspace_id,title,summary,themes,related_events,sensitivity,created_at
+             FROM memory_episodes
+             WHERE workspace_id=?1 AND (LOWER(title) LIKE ?2 OR LOWER(summary) LIKE ?2)
+             ORDER BY created_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![workspace_id, q, limit as i64], |row| {
+            let themes_raw: String = row.get(4)?;
+            let related_raw: String = row.get(5)?;
+            Ok(crate::StoredEpisode {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                title: row.get(2)?,
+                summary: row.get(3)?,
+                related_events: serde_json::from_str(&related_raw).unwrap_or_default(),
+                themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                sensitivity: row.get(6)?,
+                created_at: row.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
 }

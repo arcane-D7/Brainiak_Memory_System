@@ -25,13 +25,10 @@ pub(crate) async fn list_memory_episodes(
     Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
     Query(q): Query<MemorySearchQuery>,
 ) -> ApiResult<Value> {
-    let db_path = state
-        .base_dir
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned();
+    // S90-001: dispatch via storage (trust anchor) instead of brainiak_memory crate
+    let storage = state.get_storage()?;
     let query = q.q.as_deref().unwrap_or("");
-    let episodes = search_workspace_memory_db(&db_path, &workspace_id, query, q.limit)?;
+    let episodes = storage.search_workspace_episodes(&workspace_id, query, q.limit)?;
     Ok(Json(
         json!({ "episodes": episodes, "count": episodes.len() }),
     ))

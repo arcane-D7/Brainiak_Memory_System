@@ -16,6 +16,7 @@ export type NavPage =
 	| "Projects"
 	| "Conversations"
 	| "Skills"
+	| "Marketplace"
 	| "Event Memory"
 	| "Knowledge"
 	| "Tech Stack"

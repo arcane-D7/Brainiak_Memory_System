@@ -703,6 +703,37 @@ export const api = {
 			}>,
 	},
 
+	// S89-004 — Marketplace catalog + install intent
+	marketplace: {
+		catalog: () =>
+			apiFetch("/marketplace/catalog") as Promise<{
+				entries: Array<{
+					name: string;
+					version: string;
+					description: string;
+					tier: "official" | "verified" | "unverified";
+					source: string;
+					permissions: string[];
+					artifact?: string | null;
+				}>;
+				generated_at: string;
+			}>,
+		install: (payload: { name: string; source: string; tier: string }) =>
+			apiFetch("/marketplace/install", {
+				method: "POST",
+				body: JSON.stringify(payload),
+			}) as Promise<{ status: string }>,
+	},
+
+	// S86-005 — Installed modules inventory (used by Marketplace installed tab)
+	modules: {
+		list: () =>
+			apiFetch("/modules") as Promise<{
+				modules: Array<{ name: string; version: string }>;
+				hostAbiVersion: number;
+			}>,
+	},
+
 	settings: {
 		get: () => apiFetch("/settings") as Promise<import("./types").Settings>,
 		save: (s: import("./types").SettingsSave) =>

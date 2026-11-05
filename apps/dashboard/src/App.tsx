@@ -37,6 +37,7 @@ const GatewayMetricsPage = lazy(() => import("./pages/GatewayMetricsPage"));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
 const ConversationsPage = lazy(() => import("./pages/ConversationsPage"));
 const SkillsPage = lazy(() => import("./pages/SkillsPage"));
+const MarketplacePage = lazy(() => import("./pages/MarketplacePage"));
 const EventMemoryPage = lazy(() => import("./pages/EventMemoryPage"));
 const KnowledgePage = lazy(() => import("./pages/KnowledgePage"));
 const TechStackPage = lazy(() => import("./pages/TechStackPage"));
@@ -158,6 +159,7 @@ function AppLayout() {
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/conversations" element={<ConversationsPage />} />
               <Route path="/skills" element={<SkillsPage />} />
+              <Route path="/marketplace" element={<MarketplacePage />} />
               <Route path="/audit" element={<AuditPage />} />
               <Route path="/policy" element={<PolicyPage />} />
               {/* P8 plugin-host routes: declarative views rendered dynamically */}
