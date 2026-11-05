@@ -9,6 +9,9 @@ This directory contains the current documentation for the Brainiak Memory System
 - [REST API reference](rest-api-reference.md) — the Axum management API at `127.0.0.1:7747`.
 - [MCP tools](mcp-tools.md) — public tools, transport, authentication, and patch safety.
 - [Installing on new PCs](install-smartscreen.md) — SmartScreen/ASR workarounds and code-signing path.
+- [Repo split guide](repo-split-guide.md) — how the public host and private official-plugins repos relate, local registry builds, host consumption.
+- [External plugin developer guide](external-plugin-dev-guide.md) — PDK workflow, trust tiers, community registry publishing, verification path.
+- [Signing readiness checklist](signing-readiness.md) — OSS code-signing prerequisites and current status.
 - [Agent self-install prompt](self-install-prompt.md) — copy-paste prompt that makes a coding agent install and configure Brainiak end-to-end.
 - [Harness expansion plan](harness-expansion-plan.md) — research + phased plan to evolve Brainiak into a complete agent harness (Context-as-a-Variable, self-improvement, adaptive thinking, Copilot integration).
 - [Harness guide](harness.md) — the implemented harness: `brainiak run`, sessions, failure learning, skill library, thinking router, hooks, and the VS Code extension.
