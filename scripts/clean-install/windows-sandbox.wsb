@@ -1,0 +1,25 @@
+<Configuration>
+  <!-- Brainiak S75-004: Windows Sandbox clean-install harness.
+       Mapped folders:
+         - Artifacts (read-only): pre-built installer / binaries from host
+         - Output (writable): structured logs from the clean-install run
+       Networking is enabled so the sandbox can reach package feeds if needed.
+       vGPU disabled to keep startup fast; enable if GPU/NPU smoke is required. -->
+  <VGpu>Disable</VGpu>
+  <Networking>Enable</Networking>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\Users\mafsc\Documents\Projects\Brainiak_Memory_System\dist</HostFolder>
+      <SandboxFolder>C:\BrainiakArtifacts</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>C:\Users\mafsc\Documents\Projects\Brainiak_Memory_System\clean-install-output</HostFolder>
+      <SandboxFolder>C:\BrainiakOutput</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell -ExecutionPolicy Bypass -File C:\BrainiakArtifacts\scripts\clean-install\run-clean-install-windows.ps1</Command>
+  </LogonCommand>
+</Configuration>

@@ -42,7 +42,7 @@ pwsh -File scripts/health-check.ps1 -WithUI
 - S75-001: rollback recovery removes interrupted `.partial` directories while preserving verified installs; removal blocks active-stack models without explicit `confirm_deactivation`; install/delete/stack transitions audited with sanitized details.
 - S75-002: `DataFlowPolicy` per role — `local_only` default; remote recipes cannot bind under local-only; local recipes cannot inherit remote confirmation; enforced at binding persistence AND stack activation; data-flow visible in preview payload and dashboard; adversarial tests assert no secrets/repo text in audit details; progress events redact secrets/URLs/control chars.
 - S75-003: crash consistency partially covered (atomic install + orphan partial recovery tested). Full process-kill injection across every boundary remains open.
-- S75-004: distribution modes documented in the release report; clean-install validation requires a dedicated Windows machine (open).
+- S75-004: distribution modes documented in the release report; clean-install harness added (`scripts/clean-install/`): Linux/WSL2 validated 2026-11-05 (memory-profile artifact, full install→smoke→uninstall→verify-removal PASS); Windows Sandbox variant pending host reboot; runbook at `docs/clean-install-runbook.md`.
 - S75-005: release report published (`docs/deprecated/audit/model-platform-release-report-2026-08-29.md`); benchmark promotion endpoint (`POST /api/v1/models/benchmarks/{run_id}/status`) enforces evidence-backed status transitions with exclusive supersede.
 - Not granted: `production_recommended` for any recipe (no real artifact hashes, no NPU/GPU device evidence, no native-vs-BM25 corpus benchmark with a provisioned model).
 
@@ -134,7 +134,7 @@ Installation, compilation, stack activation, unload, index generation, and event
 | **Type**             | DevOps                                                       |
 | **Estimated Effort** | L                                                            |
 | **Source Finding**   | Improvement Plan §5.8 Windows AI and desktop packaging       |
-| **Status**           | 🔄 Re-scoped — was "Validate Windows packaging"; now validates packaging on any supported OS (Linux/macOS/Windows). Windows-specific MSIX packaging remains a Windows *variant* only, per S105-001. |
+| **Status**           | 🔄 In progress — Linux (WSL2 Ubuntu-24.04) clean-install validated 2026-11-05: `memory` profile artifact (34 MB) built, installed, smoke-tested (`brainiak 0.3.1`), uninstalled, and verified clean (no residual in `~/.brainiak`). Evidence: `clean-install-output/clean-install-linux-summary.json` (result=PASS, all 7 stages OK). Windows Sandbox harness + runbook ready; execution pending host reboot (`Containers-DisposableClientVM` enabled, `WindowsSandbox.exe` not yet present). |
 
 #### Context
 
