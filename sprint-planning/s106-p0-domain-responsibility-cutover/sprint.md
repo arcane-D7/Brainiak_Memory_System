@@ -227,6 +227,20 @@ DB access surface. This is the reference pattern for S106-004.
   domain-retrieval) parsed the host envelope `{"ok":…,"rows":[…]}` as a bare
   array — fixed in the plugins repo and rebuilt.
 
+## Wave 2 Evidence (2026-11-05)
+
+- **S106-002**: `crates/brainiak-memory/src/governance.rs` — `find_duplicate_facts_semantic`
+  (embedding-based, exact-match fallback) and `apply_retention_policy` as domain
+  functions over the `MemoryStore` trait; `brainiak-storage` implements the trait
+  via `memory_store_adapter.rs` (storage depends on memory — no cycle; RULE-1
+  satisfied). 34+109+17 tests green. Known residue (documented): 24 legacy SQL
+  references in storage bridges + api approvals diagnostics; full removal needs
+  the REST contract to route exclusively through the domain handle.
+- **S106-004** (plugins `0504ffcb`): 3 further envelope-parsing sites fixed
+  (util-telemetry, util-conversations); all 12 WASM modules cargo-check green;
+  registry rebuilt with rich manifests (tools + permissions + storage.tables +
+  sha256) for all 14 modules.
+
 ## Execution Waves
 
 - **Wave 1 (parallel):** S106-001 (brainiak-memory + apps/memory) + S106-003

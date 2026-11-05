@@ -69,6 +69,7 @@ pub mod event_memory;
 pub mod graph;
 pub mod mcp_clients;
 pub mod memory;
+pub mod memory_store_adapter;
 pub mod model_benchmark_runs;
 pub mod model_benchmarks;
 pub mod model_providers;
