@@ -132,11 +132,23 @@ mod tests {
     #[test]
     fn per_permission_grant_and_revoke() {
         let store = Store(Mutex::new(HashMap::new()));
-        assert!(!is_permission_granted(&|k| store.get(k), "evil-mod", "net:full"));
+        assert!(!is_permission_granted(
+            &|k| store.get(k),
+            "evil-mod",
+            "net:full"
+        ));
         set_permission_granted(&|k, v| store.put(k, v), "evil-mod", "net:full", true).unwrap();
-        assert!(is_permission_granted(&|k| store.get(k), "evil-mod", "net:full"));
+        assert!(is_permission_granted(
+            &|k| store.get(k),
+            "evil-mod",
+            "net:full"
+        ));
         set_permission_granted(&|k, v| store.put(k, v), "evil-mod", "net:full", false).unwrap();
-        assert!(!is_permission_granted(&|k| store.get(k), "evil-mod", "net:full"));
+        assert!(!is_permission_granted(
+            &|k| store.get(k),
+            "evil-mod",
+            "net:full"
+        ));
     }
 
     #[test]
@@ -166,13 +178,8 @@ mod tests {
         for p in &perms {
             set_permission_granted(&|k, v| store.put(k, v), "mod-b", p, true).unwrap();
         }
-        revoke_all_permissions(
-            &|k| store.get(k),
-            &|k, v| store.put(k, v),
-            "mod-b",
-            &perms,
-        )
-        .unwrap();
+        revoke_all_permissions(&|k| store.get(k), &|k, v| store.put(k, v), "mod-b", &perms)
+            .unwrap();
         for p in &perms {
             assert!(!is_permission_granted(&|k| store.get(k), "mod-b", p));
         }
