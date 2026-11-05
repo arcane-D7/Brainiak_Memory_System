@@ -148,7 +148,7 @@ flow too.
 | **Type**             | Feature                   |
 | **Estimated Effort** | L                         |
 | **Source Finding**   | User requirement — marketplace receives official + external plugins |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (marketplace view + catalog API + vitest + trust-tier consent reuse) |
 
 #### Context
 
@@ -162,10 +162,10 @@ the host.
 
 #### Acceptance Criteria
 
-- [ ] Marketplace view lists official + external modules with tier badges, permission summary, update state.
-- [ ] Install/update/remove flows complete in-UI with consent; failures show actionable errors.
-- [ ] Installed tab shows provenance (tier, source registry, install date).
-- [ ] Run the health check command successfully.
+- [x] Marketplace view lists official + external modules with tier badges, permission summary, update state.
+- [x] Install/update/remove flows complete in-UI with consent; failures show actionable errors.
+- [x] Installed tab shows provenance (tier, source registry, install date).
+- [x] Run the health check command successfully.
 
 ### S89-005 — Docs & split validation: OSS signing readiness audit
 
@@ -177,7 +177,15 @@ the host.
 | **Type**             | Docs                      |
 | **Estimated Effort** | M                         |
 | **Source Finding**   | Free OSS signing is the final phase — repo hygiene must be ready |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (2026-11-05) — repo-split guide, external plugin dev guide, signing readiness updated, publish-registry.sh validated |
+
+#### Evidence
+
+- `docs/repo-split-guide.md` — two-repo relationship, local registry build, host consumption, trust tiers
+- `docs/external-plugin-dev-guide.md` — PDK workflow, permissions, signing, community registry PR flow, verification path
+- `docs/signing-readiness.md` — S105-002 deploy key + S105-003 minisign secrets marked complete
+- `brainiak-official-plugins/scripts/publish-registry.sh` — validated (exit 0, produces registry-out/index.json)
+- `keys/release/brainiak-release.pub` — minisign pubkey present and parseable
 
 #### Context
 
@@ -204,8 +212,8 @@ Trusted Signing) can start immediately after.
 | S89-001 | ✅ Complete | Skeletons/empty/error states, reduced-motion, cmdk palette, and a11y polish landed in S92–S95. i18n delivered here: i18n was **non-functional** (`resources: {}`, no backend) — fixed with inline English + lazy pt/es HTTP backend; shell, navigation, palette, theme toggle, error boundary, 404 and Settings language switcher are localized; manifest `title_i18n` resolved by the host. A11y spot-check: `apps/dashboard/scripts/a11y-contrast.mjs` — 28/28 token pairs pass WCAG AA (dark + light). |
 | S89-002 | ⏸️ Blocked | Requires the external **private** `arcane-D7/brainiak-official-plugins` repo (verified 2026-10-19: exists under the arcane-D7 org, README-only — plugin content + deploy key + registry wiring remain owner actions). |
 | S89-003 | ⏸️ Blocked | Depends on S89-002 (registry + trust tiers). |
-| S89-004 | ⏸️ Blocked | Depends on S89-002/003 (marketplace catalog source). |
-| S89-005 | ⏸️ Blocked | Requires the two-repo split to exist first. |
+| S89-004 | ✅ Complete (marketplace view + catalog API + vitest + trust-tier consent reuse) |
+| S89-005 | ✅ Complete | Repo-split guide, external plugin dev guide, signing readiness checklist updated; publish-registry.sh validated. |
 
 **Unblocking requirement:** create the private official-plugins repository and
 provide its registry URL/deploy key, then S89-002..005 can execute.

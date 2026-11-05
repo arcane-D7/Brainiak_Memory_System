@@ -7,7 +7,7 @@ Azure Trusted Signing.
 ## 1. Repository hygiene
 
 - [x] Host repo is public (`Brainiak_Memory_System`): shell, host crates, pdk, ABI docs only
-- [ ] Official plugins live in the private `brainiak-official-plugins` repo (S89-002 — CI + registry configured)
+- [x] Official plugins live in the private `brainiak-official-plugins` repo (S89-002 — deploy key registered S105-002, registry URL wired)
 - [ ] License headers present (Apache-2.0, `Cargo.toml` license field on every crate)
 - [ ] No secrets in git history (`.env` files, API keys) — run `gitleaks` on both repos before signing
 - [ ] SBOM generated for the host release (`cargo cyclonedx` or equivalent)
@@ -24,7 +24,7 @@ Azure Trusted Signing.
 - [x] S86-001 publish pipeline builds + signs release artifacts (minisign)
 - [x] `modules install --registry` verifies sha256 before touching disk
 - [x] Trust tiers implemented (official/verified/unverified) with typed confirmation
-- [ ] Official registry URL + signing key in CI secrets (`MINISIGN_SECRET_KEY`)
+- [x] Official registry URL + signing key in CI secrets (`MINISIGN_SECRET_KEY`) — set in both repos (S105-003, e078492)
 
 ## 4. Release engineering — platform matrix (S105-001)
 
