@@ -14,11 +14,6 @@ pub(crate) async fn ops_populate_global_knowledge(
 ) -> ApiResult<Value> {
     let storage = state.get_storage()?;
     let projects = storage.list_projects(&id)?;
-    let db_path = state
-        .base_dir
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned();
     let base_dir = state.base_dir.clone();
 
     if projects.is_empty() {
@@ -49,30 +44,21 @@ pub(crate) async fn ops_populate_global_knowledge(
         .build()
         .unwrap_or_default();
 
-    let db_path_str = db_path;
+    // S90: dispatch via storage bridge instead of brainiak_memory crate
+    let storage_for_facts = state.get_storage()?;
     let mut facts_inserted = 0usize;
 
     // Helper to add a fact
-    let add = |pid: Option<&str>,
+    let add = |storage: &brainiak_storage::Storage,
+               pid: Option<&str>,
                fact_text: &str,
                themes: Vec<String>,
                cat: &str,
                lang: Option<&str>,
                tags: Vec<String>,
                conf: f64| {
-        add_fact_db(
-            &db_path_str,
-            "global",
-            pid,
-            fact_text,
-            themes,
-            cat,
-            lang,
-            tags,
-            conf,
-            "public",
-            None,
-            None,
+        storage.add_fact_full(
+            "global", pid, fact_text, &themes, cat, lang, &tags, conf, "public", None, None,
         )
     };
 
@@ -102,6 +88,7 @@ pub(crate) async fn ops_populate_global_knowledge(
             let mut tags = rf.tags.clone();
             tags.push(format!("hash:{}", enricher::fact_hash(&rf.content)));
             if add(
+                &storage_for_facts,
                 None,
                 &rf.content,
                 rf.themes,
@@ -152,6 +139,7 @@ pub(crate) async fn ops_populate_global_knowledge(
                                 let excerpt: String = body_text.chars().take(400).collect();
                                 if excerpt.len() > 20 {
                                     add(
+                                        &storage_for_facts,
                                         pid,
                                         &format!(
                                             "Docs ({}) — **{}**\n{}",
@@ -197,6 +185,7 @@ pub(crate) async fn ops_populate_global_knowledge(
                                         block_lang.clone()
                                     };
                                     add(
+                                        &storage_for_facts,
                                         pid,
                                         &format!(
                                             "Snippet ({}) — {} example:\n```{}\n{}\n```",
@@ -256,6 +245,7 @@ pub(crate) async fn ops_populate_global_knowledge(
                                 let (cat, conf) = categorize_changelog_body(&body_text);
                                 let excerpt: String = body_text.chars().take(600).collect();
                                 add(
+                                    &storage_for_facts,
                                     pid,
                                     &format!(
                                         "Changelog ({}) — {}\n{}",
@@ -310,6 +300,7 @@ pub(crate) async fn ops_populate_global_knowledge(
                                 let excerpt: String = body_text.chars().take(400).collect();
                                 if excerpt.len() > 20 {
                                     add(
+                                        &storage_for_facts,
                                         pid,
                                         &format!(
                                             "Architecture ({}) — **{}**\n{}",

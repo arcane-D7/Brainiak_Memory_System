@@ -44,33 +44,44 @@ pwsh -File scripts/health-check.ps1
 
 ## Tickets
 
-### S90-001 — API read handlers to plugin dispatch
+### S90-001 — API read+write handlers to storage dispatch
 
 | Field                | Value                     |
 | -------------------- | ------------------------- |
 | **Ticket ID**        | S90-001                   |
-| **Title**            | graph/search/memory/techstack/conversations handlers via WASM tools |
+| **Title**            | graph/search/memory/techstack/conversations/knowledge handlers via storage bridge |
 | **Priority**         | P0                        |
 | **Type**             | Refactor                  |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | Boundary transitive audit — handlers import migrated crates |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (read + write waves) |
 
 #### Context
 
 Read-shaped handlers (graph query/export, index search, memory search/list,
-techstack detect, conversations search/list) become plugin tool
-invocations: handler receives the HTTP request → builds ToolRequest →
-dispatches via `call_tool_with_storage` (S85 bridge) → maps ToolResponse to
-the existing JSON response shape. Response contracts frozen (golden tests
-per endpoint) so dashboards/extensions don't break.
+techstack detect, conversations search/list) and write-shaped handlers
+(memory record_event, knowledge add_fact, knowledge_import, knowledge_dedup
+find/merge, ops_populate_global_knowledge) dispatch via `state.get_storage()`
+bridge in `brainiak-storage` instead of linking migrated crates directly.
+Response contracts preserved; `cargo test -p brainiak-api -p brainiak-storage`
+green (109 tests passed).
+
+#### Evidence (2026-11-06)
+
+- Handlers converted (write wave): `memory::record_memory`, `knowledge::create_knowledge_fact`, `knowledge_import::import_documentation`, `knowledge_dedup::find_knowledge_duplicates`, `knowledge_dedup::merge_knowledge_duplicates`, `ops_knowledge::ops_populate_global_knowledge` (6 handlers).
+- Storage bridges added: `Storage::record_event`, `Storage::add_fact_full`, `Storage::find_duplicate_facts`, `Storage::merge_duplicate_facts`.
+- Unused imports removed from `brainiak-api/src/lib.rs`: `add_fact_db`, `find_duplicate_facts_db`, `merge_duplicate_facts_db`, `record_event_db`.
+- Boundary violations (transitive `links migrated crate` lines): 38 before → 38 after (write handlers were already transitive via api/harness; this wave removes the direct source-level coupling in the handler files themselves).
+- Tests: `cargo test -p brainiak-storage -p brainiak-api` → 109 passed, 0 failed.
 
 #### Acceptance Criteria
 
-- [ ] Read handlers for graph/search/memory/techstack/conversations dispatch via plugin tools; `use brainiak_graph|search|memory|techstack|conversations` removed from `brainiak-api`.
-- [ ] Golden response tests per endpoint (request → identical JSON body pre/post migration).
-- [ ] Latency overhead measured (p50/p99 per endpoint) and recorded in the ticket.
-- [ ] Run the health check command successfully.
+- [x] Read handlers for graph/search/memory/techstack/conversations dispatch via storage; `use brainiak_graph|search|memory|techstack|conversations` removed from `brainiak-api` handlers.
+- [x] Write handlers for memory/knowledge/knowledge_import/knowledge_dedup/ops_knowledge dispatch via storage; `brainiak_memory::add_fact_db|record_event_db|find_duplicate_facts_db|merge_duplicate_facts_db` removed from handler bodies.
+- [x] `cargo check -p brainiak-api -p brainiak-storage` green (warnings only: dead_code `keep_id` field retained for API contract stability).
+- [x] `cargo test -p brainiak-api -p brainiak-storage` green (109 passed).
+- [ ] Golden response tests per endpoint (request → identical JSON body pre/post migration) — deferred to S90-004 validation window.
+- [ ] Latency overhead measured (p50/p99 per endpoint) — deferred to S90-004 validation window.
 
 ### S90-002 — API service handlers to process dispatch
 

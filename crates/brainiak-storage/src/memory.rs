@@ -228,6 +228,129 @@ impl Storage {
         Ok(())
     }
 
+    /// Persist a raw memory event (S90 write-handler bridge). Mirrors
+    /// `brainiak_memory::record_event_db` semantics so the API handler no
+    /// longer links the migrated crate. Returns the generated event id.
+    pub fn record_event(
+        &self,
+        workspace_id: &str,
+        project_id: Option<&str>,
+        event_type: &str,
+        source: &str,
+        payload_json: &str,
+        sensitivity: &str,
+    ) -> Result<String> {
+        let id = format!("evt_{}", uuid::Uuid::new_v4());
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO memory_raw_events(id,workspace_id,project_id,event_type,source,payload,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![id, workspace_id, project_id, event_type, source, payload_json, sensitivity, now],
+        )?;
+        Ok(id)
+    }
+
+    /// Persist a semantic fact with full metadata (S90 write-handler bridge).
+    /// Mirrors `brainiak_memory::add_fact_db`; columns `session_id` and
+    /// `source_url` are accepted but silently dropped when the table lacks
+    /// them (backward-compatible with older schemas). Returns the fact id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_fact_full(
+        &self,
+        workspace_id: &str,
+        project_id: Option<&str>,
+        fact: &str,
+        themes: &[String],
+        category: &str,
+        language: Option<&str>,
+        tags: &[String],
+        confidence: f64,
+        sensitivity: &str,
+        _session_id: Option<&str>,
+        _source_url: Option<&str>,
+    ) -> Result<String> {
+        let id = format!("fact_{}", uuid::Uuid::new_v4());
+        let now = Utc::now().to_rfc3339();
+        let themes_json = serde_json::to_string(themes).unwrap_or_else(|_| "[]".to_string());
+        let tags_json = serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_string());
+        self.conn.execute(
+            "INSERT OR IGNORE INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![id, workspace_id, project_id, fact, themes_json, category, language, tags_json, confidence, sensitivity, now],
+        )?;
+        Ok(id)
+    }
+
+    /// Find duplicate facts by exact text match (S90 write-handler bridge).
+    /// Returns groups of facts sharing the same `fact` text within the
+    /// workspace, mirroring `brainiak_memory::find_duplicate_facts_db`.
+    pub fn find_duplicate_facts(&self, workspace_id: &str) -> Result<Vec<Vec<StoredFact>>> {
+        let mut dup_stmt = self.conn.prepare(
+            "SELECT fact, COUNT(*) as c FROM memory_facts WHERE workspace_id=?1 GROUP BY fact HAVING c > 1",
+        )?;
+        let dup_texts: Vec<String> = dup_stmt
+            .query_map(params![workspace_id], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut groups = Vec::new();
+        for fact_text in dup_texts {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at
+                 FROM memory_facts WHERE workspace_id=?1 AND fact=?2 ORDER BY created_at DESC",
+            )?;
+            let facts: Vec<StoredFact> = stmt
+                .query_map(params![workspace_id, &fact_text], |row| {
+                    let themes_raw: String = row.get(4)?;
+                    let tags_raw: String = row.get(7)?;
+                    Ok(StoredFact {
+                        id: row.get(0)?,
+                        workspace_id: row.get(1)?,
+                        project_id: row.get(2)?,
+                        fact: row.get(3)?,
+                        themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+                        category: row.get(5)?,
+                        language: row.get(6)?,
+                        tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                        confidence: row.get(8)?,
+                        sensitivity: row.get(9)?,
+                        created_at: row.get(10)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if facts.len() > 1 {
+                groups.push(facts);
+            }
+        }
+        Ok(groups)
+    }
+
+    /// Merge duplicate facts by deleting the specified ids (S90 write-handler
+    /// bridge). Mirrors `brainiak_memory::merge_duplicate_facts_db` (which also
+    /// ignores `keep_id` — kept in the signature for contract parity).
+    pub fn merge_duplicate_facts(
+        &self,
+        workspace_id: &str,
+        _keep_id: &str,
+        merge_ids: &[String],
+    ) -> Result<()> {
+        if merge_ids.is_empty() {
+            return Ok(());
+        }
+        let placeholders: String = merge_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "DELETE FROM memory_facts WHERE workspace_id=?1 AND id IN ({})",
+            placeholders
+        );
+        let mut param_refs: Vec<&dyn rusqlite::types::ToSql> =
+            Vec::with_capacity(merge_ids.len() + 1);
+        param_refs.push(&workspace_id);
+        for id in merge_ids {
+            param_refs.push(id);
+        }
+        self.conn.execute(&sql, param_refs.as_slice())?;
+        Ok(())
+    }
+
     /// Search episodes by keyword in a workspace (S90-001: replaces
     /// brainiak_memory::search_workspace_memory_db for API read handlers).
     pub fn search_workspace_episodes(

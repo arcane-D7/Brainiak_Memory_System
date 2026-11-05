@@ -56,18 +56,15 @@ pub(crate) async fn record_memory(
     Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
     Json(req): Json<RecordMemoryRequest>,
 ) -> ApiResult<Value> {
-    let db_path = state
-        .base_dir
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned();
-    let id = record_event_db(
-        &db_path,
+    // S90: dispatch via storage bridge instead of brainiak_memory crate
+    let storage = state.get_storage()?;
+    let payload = serde_json::json!({"content": req.content}).to_string();
+    let id = storage.record_event(
         &workspace_id,
         None,
         &req.event_type,
         "api",
-        json!({"content": req.content}),
+        &payload,
         &req.sensitivity,
     )?;
     Ok(Json(

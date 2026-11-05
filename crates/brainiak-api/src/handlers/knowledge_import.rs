@@ -59,21 +59,17 @@ pub(crate) async fn import_documentation(
         text
     };
 
-    let db_path = state
-        .base_dir
-        .join("auth.db")
-        .to_string_lossy()
-        .into_owned();
+    // S90: dispatch via storage bridge instead of brainiak_memory crate
+    let storage = state.get_storage()?;
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
-    let id = brainiak_memory::add_fact_db(
-        &db_path,
+    let id = storage.add_fact_full(
         ws_id,
         body.project_id.as_deref(),
         &fact_text,
-        body.themes,
+        &body.themes,
         &body.category,
         None,
-        vec![source],
+        &[source],
         0.85,
         "public",
         None,
