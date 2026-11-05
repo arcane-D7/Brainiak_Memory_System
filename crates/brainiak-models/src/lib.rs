@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 pub mod catalog;
 pub mod hardware;
 pub mod installer;
+pub mod kill_injection;
 pub mod model_contracts;
 pub mod progress;
 pub mod recommendations;
