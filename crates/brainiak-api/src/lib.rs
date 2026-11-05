@@ -525,14 +525,12 @@ impl From<brainiak_storage::StorageError> for ApiError {
     }
 }
 
+// S90-001 wave 2: IndexerError conversion removed — converted read handlers
+// go through the storage bridge. MemoryError conversion retained because
+// write handlers (record_event, knowledge dedup/import, ops) still call
+// brainiak_memory directly (writes are out of wave 2 scope).
 impl From<brainiak_memory::MemoryError> for ApiError {
     fn from(err: brainiak_memory::MemoryError) -> Self {
-        ApiError(anyhow::anyhow!("{err}"))
-    }
-}
-
-impl From<brainiak_indexer::IndexerError> for ApiError {
-    fn from(err: brainiak_indexer::IndexerError) -> Self {
         ApiError(anyhow::anyhow!("{err}"))
     }
 }

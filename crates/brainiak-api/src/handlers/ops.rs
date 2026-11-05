@@ -4,6 +4,19 @@ use super::super::*;
 // Ops — Index rebuild, Graph rebuild, Doctor
 // ---------------------------------------------------------------------------
 
+/// Load the live workspace index from the MCP cache (write-path helper).
+/// S90-001 wave 2 only converts READ handlers to the storage bridge; this
+/// rebuild handler is a WRITE and stays on the in-process indexer crate
+/// until S90-002 (service handlers → process dispatch).
+fn load_workspace_index_for_ops(
+    state: &SharedState,
+    workspace_id: &str,
+) -> Result<brainiak_indexer::IndexOutput> {
+    brainiak_mcp::cache::get_or_load_manager(&state.base_dir.to_string_lossy(), workspace_id)
+        .map(|manager| (*manager.snapshot().index).clone())
+        .map_err(|error| anyhow::anyhow!(error.to_string()))
+}
+
 pub(crate) async fn ops_rebuild_index(
     State(state): State<SharedState>,
     Path(WorkspaceId { id }): Path<WorkspaceId>,
@@ -71,7 +84,7 @@ pub(crate) async fn ops_rebuild_graph(
     Path(WorkspaceId { id }): Path<WorkspaceId>,
 ) -> ApiResult<Value> {
     let (index, db_path, workspace_id) = {
-        let index = load_workspace_index(&state, &id)?;
+        let index = load_workspace_index_for_ops(&state, &id)?;
         let db_path = state
             .base_dir
             .join("auth.db")
