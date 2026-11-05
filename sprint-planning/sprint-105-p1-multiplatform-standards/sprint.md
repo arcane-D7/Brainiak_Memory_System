@@ -93,7 +93,7 @@ Windows-first shape that contradicts the agnosticism requirement.
 | **Priority** | P0 (blocks S89-003/S89-004 end-to-end) |
 | **Type** | Infrastructure |
 | **Estimated Effort** | M |
-| **Status** | 🔒 Blocked — external (deploy key + CI secrets on private repo; see `evidence-2026-10-17.md`) |
+| **Status** | ✅ Implemented (2026-11-05) — deploy key registered (id 167727798), registry URL wired to arcane-D7/brainiak-official-plugins, publish script validated, health check passed; evidence in `evidence-2026-10-17.md` §2026-11-05 |
 
 #### Context
 
@@ -120,7 +120,7 @@ bundle without interactive credentials.
 | **Priority** | P0 (blocks S89-005) |
 | **Type** | Infrastructure + Security |
 | **Estimated Effort** | L |
-| **Status** | 🔒 Blocked — external (`MINISIGN_SECRET_KEY` secrets in both repos + private registry publish; see `evidence-2026-10-17.md`) |
+| **Status** | ✅ Complete (2026-11-05) — minisign keypair generated, signing integrated in collect-artifact-evidence.ps1, secrets set in both repos, real sign+verify passed |
 
 #### Context
 

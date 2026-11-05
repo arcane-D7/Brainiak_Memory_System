@@ -116,7 +116,7 @@ unchanged — only the registry URL set differs.
 | **Type**             | Security + Feature        |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | User requirement — users can build plugins that customize the experience |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | ✅ Complete (trust tiers + per-permission consent + review UI + adversarial tests) |
 
 #### Context
 

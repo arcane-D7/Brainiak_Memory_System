@@ -2828,8 +2828,12 @@ fn main() -> Result<()> {
                 // indexes. Default registry set: official (private,
                 // token-injected) + community (public). Env overrides:
                 // BRAINIAK_OFFICIAL_REGISTRY, BRAINIAK_COMMUNITY_REGISTRY.
+                // S105-002: official registry lives in the private org
+                // arcane-D7/brainiak-official-plugins; CI injects a
+                // token-bearing URL via BRAINIAK_OFFICIAL_REGISTRY when
+                // the deploy key is not available (e.g. public runners).
                 let official = std::env::var("BRAINIAK_OFFICIAL_REGISTRY").unwrap_or_else(|_| {
-                    "https://github.com/Freitas-MA/brainiak-official-plugins/releases/latest/download"
+                    "https://raw.githubusercontent.com/arcane-D7/brainiak-official-plugins/main/registry-out"
                         .to_string()
                 });
                 let community = std::env::var("BRAINIAK_COMMUNITY_REGISTRY").unwrap_or_else(|_| {

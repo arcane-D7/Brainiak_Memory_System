@@ -53,3 +53,17 @@ $baseName = "$Profile-$Target"
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutputDirectory "$baseName-test-evidence.json") -Encoding utf8
 
 Write-Host "Artifact evidence collected: $Profile / $Target / $digest" -ForegroundColor Green
+
+# ── Sign artifacts with minisign (S105-003) ───────────────────────────────────
+$signScript = Join-Path $PSScriptRoot "sign-release-artifacts.ps1"
+if (Test-Path -LiteralPath $signScript) {
+    Write-Host "`n=== Signing artifacts (minisign) ===" -ForegroundColor Cyan
+    & pwsh -NoLogo -NonInteractive -File $signScript -ArtifactDirectory $OutputDirectory
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Artifact signing failed (exit $LASTEXITCODE). Check MINISIGN_SECRET_KEY or local key."
+    } else {
+        Write-Host "  OK  All artifacts signed and verified" -ForegroundColor Green
+    }
+} else {
+    Write-Warning "sign-release-artifacts.ps1 not found; skipping signing step."
+}
