@@ -43,6 +43,10 @@ pub struct SemanticFact {
     pub sensitivity: String,
     pub session_id: Option<String>,
     pub source_url: Option<String>,
+    /// RFC3339 creation timestamp. Used by governance for dedup ordering
+    /// and retention cutoffs; storage populates it on read/write.
+    #[serde(default)]
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +96,13 @@ use std::sync::Arc;
 
 pub mod ann_generations;
 pub mod embedding;
+pub mod governance;
+
+pub use embedding::EmbeddingProvider;
+pub use governance::{
+    DeduplicationResult, MemoryStore, RetentionPolicy, apply_retention_policy,
+    find_duplicate_facts_semantic,
+};
 
 /// A vector index that uses HNSW (via `fast-hnsw`) for O(log N) approximate
 /// nearest-neighbour search with cosine distance, falling back to O(N) linear
@@ -889,6 +900,7 @@ pub fn add_fact(path: &str, workspace_id: &str, fact: &str, themes: Vec<String>)
         sensitivity: "internal".to_string(),
         session_id: None,
         source_url: None,
+        created_at: Utc::now().to_rfc3339(),
     });
     save_graph(path, &graph)?;
     Ok(id)
@@ -1154,6 +1166,7 @@ pub fn search_global_knowledge_db(
             sensitivity: row.get(10)?,
             session_id: row.get(11).ok(),
             source_url: row.get(12).ok(),
+            created_at: String::new(),
         })
     })?;
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
@@ -1230,6 +1243,7 @@ pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
                 sensitivity: row.get(10)?,
                 session_id: None,
                 source_url: row.get(11).ok(),
+                created_at: String::new(),
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1562,6 +1576,7 @@ pub fn hybrid_search_facts(
                     sensitivity: row.get(10)?,
                     session_id: None,
                     source_url: row.get(12).ok(),
+                    created_at: String::new(),
                 },
                 embedding: blob.map(|b| bytes_to_embedding(&b)),
             })
@@ -1669,6 +1684,7 @@ pub fn find_duplicate_facts_db(
                     sensitivity: row.get(10)?,
                     session_id: None,
                     source_url: row.get(11).ok(),
+                    created_at: String::new(),
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1752,6 +1768,7 @@ pub fn get_session_facts_db(
             sensitivity: row.get(10)?,
             session_id: Some(session_id.to_string()),
             source_url: row.get(11).ok(),
+            created_at: String::new(),
         })
     })?;
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)

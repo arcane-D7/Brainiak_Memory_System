@@ -1,3 +1,10 @@
+//! Thin persistence bridges for the memory domain.
+//!
+//! S106-002: governance logic (semantic dedup, consolidation, retention) now
+//! lives in `brainiak_memory::governance`. These bridges keep only the raw
+//! CRUD SQL needed by API handlers and expose a scoped handle so the domain
+//! can operate through it (RULE-1: domain owns the logic; storage stays thin).
+
 use crate::{Storage, StoredFact};
 use anyhow::Result;
 use chrono::Utc;
@@ -351,8 +358,7 @@ impl Storage {
         Ok(())
     }
 
-    /// Search episodes by keyword in a workspace (S90-001: replaces
-    /// brainiak_memory::search_workspace_memory_db for API read handlers).
+    /// Search episodes by keyword in a workspace (thin read bridge).
     pub fn search_workspace_episodes(
         &self,
         workspace_id: &str,
@@ -381,5 +387,41 @@ impl Storage {
             })
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    // ------------------------------------------------------------------
+    // S106-002 governance entry points (RULE-1: logic in the domain,
+    // storage stays a thin handle).
+    // ------------------------------------------------------------------
+
+    /// Run domain semantic deduplication for a workspace.
+    ///
+    /// Delegates to `brainiak_memory::governance::find_duplicate_facts_semantic`
+    /// with this `Storage` as the `MemoryStore` handle. When no embedding
+    /// provider is injected, the domain falls back to exact-text grouping —
+    /// same result shape as the legacy exact-match bridge.
+    pub async fn run_semantic_dedup(
+        &self,
+        workspace_id: &str,
+        provider: Option<&dyn brainiak_memory::EmbeddingProvider>,
+        threshold: Option<f32>,
+    ) -> Result<brainiak_memory::DeduplicationResult, anyhow::Error> {
+        Ok(
+            brainiak_memory::find_duplicate_facts_semantic(self, provider, workspace_id, threshold)
+                .await?,
+        )
+    }
+
+    /// Run domain retention/consolidation for a workspace.
+    pub async fn run_retention(
+        &self,
+        workspace_id: &str,
+        policy: &brainiak_memory::RetentionPolicy,
+    ) -> Result<usize, anyhow::Error> {
+        Ok(brainiak_memory::apply_retention_policy(
+            self,
+            workspace_id,
+            policy,
+        )?)
     }
 }
