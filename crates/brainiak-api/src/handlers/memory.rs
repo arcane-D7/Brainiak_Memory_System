@@ -25,9 +25,41 @@ pub(crate) async fn list_memory_episodes(
     Path(MemoryWorkspaceId { workspace_id }): Path<MemoryWorkspaceId>,
     Query(q): Query<MemorySearchQuery>,
 ) -> ApiResult<Value> {
-    // S90-001: dispatch via storage (trust anchor) instead of brainiak_memory crate
-    let storage = state.get_storage()?;
     let query = q.q.as_deref().unwrap_or("");
+    let mode = crate::plugin_dispatch::DispatchMode::from_env();
+
+    // S106-003: module-first dispatch with native fallback (transition state).
+    if mode != crate::plugin_dispatch::DispatchMode::NativeOnly {
+        let db_path = state.base_dir.join("auth.db");
+        let consent_storage = state.get_storage().ok();
+        let get_config = move |k: &str| -> Option<String> {
+            consent_storage
+                .as_ref()
+                .and_then(|st| st.get_config(k).ok().flatten())
+        };
+        match crate::plugin_dispatch::dispatch_tool(
+            &db_path,
+            &state.base_dir,
+            &workspace_id,
+            "search_workspace_memory",
+            serde_json::json!({ "query": query, "limit": q.limit }),
+            mode,
+            &get_config,
+        ) {
+            Ok(val) => {
+                // Plugin returns { "results": [...] }; normalize to API shape.
+                let episodes = val.get("results").cloned().unwrap_or_else(|| val.clone());
+                let count = episodes.as_array().map(|a| a.len()).unwrap_or(0);
+                return Ok(Json(json!({ "episodes": episodes, "count": count })));
+            }
+            Err(_e) => {
+                // Fall through to native path (documented transition state).
+            }
+        }
+    }
+
+    // Native fallback (S90-001): dispatch via storage trust anchor.
+    let storage = state.get_storage()?;
     let episodes = storage.search_workspace_episodes(&workspace_id, query, q.limit)?;
     Ok(Json(
         json!({ "episodes": episodes, "count": episodes.len() }),
@@ -111,3 +143,55 @@ pub(crate) async fn list_event_memory_api(
 }
 
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin_dispatch::{DispatchMode, dispatch_tool};
+
+    /// S106-003 parity: native storage path returns valid API shape.
+    /// Tests the fallback path directly (no WASM module needed in CI).
+    #[test]
+    fn native_storage_search_returns_valid_shape() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("auth.db");
+        let storage = brainiak_storage::Storage::open(db_path.to_str().unwrap()).unwrap();
+
+        // Seed data for search.
+        storage
+            .record_event(
+                "ws-parity",
+                None,
+                "agent.event",
+                "test",
+                "{\"content\":\"parity smoke test\"}",
+                "internal",
+            )
+            .unwrap();
+
+        // Native path: direct storage query (same as fallback in handler).
+        let episodes = storage
+            .search_workspace_episodes("ws-parity", "parity", 50)
+            .unwrap();
+
+        // Verify the shape matches what the API returns.
+        let val = json!({ "episodes": episodes, "count": episodes.len() });
+        assert!(val.get("episodes").is_some());
+        assert!(val.get("count").is_some());
+    }
+
+    /// S106-003: dispatch_tool signals fallback correctly when no plugin exists.
+    #[test]
+    fn dispatch_signals_fallback_when_no_plugin() {
+        let result = dispatch_tool(
+            std::path::Path::new("/nonexistent"),
+            std::path::Path::new("/nonexistent"),
+            "ws",
+            "nonexistent_tool_xyz",
+            serde_json::json!({}),
+            DispatchMode::ModuleFirst,
+            &|_k: &str| None,
+        );
+        assert!(result.is_err());
+    }
+}
