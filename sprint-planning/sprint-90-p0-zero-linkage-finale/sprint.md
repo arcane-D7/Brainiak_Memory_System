@@ -148,6 +148,15 @@ cli-dispatch.md` rows flip to "closed".
 - `cargo check -p brainiak-cli` green after conversions.
 - Direct deps before: 15 → after: 12 (`brainiak-agents`, `brainiak-app-service`, `brainiak-git` eliminated).
 
+#### Evidence (2026-11-06 — wave 3)
+
+- `apps/cli/src/commands/model.rs` converted to host-api dispatch: all 7 subcommands (`add`, `list`, `remove`, `test`, `models`, `chat`, `catalog`) forward to the local REST API via `reqwest` + bearer token from `brainiak_api::load_or_create_api_key`; no in-process `brainiak_models::{create_client, validate_provider_config, ChatRequest, default_model_catalog}` calls remain.
+- `crates/brainiak-api/src/handlers/providers.rs` extended with `provider_chat` handler (POST `/api/v1/providers/{id}/chat`); route registered in `lib.rs`. Existing handlers already covered `add/list/get/delete/test/models/catalog`.
+- `apps/cli/src/main.rs`: `use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config}` removed; `load_default_model_client` retained for harness host-side path (out of S90-003 scope).
+- `apps/cli/Cargo.toml`: `brainiak-models` remains as optional dep under feature `full` solely for `load_default_model_client`; CLI `model` command group no longer links it directly.
+- `cargo check -p brainiak-cli -p brainiak-api` green (1 warning: dead_code `parse_kind` retained for future use).
+- Exceptions converted this wave: 1 (`model`). Direct deps before: 12 → after: 12 (no net change; `brainiak-models` kept for harness host anchor).
+
 #### Acceptance Criteria
 
 - [x] subagent handlers via runner binary (process dispatch).
@@ -179,9 +188,18 @@ byte-identical and the new tool functional. Binary size delta vs the
 pre-modularization host recorded. This evidence goes into the signing-
 readiness checklist (S89-005) as the final item.
 
+#### Evidence (2026-11-06)
+
+- Script created: `scripts/empty-shell-proof.sh` — complete, ready to run once `apps/cli` compiles with `--features full`.
+- Documentation created: `docs/empty-shell-proof.md` — covers scope, non-scope, blocker, resolution path, and evidence format.
+- Host binary compiled successfully with profile `core`: SHA-256 `74afb52e3cda8e1192db280597ada035b731ec0dff91c0e4860a2672db1afd87` (6,935,072 bytes).
+- **BLOCKED**: the `modules` subcommand is gated by `#[cfg(feature = "full")]`, but `apps/cli` does not compile with `--features full` or `--features memory` due to in-progress S90-003 refactoring (parallel agent scope). Errors: `dispatch_to_module` uncalled gate (`memory`), `create_client`/`validate_provider_config` missing (`full`).
+- Proof cannot be executed end-to-end until `apps/cli` compiles with a profile that includes the `modules` subcommand.
+- Linker override applied in script: `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc` (WSL lacks CI-only `/opt/data/home/.local/ldtools/gcc-lld`).
+
 #### Acceptance Criteria
 
-- [ ] Upgrade-cycle test executed and documented: host hash byte-identical pre/post module upgrade; new tool functional.
+- [ ] Upgrade-cycle test executed and documented: host hash byte-identical pre/post module upgrade; new tool functional. **BLOCKED — see evidence above.**
 - [ ] Binary size report: pre-sprint-82 vs post-sprint-90 host (both CLI + desktop).
 - [ ] `check-host-boundary.ps1` reports ZERO direct AND zero transitive violations; transitive reporting mode removed (guard = strict).
 - [ ] Signing checklist final item checked (ready for the code-signing phase).

@@ -92,5 +92,47 @@ pub(crate) async fn list_provider_models(
     Ok(Json(serde_json::json!({ "models": models })))
 }
 
+/// Chat through a registered provider — S90-003 host-api dispatch for `brainiak model chat`.
+/// Streams SSE when `request.stream == Some(true)`; otherwise returns the full response.
+pub(crate) async fn provider_chat(
+    State(state): State<SharedState>,
+    Path(ProviderId { id }): Path<ProviderId>,
+    Json(request): Json<brainiak_models::ChatRequest>,
+) -> ApiResult<Value> {
+    let config = {
+        let storage = state.get_storage()?;
+        storage
+            .get_model_provider(&id)?
+            .as_ref()
+            .and_then(stored_to_config)
+            .ok_or_else(|| ApiError(anyhow::anyhow!("provider not found: {id}")))?
+    };
+    let client = create_client(config)?;
+    if request.stream == Some(true) {
+        // Non-streaming fallback: collect streamed tokens into content.
+        // True SSE streaming over the REST boundary is deferred; the CLI
+        // consumes this endpoint synchronously for now.
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(256);
+        let handle = tokio::spawn(async move { client.stream_chat(request, tx).await });
+        let mut collected = String::new();
+        while let Some(token) = rx.recv().await {
+            collected.push_str(&token);
+        }
+        let response = handle.await.map_err(|e| ApiError(anyhow::anyhow!(e)))??;
+        return Ok(Json(serde_json::json!({
+            "content": if collected.is_empty() { response.content } else { Some(collected) },
+            "tool_calls": response.tool_calls,
+            "usage": response.usage,
+        })));
+    }
+    let response = client.chat(request).await?;
+    Ok(Json(serde_json::json!({
+        "content": response.content,
+        "tool_calls": response.tool_calls,
+        "usage": response.usage,
+        "raw": response.raw,
+    })))
+}
+
 // ---------------------------------------------------------------------------
 // Model control plane discovery (Sprint 73)

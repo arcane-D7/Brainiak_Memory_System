@@ -10,8 +10,7 @@ use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
 use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
 #[cfg(feature = "mcp")]
 use brainiak_mcp::handle_tool;
-#[cfg(feature = "full")]
-use brainiak_models::{ChatMessage, ChatRequest, create_client, validate_provider_config};
+
 #[cfg(feature = "full")]
 use brainiak_policy::WorkspacePolicy;
 use brainiak_storage::Storage;
@@ -1301,29 +1300,6 @@ fn write_active_profile(name: &str) -> Result<(), String> {
 
 // S84-002: the device backup key management moved to the brainiak-backup
 // module binary — the CLI no longer links brainiak_backup.
-
-/// Parse a provider kind string, accepting both canonical snake_case values
-/// and common human-friendly aliases.  Returns an error on unrecognised input
-/// so callers get a clear message instead of silently defaulting.
-#[cfg(feature = "full")]
-fn parse_kind(s: &str) -> Result<ModelProviderKind> {
-    match s {
-        "open_ai_compatible" | "openai_compatible" | "openai-compatible" | "openai" => {
-            Ok(ModelProviderKind::OpenAiCompatible)
-        }
-        "nvidia_nim" | "nvidia-nim" | "nim" => Ok(ModelProviderKind::NvidiaNim),
-        "open_router" | "openrouter" | "open-router" => Ok(ModelProviderKind::OpenRouter),
-        "ollama_http" | "ollama" => Ok(ModelProviderKind::OllamaHttp),
-        "tgi" => Ok(ModelProviderKind::Tgi),
-        "vllm" => Ok(ModelProviderKind::Vllm),
-        "custom_http" | "custom-http" | "custom" => Ok(ModelProviderKind::CustomHttp),
-        other => Err(anyhow!(
-            "unknown provider kind: '{}'\n\
-             Valid values: open_ai_compatible, nvidia_nim, open_router, ollama_http, tgi, vllm, custom_http",
-            other
-        )),
-    }
-}
 
 mod commands;
 
