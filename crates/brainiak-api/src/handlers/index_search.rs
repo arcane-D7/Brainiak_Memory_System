@@ -1,4 +1,7 @@
-//! index_search handlers — extracted from lib.rs (modularity audit 2026-09-11).
+//! index_search handlers — S90-001 wave 2: read via the storage bridge
+//! (trust anchor) instead of linking brainiak_indexer. The index is built
+//! and persisted by the core-index module; this handler only reads the
+//! cached JSON copy via `Storage::load_workspace_index`.
 
 use super::super::*;
 // ---------------------------------------------------------------------------
@@ -17,45 +20,37 @@ pub(crate) fn default_index_search_limit() -> usize {
     20
 }
 
-pub(crate) fn load_workspace_index(
-    state: &SharedState,
-    workspace_id: &str,
-) -> Result<brainiak_indexer::IndexOutput> {
-    brainiak_mcp::cache::get_or_load_manager(&state.base_dir.to_string_lossy(), workspace_id)
-        .map(|manager| (*manager.snapshot().index).clone())
-        .map_err(|error| anyhow::anyhow!(error.to_string()))
-}
-
 pub(crate) async fn search_workspace_symbols(
     State(state): State<SharedState>,
     Query(q): Query<IndexSearchQuery>,
 ) -> ApiResult<Value> {
-    let index = load_workspace_index(&state, &q.workspace)?;
-    let matches: Vec<Value> = brainiak_indexer::find_symbol(&index, &q.q)
+    // S90-001 wave 2: dispatch via storage (trust anchor) instead of brainiak_indexer
+    let storage = state.get_storage()?;
+    let matches = storage.search_workspace_symbols(&q.workspace, &q.q, q.limit)?;
+    let matches_json: Vec<Value> = matches
         .into_iter()
-        .take(q.limit)
-        .map(|symbol| {
+        .map(|sym| {
             json!({
                 "kind": "symbol",
-                "name": symbol.name,
-                "file": symbol.file,
-                "line": symbol.line,
-                "symbol_kind": symbol.kind,
-                "exported": symbol.exported,
+                "name": sym.get("name").cloned().unwrap_or_default(),
+                "file": sym.get("file").cloned().unwrap_or_default(),
+                "line": sym.get("line").cloned().unwrap_or_default(),
+                "symbol_kind": sym.get("kind").cloned().unwrap_or_default(),
+                "exported": sym.get("exported").cloned().unwrap_or_default(),
             })
         })
         .collect();
-    Ok(Json(json!({ "matches": matches, "count": matches.len() })))
+    Ok(Json(
+        json!({ "matches": matches_json, "count": matches_json.len() }),
+    ))
 }
 
 pub(crate) async fn search_workspace_files(
     State(state): State<SharedState>,
     Query(q): Query<IndexSearchQuery>,
 ) -> ApiResult<Value> {
-    let index = load_workspace_index(&state, &q.workspace)?;
-    let files: Vec<String> = brainiak_indexer::find_files_by_intent(&index, &q.q, q.limit)
-        .into_iter()
-        .map(|file| file.path)
-        .collect();
+    // S90-001 wave 2: dispatch via storage (trust anchor) instead of brainiak_indexer
+    let storage = state.get_storage()?;
+    let files = storage.search_workspace_files_by_intent(&q.workspace, &q.q, q.limit)?;
     Ok(Json(json!({ "files": files, "count": files.len() })))
 }

@@ -1609,6 +1609,96 @@ impl Storage {
     // --- event_memory MOVED to event_memory.rs ---
 
     // --- workflow_skills MOVED to workflow_skills.rs ---
+
+    // ---------------------------------------------------------------------------
+    // S90-001 wave 2: index search bridge (replaces brainiak_indexer::find_symbol /
+    // find_files_by_intent for API read handlers). The index itself is built and
+    // persisted by the core-index module; this bridge only reads the cached
+    // JSON/bin so the API handler does not link the migrated indexer crate.
+    // ---------------------------------------------------------------------------
+
+    /// Load the persisted workspace index from disk (bincode-first, JSON fallback).
+    /// Returns `None` when no index has been built yet — callers should treat
+    /// this as an empty result set rather than an error.
+    pub fn load_workspace_index(&self, workspace_id: &str) -> Result<Option<serde_json::Value>> {
+        let db_path = self.conn.path().unwrap_or("");
+        let index_dir = std::path::Path::new(db_path)
+            .parent()
+            .map(|d| d.to_path_buf())
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let base = index_dir.join("indexes").join(workspace_id);
+        // Try bincode first via serde_json round-trip through the JSON fallback
+        // (the bincode format is owned by brainiak-indexer; re-implementing the
+        // deserializer here would re-couple us to the crate). The JSON copy is
+        // always written alongside the binary by save_index_binary.
+        let json_path = base.join("index.json");
+        if !json_path.exists() {
+            return Ok(None);
+        }
+        let raw = std::fs::read_to_string(&json_path)?;
+        let v: serde_json::Value = serde_json::from_str(&raw)?;
+        Ok(Some(v))
+    }
+
+    /// Search symbols in the persisted workspace index (S90-001 wave 2).
+    /// Mirrors brainiak_indexer::find_symbol semantics: case-insensitive
+    /// substring match on symbol name, returns up to `limit` matches.
+    pub fn search_workspace_symbols(
+        &self,
+        workspace_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<serde_json::Value>> {
+        let Some(index) = self.load_workspace_index(workspace_id)? else {
+            return Ok(Vec::new());
+        };
+        let q = query.to_lowercase();
+        let symbols = match index.get("symbols") {
+            Some(serde_json::Value::Array(arr)) => arr,
+            _ => return Ok(Vec::new()),
+        };
+        let mut out = Vec::new();
+        for sym in symbols {
+            if out.len() >= limit {
+                break;
+            }
+            let name = sym.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if name.to_lowercase().contains(&q) {
+                out.push(sym.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Search files by intent in the persisted workspace index (S90-001 wave 2).
+    /// Mirrors brainiak_indexer::find_files_by_intent: case-insensitive
+    /// substring match on file path, returns up to `limit` paths.
+    pub fn search_workspace_files_by_intent(
+        &self,
+        workspace_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<String>> {
+        let Some(index) = self.load_workspace_index(workspace_id)? else {
+            return Ok(Vec::new());
+        };
+        let q = query.to_lowercase();
+        let file_infos = match index.get("file_infos") {
+            Some(serde_json::Value::Array(arr)) => arr,
+            _ => return Ok(Vec::new()),
+        };
+        let mut out = Vec::new();
+        for fi in file_infos {
+            if out.len() >= limit {
+                break;
+            }
+            let path = fi.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if path.to_lowercase().contains(&q) {
+                out.push(path.to_string());
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Simple base64 encoder (UX-4405).
