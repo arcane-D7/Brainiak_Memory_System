@@ -74,8 +74,18 @@ else
 fi
 
 # ── Security audit ─────────────────────────────────────────────────────────
+# cargo-audit 0.22 reads ~/.cargo/audit.toml (global) by default and does NOT
+# auto-load the repo-root audit.toml — same reason scripts/health-check.ps1
+# passes the ignores as CLI flags. Keep this in sync with ./audit.toml.
 if command -v cargo-audit >/dev/null 2>&1; then
-  run_gate "AUDIT" cargo-audit audit
+  if [ -f audit.toml ]; then
+    audit_ignores=$(grep -oE 'RUSTSEC-[0-9]{4}-[0-9]{4}' audit.toml | sort -u | sed 's/^/--ignore /' | tr '\n' ' ')
+    # shellcheck disable=SC2086
+    run_gate "AUDIT" cargo-audit audit $audit_ignores
+  else
+    echo "  [FAIL] AUDIT (repo-root audit.toml missing — the advisory allowlist cannot be applied; restore it)"
+    GATES_OK=1; FAILED+=("AUDIT")
+  fi
 else
   # cargo-audit is a mandatory audit gate; a missing binary is a
   # prerequisite failure, not a silent skip.

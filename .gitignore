@@ -20,3 +20,6 @@ artifacts/
 
 # Per-commit local CI pass logs (one .json file per commit SHA).
 .ci-logs/
+
+# Clean-install harness local output (logs from sandbox/WSL validation runs).
+clean-install-output/
