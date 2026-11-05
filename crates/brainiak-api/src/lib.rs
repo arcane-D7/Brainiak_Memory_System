@@ -1,4 +1,5 @@
 mod enricher;
+pub mod plugin_dispatch;
 mod pool;
 
 use anyhow::Result;

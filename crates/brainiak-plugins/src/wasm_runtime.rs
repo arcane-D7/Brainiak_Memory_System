@@ -274,10 +274,16 @@ impl WasmRuntime {
         let manifest = extism::Manifest::new([extism::Wasm::data(wasm_bytes)])
             .with_timeout(self.timeout)
             .with_memory_max(self.memory_pages);
-        let mut plug = extism::Plugin::new(
-            manifest, fns, true, // WASI: pdk guest modules target wasm32-wasip1
-        )
-        .map_err(|e| WasmRuntimeError::Load(e.to_string()))?;
+        // Builder path with the cache explicitly disabled: extism's default
+        // resolves a wasmtime system cache config which does not exist on all
+        // hosts ("config file not specified and failed to get the default").
+        // Module execution must not depend on machine-local cache state.
+        let mut plug = extism::PluginBuilder::new(manifest)
+            .with_functions(fns)
+            .with_wasi(true) // pdk guest modules target wasm32-wasip1
+            .with_cache_disabled()
+            .build()
+            .map_err(|e| WasmRuntimeError::Load(e.to_string()))?;
 
         let entry = format!("tool_{tool_name}");
         let output = plug
