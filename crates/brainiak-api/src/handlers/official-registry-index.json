@@ -9,6 +9,8 @@
   {"name": "domain-retrieval", "version": "dev", "artifact": "domain-retrieval.wasm", "sha256": "0badbd4e40d2311fc0f80b54fe9ff4795c88ee9912cd13de530238b37c76630b"},
   {"name": "domain-search", "version": "dev", "artifact": "domain-search.wasm", "sha256": "0eb54a4ae4482a9ebd112e2834f370bd79662dbcc6679c6131e94865df09c6e3"},
   {"name": "util-common", "version": "dev", "artifact": "util-common.wasm", "sha256": "a7d49afb4bc4bc828231a1694bd95f95f180cca6ef45decbbfcb8d350409d3c9"},
+  {"name": "util-conversations", "version": "dev", "artifact": "util-conversations.wasm", "sha256": "bc2569b20154002f986cfeb42d20b707daa918ddc928daf9eb903d5bd5144fc5"},
+  {"name": "util-telemetry", "version": "dev", "artifact": "util-telemetry.wasm", "sha256": "6fbec3a3f49e4d076bae7bb9689440c7c3d01ce5cca6df762a89516a9b5567ab"},
   {"name": "settings-core", "version": "0.3.1", "artifact": null, "sha256": null, "kind": "ui"},
   {"name": "ui-base", "version": "0.3.1", "artifact": null, "sha256": null, "kind": "ui"}
 ]
