@@ -14,28 +14,22 @@ full = [
 	"memory",
 	"mcp",
 	"gateway",
-	"dep:brainiak-agents",
 	"dep:brainiak-api",
-	"dep:brainiak-conversations",
+	
 	"dep:brainiak-harness",
 	"dep:brainiak-models",
 	"dep:brainiak-policy",
-	"dep:brainiak-subagents",
 ]
 core = []
-memory = ["dep:brainiak-plugins", "dep:brainiak-indexer", "dep:brainiak-app-service", "dep:brainiak-git"]
+memory = ["dep:brainiak-plugins", "dep:brainiak-indexer"]
 mcp = ["dep:brainiak-mcp", "dep:brainiak-indexer"]
 gateway = []
 
 [dependencies]
 anyhow.workspace = true
-brainiak-app-service = { path = "../../crates/brainiak-app-service", optional = true }
-brainiak-agents = { path = "../../crates/brainiak-agents", optional = true }
 brainiak-api = { path = "../../crates/brainiak-api", optional = true }
 brainiak-auth = { path = "../../crates/brainiak-auth" }
-brainiak-conversations = { path = "../../crates/brainiak-conversations", optional = true }
 brainiak-core = { path = "../../crates/brainiak-core" }
-brainiak-git = { path = "../../crates/brainiak-git", optional = true }
 brainiak-harness = { path = "../../crates/brainiak-harness", optional = true }
 brainiak-indexer = { path = "../../crates/brainiak-indexer", optional = true }
 brainiak-mcp = { path = "../../crates/brainiak-mcp", optional = true }
@@ -44,7 +38,6 @@ brainiak-models = { path = "../../crates/brainiak-models", optional = true }
 brainiak-plugins = { path = "../../crates/brainiak-plugins", optional = true }
 brainiak-policy = { path = "../../crates/brainiak-policy", optional = true }
 brainiak-storage = { path = "../../crates/brainiak-storage" }
-brainiak-subagents = { path = "../../crates/brainiak-subagents", optional = true }
 brainiak-telemetry = { path = "../../crates/brainiak-telemetry" }
 chrono.workspace = true
 clap.workspace = true

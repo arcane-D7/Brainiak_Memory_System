@@ -1,4 +1,9 @@
-//! $name` command group — extracted from main.rs (modularity audit 2026-09-11).
+//! `conversations` command group — S90-003: plugin dispatch to `util-conversations`.
+//!
+//! The CLI no longer links `brainiak_conversations`: every operation dispatches
+//! through the registered WASM module via `dispatch_plugin_tool`, preserving
+//! output shapes. Storage-backed reads (list/search/mark-compaction) go through
+//! the same plugin path so the host stays decoupled from the conversations crate.
 
 #![allow(unused_imports, unused_variables, unused_mut)]
 
@@ -9,115 +14,90 @@ pub(crate) fn run(
     base: &std::path::Path,
     command: ConversationCommands,
 ) -> Result<()> {
-    let db_path = base.join("auth.db");
-    let storage = brainiak_storage::Storage::open(&db_path.to_string_lossy())?;
-
     match command {
         ConversationCommands::Detect => {
-            let sources = brainiak_conversations::detect_sources();
-            if sources.is_empty() {
-                println!("No chat sources detected on this machine.");
-            } else {
-                for s in &sources {
-                    println!("source={:?}  path={}  {}", s.source, s.path, s.description);
-                }
-                println!("total: {} sources", sources.len());
-            }
+            let out = dispatch_plugin_tool(
+                storage,
+                base,
+                "_global",
+                "conversations.detect",
+                serde_json::json!({}),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
         ConversationCommands::Import {
             workspace,
             path,
             project,
         } => {
-            let source_path = std::path::Path::new(&path);
-            let result = brainiak_conversations::import_jsonl_transcript(
-                &storage,
+            let out = dispatch_plugin_tool(
+                storage,
+                base,
                 &workspace,
-                project.as_deref(),
-                source_path,
+                "conversations.import",
+                serde_json::json!({
+                    "path": path,
+                    "project": project,
+                }),
             )?;
-            println!(
-                "import_complete: run_id={} conv_id={:?} imported={} skipped={} markers={}",
-                result.run_id,
-                result.conversation_id,
-                result.messages_imported,
-                result.messages_skipped,
-                result.markers_detected
-            );
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
         ConversationCommands::ImportAll { workspace, project } => {
-            let results = brainiak_conversations::import_all_sources(
-                &storage,
+            let out = dispatch_plugin_tool(
+                storage,
+                base,
                 &workspace,
-                project.as_deref(),
+                "conversations.import_all",
+                serde_json::json!({
+                    "project": project,
+                }),
             )?;
-            for r in &results {
-                println!(
-                    "conv_id={:?} imported={} skipped={} markers={}",
-                    r.conversation_id, r.messages_imported, r.messages_skipped, r.markers_detected
-                );
-            }
-            println!("total_sources_processed: {}", results.len());
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
         ConversationCommands::List { workspace } => {
-            let convs = storage.list_conversations(&workspace)?;
-            if convs.is_empty() {
-                println!("No conversations imported for workspace '{workspace}'.");
-            } else {
-                for c in &convs {
-                    println!(
-                        "{:<36} title={:?} msgs={} source={:?} imported={}",
-                        c.id,
-                        c.title,
-                        c.message_count,
-                        c.source,
-                        c.imported_at.format("%Y-%m-%d %H:%M")
-                    );
-                }
-            }
+            let out = dispatch_plugin_tool(
+                storage,
+                base,
+                &workspace,
+                "conversations.list",
+                serde_json::json!({}),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
         ConversationCommands::Search {
             workspace,
             query,
             limit,
         } => {
-            let msgs = storage.search_conversation_messages(&workspace, &query, limit)?;
-            if msgs.is_empty() {
-                println!(
-                    "No conversation messages match '{}' in workspace '{workspace}'.",
-                    query
-                );
-            } else {
-                for m in &msgs {
-                    let preview: String = m.content.chars().take(200).collect();
-                    println!(
-                        "[{}/{}] {}: {}",
-                        m.conversation_id.chars().take(8).collect::<String>(),
-                        m.message_index,
-                        m.role,
-                        preview
-                    );
-                }
-                println!("total_matches: {}", msgs.len());
-            }
+            let out = dispatch_plugin_tool(
+                storage,
+                base,
+                &workspace,
+                "conversations.search",
+                serde_json::json!({
+                    "query": query,
+                    "limit": limit,
+                }),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
         ConversationCommands::MarkCompaction {
             conversation,
             message_index,
             label,
         } => {
-            let marker = brainiak_core::CompactionMarker {
-                id: uuid::Uuid::new_v4().to_string(),
-                conversation_id: conversation.clone(),
-                message_index,
-                marker_type: "manual_checkpoint".to_string(),
-                label: Some(label),
-                summary: Some("Manually marked compaction point".to_string()),
-                detected_automatically: false,
-                created_at: Utc::now(),
-            };
-            storage.save_compaction_marker(&marker)?;
-            println!("compaction_marker_created: conv={conversation} index={message_index}");
+            let out = dispatch_plugin_tool(
+                storage,
+                base,
+                "_global",
+                "conversations.mark_compaction",
+                serde_json::json!({
+                    "conversation_id": conversation,
+                    "message_index": message_index,
+                    "label": label,
+                }),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
     }
 

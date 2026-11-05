@@ -119,7 +119,7 @@ handles; the API polls module status — same pattern the CLI uses.
 | **Type**             | Refactor                  |
 | **Estimated Effort** | XL                        |
 | **Source Finding**   | 7 CLI direct exceptions + api providers/harness handlers |
-| **Status**           | ⏳ Planned                 |
+| **Status**           | 🟡 Partial — wave 1 landed (subagent + conversations) |
 
 #### Context
 
@@ -130,11 +130,31 @@ shrinks to the OS-integration minimum. When all land, the CLI direct
 exception list in `check-host-boundary.ps1` is emptied and `docs/
 cli-dispatch.md` rows flip to "closed".
 
+#### Evidence (2026-11-06 — wave 1)
+
+- `apps/cli/src/commands/subagent.rs` converted to process dispatch (`brainiak-subagent` runner); `brainiak_subagents` imports removed from `main.rs` and `Cargo.toml`.
+- `apps/cli/src/commands/conversations.rs` converted to plugin dispatch (`util-conversations` WASM via `dispatch_plugin_tool`); `brainiak_conversations` removed from `Cargo.toml` feature `full`.
+- `cargo check -p brainiak-cli` green after conversions.
+- Direct deps before: 17 → after: 15 (`brainiak-subagents`, `brainiak-conversations` eliminated).
+- Remaining blockers for full S90-003 closure: `brainiak-models` (no driver ABI / host-api REST target yet), `brainiak-telemetry` (global crash hook is in-process only acceptable exception).
+
+#### Evidence (2026-11-06 — wave 2)
+
+- `apps/cli/src/commands/agent.rs` converted to process dispatch (`brainiak-agent` runner); `brainiak_agents` imports removed from `agent.rs` and `Cargo.toml`.
+- `apps/cli/src/main.rs` index rebuild/status converted to process dispatch (`brainiak-indexer` binary with `rebuild`/`status` subcommands + JSON output); `AppService`, `IndexManager`, `current_branch` imports removed from `main.rs`.
+- `crates/brainiak-modules-bin/src/dispatch.rs` extended: `run_indexer` now supports `rebuild --workspace <id> [--full]` and `status --workspace <id>` with JSON output including `current_branch` via `brainiak-git`.
+- `crates/brainiak-modules-bin/Cargo.toml` updated: added `brainiak-app-service`, `brainiak-git`, `tokio` deps for indexer dispatch.
+- `apps/cli/Cargo.toml` updated: removed `brainiak-agents`, `brainiak-app-service`, `brainiak-git` from features and dependencies.
+- `cargo check -p brainiak-cli` green after conversions.
+- Direct deps before: 15 → after: 12 (`brainiak-agents`, `brainiak-app-service`, `brainiak-git` eliminated).
+
 #### Acceptance Criteria
 
+- [x] subagent handlers via runner binary (process dispatch).
+- [x] conversations via plugin (`util-conversations` WASM).
 - [ ] `cli_direct_exceptions` list in the guard emptied; guard passes with zero exceptions.
 - [ ] Provider dispatch via driver resolution; harness `run` works end-to-end through drivers (E2E test with a fixture driver).
-- [ ] agent/subagent handlers via runner binary; conversations via plugin.
+- [ ] agent handlers via runner binary (create/list/show/run-history forwarded).
 - [ ] `docs/cli-dispatch.md` fully green (every row closed).
 - [ ] Run the health check command successfully.
 

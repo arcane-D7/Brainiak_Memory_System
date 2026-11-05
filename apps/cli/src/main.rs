@@ -4,16 +4,10 @@ use anyhow::{Result, anyhow};
 // load_default_model_client until the S85-003 driver ABI lands.
 #[cfg(feature = "full")]
 use brainiak_api::{AppState, serve};
-#[cfg(feature = "memory")]
-use brainiak_app_service::AppService;
 use brainiak_auth::{SessionStore, hash_password, verify_password};
 use brainiak_core::{AppConfig, RuntimeMode, StorageMode, Workspace};
 #[cfg(feature = "full")]
 use brainiak_core::{ModelProviderKind, RemoteModelProviderConfig};
-#[cfg(feature = "memory")]
-use brainiak_git::current_branch;
-#[cfg(feature = "memory")]
-use brainiak_indexer::index_manager::IndexManager;
 #[cfg(feature = "mcp")]
 use brainiak_mcp::handle_tool;
 #[cfg(feature = "full")]
@@ -23,11 +17,8 @@ use brainiak_policy::WorkspacePolicy;
 use brainiak_storage::Storage;
 #[cfg(feature = "full")]
 use brainiak_storage::{provider_config_to_stored, stored_to_provider_config};
-#[cfg(feature = "full")]
-use brainiak_subagents::{
-    InstallScope, ModelStrategy, generate_profile, generate_profile_global, install_profile,
-    known_profiles, provider_models, save_profile, supported_providers,
-};
+// S90-003: brainiak_subagents moved to process dispatch (commands/subagent.rs
+// forwards argv to the brainiak-subagent runner binary). No in-process imports remain.
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use dirs::home_dir;
@@ -3591,73 +3582,20 @@ fn main() -> Result<()> {
                 full,
                 project: _,
             } => {
-                let all = storage.list_workspaces()?;
-                let ws = all
-                    .into_iter()
-                    .find(|w| w.id == workspace)
-                    .ok_or_else(|| anyhow!("workspace not found"))?;
-                let roots = ws.roots.clone();
-                let persistence_path = base
-                    .join("workspaces")
-                    .join(&workspace)
-                    .join("index.manager.bin");
-                let manager = IndexManager::open(&workspace, roots, Some(persistence_path), None)?;
-                let job = tokio::runtime::Runtime::new()?.block_on(
-                    AppService::rebuild_manager_index_with_embedding_role(
-                        &storage, &workspace, &manager, None, false, full,
-                    ),
-                )?;
-                let snapshot = manager.snapshot();
-                let index = &snapshot.index;
-                let out_path = base
-                    .join("workspaces")
-                    .join(&workspace)
-                    .join("index.manager.bin");
-                println!(
-                    "index_rebuilt:{} files:{} symbols:{} tests:{} mode:{} revision:{}",
-                    out_path.display(),
-                    job.files_indexed,
-                    job.symbols_found,
-                    index.tests.len(),
-                    if full { "full" } else { "incremental" },
-                    manager.status().revision
-                );
+                let mut args = vec!["rebuild".into(), "--workspace".into(), workspace];
+                if full {
+                    args.push("--full".into());
+                }
+                dispatch_to_module("indexer", &args)?;
             }
             IndexCommands::Status {
                 workspace,
                 project: _,
             } => {
-                let out_path = base
-                    .join("workspaces")
-                    .join(&workspace)
-                    .join("index.manager.bin");
-                if !out_path.exists() {
-                    println!("index_missing — run: brainiak index rebuild --workspace {workspace}");
-                    return Ok(());
-                }
-                let ws = storage
-                    .list_workspaces()?
-                    .into_iter()
-                    .find(|candidate| candidate.id == workspace)
-                    .ok_or_else(|| anyhow!("workspace not found"))?;
-                let roots = ws.roots.clone();
-                let manager = IndexManager::open(&workspace, roots, Some(out_path.clone()), None)?;
-                let snapshot = manager.snapshot();
-                let branch = ws
-                    .roots
-                    .first()
-                    .and_then(|root| current_branch(root).ok())
-                    .unwrap_or_else(|| "unknown".to_string());
-                let files = snapshot.index.files.len();
-                let symbols = snapshot.index.symbols.len();
-                let tests = snapshot.index.tests.len();
-                let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
-                println!("workspace:  {workspace}");
-                println!("branch:     {branch}");
-                println!("files:      {files}");
-                println!("symbols:    {symbols}");
-                println!("tests:      {tests}");
-                println!("index_size: {}KB", size / 1024);
+                dispatch_to_module(
+                    "indexer",
+                    &["status".into(), "--workspace".into(), workspace],
+                )?;
             }
         },
         Commands::Project { command } => {
