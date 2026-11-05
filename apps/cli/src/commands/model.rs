@@ -1,22 +1,50 @@
-//! $name` command group — extracted from main.rs (modularity audit 2026-09-11).
+//! `model` command group — S90-003 host-api dispatch.
+//!
+//! All subcommands forward to the local REST API (`brainiak-api`) instead of
+//! linking `brainiak-models` in-process. The CLI becomes a pure HTTP consumer;
+//! provider config validation, catalog lookup, chat and health checks are
+//! served by the host.
 
 #![allow(unused_imports, unused_variables, unused_mut)]
 
 use crate::*;
 
+/// Resolve the local API base URL and bearer token for host-api dispatch.
+/// Mirrors the server-side default in `main.rs` (127.0.0.1:7747) and honours
+/// `BRAINIAK_API_URL` / `BRAINIAK_API_KEY` overrides.
+fn host_api_client(storage: &Storage, base: &std::path::Path) -> Result<(String, reqwest::Client)> {
+    let bind = std::env::var("BRAINIAK_API_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:7747".to_string())
+        .trim_end_matches('/')
+        .to_string();
+    let api_key = brainiak_api::load_or_create_api_key(storage, base)?;
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Ok(value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {api_key}")) {
+        headers.insert(reqwest::header::AUTHORIZATION, value);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .default_headers(headers)
+        .build()?;
+    Ok((bind, client))
+}
+
 pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: ModelCommands) -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
+    let (api_base, http) = host_api_client(storage, base)?;
 
-    // Migrate a legacy providers.json to SQLite on first access.
+    // Migrate a legacy providers.json to SQLite on first access. This stays
+    // client-side because it's a one-shot filesystem migration that predates
+    // the host-api boundary; after migration the host owns the data.
     let providers_path = base.join("providers.json");
     if providers_path.exists() {
-        eprintln!("warning: migrating ~/.brainiak/providers.json ΓåÆ SQLite storage");
+        eprintln!("warning: migrating ~/.brainiak/providers.json → SQLite storage");
         if let Ok(raw) = fs::read_to_string(&providers_path)
-            && let Ok(legacy_providers) =
-                serde_json::from_str::<Vec<RemoteModelProviderConfig>>(&raw)
+            && let Ok(legacy_providers) = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
         {
             for lp in &legacy_providers {
-                let _ = storage.save_model_provider(&provider_config_to_stored(lp));
+                let url = format!("{}/api/v1/providers", api_base);
+                let _ = rt.block_on(http.post(&url).json(lp).send());
             }
             let migrated = providers_path.with_extension("json.migrated");
             let _ = fs::rename(&providers_path, &migrated);
@@ -36,38 +64,43 @@ pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: ModelComma
             api_key_env,
             default_model,
         } => {
-            let kind = parse_kind(&kind)?;
-            let config = RemoteModelProviderConfig {
-                id: id.clone(),
-                kind,
-                base_url: base_url.clone(),
-                chat_path: String::new(),
-                embed_path: String::new(),
-                models_path: None,
-                // Accept a bare env var name (legacy) or a full secret_ref
-                // scheme (env:VAR / keychain:NAME) as given.
-                api_key_secret_ref: api_key_env.map(|v| {
-                    if v.starts_with("env:") || v.starts_with("keychain:") {
-                        v
-                    } else {
-                        format!("env:{v}")
-                    }
-                }),
-                default_model,
-                certificate_pins: vec![],
-                verify_tls: true,
-                supports_tool_calls: true,
-                supports_streaming: false,
-                supports_json_mode: false,
-                extra_headers: vec![],
-                created_at: Utc::now(),
-            };
-            validate_provider_config(&config)?;
-            storage.save_model_provider(&provider_config_to_stored(&config))?;
+            let secret_ref = api_key_env.map(|v| {
+                if v.starts_with("env:") || v.starts_with("keychain:") {
+                    v
+                } else {
+                    format!("env:{v}")
+                }
+            });
+            let payload = serde_json::json!({
+                "id": id,
+                "kind": kind,
+                "base_url": base_url,
+                "chat_path": "",
+                "embed_path": "",
+                "models_path": null,
+                "api_key_secret_ref": secret_ref,
+                "default_model": default_model,
+                "certificate_pins": [],
+                "verify_tls": true,
+                "supports_tool_calls": true,
+                "supports_streaming": false,
+                "supports_json_mode": false,
+                "extra_headers": [],
+                "created_at": chrono::Utc::now().to_rfc3339(),
+            });
+            let url = format!("{}/api/v1/providers", api_base);
+            let resp = rt.block_on(http.post(&url).json(&payload).send())?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = rt.block_on(resp.text()).unwrap_or_default();
+                anyhow::bail!("provider add failed ({}): {}", status, body);
+            }
             println!("provider_added:{id}");
         }
         ModelCommands::List => {
-            let providers = storage.list_model_providers()?;
+            let url = format!("{}/api/v1/providers", api_base);
+            let resp = rt.block_on(http.get(&url).send())?;
+            let providers: Vec<serde_json::Value> = rt.block_on(resp.json())?;
             if providers.is_empty() {
                 println!("no_providers");
                 println!("Add a provider with:");
@@ -77,43 +110,53 @@ pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: ModelComma
                 println!("Then list available models: brainiak model models --id my_provider");
             } else {
                 for p in &providers {
-                    let base_url = &p.base_url;
-                    let kind = &p.kind;
-                    let default_model = p.default_model.as_deref().unwrap_or("(none)");
+                    let id = p["id"].as_str().unwrap_or("?");
+                    let kind = p["kind"].as_str().unwrap_or("?");
+                    let base_url = p["base_url"].as_str().unwrap_or("?");
+                    let default_model = p["default_model"].as_str().unwrap_or("(none)");
                     println!(
                         "{} ({}) -> {}  [default: {}]",
-                        p.id, kind, base_url, default_model
+                        id, kind, base_url, default_model
                     );
                 }
             }
         }
-        ModelCommands::Remove { id } => match storage.get_model_provider(&id)? {
-            None => println!("provider_not_found:{id}\nRun: brainiak model list"),
-            Some(_) => {
-                storage.delete_model_provider(&id)?;
+        ModelCommands::Remove { id } => {
+            let url = format!("{}/api/v1/providers/{}", api_base, id);
+            let resp = rt.block_on(http.delete(&url).send())?;
+            if resp.status().is_success() {
                 println!("provider_removed:{id}");
+            } else {
+                println!("provider_not_found:{id}\nRun: brainiak model list");
             }
-        },
+        }
         ModelCommands::Test { id } => {
-            let stored = storage
-                .get_model_provider(&id)?
-                .ok_or_else(|| anyhow!("provider '{}' not found.\nRun: brainiak model list", id))?;
-            let config = stored_to_provider_config(&stored)
-                .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", id))?;
-            let client = create_client(config)?;
-            let health = rt.block_on(client.health_check())?;
-            println!("health:{} message:{}", health.ok, health.message);
+            let url = format!("{}/api/v1/providers/{}/test", api_base, id);
+            let resp = rt.block_on(http.post(&url).send())?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = rt.block_on(resp.text()).unwrap_or_default();
+                anyhow::bail!("provider '{}' test failed ({}): {}", id, status, body);
+            }
+            let body: serde_json::Value = rt.block_on(resp.json())?;
+            let ok = body["ok"].as_bool().unwrap_or(false);
+            let message = body["message"].as_str().unwrap_or("");
+            println!("health:{} message:{}", ok, message);
         }
         ModelCommands::Models { id } => {
-            let stored = storage
-                .get_model_provider(&id)?
-                .ok_or_else(|| anyhow!("provider '{}' not found.\nRun: brainiak model list", id))?;
-            let config = stored_to_provider_config(&stored)
-                .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", id))?;
-            let client = create_client(config)?;
-            let models = rt.block_on(client.list_models())?;
+            let url = format!("{}/api/v1/providers/{}/models", api_base, id);
+            let resp = rt.block_on(http.get(&url).send())?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = rt.block_on(resp.text()).unwrap_or_default();
+                anyhow::bail!("provider '{}' models failed ({}): {}", id, status, body);
+            }
+            let body: serde_json::Value = rt.block_on(resp.json())?;
+            let models = body["models"].as_array().cloned().unwrap_or_default();
             for m in models {
-                println!("{} ΓÇö {}", m.id, m.display_name);
+                let mid = m["id"].as_str().unwrap_or("?");
+                let name = m["display_name"].as_str().unwrap_or(mid);
+                println!("{} — {}", mid, name);
             }
         }
         ModelCommands::Chat {
@@ -123,114 +166,152 @@ pub(crate) fn run(storage: &Storage, base: &std::path::Path, command: ModelComma
             max_tokens,
             stream,
         } => {
-            let stored = storage.get_model_provider(&provider)?.ok_or_else(|| {
-                anyhow!(
-                    "provider '{}' not found.\nRun: brainiak model list",
-                    provider
-                )
-            })?;
-            let config = stored_to_provider_config(&stored)
-                .ok_or_else(|| anyhow!("provider '{}' config is corrupted in storage", provider))?;
-            let default_model = config.default_model.clone().unwrap_or_default();
-            let client = create_client(config)?;
-            let request = ChatRequest {
-                model: model.clone().unwrap_or(default_model),
-                messages: vec![ChatMessage {
-                    role: "user".to_string(),
-                    content: prompt.clone(),
-                    tool_call_id: None,
-                    tool_calls: None,
-                }],
-                max_tokens: Some(max_tokens),
-                ..Default::default()
+            let resolved_model = match model {
+                Some(m) => m,
+                None => {
+                    let url = format!("{}/api/v1/providers/{}", api_base, provider);
+                    let resp = rt.block_on(http.get(&url).send())?;
+                    let prov: serde_json::Value = rt.block_on(resp.json())?;
+                    prov["default_model"]
+                        .as_str()
+                        .map(|s| s.to_string())
+                        .unwrap_or_default()
+                }
             };
-            if stream {
-                use std::io::Write;
-                let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(256);
-                let rt2 = tokio::runtime::Runtime::new()?;
-                let handle = rt2.spawn(async move { client.stream_chat(request, tx).await });
-                while let Some(token) = rt.block_on(rx.recv()) {
-                    print!("{token}");
-                    std::io::stdout().flush()?;
+            let payload = serde_json::json!({
+                "model": resolved_model,
+                "messages": [{ "role": "user", "content": prompt }],
+                "max_tokens": max_tokens,
+                "stream": stream,
+            });
+            let url = format!("{}/api/v1/providers/{}/chat", api_base, provider);
+            let resp = rt.block_on(http.post(&url).json(&payload).send())?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = rt.block_on(resp.text()).unwrap_or_default();
+                anyhow::bail!("chat failed ({}): {}", status, body);
+            }
+            let body: serde_json::Value = rt.block_on(resp.json())?;
+            if let Some(content) = body["content"].as_str() {
+                println!("{}", content);
+            } else if let Some(tool_calls) = body["tool_calls"].as_array() {
+                if !tool_calls.is_empty() {
+                    println!("{}", serde_json::to_string_pretty(tool_calls)?);
                 }
-                println!();
-                let _ = rt2.block_on(handle)?;
-            } else {
-                let response = rt.block_on(client.chat(request))?;
-                if let Some(content) = response.content {
-                    println!("{content}");
-                } else if !response.tool_calls.is_empty() {
-                    println!("{}", serde_json::to_string_pretty(&response.tool_calls)?);
-                } else {
-                    println!("{}", response.raw);
-                }
+            } else if let Some(raw) = body.get("raw") {
+                println!("{}", raw);
             }
         }
         ModelCommands::Catalog { filter, json } => {
-            let catalog = brainiak_models::default_model_catalog();
+            let url = format!("{}/api/v1/models/catalog", api_base);
+            let resp = rt.block_on(http.get(&url).send())?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = rt.block_on(resp.text()).unwrap_or_default();
+                anyhow::bail!("catalog fetch failed ({}): {}", status, body);
+            }
+            let catalog: serde_json::Value = rt.block_on(resp.json())?;
+            let revision = catalog["catalog_revision"]
+                .as_str()
+                .unwrap_or("unknown")
+                .to_string();
+            let entries = catalog["entries"].as_array().cloned().unwrap_or_default();
             let needle = filter.as_deref().unwrap_or("").to_lowercase();
-            let entries: Vec<_> = catalog
-                .entries
+            let filtered: Vec<_> = entries
                 .into_iter()
                 .filter(|entry| {
-                    needle.is_empty()
-                        || entry.descriptor.id.contains(&needle)
-                        || entry
-                            .descriptor
-                            .capabilities
-                            .iter()
-                            .any(|c| format!("{c:?}").to_lowercase().contains(&needle))
-                        || entry.recipes.iter().any(|r| r.id.contains(&needle))
+                    if needle.is_empty() {
+                        return true;
+                    }
+                    let descriptor = &entry["descriptor"];
+                    let id_match = descriptor["id"]
+                        .as_str()
+                        .map(|s| s.to_lowercase().contains(&needle))
+                        .unwrap_or(false);
+                    let cap_match = descriptor["capabilities"]
+                        .as_array()
+                        .map(|caps| {
+                            caps.iter().any(|c| {
+                                c.as_str()
+                                    .map(|s| s.to_lowercase().contains(&needle))
+                                    .unwrap_or(false)
+                            })
+                        })
+                        .unwrap_or(false);
+                    let recipe_match = entry["recipes"]
+                        .as_array()
+                        .map(|rs| {
+                            rs.iter().any(|r| {
+                                r["id"]
+                                    .as_str()
+                                    .map(|s| s.contains(&needle))
+                                    .unwrap_or(false)
+                            })
+                        })
+                        .unwrap_or(false);
+                    id_match || cap_match || recipe_match
                 })
                 .collect();
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
-                        "catalog_revision": catalog.catalog_revision,
-                        "entries": entries,
+                        "catalog_revision": revision,
+                        "entries": filtered,
                     }))?
                 );
                 return Ok(());
             }
-            println!(
-                "Brainiak model catalog ΓÇö revision {}",
-                catalog.catalog_revision
-            );
-            for entry in entries {
-                let d = &entry.descriptor;
+            println!("Brainiak model catalog — revision {}", revision);
+            for entry in filtered {
+                let d = &entry["descriptor"];
+                let id = d["id"].as_str().unwrap_or("?");
+                let display = d["display_name"].as_str().unwrap_or(id);
+                let publisher = d["publisher"].as_str().unwrap_or("?");
                 println!();
-                println!("{}  ({}, {})", d.id, d.display_name, d.publisher);
-                println!(
-                    "  capabilities: {}",
-                    entry
-                        .descriptor
-                        .capabilities
+                println!("{}  ({}, {})", id, display, publisher);
+                if let Some(caps) = d["capabilities"].as_array() {
+                    let rendered: Vec<String> = caps
                         .iter()
-                        .map(|c| format!("{c:?}").to_lowercase())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-                for recipe in &entry.recipes {
-                    println!("  recipe: {}  format: {:?}", recipe.id, recipe.format);
-                    println!("    runtime: {}", recipe.runtime.name);
-                    for artifact in &recipe.artifacts {
-                        if let Some(url) = &artifact.source_url {
-                            println!("    download: {url}");
+                        .filter_map(|c| c.as_str().map(|s| s.to_lowercase()))
+                        .collect();
+                    println!("  capabilities: {}", rendered.join(", "));
+                }
+                if let Some(recipes) = entry["recipes"].as_array() {
+                    for recipe in recipes {
+                        let rid = recipe["id"].as_str().unwrap_or("?");
+                        let fmt = recipe["format"].as_str().unwrap_or("?");
+                        let runtime = recipe["runtime"]["name"].as_str().unwrap_or("?");
+                        println!("  recipe: {}  format: {:?}", rid, fmt);
+                        println!("    runtime: {}", runtime);
+                        if let Some(artifacts) = recipe["artifacts"].as_array() {
+                            for artifact in artifacts {
+                                if let Some(url) = artifact["source_url"].as_str() {
+                                    println!("    download: {url}");
+                                }
+                                let path = artifact["path"].as_str().unwrap_or("?");
+                                let size_bytes = artifact["size_bytes"].as_u64().unwrap_or(0);
+                                println!(
+                                    "    artifact: {} ({} MB)",
+                                    path,
+                                    size_bytes / (1024 * 1024)
+                                );
+                                if let Some(sha) = artifact["sha256"].as_str() {
+                                    if sha
+                                        == "0000000000000000000000000000000000000000000000000000000000000000"
+                                    {
+                                        println!(
+                                            "    sha256: record at download time (see setup hint)"
+                                        );
+                                    } else {
+                                        println!("    sha256: {}", sha);
+                                    }
+                                }
+                            }
                         }
-                        println!(
-                            "    artifact: {} ({} MB)",
-                            artifact.path,
-                            artifact.size_bytes / (1024 * 1024)
-                        );
-                        if artifact.sha256 != brainiak_models::FIXTURE_SHA256_PUBLIC {
-                            println!("    sha256: {}", artifact.sha256);
-                        } else {
-                            println!("    sha256: record at download time (see setup hint)");
+                        if let Some(hint) = recipe["setup_hint"].as_str() {
+                            println!("    setup: {hint}");
                         }
-                    }
-                    if let Some(hint) = &recipe.setup_hint {
-                        println!("    setup: {hint}");
                     }
                 }
             }

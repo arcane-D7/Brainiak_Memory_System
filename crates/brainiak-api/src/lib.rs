@@ -640,6 +640,7 @@ pub fn build_router(state: SharedState) -> Router {
         )
         .route("/api/v1/providers/{id}/test", post(test_provider))
         .route("/api/v1/providers/{id}/models", get(list_provider_models))
+        .route("/api/v1/providers/{id}/chat", post(provider_chat))
         .route("/api/v1/models/catalog", get(model_catalog))
         .route(
             "/api/v1/models/catalog/{model_id}",
