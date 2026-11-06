@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 axum.workspace = true
 brainiak-memory = { path = "../../crates/brainiak-memory" }
 brainiak-models = { path = "../../crates/brainiak-models" }
