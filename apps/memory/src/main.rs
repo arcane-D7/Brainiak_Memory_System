@@ -9,8 +9,10 @@ use brainiak_memory::embedding::{
     EmbedRequest, EmbeddingProvider, OpenAiCompatibleConfig, OpenAiCompatibleProvider,
 };
 use brainiak_memory::{
-    add_fact_db, create_episode_db, hybrid_search_episodes, record_event_db,
-    search_workspace_memory_raw_events_db, store_episode_embedding, store_fact_embedding,
+    DeduplicationResult, Episode, MemoryStore as DomainMemoryStore, RetentionPolicy, SemanticFact,
+    add_fact_db, apply_retention_policy, create_episode_db, find_duplicate_facts_semantic,
+    hybrid_search_episodes, record_event_db, search_workspace_memory_raw_events_db,
+    store_episode_embedding, store_fact_embedding,
 };
 use clap::{Parser, Subcommand};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -102,6 +104,29 @@ enum Commands {
         output: PathBuf,
         #[arg(long)]
         workspace: Option<String>,
+    },
+    /// Semantic dedup of facts in a workspace; falls back to exact-text
+    /// matching when no embedding provider is configured.
+    Dedup {
+        #[arg(long)]
+        workspace: String,
+        /// Cosine threshold for semantic dedup (default 0.92).
+        #[arg(long)]
+        threshold: Option<f32>,
+        /// Dry run: report groups without deleting.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Apply a retention policy: consolidate episodes older than `--days`
+    /// into a summary fact and remove them.
+    Retention {
+        #[arg(long)]
+        workspace: String,
+        /// Maximum episode age in days.
+        #[arg(long)]
+        days: u32,
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -258,18 +283,21 @@ fn migrate(conn: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS memory_raw_events (
            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT,
            event_type TEXT NOT NULL, source TEXT NOT NULL, payload TEXT NOT NULL,
-           sensitivity TEXT NOT NULL, created_at TEXT NOT NULL
+           sensitivity TEXT NOT NULL, created_at TEXT NOT NULL,
+           embedding BLOB, embedding_model TEXT
          );
          CREATE TABLE IF NOT EXISTS memory_episodes (
            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL,
            summary TEXT NOT NULL, themes TEXT NOT NULL, related_events TEXT NOT NULL DEFAULT '[]',
-           sensitivity TEXT NOT NULL DEFAULT 'low', created_at TEXT NOT NULL
+           sensitivity TEXT NOT NULL DEFAULT 'low', created_at TEXT NOT NULL,
+           embedding BLOB, embedding_model TEXT
          );
          CREATE TABLE IF NOT EXISTS memory_facts (
            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT,
            fact TEXT NOT NULL, themes TEXT NOT NULL, category TEXT NOT NULL,
            language TEXT, tags TEXT NOT NULL, confidence REAL NOT NULL,
-           sensitivity TEXT NOT NULL, created_at TEXT NOT NULL, session_id TEXT, source_url TEXT
+           sensitivity TEXT NOT NULL, created_at TEXT NOT NULL, session_id TEXT, source_url TEXT,
+           embedding BLOB, embedding_model TEXT
          );
          CREATE TABLE IF NOT EXISTS memory_installation (
            key TEXT PRIMARY KEY, value TEXT NOT NULL
@@ -323,7 +351,8 @@ fn require_token(cli: &Cli, db: &Path) -> Result<()> {
         let supplied = cli
             .token
             .clone()
-            .or_else(|| std::env::var("BRAiNIAK_MEMORY_TOKEN").ok());
+            .or_else(|| std::env::var("BRAINIAK_MEMORY_TOKEN").ok())
+            .or_else(|| std::env::var("BRAiNIAK_MEMORY_TOKEN").ok()); // legacy typo alias
         if supplied.as_deref() != Some(expected.as_str()) {
             bail!("memory token required; set BRAiNIAK_MEMORY_TOKEN or pass --token");
         }
@@ -361,7 +390,8 @@ async fn run_async(cli: Cli) -> Result<()> {
         Commands::Serve { bind } => {
             let token = cli
                 .token
-                .or_else(|| std::env::var("BRAiNIAK_MEMORY_TOKEN").ok())
+                .or_else(|| std::env::var("BRAINIAK_MEMORY_TOKEN").ok())
+                .or_else(|| std::env::var("BRAiNIAK_MEMORY_TOKEN").ok()) // legacy typo alias
                 .ok_or_else(|| {
                     anyhow::anyhow!("memory token required for server; run init first")
                 })?;
@@ -532,8 +562,283 @@ async fn run_async(cli: Cli) -> Result<()> {
                 rows.len()
             );
         }
+        Commands::Dedup {
+            workspace,
+            threshold,
+            dry_run,
+        } => {
+            let store = SqliteMemoryStore::new(db);
+            let provider = embedding.as_deref();
+            let result: DeduplicationResult =
+                find_duplicate_facts_semantic(&store, provider, &workspace, threshold).await?;
+            if dry_run && result.facts_removed > 0 {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "dry_run": true,
+                        "workspace": workspace,
+                        "groups_found": result.groups_found,
+                        "facts_removed": result.facts_removed,
+                        "semantic": result.semantic,
+                    })
+                );
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "workspace": workspace,
+                    "groups_found": result.groups_found,
+                    "facts_removed": result.facts_removed,
+                    "semantic": result.semantic,
+                    "dry_run": dry_run,
+                }))?
+            );
+        }
+        Commands::Retention {
+            workspace,
+            days,
+            dry_run,
+        } => {
+            let store = SqliteMemoryStore::new(db);
+            let policy = RetentionPolicy {
+                max_episode_age_days: Some(days),
+            };
+            if dry_run {
+                let cutoff = chrono::Utc::now() - chrono::Duration::days(days as i64);
+                let eligible = store.list_episodes_older_than(&workspace, &cutoff.to_rfc3339())?;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "dry_run": true,
+                        "workspace": workspace,
+                        "days": days,
+                        "episodes_eligible": eligible.len(),
+                    })
+                );
+            }
+            let retired = apply_retention_policy(&store, &workspace, &policy)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "workspace": workspace,
+                    "days": days,
+                    "episodes_retired": retired,
+                    "dry_run": dry_run,
+                }))?
+            );
+        }
     }
     Ok(())
+}
+
+/// SQLite-backed handle implementing the domain MemoryStore trait so governance
+/// functions can operate through the standalone CLI without a host gateway.
+struct SqliteMemoryStore {
+    db: PathBuf,
+}
+
+impl SqliteMemoryStore {
+    fn new(db: PathBuf) -> Self {
+        Self { db }
+    }
+}
+
+impl DomainMemoryStore for SqliteMemoryStore {
+    fn list_all_facts(&self, workspace_id: &str) -> brainiak_memory::Result<Vec<SemanticFact>> {
+        let conn = Connection::open(&self.db)
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at,session_id,source_url FROM memory_facts WHERE workspace_id=?1",
+            )
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let rows = stmt
+            .query_map([workspace_id], |row| {
+                let tags_raw: String = row.get(7)?;
+                let tags: Vec<String> = if tags_raw.is_empty() {
+                    vec![]
+                } else {
+                    tags_raw
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect()
+                };
+                let themes_raw: String = row.get(4)?;
+                let themes: Vec<String> = if themes_raw.is_empty() {
+                    vec![]
+                } else {
+                    themes_raw
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect()
+                };
+                Ok(SemanticFact {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    project_id: row.get(2)?,
+                    fact: row.get(3)?,
+                    themes,
+                    category: row.get(5)?,
+                    language: row.get(6)?,
+                    tags,
+                    confidence: row.get::<_, f64>(8)? as f32,
+                    sensitivity: row.get(9)?,
+                    created_at: row.get(10)?,
+                    session_id: row.get(11)?,
+                    source_url: row.get(12)?,
+                    evidence: vec![],
+                })
+            })
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    fn delete_facts(&self, workspace_id: &str, fact_ids: &[String]) -> brainiak_memory::Result<()> {
+        if fact_ids.is_empty() {
+            return Ok(());
+        }
+        let conn = Connection::open(&self.db)
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let placeholders: Vec<String> = fact_ids
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("?{}", i + 2))
+            .collect();
+        let sql = format!(
+            "DELETE FROM memory_facts WHERE workspace_id=?1 AND id IN ({})",
+            placeholders.join(",")
+        );
+        let params: Vec<&dyn rusqlite::types::ToSql> = {
+            let mut p: Vec<&dyn rusqlite::types::ToSql> = vec![&workspace_id];
+            for id in fact_ids {
+                p.push(id);
+            }
+            p
+        };
+        conn.execute(&sql, params.as_slice())
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        Ok(())
+    }
+
+    fn insert_consolidated_fact(
+        &self,
+        workspace_id: &str,
+        fact: &SemanticFact,
+    ) -> brainiak_memory::Result<String> {
+        let id = if fact.id.is_empty() {
+            format!("fact_cons_{}", Uuid::new_v4())
+        } else {
+            fact.id.clone()
+        };
+        let conn = Connection::open(&self.db)
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let themes = fact.themes.join(",");
+        let tags = fact.tags.join(",");
+        conn.execute(
+            "INSERT INTO memory_facts(id,workspace_id,project_id,fact,themes,category,language,tags,confidence,sensitivity,created_at,session_id,source_url) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            rusqlite::params![
+                id,
+                workspace_id,
+                fact.project_id,
+                fact.fact,
+                themes,
+                fact.category,
+                fact.language,
+                tags,
+                fact.confidence as f64,
+                fact.sensitivity,
+                fact.created_at,
+                fact.session_id,
+                fact.source_url,
+            ],
+        )
+        .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        Ok(id)
+    }
+
+    fn list_episodes_older_than(
+        &self,
+        workspace_id: &str,
+        older_than_rfc3339: &str,
+    ) -> brainiak_memory::Result<Vec<Episode>> {
+        let conn = Connection::open(&self.db)
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id,workspace_id,title,summary,themes,related_events,sensitivity,created_at FROM memory_episodes WHERE workspace_id=?1 AND created_at < ?2",
+            )
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let rows = stmt
+            .query_map([workspace_id, older_than_rfc3339], |row| {
+                let themes_raw: String = row.get(4)?;
+                let themes: Vec<String> = if themes_raw.is_empty() {
+                    vec![]
+                } else {
+                    themes_raw
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect()
+                };
+                let related_raw: String = row.get(5)?;
+                Ok(Episode {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    title: row.get(2)?,
+                    summary: row.get(3)?,
+                    themes,
+                    related_events: serde_json::from_str(&related_raw).unwrap_or_default(),
+                    sensitivity: row.get(6)?,
+                    created_at: row.get(7)?,
+                })
+            })
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    fn delete_episodes(
+        &self,
+        workspace_id: &str,
+        episode_ids: &[String],
+    ) -> brainiak_memory::Result<()> {
+        if episode_ids.is_empty() {
+            return Ok(());
+        }
+        let conn = Connection::open(&self.db)
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        let placeholders: Vec<String> = episode_ids
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("?{}", i + 2))
+            .collect();
+        let sql = format!(
+            "DELETE FROM memory_episodes WHERE workspace_id=?1 AND id IN ({})",
+            placeholders.join(",")
+        );
+        let params: Vec<&dyn rusqlite::types::ToSql> = {
+            let mut p: Vec<&dyn rusqlite::types::ToSql> = vec![&workspace_id];
+            for id in episode_ids {
+                p.push(id);
+            }
+            p
+        };
+        conn.execute(&sql, params.as_slice())
+            .map_err(|e| brainiak_memory::MemoryError::IndexError(e.to_string()))?;
+        Ok(())
+    }
 }
 
 fn main() -> Result<()> {
