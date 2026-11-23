@@ -59,17 +59,18 @@ pub(crate) async fn import_documentation(
         text
     };
 
-    // S90: dispatch via storage bridge instead of brainiak_memory crate
-    let storage = state.get_storage()?;
+    // S106-002: fact insertion is a domain operation, not a storage bridge.
+    let db_path = state.get_storage()?.db_path();
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
-    let id = storage.add_fact_full(
+    let id = brainiak_memory::add_fact_db(
+        &db_path,
         ws_id,
         body.project_id.as_deref(),
         &fact_text,
-        &body.themes,
+        body.themes,
         &body.category,
         None,
-        &[source],
+        vec![source],
         0.85,
         "public",
         None,

@@ -26,6 +26,13 @@ impl Storage {
             .map(|p| p.to_string())
             .unwrap_or_else(|| ":memory:".to_string())
     }
+
+    /// Path of the SQLite file backing this handle (`:memory:` when the
+    /// connection is in-memory). API handlers need it to call the domain
+    /// `*_db` functions, which take a path instead of a handle.
+    pub fn db_path(&self) -> String {
+        self.db_path_owned()
+    }
 }
 
 impl MemoryStore for Storage {

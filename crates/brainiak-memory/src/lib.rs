@@ -1172,6 +1172,215 @@ pub fn search_global_knowledge_db(
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
+/// List facts of a workspace, newest first, with the filters the HTTP
+/// listing exposes.
+///
+/// Domain-owned replacement for the deleted `Storage::list_facts` bridge:
+/// same SQL shape, same parameter numbering, same ordering.
+#[allow(clippy::too_many_arguments)]
+pub fn list_facts_db(
+    db_path: &str,
+    workspace_id: &str,
+    project_id: Option<&str>,
+    query: Option<&str>,
+    theme: Option<&str>,
+    category: Option<&str>,
+    limit: usize,
+    offset: usize,
+) -> Result<Vec<SemanticFact>> {
+    let conn = open_db(db_path)?;
+    let mut sql = String::from(
+        "SELECT id,workspace_id,project_id,fact,evidence,themes,category,language,tags,confidence,sensitivity,session_id,source_url,created_at
+         FROM memory_facts WHERE workspace_id=?1",
+    );
+    let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> =
+        vec![Box::new(workspace_id.to_string())];
+
+    if let Some(pid) = project_id {
+        sql.push_str(&format!(" AND project_id=?{}", params_vec.len() + 1));
+        params_vec.push(Box::new(pid.to_string()));
+    }
+    if let Some(q) = query
+        && !q.is_empty()
+    {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!(
+            " AND (LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"
+        ));
+        params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
+    }
+    if let Some(t) = theme
+        && !t.is_empty()
+    {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!(" AND LOWER(themes) LIKE ?{idx}"));
+        params_vec.push(Box::new(format!("%{}%", t.to_lowercase())));
+    }
+    if let Some(c) = category
+        && !c.is_empty()
+    {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!(" AND category=?{idx}"));
+        params_vec.push(Box::new(c.to_string()));
+    }
+
+    let limit_idx = params_vec.len() + 1;
+    sql.push_str(&format!(" ORDER BY created_at DESC LIMIT ?{limit_idx}"));
+    params_vec.push(Box::new(limit as i64));
+    let offset_idx = params_vec.len() + 1;
+    sql.push_str(&format!(" OFFSET ?{offset_idx}"));
+    params_vec.push(Box::new(offset as i64));
+
+    let param_refs: Vec<&dyn rusqlite::types::ToSql> =
+        params_vec.iter().map(|p| p.as_ref()).collect();
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(param_refs.as_slice(), |row| {
+        let evidence_raw: String = row.get(4)?;
+        let themes_raw: String = row.get(5)?;
+        let tags_raw: String = row.get(8)?;
+        Ok(SemanticFact {
+            id: row.get(0)?,
+            workspace_id: row.get(1)?,
+            project_id: row.get(2)?,
+            fact: row.get(3)?,
+            evidence: serde_json::from_str(&evidence_raw).unwrap_or_default(),
+            themes: serde_json::from_str(&themes_raw).unwrap_or_default(),
+            category: row
+                .get::<_, String>(6)
+                .unwrap_or_else(|_| "general".to_string()),
+            language: row.get(7)?,
+            tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+            confidence: row.get(9)?,
+            sensitivity: row.get(10)?,
+            session_id: row.get(11).ok(),
+            source_url: row.get(12).ok(),
+            created_at: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// Count facts matching the same optional filters as [`list_facts_db`].
+///
+/// `workspace_id: None` counts across every workspace, which is what the
+/// `stats` surfaces report; pagination is deliberately ignored.
+pub fn count_facts_db(
+    db_path: &str,
+    workspace_id: Option<&str>,
+    project_id: Option<&str>,
+    query: Option<&str>,
+    theme: Option<&str>,
+    category: Option<&str>,
+) -> Result<usize> {
+    let conn = open_db(db_path)?;
+    let mut sql = String::from("SELECT COUNT(*) FROM memory_facts");
+    let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+
+    if let Some(ws) = workspace_id {
+        params_vec.push(Box::new(ws.to_string()));
+        sql.push_str(" WHERE workspace_id=?1");
+    }
+
+    let mut conj = if params_vec.is_empty() {
+        " WHERE "
+    } else {
+        " AND "
+    };
+    if let Some(pid) = project_id {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!("{conj}project_id=?{idx}"));
+        params_vec.push(Box::new(pid.to_string()));
+        conj = " AND ";
+    }
+    if let Some(q) = query
+        && !q.is_empty()
+    {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!(
+            "{conj}(LOWER(fact) LIKE ?{idx} OR LOWER(themes) LIKE ?{idx})"
+        ));
+        params_vec.push(Box::new(format!("%{}%", q.to_lowercase())));
+        conj = " AND ";
+    }
+    if let Some(t) = theme
+        && !t.is_empty()
+    {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!("{conj}LOWER(themes) LIKE ?{idx}"));
+        params_vec.push(Box::new(format!("%{}%", t.to_lowercase())));
+        conj = " AND ";
+    }
+    if let Some(c) = category
+        && !c.is_empty()
+    {
+        let idx = params_vec.len() + 1;
+        sql.push_str(&format!("{conj}category=?{idx}"));
+        params_vec.push(Box::new(c.to_string()));
+    }
+
+    let param_refs: Vec<&dyn rusqlite::types::ToSql> =
+        params_vec.iter().map(|p| p.as_ref()).collect();
+    let count: i64 = conn.query_row(&sql, param_refs.as_slice(), |row| row.get(0))?;
+    Ok(count as usize)
+}
+
+/// Number of facts in one category, as reported by the knowledge audit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoryCount {
+    pub category: String,
+    pub count: i64,
+}
+
+/// Health snapshot of the knowledge base, used by the ops audit endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnowledgeAudit {
+    pub total_facts: i64,
+    pub facts_without_themes: i64,
+    pub facts_without_workspace: i64,
+    pub duplicate_facts: i64,
+    pub categories: Vec<CategoryCount>,
+}
+
+/// Audit the knowledge base: totals, schema-invariant violations and
+/// duplicate text groups.
+///
+/// `facts_without_themes` encodes a domain invariant (`themes` is stored as
+/// JSON, so empty means the literal `[]`), which is why the rule lives here
+/// and not in an HTTP handler.
+pub fn knowledge_audit_db(db_path: &str) -> Result<KnowledgeAudit> {
+    let conn = open_db(db_path)?;
+    let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap_or(0) };
+
+    let total_facts = count("SELECT COUNT(*) FROM memory_facts");
+    let facts_without_themes =
+        count("SELECT COUNT(*) FROM memory_facts WHERE themes='[]' OR themes IS NULL");
+    let facts_without_workspace =
+        count("SELECT COUNT(*) FROM memory_facts WHERE workspace_id='' OR workspace_id IS NULL");
+    let duplicate_facts = count(
+        "SELECT COUNT(*) FROM (SELECT fact FROM memory_facts GROUP BY fact HAVING COUNT(*) > 1)",
+    );
+
+    let mut stmt = conn.prepare("SELECT category, COUNT(*) FROM memory_facts GROUP BY category")?;
+    let categories = stmt
+        .query_map([], |row| {
+            Ok(CategoryCount {
+                category: row
+                    .get::<_, String>(0)
+                    .unwrap_or_else(|_| "general".to_string()),
+                count: row.get(1)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    Ok(KnowledgeAudit {
+        total_facts,
+        facts_without_themes,
+        facts_without_workspace,
+        duplicate_facts,
+        categories,
+    })
+}
+
 /// Load the full MemoryGraph from SQLite (all events, episodes, facts for a workspace).
 pub fn load_graph_db(db_path: &str, workspace_id: &str) -> Result<MemoryGraph> {
     let conn = open_db(db_path)?;

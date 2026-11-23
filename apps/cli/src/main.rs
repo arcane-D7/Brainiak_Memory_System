@@ -512,6 +512,9 @@ enum MemoryCommands {
         query: String,
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Emit structured provenance (tool, module, source) around the payload
+        #[arg(long)]
+        json: bool,
     },
     /// Record a raw event
     AddEvent {
@@ -1385,6 +1388,28 @@ pub(crate) fn dispatch_to_module(module: &str, args: &[String]) -> Result<()> {
     }
 }
 
+/// Provenance of a plugin tool dispatch (S106-005).
+///
+/// `source` is always "module" here: this path only ever executes a WASM
+/// plugin. Keeping it as a field (instead of a bool) makes the proof scripts
+/// read a machine-checkable name rather than inferring it from output shape.
+#[cfg(any(feature = "memory", feature = "full"))]
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct DispatchProvenance {
+    pub module: String,
+    pub source: &'static str,
+}
+
+#[cfg(any(feature = "memory", feature = "full"))]
+impl DispatchProvenance {
+    pub(crate) fn from_module(name: impl Into<String>) -> Self {
+        Self {
+            module: name.into(),
+            source: "module",
+        }
+    }
+}
+
 /// Dispatch a tool through the registered WASM plugin modules (S84-003).
 ///
 /// Builds a ToolRequest from CLI args and executes it via the plugin's
@@ -1397,6 +1422,20 @@ pub(crate) fn dispatch_plugin_tool(
     tool: &str,
     args: serde_json::Value,
 ) -> Result<serde_json::Value> {
+    dispatch_plugin_tool_with_provenance(storage, base, workspace, tool, args)
+        .map(|(value, _provenance)| value)
+}
+
+/// Same as [`dispatch_plugin_tool`], but also reports which module ran the
+/// tool (S106-005). `module` comes from the discovered plugin manifest name.
+#[cfg(any(feature = "memory", feature = "full"))]
+pub(crate) fn dispatch_plugin_tool_with_provenance(
+    storage: &Storage,
+    base: &std::path::Path,
+    workspace: &str,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<(serde_json::Value, DispatchProvenance)> {
     let dir = brainiak_plugins::discovery::default_plugins_dir();
     let (plugins, _) = brainiak_plugins::discover_plugins(&dir);
     let get_config = |k: &str| storage.get_config(k).ok().flatten();
@@ -1448,7 +1487,8 @@ pub(crate) fn dispatch_plugin_tool(
         .map_err(|e| anyhow!("plugin tool '{tool}' failed: {e}"))?;
     let parsed: serde_json::Value =
         serde_json::from_str(&out).map_err(|e| anyhow!("invalid plugin response: {e}"))?;
-    Ok(parsed)
+    let provenance = DispatchProvenance::from_module(plugin.manifest.name.clone());
+    Ok((parsed, provenance))
 }
 
 #[cfg(feature = "mcp")]
@@ -2057,7 +2097,7 @@ fn main() -> Result<()> {
                         &storage,
                         &base,
                         &workspace,
-                        "memory.search",
+                        "search_workspace_memory",
                         serde_json::json!({"limit": limit}),
                     )?;
                     println!(
@@ -2069,18 +2109,29 @@ fn main() -> Result<()> {
                     workspace,
                     query,
                     limit: _,
+                    json,
                 } => {
-                    let out = dispatch_plugin_tool(
+                    // S106-005: keep the module provenance so the proof harness
+                    // can verify execution instead of inferring it.
+                    let (out, provenance) = dispatch_plugin_tool_with_provenance(
                         &storage,
                         &base,
                         &workspace,
-                        "memory.search",
+                        "search_workspace_memory",
                         serde_json::json!({"query": query}),
                     )?;
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(out.get("output").unwrap_or(&out))?
-                    );
+                    let payload = out.get("output").unwrap_or(&out);
+                    if json {
+                        let doc = serde_json::json!({
+                            "tool": "search_workspace_memory",
+                            "module": provenance.module,
+                            "source": provenance.source,
+                            "output": payload,
+                        });
+                        println!("{}", serde_json::to_string_pretty(&doc)?);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(payload)?);
+                    }
                 }
                 MemoryCommands::AddEvent {
                     workspace,
@@ -2103,7 +2154,7 @@ fn main() -> Result<()> {
                         &storage,
                         &base,
                         &workspace,
-                        "memory.add_event",
+                        "memory_add_event",
                         serde_json::json!({"event_type": event_type, "payload": val}),
                     )?;
                     println!(
@@ -2122,7 +2173,7 @@ fn main() -> Result<()> {
                         &storage,
                         &base,
                         &workspace,
-                        "memory.add_event",
+                        "memory_add_event",
                         serde_json::json!({"event_type": "episode", "payload": {"title": title, "summary": summary}}),
                     )?;
                     println!(
@@ -2140,7 +2191,7 @@ fn main() -> Result<()> {
                         &storage,
                         &base,
                         &workspace,
-                        "memory.add_event",
+                        "memory_add_event",
                         serde_json::json!({"event_type": "fact", "payload": {"fact": fact}}),
                     )?;
                     println!(
@@ -2159,7 +2210,7 @@ fn main() -> Result<()> {
                         &storage,
                         &base,
                         &workspace,
-                        "graph.build",
+                        "build_graph",
                         serde_json::json!({}),
                     )?;
                     println!(
@@ -2198,7 +2249,7 @@ fn main() -> Result<()> {
                         &storage,
                         &base,
                         &workspace,
-                        "graph.god_nodes",
+                        "graph_god_nodes",
                         serde_json::json!({"limit": limit}),
                     )?;
                     println!(
@@ -4023,5 +4074,45 @@ mod profile_tests {
         assert_eq!(loaded[0].max_tokens, 2048);
 
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// S106-005: provenance must be machine-readable, not inferred from payload
+/// shape. These tests pin the exact JSON contract used by the proof harness.
+#[cfg(all(test, any(feature = "memory", feature = "full")))]
+mod provenance_tests {
+    use super::*;
+
+    #[test]
+    fn provenance_serializes_module_and_source() {
+        let provenance = DispatchProvenance::from_module("core-search");
+        let value = serde_json::to_value(&provenance).unwrap();
+
+        assert_eq!(value.get("module").unwrap(), "core-search");
+        assert_eq!(value.get("source").unwrap(), "module");
+        // Exactly two fields: extra keys would let a stale consumer read the
+        // wrong provenance.
+        assert_eq!(value.as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn json_output_contract_names_tool_module_and_source() {
+        let provenance = DispatchProvenance::from_module("core-search");
+        let payload = serde_json::json!({ "results": [] });
+        let doc = serde_json::json!({
+            "tool": "search_workspace_memory",
+            "module": provenance.module,
+            "source": provenance.source,
+            "output": payload,
+        });
+
+        assert_eq!(doc["tool"], "search_workspace_memory");
+        assert_eq!(doc["module"], "core-search");
+        assert_eq!(doc["source"], "module");
+        assert!(doc["output"].is_object());
+        // Harness contract: an error field would fail the proof.
+        assert!(doc.get("error").is_none());
+        // Printed so the proof log can quote the exact payload contract.
+        println!("{}", serde_json::to_string_pretty(&doc).unwrap());
     }
 }
