@@ -26,7 +26,7 @@ All pipelines are local. Every commit passes the full health check before
 landing, and each commit is signed with a CI-PASS log:
 
 - `scripts/health-check.ps1` — full gate suite (cargo check/test/clippy,
-  boundary, audit, tsc, vitest, biome, inline-style).
+  boundary, audit, tsc, vitest, oxlint, inline-style).
 - `scripts/brainiak-ci-log.sh` — pre-commit gate + post-commit CI-PASS log
   under `.ci-logs/<sha>.json`.
 - `tests/ci-gates/` — tests for the local CI gate system itself.

@@ -141,7 +141,7 @@ cd apps/dashboard
 npm run build
 npm run test
 npx tsc --noEmit
-npx biome check src
+npx oxlint
 ```
 
 The desktop build runs the dashboard build through `apps/desktop/src-tauri/tauri.conf.json` and `scripts/pre-tauri-build.ps1`.

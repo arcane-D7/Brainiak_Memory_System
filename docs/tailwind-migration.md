@@ -28,7 +28,7 @@ live in `src/styles/hermes-tokens.css`. See [the S96 retirement report](legacy-c
 Run the guard locally:
 
 ```bash
-npx biome check src   # wired via the health check
+npx oxlint   # wired via the health check
 ```
 
 ## Token → utility map

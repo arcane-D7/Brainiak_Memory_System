@@ -72,7 +72,7 @@ rehearsal is part of S75.
 
 ### Desktop UI build/runtime gates
 
-The base health check covers cargo + tsc + vitest + biome. The Tauri build
+The base health check covers cargo + tsc + vitest + oxlint. The Tauri build
 (`cargo build -p brainiak-desktop`) is the `TAURI` gate in
 `scripts/health-check.ps1` (opt-in via `-WithUI`). It is **not** executed in
 this VM (it requires Linux GTK headers and the full Tauri stack); the
