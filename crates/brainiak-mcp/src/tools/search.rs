@@ -1063,12 +1063,14 @@ mod tests {
                 exported: false,
             },
         ];
-        let mut index = IndexOutput::default();
-        index.tests = vec![
-            "src/auth_test.rs".to_string(),
-            "src/auth_helper_test.rs".to_string(),
-        ];
-        index.symbols = symbols;
+        let mut index = IndexOutput {
+            tests: vec![
+                "src/auth_test.rs".to_string(),
+                "src/auth_helper_test.rs".to_string(),
+            ],
+            symbols,
+            ..IndexOutput::default()
+        };
         // Build symbol_index
         for (i, sym) in index.symbols.iter().enumerate() {
             let key = sym.name.to_lowercase();
@@ -1161,56 +1163,38 @@ mod tests {
 
     #[test]
     fn test_search_workspace_hybrid_with_embeddings() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/error_handling.rs".to_string()];
-        index.file_embeddings = {
-            let mut m = HashMap::new();
-            m.insert(
-                "src/error_handling.rs".to_string(),
-                brainiak_indexer::embed("error handling unwrap"),
-            );
-            m
+        let index = IndexOutput {
+            files: vec!["src/error_handling.rs".to_string()],
+            file_embeddings: {
+                let mut m = HashMap::new();
+                m.insert(
+                    "src/error_handling.rs".to_string(),
+                    brainiak_indexer::embed("error handling unwrap"),
+                );
+                m
+            },
+            vector_manifest: Some(brainiak_models::VectorSpaceManifest {
+                schema_version: 1,
+                vector_space_id: "feature-hashing:384".to_string(),
+                workspace_id: "offline-fallback".to_string(),
+                project_id: None,
+                provider_id: "feature-hashing".to_string(),
+                provider_kind: "offline_fallback".to_string(),
+                model_id: "feature-hashing-384".to_string(),
+                model_revision: "builtin".to_string(),
+                quantization: None,
+                dimension: 384,
+                data_type: "f32".to_string(),
+                pooling: "token_hash_mean".to_string(),
+                normalization: "l2".to_string(),
+                distance_metric: "cosine".to_string(),
+                instruction_template: None,
+                chunking_revision: "file-content-v1".to_string(),
+                parser_revision: "indexer-v1".to_string(),
+                index_generation: 0,
+            }),
+            ..IndexOutput::default()
         };
-        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
-            schema_version: 1,
-            vector_space_id: "feature-hashing:384".to_string(),
-            workspace_id: "offline-fallback".to_string(),
-            project_id: None,
-            provider_id: "feature-hashing".to_string(),
-            provider_kind: "offline_fallback".to_string(),
-            model_id: "feature-hashing-384".to_string(),
-            model_revision: "builtin".to_string(),
-            quantization: None,
-            dimension: 384,
-            data_type: "f32".to_string(),
-            pooling: "token_hash_mean".to_string(),
-            normalization: "l2".to_string(),
-            distance_metric: "cosine".to_string(),
-            instruction_template: None,
-            chunking_revision: "file-content-v1".to_string(),
-            parser_revision: "indexer-v1".to_string(),
-            index_generation: 0,
-        });
-        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
-            schema_version: 1,
-            vector_space_id: "feature-hashing:384".to_string(),
-            workspace_id: "offline-fallback".to_string(),
-            project_id: None,
-            provider_id: "feature-hashing".to_string(),
-            provider_kind: "offline_fallback".to_string(),
-            model_id: "feature-hashing-384".to_string(),
-            model_revision: "builtin".to_string(),
-            quantization: None,
-            dimension: 384,
-            data_type: "f32".to_string(),
-            pooling: "token_hash_mean".to_string(),
-            normalization: "l2".to_string(),
-            distance_metric: "cosine".to_string(),
-            instruction_template: None,
-            chunking_revision: "file-content-v1".to_string(),
-            parser_revision: "indexer-v1".to_string(),
-            index_generation: 0,
-        });
 
         let request = make_request(
             "search_workspace",
@@ -1229,8 +1213,10 @@ mod tests {
 
     #[test]
     fn test_search_workspace_bm25_fallback_without_embeddings() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/main.rs".to_string()];
+        let index = IndexOutput {
+            files: vec!["src/main.rs".to_string()],
+            ..IndexOutput::default()
+        };
 
         let request = make_request("search_workspace", serde_json::json!({"query": "main"}));
         let index_arc = Arc::new(index);
@@ -1245,36 +1231,38 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_file_by_intent_hybrid_with_embeddings() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/auth.rs".to_string()];
-        index.file_embeddings = {
-            let mut m = HashMap::new();
-            m.insert(
-                "src/auth.rs".to_string(),
-                brainiak_indexer::embed("authentication login password"),
-            );
-            m
+        let index = IndexOutput {
+            files: vec!["src/auth.rs".to_string()],
+            file_embeddings: {
+                let mut m = HashMap::new();
+                m.insert(
+                    "src/auth.rs".to_string(),
+                    brainiak_indexer::embed("authentication login password"),
+                );
+                m
+            },
+            vector_manifest: Some(brainiak_models::VectorSpaceManifest {
+                schema_version: 1,
+                vector_space_id: "feature-hashing:384".to_string(),
+                workspace_id: "offline-fallback".to_string(),
+                project_id: None,
+                provider_id: "feature-hashing".to_string(),
+                provider_kind: "offline_fallback".to_string(),
+                model_id: "feature-hashing-384".to_string(),
+                model_revision: "builtin".to_string(),
+                quantization: None,
+                dimension: 384,
+                data_type: "f32".to_string(),
+                pooling: "token_hash_mean".to_string(),
+                normalization: "l2".to_string(),
+                distance_metric: "cosine".to_string(),
+                instruction_template: None,
+                chunking_revision: "file-content-v1".to_string(),
+                parser_revision: "indexer-v1".to_string(),
+                index_generation: 0,
+            }),
+            ..IndexOutput::default()
         };
-        index.vector_manifest = Some(brainiak_models::VectorSpaceManifest {
-            schema_version: 1,
-            vector_space_id: "feature-hashing:384".to_string(),
-            workspace_id: "offline-fallback".to_string(),
-            project_id: None,
-            provider_id: "feature-hashing".to_string(),
-            provider_kind: "offline_fallback".to_string(),
-            model_id: "feature-hashing-384".to_string(),
-            model_revision: "builtin".to_string(),
-            quantization: None,
-            dimension: 384,
-            data_type: "f32".to_string(),
-            pooling: "token_hash_mean".to_string(),
-            normalization: "l2".to_string(),
-            distance_metric: "cosine".to_string(),
-            instruction_template: None,
-            chunking_revision: "file-content-v1".to_string(),
-            parser_revision: "indexer-v1".to_string(),
-            index_generation: 0,
-        });
 
         let request = make_request(
             "find_file_by_intent",
@@ -1290,8 +1278,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_file_by_intent_keyword_fallback() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/main.rs".to_string()];
+        let index = IndexOutput {
+            files: vec!["src/main.rs".to_string()],
+            ..IndexOutput::default()
+        };
 
         let request = make_request(
             "find_file_by_intent",
@@ -1367,8 +1357,10 @@ mod tests {
 
     #[test]
     fn test_search_workspace_does_not_claim_ann_without_persisted_generation() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/main.rs".to_string()];
+        let mut index = IndexOutput {
+            files: vec!["src/main.rs".to_string()],
+            ..IndexOutput::default()
+        };
         // Add 12 file embeddings to trigger ANN
         for i in 0..12 {
             let path = format!("src/file_{}.rs", i);
@@ -1405,13 +1397,15 @@ mod tests {
         let response = result.unwrap();
         assert!(response.ok);
         assert_eq!(response.output["search_method"].as_str().unwrap(), "hybrid");
-        assert_eq!(response.output["ann_enabled"].as_bool().unwrap(), false);
+        assert!(!response.output["ann_enabled"].as_bool().unwrap());
     }
 
     #[test]
     fn test_search_workspace_ann_disabled_with_few_embeddings() {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/main.rs".to_string()];
+        let mut index = IndexOutput {
+            files: vec!["src/main.rs".to_string()],
+            ..IndexOutput::default()
+        };
         // Only 3 embeddings (below threshold)
         for i in 0..3 {
             let path = format!("src/file_{}.rs", i);
@@ -1427,6 +1421,6 @@ mod tests {
         let result = rt.block_on(search_workspace(&request, &index_arc, None, "test.db"));
         let response = result.unwrap();
         assert!(response.ok);
-        assert_eq!(response.output["ann_enabled"].as_bool().unwrap(), false);
+        assert!(!response.output["ann_enabled"].as_bool().unwrap());
     }
 }

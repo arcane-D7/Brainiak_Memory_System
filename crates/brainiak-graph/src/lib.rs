@@ -663,18 +663,20 @@ mod tests {
         symbols: Vec<(&str, &str, usize)>,
         imports: Vec<(&str, Vec<&str>)>,
     ) -> (String, IndexOutput) {
-        let mut idx = IndexOutput::default();
-        idx.files = files.iter().map(|s| s.to_string()).collect();
-        idx.symbols = symbols
-            .iter()
-            .map(|(name, file, line)| SymbolInfo {
-                name: name.to_string(),
-                kind: "function".to_string(),
-                file: file.to_string(),
-                line: *line,
-                exported: true,
-            })
-            .collect();
+        let mut idx = IndexOutput {
+            files: files.iter().map(|s| s.to_string()).collect(),
+            symbols: symbols
+                .iter()
+                .map(|(name, file, line)| SymbolInfo {
+                    name: name.to_string(),
+                    kind: "function".to_string(),
+                    file: file.to_string(),
+                    line: *line,
+                    exported: true,
+                })
+                .collect(),
+            ..IndexOutput::default()
+        };
         for (source, deps) in imports {
             idx.import_graph.insert(
                 source.to_string(),

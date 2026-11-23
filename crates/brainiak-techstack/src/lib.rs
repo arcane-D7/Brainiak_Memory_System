@@ -195,51 +195,6 @@ pub fn analyze_workspace(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    #[test]
-    fn detect_manifests_in_test_dir() {
-        let tmp = std::env::temp_dir().join("brainiak-techstack-test");
-        let _ = std::fs::create_dir_all(&tmp);
-        let cargo_tmp = tmp.join("Cargo.toml");
-        let mut f = std::fs::File::create(&cargo_tmp).unwrap();
-        f.write_all(b"[package]\nname=\"test\"\n").unwrap();
-        let manifests = detect_manifests(&tmp);
-        assert_eq!(manifests.len(), 1);
-        assert_eq!(manifests[0].0, "Cargo.toml");
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    #[test]
-    fn analyze_workspace_skips_missing_projects() {
-        let projects = vec![brainiak_core::Project {
-            id: "p1".into(),
-            workspace_id: "ws1".into(),
-            name: "missing".into(),
-            root_path: "/nonexistent/path".into(),
-            relative_label: String::new(),
-            repo_url: None,
-            git_remote: None,
-            git_branch: None,
-            git_commit: None,
-            role: brainiak_core::ProjectRole::Unknown,
-            language_stack_json: None,
-            frameworks_json: None,
-            package_manager: None,
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
-        }];
-        let stack = analyze_workspace(&projects, "ws1").unwrap();
-        assert!(
-            stack.projects.is_empty(),
-            "missing projects should be skipped"
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Parser helpers
 // ---------------------------------------------------------------------------
@@ -392,5 +347,50 @@ pub fn load_tech_stack(home: &Path) -> Result<Option<TechStack>> {
         Ok(Some(serde_json::from_str(&json)?))
     } else {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn detect_manifests_in_test_dir() {
+        let tmp = std::env::temp_dir().join("brainiak-techstack-test");
+        let _ = std::fs::create_dir_all(&tmp);
+        let cargo_tmp = tmp.join("Cargo.toml");
+        let mut f = std::fs::File::create(&cargo_tmp).unwrap();
+        f.write_all(b"[package]\nname=\"test\"\n").unwrap();
+        let manifests = detect_manifests(&tmp);
+        assert_eq!(manifests.len(), 1);
+        assert_eq!(manifests[0].0, "Cargo.toml");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn analyze_workspace_skips_missing_projects() {
+        let projects = vec![brainiak_core::Project {
+            id: "p1".into(),
+            workspace_id: "ws1".into(),
+            name: "missing".into(),
+            root_path: "/nonexistent/path".into(),
+            relative_label: String::new(),
+            repo_url: None,
+            git_remote: None,
+            git_branch: None,
+            git_commit: None,
+            role: brainiak_core::ProjectRole::Unknown,
+            language_stack_json: None,
+            frameworks_json: None,
+            package_manager: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        }];
+        let stack = analyze_workspace(&projects, "ws1").unwrap();
+        assert!(
+            stack.projects.is_empty(),
+            "missing projects should be skipped"
+        );
     }
 }

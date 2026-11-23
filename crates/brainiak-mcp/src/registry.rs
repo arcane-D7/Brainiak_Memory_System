@@ -714,8 +714,8 @@ mod tests {
         assert_eq!(arr.len(), 2);
         let normal = arr.iter().find(|e| e["name"] == "normal").unwrap();
         let streaming = arr.iter().find(|e| e["name"] == "streaming").unwrap();
-        assert_eq!(normal["streaming"].as_bool().unwrap(), false);
-        assert_eq!(streaming["streaming"].as_bool().unwrap(), true);
+        assert!(!normal["streaming"].as_bool().unwrap());
+        assert!(streaming["streaming"].as_bool().unwrap());
     }
 
     // ── PERF-6305: Batch dispatch tests ─────────────────────────────────
@@ -810,13 +810,14 @@ mod tests {
         let index = Arc::new(IndexOutput::default());
 
         // Create 15 items (max is 10)
-        let batch: Vec<(
-            &str,
+        type BatchItem<'a> = (
+            &'a str,
             Arc<ToolRequest>,
             Arc<IndexOutput>,
             Option<String>,
             String,
-        )> = (0..15)
+        );
+        let batch: Vec<BatchItem> = (0..15)
             .map(|i| {
                 (
                     "echo",

@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn failing_hook_is_isolated() {
-        let hook = if cfg!(windows) { "exit 3" } else { "exit 3" };
+        let hook = "exit 3";
         let mut bus = HookBus::new(config(hook), "s".into());
         assert!(matches!(
             bus.on_before_tool("t", "{}"),

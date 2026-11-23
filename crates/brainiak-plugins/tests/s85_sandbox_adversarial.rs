@@ -1,7 +1,7 @@
 //! S85-005: adversarial sandbox tests. Every escape attempt must fail
 //! closed — structured denial, never a trap that takes the host down.
 
-use brainiak_plugins::{StorageHandle, WasmRuntime};
+use brainiak_plugins::StorageHandle;
 
 fn handle() -> StorageHandle {
     StorageHandle::new(brainiak_storage::Storage::open(":memory:").unwrap())

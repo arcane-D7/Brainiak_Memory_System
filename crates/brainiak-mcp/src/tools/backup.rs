@@ -195,7 +195,10 @@ mod tests {
         let response = result.unwrap();
         assert!(response.ok);
         assert!(
-            response.output["backup_id"].as_str().unwrap_or("").len() > 0,
+            !response.output["backup_id"]
+                .as_str()
+                .unwrap_or("")
+                .is_empty(),
             "expected a backup_id"
         );
         let bytes = response.output["bytes"].as_u64().unwrap_or(0);

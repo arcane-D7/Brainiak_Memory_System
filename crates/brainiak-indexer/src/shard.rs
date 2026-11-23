@@ -479,7 +479,7 @@ mod tests {
 
         // Add a new file to dir1 and update shard 0.
         write_file(&dir1, "c.rs", "pub fn c() {}");
-        index.update_shard(0, &[root1.clone()]).unwrap();
+        index.update_shard(0, std::slice::from_ref(&root1)).unwrap();
 
         // Shard 0 should now have 2 files (rebuilt).
         assert_eq!(
@@ -553,7 +553,7 @@ mod tests {
         for i in 5..21 {
             std::fs::write(dir1.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
         }
-        index.update_shard(0, &[root1.clone()]).unwrap();
+        index.update_shard(0, std::slice::from_ref(&root1)).unwrap();
 
         // Shards: [21, 5, 5].
         // Average ≈ 10.33, threshold ≈ 20.67, 21 > 20.67 → needs rebalancing.
@@ -592,7 +592,7 @@ mod tests {
         for i in 5..21 {
             std::fs::write(dir1.path().join(format!("file{i}.rs")), "pub fn f() {}").unwrap();
         }
-        index.update_shard(0, &[root1.clone()]).unwrap();
+        index.update_shard(0, std::slice::from_ref(&root1)).unwrap();
 
         // Before: [21, 5, 5] — unbalanced.
         let stats = index.rebalance().unwrap();

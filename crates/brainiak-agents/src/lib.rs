@@ -1017,11 +1017,15 @@ mod tests {
     // ── UX-2702: agent cancellation ────────────────────────────────────────
 
     #[tokio::test]
+    // The std mutex only serialises this test against the other CANCELLATIONS
+    // tests; it is never contended by a runtime worker, so holding it across
+    // the await is deliberate here.
+    #[allow(clippy::await_holding_lock)]
     async fn cancel_agent_signals_running_run() {
         // Serialise tests that touch the global CANCELLATIONS registry.
         let _lock = CANCEL_TEST_MUTEX.lock().unwrap_or_else(|p| p.into_inner());
 
-        let (_reg, mut rx) = register_agent_run("agent-c1", "ws-1", "long task")
+        let (_reg, rx) = register_agent_run("agent-c1", "ws-1", "long task")
             .expect("registration must succeed for a fresh agent");
         assert!(
             list_running_agents()
