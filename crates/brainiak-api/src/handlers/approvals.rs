@@ -84,47 +84,21 @@ pub(crate) async fn cancel_agent_handler(
 }
 
 pub(crate) async fn ops_audit_knowledge(State(state): State<SharedState>) -> ApiResult<Value> {
-    let storage = state.get_storage()?;
-
-    let total_facts: i64 = storage
-        .query_one("SELECT COUNT(*) FROM memory_facts", &[])
-        .unwrap_or(0);
-
-    let facts_without_themes: i64 = storage
-        .query_one(
-            "SELECT COUNT(*) FROM memory_facts WHERE themes='[]' OR themes IS NULL",
-            &[],
-        )
-        .unwrap_or(0);
-
-    let facts_no_workspace: i64 = storage
-        .query_one(
-            "SELECT COUNT(*) FROM memory_facts WHERE workspace_id='' OR workspace_id IS NULL",
-            &[],
-        )
-        .unwrap_or(0);
-
-    let dup_facts: i64 = storage.query_one(
-        "SELECT COUNT(*) FROM (SELECT fact FROM memory_facts GROUP BY fact HAVING COUNT(*) > 1)", &[],
-    ).unwrap_or(0);
-
-    let categories = storage
-        .query_map(
-            "SELECT category, COUNT(*) as c FROM memory_facts GROUP BY category",
-            &[],
-            |row| {
-                let cat: String = row.get(0)?;
-                let count: i64 = row.get(1)?;
-                Ok(json!({"category": cat, "count": count}))
-            },
-        )
-        .unwrap_or_default();
+    // S106-002: the audit (including the "empty themes means []" invariant)
+    // is a domain query; this handler only formats it.
+    let db_path = state.get_storage()?.db_path();
+    let audit = brainiak_memory::knowledge_audit_db(&db_path)?;
+    let categories: Vec<Value> = audit
+        .categories
+        .iter()
+        .map(|c| json!({"category": c.category, "count": c.count}))
+        .collect();
 
     Ok(Json(json!({
-        "total_facts": total_facts,
-        "facts_without_themes": facts_without_themes,
-        "facts_without_workspace": facts_no_workspace,
-        "duplicate_facts": dup_facts,
+        "total_facts": audit.total_facts,
+        "facts_without_themes": audit.facts_without_themes,
+        "facts_without_workspace": audit.facts_without_workspace,
+        "duplicate_facts": audit.duplicate_facts,
         "categories": categories,
     })))
 }

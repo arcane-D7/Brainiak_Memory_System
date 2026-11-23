@@ -11,14 +11,20 @@ pub(crate) struct DedupQuery {
     workspace: Option<String>,
 }
 
+/// Render a domain `f32` confidence as an `f64` without changing the decimal
+/// text of the JSON (0.8 stays 0.8, not 0.800000011920929).
+fn confidence_json(value: f32) -> f64 {
+    value.to_string().parse::<f64>().unwrap_or(value as f64)
+}
+
 pub(crate) async fn find_knowledge_duplicates(
     State(state): State<SharedState>,
     Query(q): Query<DedupQuery>,
 ) -> ApiResult<Value> {
-    // S90: dispatch via storage bridge instead of brainiak_memory crate
-    let storage = state.get_storage()?;
+    // S106-002: duplicates are answered by the domain, not reimplemented here.
+    let db_path = state.get_storage()?.db_path();
     let ws_id = q.workspace.as_deref().unwrap_or("global");
-    let groups = storage.find_duplicate_facts(ws_id)?;
+    let groups = brainiak_memory::find_duplicate_facts_db(&db_path, ws_id)?;
     let groups_json: Vec<Value> = groups
         .into_iter()
         .map(|facts| {
@@ -29,7 +35,7 @@ pub(crate) async fn find_knowledge_duplicates(
                     "fact": f.fact,
                     "themes": f.themes,
                     "category": f.category,
-                    "confidence": f.confidence,
+                    "confidence": confidence_json(f.confidence),
                 })
             }).collect();
             json!({
@@ -57,10 +63,10 @@ pub(crate) async fn merge_knowledge_duplicates(
     State(state): State<SharedState>,
     Json(body): Json<MergeDedupBody>,
 ) -> ApiResult<Value> {
-    // S90: dispatch via storage bridge instead of brainiak_memory crate
-    let storage = state.get_storage()?;
+    // S106-002: the merge is a domain operation (delete ids within workspace).
+    let db_path = state.get_storage()?.db_path();
     let ws_id = body.workspace.as_deref().unwrap_or("global");
-    storage.merge_duplicate_facts(ws_id, &body.keep_id, &body.merge_ids)?;
+    brainiak_memory::merge_duplicate_facts_db(&db_path, ws_id, &body.keep_id, &body.merge_ids)?;
     Ok(Json(json!({"ok": true, "merged": body.merge_ids.len()})))
 }
 

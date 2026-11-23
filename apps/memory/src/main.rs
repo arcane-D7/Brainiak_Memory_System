@@ -10,9 +10,9 @@ use brainiak_memory::embedding::{
 };
 use brainiak_memory::{
     DeduplicationResult, Episode, MemoryStore as DomainMemoryStore, RetentionPolicy, SemanticFact,
-    add_fact_db, apply_retention_policy, create_episode_db, find_duplicate_facts_semantic,
-    hybrid_search_episodes, record_event_db, search_workspace_memory_raw_events_db,
-    store_episode_embedding, store_fact_embedding,
+    add_fact_db, apply_retention_policy, count_facts_db, create_episode_db,
+    find_duplicate_facts_semantic, hybrid_search_episodes, record_event_db,
+    search_workspace_memory_raw_events_db, store_episode_embedding, store_fact_embedding,
 };
 use clap::{Parser, Subcommand};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -226,8 +226,11 @@ async fn stats_endpoint(
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     };
+    let db_str = state.db.to_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    let facts = count_facts_db(db_str, None, None, None, None, None)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(
-        serde_json::json!({"schema_version": MEMORY_SCHEMA_VERSION, "events": count("memory_raw_events")?, "episodes": count("memory_episodes")?, "facts": count("memory_facts")?}),
+        serde_json::json!({"schema_version": MEMORY_SCHEMA_VERSION, "events": count("memory_raw_events")?, "episodes": count("memory_episodes")?, "facts": facts}),
     ))
 }
 
@@ -540,7 +543,7 @@ async fn run_async(cli: Cli) -> Result<()> {
                     workspace,
                     events: count("memory_raw_events")?,
                     episodes: count("memory_episodes")?,
-                    facts: count("memory_facts")?
+                    facts: count_facts_db(db_str, scope.as_deref(), None, None, None, None)? as i64
                 })?
             );
         }

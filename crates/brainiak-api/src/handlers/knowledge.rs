@@ -26,13 +26,38 @@ pub(crate) fn default_knowledge_limit() -> usize {
     50
 }
 
+/// Render a domain fact with exactly the fields the previous `StoredFact`
+/// projection exposed, so the response body does not change shape.
+fn fact_json(fact: &brainiak_memory::SemanticFact) -> Value {
+    json!({
+        "id": fact.id,
+        "workspace_id": fact.workspace_id,
+        "project_id": fact.project_id,
+        "fact": fact.fact,
+        "themes": fact.themes,
+        "category": fact.category,
+        "language": fact.language,
+        "tags": fact.tags,
+        "confidence": confidence_text(fact.confidence),
+        "sensitivity": fact.sensitivity,
+        "created_at": fact.created_at,
+    })
+}
+
+/// Keep the decimal text of the old `f64` bridge (0.8, not 0.800000011920929).
+fn confidence_text(value: f32) -> f64 {
+    value.to_string().parse::<f64>().unwrap_or(value as f64)
+}
+
 pub(crate) async fn list_knowledge_facts(
     State(state): State<SharedState>,
     Query(q): Query<KnowledgeQuery>,
 ) -> ApiResult<Value> {
-    let storage = state.get_storage()?;
+    // S106-002: listing and counting are domain queries now.
+    let db_path = state.get_storage()?.db_path();
     let ws_id = q.workspace_id.as_deref().unwrap_or("global");
-    let facts = storage.list_facts(
+    let facts = brainiak_memory::list_facts_db(
+        &db_path,
         ws_id,
         q.project_id.as_deref(),
         q.query.as_deref(),
@@ -40,9 +65,13 @@ pub(crate) async fn list_knowledge_facts(
         q.category.as_deref(),
         q.limit,
         q.offset,
-    )?;
-    let total = storage.count_facts(
-        ws_id,
+    )?
+    .iter()
+    .map(fact_json)
+    .collect::<Vec<Value>>();
+    let total = brainiak_memory::count_facts_db(
+        &db_path,
+        Some(ws_id),
         q.project_id.as_deref(),
         q.query.as_deref(),
         q.theme.as_deref(),
@@ -95,17 +124,19 @@ pub(crate) async fn create_knowledge_fact(
     State(state): State<SharedState>,
     Json(body): Json<CreateFactBody>,
 ) -> ApiResult<Value> {
-    // S90: dispatch via storage bridge instead of brainiak_memory crate
-    let storage = state.get_storage()?;
+    // S106-002: the domain owns fact insertion. It persists `session_id` and
+    // `source_url`, which the old storage bridge accepted but dropped.
+    let db_path = state.get_storage()?.db_path();
     let ws_id = body.workspace_id.as_deref().unwrap_or("global");
-    let id = storage.add_fact_full(
+    let id = brainiak_memory::add_fact_db(
+        &db_path,
         ws_id,
         body.project_id.as_deref(),
         &body.fact,
-        &body.themes,
+        body.themes,
         &body.category,
         body.language.as_deref(),
-        &body.tags,
+        body.tags,
         body.confidence,
         &body.sensitivity,
         body.session_id.as_deref(),
