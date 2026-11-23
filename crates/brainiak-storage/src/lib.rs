@@ -1583,7 +1583,7 @@ impl Storage {
             .map(|v| v as &dyn rusqlite::types::ToSql)
             .collect();
         let mut stmt = self.conn.prepare(sql)?;
-        let column_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+        let column_names: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
         let mut rows = stmt.query(rusqlite::params_from_iter(to_sql.iter()))?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
