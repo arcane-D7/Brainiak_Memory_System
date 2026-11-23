@@ -130,10 +130,6 @@ mod tests {
         ]
     }
 
-    fn bad_key() -> Vec<u8> {
-        vec![0u8; 16]
-    }
-
     #[test]
     fn encrypt_decrypt_roundtrip() {
         let enc = LocalEncryption::new(&dummy_key()).unwrap();

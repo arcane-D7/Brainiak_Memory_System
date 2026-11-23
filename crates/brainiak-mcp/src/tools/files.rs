@@ -1097,7 +1097,12 @@ pub(crate) mod tests {
 
         let result = result.unwrap();
         assert!(result.ok);
-        assert!(result.output["files_affected"].as_array().unwrap().len() > 0);
+        assert!(
+            !result.output["files_affected"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

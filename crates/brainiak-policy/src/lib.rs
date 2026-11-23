@@ -598,40 +598,50 @@ mod tests {
 
     #[test]
     fn evaluate_allowlisted_tool() {
-        let mut policy = WorkspacePolicy::default();
-        policy.tool_allowlist = vec!["prepare_context_pack".to_string()];
+        let policy = WorkspacePolicy {
+            tool_allowlist: vec!["prepare_context_pack".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let dec = evaluate_tool("prepare_context_pack", "ws1", &policy);
         assert_eq!(dec.decision, PolicyDecisionKind::Allow);
     }
 
     #[test]
     fn evaluate_denylisted_tool() {
-        let mut policy = WorkspacePolicy::default();
-        policy.tool_denylist = vec!["preview_patch".to_string()];
+        let policy = WorkspacePolicy {
+            tool_denylist: vec!["preview_patch".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let dec = evaluate_tool("preview_patch", "ws1", &policy);
         assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn cross_workspace_memory_denied() {
-        let mut policy = WorkspacePolicy::default();
-        policy.workspace_id = "ws-a".to_string();
+        let policy = WorkspacePolicy {
+            workspace_id: "ws-a".to_string(),
+            ..WorkspacePolicy::default()
+        };
         let dec = evaluate_tool("search_workspace_memory", "ws-b", &policy);
         assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn provider_access_denied_when_all_blocked() {
-        let mut policy = WorkspacePolicy::default();
-        policy.deny_all_remote_providers = true;
+        let policy = WorkspacePolicy {
+            deny_all_remote_providers: true,
+            ..WorkspacePolicy::default()
+        };
         let dec = evaluate_provider_access("openai", &policy);
         assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn provider_access_allowed_when_listed() {
-        let mut policy = WorkspacePolicy::default();
-        policy.approved_model_providers = vec!["openai".to_string()];
+        let policy = WorkspacePolicy {
+            approved_model_providers: vec!["openai".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let dec = evaluate_provider_access("openai", &policy);
         assert_eq!(dec.decision, PolicyDecisionKind::Allow);
     }
@@ -655,8 +665,10 @@ mod tests {
 
     #[test]
     fn denied_command_pattern_blocks() {
-        let mut policy = WorkspacePolicy::default();
-        policy.denied_command_patterns = vec!["rm -rf".to_string()];
+        let policy = WorkspacePolicy {
+            denied_command_patterns: vec!["rm -rf".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let dec = evaluate_task("run_task", "rm -rf /", &policy);
         assert!(matches!(dec.decision, PolicyDecisionKind::Deny { .. }));
     }
@@ -807,24 +819,30 @@ mod tests {
 
     #[test]
     fn evaluate_tool_allow_prepends() {
-        let mut p = WorkspacePolicy::default();
-        p.tool_allowlist = vec!["find_file_by_intent".to_string()];
+        let p = WorkspacePolicy {
+            tool_allowlist: vec!["find_file_by_intent".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let d = evaluate_tool("find_file_by_intent", "ws1", &p);
         assert_eq!(d.decision, PolicyDecisionKind::Allow);
     }
 
     #[test]
     fn evaluate_tool_deny_in_denylist() {
-        let mut p = WorkspacePolicy::default();
-        p.tool_denylist = vec!["run_task".to_string()];
+        let p = WorkspacePolicy {
+            tool_denylist: vec!["run_task".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let d = evaluate_tool("run_task", "ws1", &p);
         assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }
 
     #[test]
     fn evaluate_tool_not_on_allowlist_denied() {
-        let mut p = WorkspacePolicy::default();
-        p.tool_allowlist = vec!["read_file".to_string()];
+        let p = WorkspacePolicy {
+            tool_allowlist: vec!["read_file".to_string()],
+            ..WorkspacePolicy::default()
+        };
         let d = evaluate_tool("write_file", "ws1", &p);
         assert!(matches!(d.decision, PolicyDecisionKind::Deny { .. }));
     }

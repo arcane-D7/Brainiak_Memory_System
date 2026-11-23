@@ -291,7 +291,7 @@ async fn test_model_stack_admission_uses_role_budget_and_persists_failed_activat
 #[tokio::test]
 async fn test_model_lifecycle_mutations_are_audited_without_secret_or_repo_content() {
     let state = test_state().unwrap();
-    let api_key = state.api_key.clone();
+    let _api_key = state.api_key.clone();
     let storage = state.get_storage().unwrap();
     storage
         .create_workspace(&Workspace {

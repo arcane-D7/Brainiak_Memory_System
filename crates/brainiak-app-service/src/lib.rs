@@ -684,7 +684,7 @@ mod tests {
     fn test_app_service_search_memory_empty() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("test.db");
-        let db_str = db_path.to_string_lossy().to_owned();
+        let db_str = db_path.to_string_lossy().into_owned();
         // Initialize a real Storage instance so tables are created
         let _storage = Storage::open(&db_str).expect("storage with migrations");
         let results = AppService::search_memory(&db_str, "ws-1", "", 10).unwrap();

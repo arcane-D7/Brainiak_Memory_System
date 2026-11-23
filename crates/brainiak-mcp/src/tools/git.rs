@@ -89,7 +89,7 @@ mod tests {
         assert!(response.ok);
         // In a git repo, branch is never empty
         assert!(
-            response.output["branch"].as_str().unwrap_or("").len() > 0,
+            !response.output["branch"].as_str().unwrap_or("").is_empty(),
             "expected a branch name, got empty"
         );
         // is_dirty should be a proper boolean

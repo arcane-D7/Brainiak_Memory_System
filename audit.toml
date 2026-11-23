@@ -1,6 +1,12 @@
 # cargo-audit configuration — explicit RustSec allowlist (Sprint 80, ticket S80-003).
 # Any advisory NOT listed here that matches Cargo.lock fails the AUDIT health-check gate.
 # Each entry records why it is accepted and the exit condition for removing it.
+#
+# Hygiene 2026-11-23: 11 dead entries removed. The dependency sprint moved every
+# package they covered out of the advisory range (wasmtime 49.0.7, rustls 0.23.46,
+# anyhow 1.0.104, zstd 0.13.4/0.14.4, zstd-safe 7.4.1/8.3.0) and dropped bitmaps /
+# im-rc / sized-chunks from Cargo.lock. Every surviving entry is re-verified to
+# still match a package in Cargo.lock: a dead entry is a silent hole in the gate.
 
 [advisories]
 version = 2
@@ -34,47 +40,8 @@ ignore = [
     "RUSTSEC-2025-0100",
     "RUSTSEC-2025-0098",
 
-    # anyhow 1.0.102 (unsound) — Error::downcast_mut(); Brainiak never calls downcast_mut.
-    # Exit: bump anyhow to a patched release when available.
-    "RUSTSEC-2026-0190",
-
     # event-listener 5.4.1 (unsound) — !Send tags crossing threads; not exercised by
     # Brainiak usage (async-channel/notify use-case is Send-safe).
     # Exit: bump event-listener to a patched release when available.
     "RUSTSEC-2026-0221",
-
-    # Sprint 81 (WASM plugin runtime via extism 1.30 → wasmtime 43, pinned by extism):
-    # - RUSTSEC-2026-0269 (8.8 high): WASI filesystem sandbox escape via trailing
-    #   slashes/symlinks. Brainiak grants NO filesystem host functions to plugins
-    #   (empty permissions = no WASI preopens), so the vulnerable path is unreachable.
-    # - RUSTSEC-2026-0285 (5.3 medium, rustls 0.23.40): transitive; no mitigation needed
-    #   beyond the standard rustls update cadence.
-    # - RUSTSEC-2026-0222 (3.8 low, wasmtime): informational.
-    # - RUSTSEC-2026-0247/0250/0251: unmaintained transitive deps of wasmtime/bitmaps.
-    # Exit: bump extism when it pins wasmtime >= 46.0.3 (fix release), then remove.
-    "RUSTSEC-2026-0269",
-    "RUSTSEC-2026-0285",
-    "RUSTSEC-2026-0222",
-    "RUSTSEC-2026-0247",
-    "RUSTSEC-2026-0250",
-    "RUSTSEC-2026-0251",
-
-    # sized-chunks 0.6.5 (unsound, RUSTSEC-2026-0255): panic-safety UAF in
-    # Chunk/RingBuffer/InlineArray. Transitive via im-rc → wasm-compose →
-    # wasmtime 43 (extism). Panic-safety unsoundness requires a panicking
-    # Drop inside these types — plugin tool calls never construct them, and
-    # the plugin path is exercised only with JSON in/out.
-    # Exit: extism pins a wasmtime that no longer pulls sized-chunks 0.6.x.
-    "RUSTSEC-2026-0255",
-
-    # zstd 0.13.3 / zstd-safe 7.3.0 (unsound, 2026-10-16 advisories
-    # 0391/0398/0403): pulled ONLY via wasmtime-internal-cache 49 (extism
-    # 1.41). The unsound paths (reused streaming contexts, Seekable
-    # decompress, legacy-frame failure) are not exercised: the wasmtime
-    # cache reads/writes whole module files with fresh contexts. Our own
-    # zstd usage is 0.14.3/zstd-safe 8.2.0 (patched).
-    # Exit: extism/wasmtime bumps its internal zstd to >=0.14.3/>=8.2.0.
-    "RUSTSEC-2026-0391",
-    "RUSTSEC-2026-0398",
-    "RUSTSEC-2026-0403",
 ]

@@ -959,71 +959,8 @@ impl ToolExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::registry::{ToolCategory, ToolDefinition, ToolRegistry};
     use crate::tools::{Severity, ValidationRule};
     use serde_json::{Value, json};
-
-    fn make_tool(
-        name: &str,
-        category: ToolCategory,
-        required: Option<Vec<&str>>,
-        destructive: bool,
-        requires_approval: bool,
-    ) -> ToolDefinition {
-        let mut schema = serde_json::Map::new();
-        schema.insert("type".to_string(), json!("object"));
-        if let Some(req) = required {
-            schema.insert("required".to_string(), json!(req));
-        }
-        ToolDefinition {
-            name: name.to_string(),
-            description: format!("Test tool: {name}"),
-            parameters_schema: Value::Object(schema),
-            category,
-            requires_approval,
-            destructive,
-        }
-    }
-
-    fn make_registry() -> ToolRegistry {
-        let mut reg = ToolRegistry::new();
-        reg.register(make_tool(
-            "read_file",
-            ToolCategory::FileSystem,
-            Some(vec!["path"]),
-            false,
-            false,
-        ));
-        reg.register(make_tool(
-            "grep_search",
-            ToolCategory::Search,
-            Some(vec!["pattern", "path"]),
-            false,
-            false,
-        ));
-        reg.register(make_tool(
-            "apply_patch",
-            ToolCategory::CodeEdit,
-            Some(vec!["path", "diff"]),
-            false,
-            false,
-        ));
-        reg.register(make_tool(
-            "run_command",
-            ToolCategory::Command,
-            Some(vec!["command"]),
-            false,
-            false,
-        ));
-        reg.register(make_tool(
-            "delete_file",
-            ToolCategory::FileSystem,
-            Some(vec!["path"]),
-            true,
-            true,
-        ));
-        reg
-    }
 
     fn make_call(id: &str, tool: &str, args: Value) -> ToolCall {
         ToolCall {
@@ -1157,8 +1094,10 @@ mod tests {
 
     #[test]
     fn test_custom_allowlist_from_config() {
-        let mut policy = ExecutionPolicy::default();
-        policy.allowed_commands = vec!["echo".into(), "ls".into()];
+        let policy = ExecutionPolicy {
+            allowed_commands: vec!["echo".into(), "ls".into()],
+            ..ExecutionPolicy::default()
+        };
         let executor = ToolExecutor {
             validator: ToolValidator::new(),
             policy,

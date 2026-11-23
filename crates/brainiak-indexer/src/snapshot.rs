@@ -243,49 +243,51 @@ mod tests {
 
     /// Build a sample [`IndexOutput`] with 2 files and 3 symbols.
     fn sample_index() -> IndexOutput {
-        let mut index = IndexOutput::default();
-        index.files = vec!["src/main.rs".to_string(), "src/lib.rs".to_string()];
-        index.file_infos = vec![
-            FileInfo {
-                path: "src/main.rs".to_string(),
-                hash_sha256: "abc123".to_string(),
-                size_bytes: 1024,
-                language: "rust".to_string(),
-                is_test: false,
-                ignored: false,
-            },
-            FileInfo {
-                path: "src/lib.rs".to_string(),
-                hash_sha256: "def456".to_string(),
-                size_bytes: 2048,
-                language: "rust".to_string(),
-                is_test: false,
-                ignored: false,
-            },
-        ];
-        index.symbols = vec![
-            SymbolInfo {
-                name: "main".to_string(),
-                kind: "function".to_string(),
-                file: "src/main.rs".to_string(),
-                line: 1,
-                exported: false,
-            },
-            SymbolInfo {
-                name: "foo".to_string(),
-                kind: "function".to_string(),
-                file: "src/lib.rs".to_string(),
-                line: 5,
-                exported: true,
-            },
-            SymbolInfo {
-                name: "Bar".to_string(),
-                kind: "struct".to_string(),
-                file: "src/lib.rs".to_string(),
-                line: 10,
-                exported: true,
-            },
-        ];
+        let mut index = IndexOutput {
+            files: vec!["src/main.rs".to_string(), "src/lib.rs".to_string()],
+            file_infos: vec![
+                FileInfo {
+                    path: "src/main.rs".to_string(),
+                    hash_sha256: "abc123".to_string(),
+                    size_bytes: 1024,
+                    language: "rust".to_string(),
+                    is_test: false,
+                    ignored: false,
+                },
+                FileInfo {
+                    path: "src/lib.rs".to_string(),
+                    hash_sha256: "def456".to_string(),
+                    size_bytes: 2048,
+                    language: "rust".to_string(),
+                    is_test: false,
+                    ignored: false,
+                },
+            ],
+            symbols: vec![
+                SymbolInfo {
+                    name: "main".to_string(),
+                    kind: "function".to_string(),
+                    file: "src/main.rs".to_string(),
+                    line: 1,
+                    exported: false,
+                },
+                SymbolInfo {
+                    name: "foo".to_string(),
+                    kind: "function".to_string(),
+                    file: "src/lib.rs".to_string(),
+                    line: 5,
+                    exported: true,
+                },
+                SymbolInfo {
+                    name: "Bar".to_string(),
+                    kind: "struct".to_string(),
+                    file: "src/lib.rs".to_string(),
+                    line: 10,
+                    exported: true,
+                },
+            ],
+            ..IndexOutput::default()
+        };
         index.import_graph =
             HashMap::from([("src/main.rs".to_string(), vec!["src/lib.rs".to_string()])]);
         index.tests = vec!["src/main.rs".to_string()];

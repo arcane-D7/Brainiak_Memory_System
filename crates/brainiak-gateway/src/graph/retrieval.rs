@@ -221,8 +221,11 @@ mod tests {
 
     #[test]
     fn retrieve_with_custom_weights() {
-        let mut weights = ScoringWeights::default();
-        weights.same_project = 0.01; // de-emphasize same project
+        let weights = ScoringWeights {
+            // de-emphasize same project
+            same_project: 0.01,
+            ..ScoringWeights::default()
+        };
         let retriever = Retriever::with_weights(weights);
         let nodes = vec![make_node("n1", "fix the build error", "proj_1")];
         let ctx = make_context();

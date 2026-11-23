@@ -581,8 +581,10 @@ mod tests {
 
     #[test]
     fn custom_weights_used() {
-        let mut weights = ScoringWeights::default();
-        weights.same_project = 0.99;
+        let weights = ScoringWeights {
+            same_project: 0.99,
+            ..ScoringWeights::default()
+        };
         let scorer = Scorer::with_weights(weights);
         let node = make_node("n1", "unrelated", "proj_1");
         let ctx = make_context();

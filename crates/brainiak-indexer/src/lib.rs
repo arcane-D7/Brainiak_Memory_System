@@ -1791,7 +1791,7 @@ mod tests {
             !output.file_embeddings.is_empty(),
             "should have file embeddings when enabled"
         );
-        for (_path, emb) in &output.file_embeddings {
+        for emb in output.file_embeddings.values() {
             assert_eq!(emb.len(), 384, "embedding dimension should be 384");
         }
         unsafe {
@@ -1814,7 +1814,7 @@ mod tests {
             !output.symbol_embeddings.is_empty(),
             "should have symbol embeddings when enabled"
         );
-        for (_key, emb) in &output.symbol_embeddings {
+        for emb in output.symbol_embeddings.values() {
             assert_eq!(emb.len(), 384, "symbol embedding dimension should be 384");
         }
         unsafe {
@@ -1916,23 +1916,27 @@ mod tests {
 
     #[test]
     fn find_symbol_case_insensitive() {
-        let mut output = IndexOutput::default();
-        output.symbols = vec![SymbolInfo {
-            name: "AuthService".to_string(),
-            kind: "struct".to_string(),
-            file: "src/auth.rs".to_string(),
-            line: 1,
-            exported: true,
-        }];
+        let output = IndexOutput {
+            symbols: vec![SymbolInfo {
+                name: "AuthService".to_string(),
+                kind: "struct".to_string(),
+                file: "src/auth.rs".to_string(),
+                line: 1,
+                exported: true,
+            }],
+            ..IndexOutput::default()
+        };
         let results = find_symbol(&output, "authservice");
         assert_eq!(results.len(), 1);
     }
 
     #[test]
     fn related_tests_finds_matching() {
-        let mut output = IndexOutput::default();
-        output.tests = vec!["src/auth_test.rs".to_string()];
-        output.files = vec!["src/auth.rs".to_string()];
+        let output = IndexOutput {
+            tests: vec!["src/auth_test.rs".to_string()],
+            files: vec!["src/auth.rs".to_string()],
+            ..IndexOutput::default()
+        };
         let results = related_tests(&output, "src/auth.rs");
         assert_eq!(results.len(), 1);
     }
@@ -2053,7 +2057,7 @@ mod tests {
         let dir = make_tmp_dir();
         write_file(&dir, "main.rs", "fn main() {}");
         let root = dir.path().to_string_lossy().to_string();
-        let mut index = build_index(&[root.clone()]).unwrap();
+        let mut index = build_index(std::slice::from_ref(&root)).unwrap();
         let mut cache = CachedHashes::default();
 
         // Modify the file to add a new symbol
@@ -2073,7 +2077,7 @@ mod tests {
         let dir = make_tmp_dir();
         write_file(&dir, "main.rs", "fn main() {}");
         let root = dir.path().to_string_lossy().to_string();
-        let mut index = build_index(&[root.clone()]).unwrap();
+        let mut index = build_index(std::slice::from_ref(&root)).unwrap();
         let mut cache = CachedHashes::default();
 
         let file_path = dir.path().join("main.rs");
@@ -2180,9 +2184,11 @@ mod tests {
 
     #[test]
     fn related_tests_normalizes_hyphen() {
-        let mut output = IndexOutput::default();
-        output.tests = vec!["src/my_module_test.rs".to_string()];
-        output.files = vec!["src/my-module.rs".to_string()];
+        let output = IndexOutput {
+            tests: vec!["src/my_module_test.rs".to_string()],
+            files: vec!["src/my-module.rs".to_string()],
+            ..IndexOutput::default()
+        };
         // "my-module" should match "my_module_test.rs" via hyphen normalization
         let results = related_tests(&output, "src/my-module.rs");
         assert_eq!(
@@ -2194,8 +2200,10 @@ mod tests {
 
     #[test]
     fn related_tests_no_false_positives() {
-        let mut output = IndexOutput::default();
-        output.tests = vec!["src/other_test.rs".to_string()];
+        let output = IndexOutput {
+            tests: vec!["src/other_test.rs".to_string()],
+            ..IndexOutput::default()
+        };
         let results = related_tests(&output, "src/auth.rs");
         assert_eq!(results.len(), 0, "should not match unrelated files");
     }

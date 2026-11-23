@@ -286,30 +286,6 @@ pub struct GitState {
     pub merge_in_progress: bool,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn changed_files_filter_empty_lines() {
-        let output = " M src/main.rs\n?? new.txt\n\n D old.rs\n";
-        let files: Vec<String> = output
-            .lines()
-            .filter_map(|line| line.get(3..).map(str::trim).map(str::to_string))
-            .filter(|s| !s.is_empty())
-            .collect();
-        assert_eq!(files.len(), 3, "should parse 3 non-empty file entries");
-        assert_eq!(files[0], "src/main.rs");
-    }
-
-    #[test]
-    fn current_branch_fails_outside_repo() {
-        // This should fail gracefully when not in a git repo
-        let result = current_branch("/nonexistent/path/12345");
-        assert!(result.is_err(), "should fail for non-existent path");
-    }
-}
-
 /// Get a comprehensive snapshot of the git state for a repository.
 pub fn git_state(repo_path: &str) -> Result<GitState> {
     let branch = current_branch(repo_path).unwrap_or_else(|_| "unknown".to_string());
@@ -391,4 +367,28 @@ pub fn is_branch_merged(repo_path: &str, branch: &str, target: &str) -> Result<b
     let merge_base = run_git_args(repo_path, &["merge-base", target, branch])?;
     let branch_tip = run_git_args(repo_path, &["rev-parse", branch])?;
     Ok(merge_base == branch_tip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_files_filter_empty_lines() {
+        let output = " M src/main.rs\n?? new.txt\n\n D old.rs\n";
+        let files: Vec<String> = output
+            .lines()
+            .filter_map(|line| line.get(3..).map(str::trim).map(str::to_string))
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert_eq!(files.len(), 3, "should parse 3 non-empty file entries");
+        assert_eq!(files[0], "src/main.rs");
+    }
+
+    #[test]
+    fn current_branch_fails_outside_repo() {
+        // This should fail gracefully when not in a git repo
+        let result = current_branch("/nonexistent/path/12345");
+        assert!(result.is_err(), "should fail for non-existent path");
+    }
 }

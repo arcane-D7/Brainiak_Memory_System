@@ -421,8 +421,10 @@ mod tests {
 
     #[test]
     fn custom_weights_used() {
-        let mut weights = ScoringWeights::default();
-        weights.semantic_similarity = 0.01;
+        let weights = ScoringWeights {
+            semantic_similarity: 0.01,
+            ..ScoringWeights::default()
+        };
         let retriever = CrossConversationRetriever::with_weights(weights);
         let nodes = vec![make_node(
             "n1",
