@@ -4,7 +4,7 @@
     Brainiak Beta Gate — Comprehensive validation for beta readiness.
 .DESCRIPTION
     Runs ALL validation gates from Sprints 51-56:
-    1. Standard health check (cargo check, test, clippy, tsc, vitest, biome)
+    1. Standard health check (cargo check, test, clippy, tsc, vitest, oxlint)
     2. Security validation (no shell injection, MCP token required, no block_in_place)
     3. Stub validation (no zero-vector embeddings, HNSW functional, tree-sitter integrated)
     4. Performance validation (r2d2 pool, index cache, no Mutex&lt;AppState&gt;)

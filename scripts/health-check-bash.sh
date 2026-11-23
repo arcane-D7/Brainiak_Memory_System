@@ -12,7 +12,7 @@
 #   5. cargo audit (if cargo-audit is available)
 #   6. tsc --noEmit (dashboard)
 #   7. vitest run (dashboard)
-#   8. biome check (dashboard)
+#   8. oxlint (dashboard)
 #
 # Usage: bash scripts/health-check-bash.sh
 #        BRAINKIAK_CI_NO_UI=1 bash scripts/health-check-bash.sh
@@ -95,7 +95,7 @@ fi
 
 # ── Dashboard gates ────────────────────────────────────────────────────────
 # Missing node_modules or missing tool binaries are prerequisite failures,
-# not skips: the mandatory dashboard gates (tsc/vitest/biome/inline-style/
+# not skips: the mandatory dashboard gates (tsc/vitest/oxlint/inline-style/
 # pnpm audit) cannot be proven without them.
 if [ -d apps/dashboard ] && [ -d apps/dashboard/node_modules ]; then
   ( cd apps/dashboard
@@ -107,7 +107,7 @@ if [ -d apps/dashboard ] && [ -d apps/dashboard/node_modules ]; then
     fi
     if command -v npx >/dev/null 2>&1; then
       run_gate "DASH-TEST" npx vitest run
-      run_gate "BIOME" npx biome check src
+      run_gate "OXLINT" npx oxlint
     else
       echo "  [FAIL] DASH-TEST (npx not found — run pnpm install)"
       GATES_OK=1; FAILED+=("DASH-TEST")
@@ -135,7 +135,7 @@ else
   GATES_OK=1
   FAILED+=("TSC")
   FAILED+=("DASH-TEST")
-  FAILED+=("BIOME")
+  FAILED+=("OXLINT")
   FAILED+=("INLINE-STYLE")
   FAILED+=("JS-AUDIT")
 fi

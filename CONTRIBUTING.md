@@ -89,7 +89,7 @@ See `.env.example` for the full list with documentation.
 
 - **rust-analyzer** — Rust language support (type hints, goto-definition, inlay hints)
 - **Tauri** — Tauri v2 extension for desktop app development
-- **Biome** — Lint + format for the dashboard (JS/TS/CSS)
+- **oxlint** — Lint for the dashboard (JS/TS)
 - **Even Better TOML** — TOML syntax highlighting for `Cargo.toml`
 - **GitLens** — Git blame, history, and code lens
 - **CodeLLDB** — Debugger for Rust code
@@ -234,7 +234,7 @@ The `scripts/health-check.ps1` script is the **gatekeeper** for all commits. It 
 | 3   | `CLIPPY`    | `cargo clippy --workspace -- -D warnings` | Rust lint (deny all warnings)          |
 | 4   | `TSC`       | `tsc --noEmit`                            | Dashboard TypeScript type safety       |
 | 5   | `DASH-TEST` | `vitest run`                              | Dashboard React component tests        |
-| 6   | `BIOME`     | `biome check`                             | Dashboard lint + format (JS/TS/CSS)    |
+| 6   | `OXLINT`    | `oxlint`                                  | Dashboard lint (JS/TS)                 |
 | 7   | `TAURI`     | `cargo build -p brainiak-desktop`         | Desktop UI build (only with `-WithUI`) |
 
 ### Rules
@@ -251,7 +251,7 @@ The script prints which gate(s) failed with error output. Common causes:
 - `CHECK` → type errors, missing imports, feature flag mismatches
 - `CLIPPY` → style violations, unused variables, unnecessary casts
 - `TSC` → TypeScript type errors in dashboard components
-- `BIOME` → lint or formatting violations in dashboard code
+- `OXLINT` → lint violations in dashboard code
 - `DASH-TEST` → failing React component tests
 
 ---
@@ -284,7 +284,7 @@ pub async fn count_active_events(workspace_id: &str) -> Result<u64> {
 
 ### Dashboard (TypeScript / React)
 
-- **Formatting & linting:** `npx biome check` — enforces consistent style
+- **Linting:** `npx oxlint` — flags unused code, hook misuse and React pitfalls
 - **Framework:** React 19 with Server Components where possible
 - **Build tool:** Vite 7
 - **Testing:** Vitest with React Testing Library
@@ -388,7 +388,7 @@ Examples: `feat/ux-5505-contributing-guide`, `fix/ux-4012-null-tool-result`
 
 - [ ] Run the health check: `pwsh -File scripts/health-check.ps1`
 - [ ] All 7 gates pass (exit code 0)
-- [ ] Code is formatted: `cargo fmt` (Rust) + `npx biome check` (dashboard)
+- [ ] Code is formatted: `cargo fmt` (Rust) + `npx oxlint` (dashboard)
 - [ ] Commit messages follow Conventional Commits format
 - [ ] Tests cover the new behaviour (or existing tests still pass)
 - [ ] Documentation is updated if the public API changed
@@ -472,7 +472,7 @@ Opens at `http://localhost:4173` with hot-reload and proxies the API to `127.0.0
 | Symptom                                | Likely Cause                                   | Quick Fix                                            |
 | -------------------------------------- | ---------------------------------------------- | ---------------------------------------------------- |
 | `cargo check` fails on unrelated crate | Feature flags or workspace dependency mismatch | `cargo clean && cargo check --workspace`             |
-| `biome check` fails                    | Dashboard formatting violation                 | `npx biome format --write apps/dashboard/src`        |
+| `oxlint` fails                         | Dashboard lint violation                       | `npx oxlint --fix apps/dashboard/src`                |
 | MCP server won't start                 | Binary, configuration, or stale process issue  | Run `brainiak mcp start` directly and inspect stderr |
 | Dashboard build fails                  | Node.js version < 22                           | `nvm use 22` or upgrade Node.js                      |
 | Health check TAURI gate fails          | Tauri SDK not installed                        | Run without `-WithUI`, or install Tauri CLI          |

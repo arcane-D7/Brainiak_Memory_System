@@ -8,7 +8,7 @@
 #   3. cargo clippy      — Rust lint with -D warnings
 #   4. tsc --noEmit      — TypeScript type check (dashboard)
 #   5. vitest run        — Dashboard tests
-#   6. biome check       — Dashboard lint + format
+#   6. oxlint            — Dashboard lint
 #   7. tauri build       — Desktop UI build (only with -WithUI flag)
 #
 # Exit code 0 only when ALL gates pass.
@@ -151,8 +151,8 @@ if (Test-Path $dashboardDir) {
     Write-Host "  Running vitest..." -ForegroundColor Yellow
     Invoke-Gate -Name "DASH-TEST" -Block { Push-Location $dashboardDir; npx vitest run 2>&1; Pop-Location }
 
-    Write-Host "  Running biome check..." -ForegroundColor Yellow
-    Invoke-Gate -Name "BIOME" -Block { Push-Location $dashboardDir; npx biome check src 2>&1; Pop-Location }
+    Write-Host "  Running oxlint..." -ForegroundColor Yellow
+    Invoke-Gate -Name "OXLINT" -Block { Push-Location $dashboardDir; npx oxlint 2>&1; Pop-Location }
 
     Write-Host "  Running inline-style guard (S94-001)..." -ForegroundColor Yellow
     Invoke-Gate -Name "INLINE-STYLE" -Block { & (Join-Path $PSScriptRoot "check-inline-styles.ps1") 2>&1 }

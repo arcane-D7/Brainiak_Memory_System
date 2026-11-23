@@ -1,6 +1,6 @@
 # Sprint Overview — Brainiak Memory System
 
-**Last updated:** 2026-11-05 (S89 complete — trust tiers/consent `e078492`, marketplace view `1e7fb03`, split docs `4b6394d`; S105-002/003 closed — deploy key + minisign signing live; S90 in progress — read+write handlers on storage dispatch, CLI exceptions 5/7 converted; S75-003 kill-injection suite + S75-004 clean-install harness landed)
+**Last updated:** 2026-11-22 (reconciliação com o git: S89 e S90 saem da lista de sprints bloqueadas por estarem completas; S106 passa de "complete" a entrega de código completa com aceite formal pendente, porque a prova estendida do S106-005 é um falso positivo; S70-S74 completas, S75 ainda ativa)
 **Canonical source:** This file is the authoritative index for sprint status, ticket coverage, execution order, and the model-platform roadmap.
 
 Legacy sprint specifications remain in `plan.md`. Sprints 58–66 have normalized `sprint.md` records reconstructed from verified commits, Sprints 67–75 cover the model platform, and Sprints 76–79 implement the agent harness (see [docs/harness-expansion-plan.md](../docs/harness-expansion-plan.md)).
@@ -115,19 +115,19 @@ feat/sprint-80-execution
 | 103 | P0 | Harness runtime completion | 3 | XL | ✅ Complete — `474ea7b`, `a4e53f2`, `cc131a5`, `38d90bc`; working set, lifecycle events, budgets, reconnect, dedup, and dashboard adapter | [sprint](sprint-103-p0-harness-completion/sprint.md) |
 | 102 | P0 | Stable installer and signed package registry | 4 | XXL | ✅ Complete — `0e06b82`, `845d394`; signed publication, activation/recovery with persisted recovery points, migration coordinator, and complete bundle | [sprint](sprint-102-p0-installer-registry/sprint.md) |
 | 104 | P0 | Independent product certification and beta v2 | 4 | XXL | ✅ Complete — certification report at `docs/independent-product-certification.md`; S75/S89/S90 external variants remain blocked by design | [sprint](sprint-104-p0-independent-product-certification/sprint.md) |
-| 106 | P0 | Domain responsibility cutover: domains own intelligence, protocols at the edges, modules execute | 5 | XXL | ✅ Complete (2026-11-06) — embedding protocol `f22153f`; real-module dispatch proven `5bab3e0` (3 runtime bugs fixed); governance as domain `615ea40`; plugins envelope+rich manifests `0504ffc`; standalone E2E + extended empty-shell proof PASSED | [sprint](s106-p0-domain-responsibility-cutover/sprint.md) |
+| 106 | P0 | Domain responsibility cutover: domains own intelligence, protocols at the edges, modules execute | 5 | XXL | 🟡 S106-005 closed 2026-11-23 with real evidence: base hash-freeze re-executed (host `7095a902...` before = after), extended proof backed by structured provenance (`source: module`, `module: core-search`), E2E at 13 steps and 46 assertions, failed 0. Code: embedding protocol `f22153f`; real module dispatch `5bab3e0`; governance `615ea40`; plugins `0504ffc` in arcane-D7/brainiak-official-plugins (tag `v0.3.2`). Open residual in S106-002: 26 `memory_facts` references outside the domain crate, all DDL, trait-adapter or test code (P5/P8 of the plan) | [sprint](s106-p0-domain-responsibility-cutover/sprint.md) |
 | 105 | P1 | Multi-platform packaging, signing, and CI standards | 5 | M–L | 🔄 Mostly complete (2026-11-05) — S105-001/004/005 implemented; S105-002 deploy key + registry wiring ✅ `83ec67e`; S105-003 minisign signing + secrets ✅; only S105-004's GitHub-hosted matrix remains blocked on billing (local signed pipeline `c2145e6` is the workaround in production) | [sprint](sprint-105-p1-multiplatform-standards/sprint.md) |
 
 ## Blocked sprints (require external resources)
 
-These sprints cannot be completed from this workspace alone. Each lists the
-concrete external resource that unblocks it.
+One sprint remains blocked. S89 and S90 were removed from this list on
+2026-11-22 because the summary table (rows 89 and 90) records them as complete
+on 2026-11-05. Each entry lists the concrete external resource that unblocks
+it.
 
 | Sprint | Blocked tickets | External requirement |
 | -----: | --------------- | -------------------- |
 | 75 | S75-003 (full kill-injection), S75-004 (packaging validation) | A **dedicated clean machine on any supported OS (Linux/macOS/Windows)** for install/upgrade/uninstall validation and **real NPU/GPU device evidence**. S75-001/002/005 are complete. **S75-002 is also complete** (verified 2026-10-19 — sprint.md ticket row corrected). |
-| 89 | S89-002, S89-003, S89-004, S89-005 | The **private `arcane-D7/brainiak-official-plugins` repository** (under the arcane-D7 org, not Freitas-MA) — ✅ **created 2026-10-17**, still holding only a README as of 2026-10-19; remaining: deploy key + registry wiring (S105-002), signing workflow (S105-003), plugin content. S89-001 is complete. S89-005 additionally requires S105-001 (multi-platform docs). |
-| 90 | all | Depends on S89 (repo split) and is a multi-week `brainiak-api` boundary refactor (42 transitive violations reported by `scripts/check-host-boundary.ps1`). S90-005 (release) additionally requires S105-001/S105-003. |
 
 ## Product Independence Coverage Matrix
 
@@ -283,7 +283,7 @@ A model recipe or preset may be marked `production_recommended` only when all of
 - `sprint-planning/sprint-58` through `sprint-66` contain normalized `sprint.md` records plus their original `plan.md` files.
 - `sprint-planning/sprint-67-p1-model-catalog` through `sprint-75-p1-model-hardening` contain the new implementation plans.
 - The model architecture source document is [AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md](../docs/deprecated/audit/AGENTIC-CONTEXT-IMPROVEMENT-PLAN-2026-08-26.md).
-- S67–S69 implementation tickets are complete; S70–S75 remain ordered release work.
+- S67-S74 implementation tickets are complete (summary table, rows 67 to 74). S75 is still active: S75-003 and S75-004 remain blocked on a clean machine plus NPU/GPU evidence, as listed under "Blocked sprints".
 
 
 

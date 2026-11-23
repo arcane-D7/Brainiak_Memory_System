@@ -17,7 +17,7 @@ This script runs **all** validation gates across the entire workspace and exits 
 | CLIPPY | `cargo clippy --workspace -- -D warnings` — Rust lint |
 | TSC | `tsc --noEmit` — Dashboard TypeScript type check |
 | DASH-TEST | `vitest run` — Dashboard React component tests |
-| BIOME | `biome check` — Dashboard lint + format |
+| OXLINT | `oxlint` — Dashboard lint |
 | TAURI | `cargo build -p brainiak-desktop` — Desktop UI build (only with `-WithUI`) |
 
 Do NOT commit if the health check fails. Do NOT run the individual commands separately — always use the script.

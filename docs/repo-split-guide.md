@@ -87,6 +87,20 @@ official = "https://raw.githubusercontent.com/arcane-D7/brainiak-official-plugin
 community = "https://brainiak.dev/registry/community/index.json"
 ```
 
+The official URL above only resolves once `registry-out/` is served from a
+reachable location. The plugins repo keeps `registry-out/` gitignored and the
+repository is private, so the default URL returns 404 today and a real install
+must pass the registry explicitly:
+
+```bash
+# build the registry in the plugins repo, then point the host at the directory
+bash scripts/publish-registry.sh          # in brainiak-official-plugins
+brainiak modules install --registry <path-to>/brainiak-official-plugins/registry-out
+```
+
+Hosting the official registry (public bucket, Pages, or a release pipeline) is
+still open.
+
 In CI, the official registry URL is injected via the `OFFICIAL_REGISTRY_URL`
 secret so the public repo's bundle job can resolve official modules without
 interactive credentials.
