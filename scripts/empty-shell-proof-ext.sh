@@ -29,11 +29,11 @@ EXT_EVIDENCE="$OUTPUT_DIR/empty-shell-proof-ext.json"
 BRAINIAK_HOME="${BRAINIAK_PROOF_HOME:-$HOME/.brainiak}"
 BRAINIAK_BIN="${BRAINIAK_PROOF_HOST_BIN:-$BRAINIAK_HOME/bin/brainiak}"
 
-# Real supported path: `brainiak memory search` dispatches the memory.search
-# tool through the installed WASM module (dispatch_plugin_tool).
+# Real supported path: `brainiak memory search` dispatches the
+# search_workspace_memory tool through the installed core-search WASM module.
 PROBE_MODULE="core-search"
-PROBE_TOOL="memory.search"
-PROBE_ARGV=("$BRAINIAK_BIN" memory search --workspace default --query brainiak-ext-proof --limit 1)
+PROBE_TOOL="search_workspace_memory"
+PROBE_ARGV=("$BRAINIAK_BIN" memory search --workspace default --query brainiak-ext-proof --limit 1 --json)
 
 log() { echo "[empty-shell-proof-ext] $*"; }
 
@@ -244,6 +244,9 @@ for obj in candidates:
 
 if not field:
     verdict(False, "payload does not name the module (no provenance field)", doc=doc, payload=payload)
+
+if module and observed != module:
+    verdict(False, "payload names a different module: " + observed, doc=doc, payload=payload)
 
 for obj in candidates:
     for key in ("tool", "tool_name"):
