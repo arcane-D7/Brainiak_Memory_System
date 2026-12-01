@@ -8,7 +8,7 @@ official registry locally, and how the public host consumes it.
 
 | Repository | Visibility | Contents |
 |---|---|---|
-| [`Brainiak_Memory_System`](https://github.com/arcane-D7/Brainiak_Memory_System) | Public | Host shell (`brainiak`, `brainiak-desktop`), PDK (`crates/brainiak-pdk`), ABI docs, community registry config, standalone service binaries |
+| [`Brainiak_Memory_System`](https://github.com/Freitas-MA/Brainiak_Memory_System) | Public | Host shell (`brainiak`, `brainiak-desktop`), PDK (`crates/brainiak-pdk`), ABI docs, community registry config, standalone service binaries |
 | [`brainiak-official-plugins`](https://github.com/arcane-D7/brainiak-official-plugins) | Private | Official module sources (`core-*`, `domain-*`, `util-*`, `ui-base`, `settings-core`), official registry CI, release signing keys (write access) |
 
 The host repo is the **trust anchor**: it contains only the fixed-hash shell,
