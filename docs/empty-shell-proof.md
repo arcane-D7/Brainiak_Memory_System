@@ -42,7 +42,7 @@ The 2026-11-06 blocker recorded here was a build problem, not a proof problem:
 on missing `create_client` / `validate_provider_config` in
 `commands/model.rs`.
 
-That blocker is closed: commit `9c162a6` includes the WSL toolchain repair and
+That blocker is closed: commit `caaacd7` includes the WSL toolchain repair and
 the base proof has since run end to end with `profile: full`
 (`clean-install-output/empty-shell-proof.json`, 2026-11-06T07:07:19Z). The
 module management path is exercised by that run (67 installed artifacts,

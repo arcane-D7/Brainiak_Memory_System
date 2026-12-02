@@ -284,7 +284,7 @@ The path was absent; symlink to toolchain `rust-lld` created but `rust-lld`
 is a generic driver requiring `ld.lld` mode invocation. Build fails with
 "lld is a generic driver. Invoke ld.lld instead". Fix requires either a
 proper `ld.lld` symlink/wrapper or removing the custom linker config.
-**Workaround landed in `9c162a6`** by a full WSL toolchain reinstall. The
+**Workaround landed in `caaacd7`** by a full WSL toolchain reinstall. The
 standalone E2E was not re-run with a conforming record: the only artefact,
 `clean-install-output/s106-005/e2e-result.json`, is a 48-byte summary that the
 `run_e2e.sh` in the same directory cannot produce (see the S106-005 criterion
@@ -294,7 +294,7 @@ above). E2E remains unverified.
 reports `extended_proof_passed: true`, but the proof does not hold. The probe
 `brainiak tools dispatch --module core-search --tool memory-search ...` fails
 because `tools` is not a CLI subcommand, and the grep at
-`scripts/empty-shell-proof-ext.sh:59` as committed in `9c162a6` matches the
+`scripts/empty-shell-proof-ext.sh:59` as committed in `caaacd7` matches the
 word `modules` inside the resulting error message's subcommand list. The
 `dispatch_output_preview` in
 `clean-install-output/empty-shell-proof-ext.json` is that error text, which is

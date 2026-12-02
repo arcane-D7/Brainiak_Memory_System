@@ -3,7 +3,7 @@
 Distributed memory system with local AI gateway, MCP tooling, and a
 plugin-based desktop dashboard.
 
-This is the **host repository**: shell, host crates, PDK, ABI docs,
+This is the **public host repository**: shell, host crates, PDK, ABI docs,
 and the community registry config. The official plugin sources live in the
 private [`arcane-D7/brainiak-official-plugins`](https://github.com/arcane-D7/brainiak-official-plugins)
 repository (S89-002 split) and are consumed via a read-only deploy key.
