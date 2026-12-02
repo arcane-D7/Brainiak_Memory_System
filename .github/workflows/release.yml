@@ -23,6 +23,14 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # .cargo/config.toml pins a machine-specific Linux linker
+  # (/opt/data/home/.local/ldtools/gcc-lld) that does not exist on the
+  # runners; use the stock gcc here.
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: gcc
+  # .cargo/config.toml adds macOS link-args pointing at a local
+  # C:\macsdk\Frameworks path; neutralize on runners. (Setting RUSTFLAGS
+  # to empty overrides the build.rustflags config entirely.)
+  RUSTFLAGS: ""
 
 jobs:
   test-core:
