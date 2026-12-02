@@ -8,6 +8,13 @@ and the community registry config. The official plugin sources live in the
 private [`arcane-D7/brainiak-official-plugins`](https://github.com/arcane-D7/brainiak-official-plugins)
 repository (S89-002 split) and are consumed via a read-only deploy key.
 
+## Research
+
+Technical reports and papers live in [`docs/papers`](docs/papers). The first paper,
+[Opening the S1 Operator](docs/papers/2026-12-02-s1-operator-training-pipeline.md),
+documents the training pipeline behind the S1 decision model and the recommendation
+to make that pipeline a first-class part of this public repository.
+
 ## Repository Layout
 
 ```
