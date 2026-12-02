@@ -1,0 +1,53 @@
+name: CI
+
+# Minimal merge gate: fast check + a core subset of tests.
+# Full packaging/release belongs to release.yml (tags v* / manual).
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: cargo check (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-check
+
+      - name: cargo check --workspace --all-targets
+        run: cargo check --workspace --all-targets
+
+  test-core:
+    name: cargo test (core crates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-test-core
+
+      - name: cargo test (core subset)
+        run: cargo test -p brainiak-core -p brainiak-memory -p brainiak-api -p brainiak-auth

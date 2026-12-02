@@ -1,0 +1,167 @@
+name: Release
+
+# Full release pipeline: build CLI/terminal binaries, run the core test
+# subset, package with checksums and upload to a GitHub Release.
+# Runs only on tags v* or manual dispatch (never on merge).
+# Rebuilt from release.yml.disabled: desktop/Tauri legs dropped (they
+# required TAURI_PRIVATE_KEY secrets) and wasm module publishing stays
+# in publish-modules.yml.disabled (re-enable separately if wanted).
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (e.g. v0.3.1)'
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  test-core:
+    name: cargo test (core crates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-test-core
+
+      - name: cargo test (core subset)
+        run: cargo test -p brainiak-core -p brainiak-memory -p brainiak-api -p brainiak-auth
+
+  build:
+    name: Build ${{ matrix.asset_name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: brainiak
+            package: brainiak-cli
+            asset_name: brainiak-linux-amd64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: brainiak-terminal
+            package: brainiak-terminal
+            asset_name: brainiak-terminal-linux-amd64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: brainiak.exe
+            package: brainiak-cli
+            asset_name: brainiak-windows-amd64.exe
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: brainiak-terminal.exe
+            package: brainiak-terminal
+            asset_name: brainiak-terminal-windows-amd64.exe
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: brainiak
+            package: brainiak-cli
+            asset_name: brainiak-macos-amd64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: brainiak-terminal
+            package: brainiak-terminal
+            asset_name: brainiak-terminal-macos-amd64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: brainiak
+            package: brainiak-cli
+            asset_name: brainiak-macos-arm64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: brainiak-terminal
+            package: brainiak-terminal
+            asset_name: brainiak-terminal-macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }} -p ${{ matrix.package }}
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          src="target/${{ matrix.target }}/release/${{ matrix.artifact_name }}"
+          [ -f "$src" ] || { echo "missing $src"; exit 1; }
+          cp "$src" "dist/${{ matrix.asset_name }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: dist/${{ matrix.asset_name }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [test-core, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify tag
+        if: ${{ !startsWith(github.ref_name, 'v') && !startsWith(inputs.tag || '', 'v') }}
+        run: |
+          echo "No v* tag in context: run this on a v* tag push or pass the tag input"
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Structure
+        run: ls -R artifacts
+
+      - name: Checksums
+        working-directory: artifacts
+        shell: bash
+        run: |
+          find . -type f -not -name 'SHA256SUMS' -print0 | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.SHA256SUMS
+            artifacts/SHA256SUMS
+            artifacts/**/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
