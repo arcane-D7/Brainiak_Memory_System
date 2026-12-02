@@ -3119,7 +3119,7 @@ fn main() -> Result<()> {
             prerelease,
         } => {
             const UPDATE_MANIFEST_URL: &str =
-                "https://brainiak-landing.vercel.app/downloads/latest.json";
+                "https://brainiak.arcane-d7.com/downloads/latest.json";
             let current = env!("CARGO_PKG_VERSION");
 
             println!("current version: {current}");

@@ -180,10 +180,10 @@ if ($SkipLanding) {
         $j = Get-Content $lj -Raw | ConvertFrom-Json
         $j.version = $new
         $j.released = (Get-Date -Format "yyyy-MM-dd")
-        $j.cli_exe_url = "https://brainiak-landing.vercel.app/downloads/brainiak-cli-x86_64-pc-windows-msvc-v$new.exe"
+        $j.cli_exe_url = "https://brainiak.arcane-d7.com/downloads/brainiak-cli-x86_64-pc-windows-msvc-v$new.exe"
         $j.cli_exe_sha256 = $cliHash
         # dashboard zip fields (add if absent — older manifests don't have them)
-        $dashUrl = "https://brainiak-landing.vercel.app/downloads/brainiak-dashboard-v$new.zip"
+        $dashUrl = "https://brainiak.arcane-d7.com/downloads/brainiak-dashboard-v$new.zip"
         if ($j.PSObject.Properties["dashboard_zip_url"]) {
             $j.dashboard_zip_url = $dashUrl
         } else {
@@ -233,7 +233,7 @@ if ($SkipLanding) {
         npx --yes vercel@59.11.7 deploy --prod --yes --scope marcos-freitas-projects 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { Pop-Location; Write-Fail "vercel deploy failed"; exit 1 }
         Pop-Location
-        Write-OK "deployed to brainiak-landing.vercel.app"
+        Write-OK "deployed to brainiak.arcane-d7.com"
     } else {
         Write-Info "(skipped in dry run)"
     }
@@ -269,7 +269,7 @@ if ($SkipPush) {
 } else {
     Write-Step 9 "Create GitHub release"
     if (-not $DryRun) {
-        $notes = "Brainiak v$new`n`n- CLI: brainiak-cli-x86_64-pc-windows-msvc-v$new.exe`n- Dashboard zip: brainiak-dashboard-v$new.zip`n- SHA-256 checksums in latest.json (https://brainiak-landing.vercel.app/downloads/latest.json)`n- Docs: https://brainiak-landing.vercel.app"
+        $notes = "Brainiak v$new`n`n- CLI: brainiak-cli-x86_64-pc-windows-msvc-v$new.exe`n- Dashboard zip: brainiak-dashboard-v$new.zip`n- SHA-256 checksums in latest.json (https://brainiak.arcane-d7.com/downloads/latest.json)`n- Docs: https://brainiak.arcane-d7.com"
         $notesFile = "$env:TEMP\brainiak-release-notes.md"
         Set-Content $notesFile $notes -Encoding utf8NoBOM
         gh release create "v$new" `

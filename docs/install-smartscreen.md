@@ -39,7 +39,7 @@ Windows (e vice-versa).
 O instalador oficial agora remove o MotW automaticamente após verificar o SHA-256:
 
 ```powershell
-irm https://brainiak-landing.vercel.app/install.ps1 | iex
+irm https://brainiak.arcane-d7.com/install.ps1 | iex
 ```
 
 O que ele faz:
@@ -58,13 +58,13 @@ Se ainda assim o SmartScreen aparecer em alguma execução posterior, clique em
 O Scoop remove MotW de binários baixados automaticamente:
 
 ```powershell
-scoop bucket add brainiak https://brainiak-landing.vercel.app/scoop
+scoop bucket add brainiak https://brainiak.arcane-d7.com/scoop
 scoop install brainiak
 ```
 
 > O bucket está hospedado no próprio site — a URL acima funciona como bucket Git
 > ou pode ser apontada diretamente ao JSON via `scoop install
-https://brainiak-landing.vercel.app/scoop/brainiak.json` (instalação direta).
+https://brainiak.arcane-d7.com/scoop/brainiak.json` (instalação direta).
 
 ### Opção 3: unblock manual (para quem baixou o .exe direto)
 
@@ -199,7 +199,7 @@ algumas semanas de distribuição.
 
 ```powershell
 # 1. Instalar (contorna SmartScreen automaticamente)
-irm https://brainiak-landing.vercel.app/install.ps1 | iex
+irm https://brainiak.arcane-d7.com/install.ps1 | iex
 
 # 2. Abrir NOVO terminal (PATH só vale em sessões novas)
 

@@ -14,7 +14,7 @@ esta sequência e me reporte o resultado de cada etapa:
 
 ## ETAPA 1 — Instalação
 Execute no PowerShell:
-  irm https://brainiak-landing.vercel.app/install.ps1 | iex
+  irm https://brainiak.arcane-d7.com/install.ps1 | iex
 Isso baixa o brainiak.exe (verifica SHA-256, remove o Mark-of-the-Web para o
 SmartScreen não bloquear), instala em %LOCALAPPDATA%\Programs\brainiak e adiciona
 ao PATH. Se o comando `brainiak --version` não funcionar no terminal atual, o PATH
@@ -74,7 +74,7 @@ Como `brainiak api` já está rodando (ETAPA 3), valide:
 Se retornar HTML, informe ao usuário:
   "O dashboard está pronto! Abra http://127.0.0.1:7747 no seu navegador."
 Se NÃO retornar HTML (pasta dashboard ausente), baixe manualmente:
-  Invoke-WebRequest -Uri "https://brainiak-landing.vercel.app/downloads/brainiak-dashboard-v0.3.0.zip" -OutFile "$env:TEMP\brainiak-dash.zip"
+  Invoke-WebRequest -Uri "https://brainiak.arcane-d7.com/downloads/brainiak-dashboard-v0.3.0.zip" -OutFile "$env:TEMP\brainiak-dash.zip"
   (SHA256 esperado = 772857353A3DB90EC19D4CC7ED5B244CA69669282DAC8F869AEA54B05E792C18)
   $dest = Join-Path $env:LOCALAPPDATA "Programs\brainiak\dashboard"
   Expand-Archive -Path "$env:TEMP\brainiak-dash.zip" -DestinationPath $dest -Force
