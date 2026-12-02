@@ -2,13 +2,13 @@
 
 Brainiak ships as two repositories that share a single ABI contract and
 release cadence. This document explains how they relate, how to build the
-official registry locally, and how the public host consumes it.
+official registry locally, and how the host consumes it.
 
 ## Repositories
 
 | Repository | Visibility | Contents |
 |---|---|---|
-| [`Brainiak_Memory_System`](https://github.com/arcane-D7/Brainiak_Memory_System) | Public | Host shell (`brainiak`, `brainiak-desktop`), PDK (`crates/brainiak-pdk`), ABI docs, community registry config, standalone service binaries |
+| [`Brainiak_Memory_System`](https://github.com/arcane-D7/Brainiak_Memory_System) | Private (public audit pending) | Host shell (`brainiak`, `brainiak-desktop`), PDK (`crates/brainiak-pdk`), ABI docs, community registry config, standalone service binaries |
 | [`brainiak-official-plugins`](https://github.com/arcane-D7/brainiak-official-plugins) | Private | Official module sources (`core-*`, `domain-*`, `util-*`, `ui-base`, `settings-core`), official registry CI, release signing keys (write access) |
 
 The host repo is the **trust anchor**: it contains only the fixed-hash shell,

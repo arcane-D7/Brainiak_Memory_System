@@ -9,7 +9,7 @@ This directory contains the current documentation for the Brainiak Memory System
 - [REST API reference](rest-api-reference.md) — the Axum management API at `127.0.0.1:7747`.
 - [MCP tools](mcp-tools.md) — public tools, transport, authentication, and patch safety.
 - [Installing on new PCs](install-smartscreen.md) — SmartScreen/ASR workarounds and code-signing path.
-- [Repo split guide](repo-split-guide.md) — how the public host and private official-plugins repos relate, local registry builds, host consumption.
+- [Repo split guide](repo-split-guide.md) — how the host and private official-plugins repos relate, local registry builds, host consumption.
 - [External plugin developer guide](external-plugin-dev-guide.md) — PDK workflow, trust tiers, community registry publishing, verification path.
 - [Signing readiness checklist](signing-readiness.md) — OSS code-signing prerequisites and current status.
 - [Agent self-install prompt](self-install-prompt.md) — copy-paste prompt that makes a coding agent install and configure Brainiak end-to-end.
