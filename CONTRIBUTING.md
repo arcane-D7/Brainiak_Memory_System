@@ -20,7 +20,7 @@
 
 Contributions should be respectful, constructive, and made in good faith.
 
-If you encounter unacceptable behavior, please open a [GitHub Issue](https://github.com/Freitas-MA/Brainiak_Memory_System/issues) with the label `conduct`.
+If you encounter unacceptable behavior, please open a [GitHub Issue](https://github.com/arcane-D7/Brainiak_Memory_System/issues) with the label `conduct`.
 
 ---
 
@@ -48,7 +48,7 @@ pwsh --version    # 7.x or higher
 ### Clone & Build
 
 ```bash
-git clone https://github.com/Freitas-MA/Brainiak_Memory_System.git
+git clone https://github.com/arcane-D7/Brainiak_Memory_System.git
 cd Brainiak_Memory_System
 
 # Build the full workspace
@@ -582,8 +582,8 @@ Both registries follow the same schema — you register tool metadata once, and 
 
 ## Need Help?
 
-- **Issues:** [github.com/Freitas-MA/Brainiak_Memory_System/issues](https://github.com/Freitas-MA/Brainiak_Memory_System/issues)
-- **Discussions:** [github.com/Freitas-MA/Brainiak_Memory_System/discussions](https://github.com/Freitas-MA/Brainiak_Memory_System/discussions)
+- **Issues:** [github.com/arcane-D7/Brainiak_Memory_System/issues](https://github.com/arcane-D7/Brainiak_Memory_System/issues)
+- **Discussions:** [github.com/arcane-D7/Brainiak_Memory_System/discussions](https://github.com/arcane-D7/Brainiak_Memory_System/discussions)
 - **Sprint Board:** See `sprint-planning/` for the current sprint's plan and backlog
 
 Happy coding! 🧠

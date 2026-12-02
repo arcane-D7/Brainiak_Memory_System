@@ -6,14 +6,14 @@
   "publisher": "brainiak",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
-  "homepage": "https://github.com/Freitas-MA/Brainiak_Memory_System/tree/main/vscode-byok-bridge",
+  "homepage": "https://github.com/arcane-D7/Brainiak_Memory_System/tree/main/vscode-byok-bridge",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Freitas-MA/Brainiak_Memory_System.git",
+    "url": "https://github.com/arcane-D7/Brainiak_Memory_System.git",
     "directory": "vscode-byok-bridge"
   },
   "bugs": {
-    "url": "https://github.com/Freitas-MA/Brainiak_Memory_System/issues"
+    "url": "https://github.com/arcane-D7/Brainiak_Memory_System/issues"
   },
   "qna": false,
   "galleryBanner": {

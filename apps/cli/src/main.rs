@@ -2817,7 +2817,7 @@ fn main() -> Result<()> {
                 fs::write(
                     dir.join("Cargo.toml"),
                     format!(
-                        "[package]\nname = \"{cargo_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nbrainiak-pdk = {{ git = \"https://github.com/Freitas-MA/Brainiak_Memory_System\" }}\nextism-pdk = \"1.4\"\nserde_json = \"1\"\n\n[workspace]\n"
+                        "[package]\nname = \"{cargo_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nbrainiak-pdk = {{ git = \"https://github.com/arcane-D7/Brainiak_Memory_System\" }}\nextism-pdk = \"1.4\"\nserde_json = \"1\"\n\n[workspace]\n"
                     ),
                 )?;
                 fs::write(
@@ -2855,7 +2855,7 @@ fn main() -> Result<()> {
                         .to_string()
                 });
                 let community = std::env::var("BRAINIAK_COMMUNITY_REGISTRY").unwrap_or_else(|_| {
-                    "https://github.com/Freitas-MA/Brainiak_Memory_System/releases/latest/download"
+                    "https://github.com/arcane-D7/Brainiak_Memory_System/releases/latest/download"
                         .to_string()
                 });
                 let registries: Vec<String> = match registry {
