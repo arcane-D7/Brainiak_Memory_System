@@ -13,7 +13,7 @@ This guide matches the current CLI in `apps/cli/src/main.rs`.
 ## Build from source
 
 ```bash
-git clone https://github.com/Freitas-MA/Brainiak_Memory_System.git
+git clone https://github.com/arcane-D7/Brainiak_Memory_System.git
 cd Brainiak_Memory_System
 cargo install --path apps/cli
 brainiak -v
