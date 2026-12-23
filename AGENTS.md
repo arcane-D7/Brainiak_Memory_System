@@ -133,3 +133,13 @@ These rules are specific to the Brainiak repository. Do not copy them to other p
 ## Versioning
 
 The `build-meta.json` file contains the current version. Update build number with each release.
+
+
+## Higiene de disco
+
+- Artefactos de build não entram no git. Se aparecerem, é bug de `.gitignore`.
+- Script de limpeza deste repo: `pnpm run clean   # ou: node scripts/clean.mjs --dry-run`.
+- Nunca apagar `node_modules` de outros projetos, `~/.cargo`, `~/.gradle`, o store do
+  pnpm nem `%LOCALAPPDATA%\hermes`.
+- A máquina tem limpeza automática diária (`Hermes\DiskHygiene`) e de 4 em 4 horas
+  (`Hermes\DiskHygienePostBuild`); não é preciso apagar à mão o `target`/`.next`.

@@ -23,3 +23,18 @@ artifacts/
 
 # Clean-install harness local output (logs from sandbox/WSL validation runs).
 clean-install-output/
+
+# Higiene de disco (Hermes, 2026-11-23)
+build/
+.next/
+.turbo/
+.expo/
+.cache/
+.parcel-cache/
+storybook-static/
+.pytest_cache/
+__pycache__/
+*.dmp
+*.bak
+*.tar.gz
+*.zip

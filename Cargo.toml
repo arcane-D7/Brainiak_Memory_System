@@ -138,3 +138,11 @@ gdk-pixbuf-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea72015
 cairo-sys-rs = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
 pango = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
 pango-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
+
+
+# Perfil de build afinado para disco (dono, 23/11/2026): mantem tabelas de linhas
+# para backtraces, mas corta o debuginfo completo que levava target/debug a 65 GiB.
+# Para depurar com variaveis completas, correr pontualmente com
+# CARGO_PROFILE_DEV_DEBUG=2 cargo build.
+[profile.dev]
+debug = 1
